@@ -11,3 +11,8 @@ test('reuse is bounded and cannot suppress manual refresh or retries', () => {
   assert.equal(canReuseMarketEntry({ ...entry, failed: true }, 2, 100_001), false)
   assert.equal(canReuseMarketEntry(entry, 2, 99_999), false)
 })
+
+test('a successful response with incomplete market data must be checked again on reentry', () => {
+  const entry = { revision: 2, checkedAt: 100_000, failed: false, incomplete: true }
+  assert.equal(canReuseMarketEntry(entry, 2, 100_001), false)
+})

@@ -1,4 +1,4 @@
-import { useMarketEntry } from './services/useMarketEntry'
+import { useMarketEntry, type MarketAssessment } from './services/useMarketEntry'
 import { CompactMarketQuote } from './components/CompactMarketQuote'
 import { LoadingSkeleton } from "./components/LoadingSkeleton"
 import { CommandSearch } from "./components/CommandSearch"
@@ -73,34 +73,48 @@ const indexUnavailable = {
   'before-collection': '종가 미확인',
 }
 
-function assessIndices(quotes: MarketIndex[]) {
+function assessIndices(quotes: MarketIndex[]): MarketAssessment {
   const unpublished = quotes.filter(quote => quote.reason === 'not-published')
   const unsuccessful = quotes.filter(quote => quote.reason !== 'not-published'
     && (quote.status === 'unavailable' || quote.reason === 'provider-error' || quote.reason === 'rate-limited'))
   const allUnpublished = unpublished.length > 0 && unpublished.length === quotes.length
   const usable = quotes.some(quote => quote.status !== 'unavailable')
+  const partial = usable && !allUnpublished && unsuccessful.length < quotes.length && unsuccessful.length + unpublished.length > 0
   return {
     usable,
-    failed: !quotes.length || unsuccessful.length > 0,
-    partial: usable && !allUnpublished && unsuccessful.length < quotes.length && unsuccessful.length + unpublished.length > 0,
+    outcome: !quotes.length || unsuccessful.length > 0 ? 'failure' : 'success',
+    completeness: partial ? 'partial' : usable ? 'complete' : 'missing',
+    publication: allUnpublished
+      ? unpublished.some(quote => quote.status === 'stale') ? 'unpublished-previous' : 'unpublished'
+      : 'confirmed',
     previous: unsuccessful.length === quotes.length && quotes.some(quote => quote.status === 'stale'),
-    dataCheck: allUnpublished ? unpublished.some(quote => quote.status === 'stale')
-      ? 'unpublished-previous' as const : 'unpublished' as const
-      : quotes.length && quotes.every(quote => quote.reason === 'provider-not-configured') ? 'unconfigured' as const : undefined,
+    unconfigured: quotes.length > 0 && quotes.every(quote => quote.reason === 'provider-not-configured'),
   }
 }
 
-function assessKrx(data: KrxOverview) {
+function preserveUnpublishedIndices(quotes: MarketIndex[], prior: MarketIndex[]): MarketIndex[] {
+  const previousQuotes = new Map(prior.map(quote => [quote.id, quote]))
+  let reused = false
+  const display = quotes.map(quote => {
+    if (quote.status !== 'unavailable' || quote.reason !== 'not-published') return quote
+    const previous = previousQuotes.get(quote.id)
+    if (!previous || previous.status === 'unavailable' || previous.market !== quote.market) return quote
+    reused = true
+    return { ...previous, status: 'stale' as const, reason: 'not-published' as const }
+  })
+  return reused ? display : quotes
+}
+
+function assessKrx(data: KrxOverview): MarketAssessment {
   const usable = !!data.tradingDate
-  const unpublished = data.reason === 'not-published'
-  const partial = data.reason === 'same-date-data-unavailable'
   return {
     usable,
-    failed: data.reason === 'provider-error' || data.reason === 'provider-not-configured',
-    partial,
+    outcome: data.reason === 'provider-error' || data.reason === 'provider-not-configured' ? 'failure' : 'success',
+    completeness: data.reason === 'same-date-data-unavailable' ? 'partial' : usable ? 'complete' : 'missing',
+    publication: data.reason === 'not-published' ? usable && data.usingPreviousClose
+      ? 'unpublished-previous' : 'unpublished' : 'confirmed',
     previous: data.usingPreviousClose,
-    dataCheck: unpublished ? usable && data.usingPreviousClose ? 'unpublished-previous' as const : 'unpublished' as const
-      : data.reason === 'provider-not-configured' ? 'unconfigured' as const : undefined,
+    unconfigured: data.reason === 'provider-not-configured',
     reason: krxOverviewReason(data.reason) ?? (!usable ? 'KRX 자료 미확인' : undefined),
   }
 }
@@ -116,7 +130,8 @@ function MarketIndexValue({ quote, message, market }: { quote?: MarketIndex; mes
       : <small>{quote.change !== null ? '등락폭 ' + financialNumber(quote.change, 2, true)
         : quote.changePercent !== null ? '등락률 ' + financialPercent(quote.changePercent, true) : '등락 비교 불가'}</small>}
     {(quote.status === 'stale' || (quote.reason && quote.reason !== 'before-collection' && quote.reason !== 'weekend')) && <small className="muted-badge" data-stale={quote.status === 'stale'}>
-      {quote.reason === 'provider-error' ? '마지막 유효값' : quote.reason && quote.reason !== 'weekend' && quote.reason !== 'before-collection' ? indexUnavailable[quote.reason] : '갱신 지연'}
+      {quote.reason === 'provider-error' ? '마지막 유효값' : quote.status === 'stale' && quote.reason === 'not-published'
+        ? '미공표 · 이전 정상 종가' : quote.reason && quote.reason !== 'weekend' && quote.reason !== 'before-collection' ? indexUnavailable[quote.reason] : '갱신 지연'}
     </small>}
   </>
 }
@@ -229,7 +244,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const isMarket = tab === 'overview' || market !== undefined
   const showKrxOverview = isMarket && market !== 'US'
   const indices = useMarketEntry(isApi && overview ? tab : undefined, request,
-    getMarketIndices, assessIndices, '시장지수 조회 실패', 'indices', onRefreshResult)
+    getMarketIndices, assessIndices, '시장지수 조회 실패', 'indices', onRefreshResult, preserveUnpublishedIndices)
   const krx = useMarketEntry(isApi && showKrxOverview ? tab : undefined, request,
     getKrxOverview, assessKrx, 'KRX 조회 실패', 'krx', onRefreshResult)
   const marketQuotes = indices.entry?.data

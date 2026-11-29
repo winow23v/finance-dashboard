@@ -2,8 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import { marketRequestMessage } from './apiFinanceService'
 import { canReuseMarketEntry } from './marketEntryPolicy'
 
-type DataCheck = 'unpublished' | 'unpublished-previous' | 'unconfigured'
-export type MarketCheck = 'checking' | 'confirmed' | 'partial' | 'failed' | 'retained' | DataCheck
+type Publication = 'confirmed' | 'unpublished' | 'unpublished-previous'
+export type MarketAssessment = {
+  outcome: 'success' | 'failure'
+  completeness: 'complete' | 'partial' | 'missing'
+  publication: Publication
+  usable: boolean
+  previous?: boolean
+  unconfigured?: boolean
+  reason?: string
+}
+export type MarketCheck = 'checking' | 'partial' | 'failed' | 'retained' | 'unconfigured' | Publication
 
 type Entry<T> = {
   revision: number
@@ -11,6 +20,7 @@ type Entry<T> = {
   data: T | null
   valid: T | null
   failed: boolean
+  incomplete: boolean
   check: Exclude<MarketCheck, 'checking'>
   message?: string
 }
@@ -19,10 +29,11 @@ export function useMarketEntry<T>(
   page: string | undefined,
   revision: number,
   load: (signal: AbortSignal) => Promise<T>,
-  assess: (value: T) => { usable: boolean; failed: boolean; partial?: boolean; previous?: boolean; reason?: string; dataCheck?: DataCheck },
+  assess: (value: T) => MarketAssessment,
   failureText: string,
   key: string,
-  onResult: (key: string, failed: boolean) => void,
+  onResult: (key: string, incomplete: boolean) => void,
+  preserve?: (value: T, previous: T) => T,
 ) {
   const lastEntry = useRef<Entry<T>>(undefined)
   const [entry, setEntry] = useState<Entry<T>>()
@@ -44,28 +55,35 @@ export function useMarketEntry<T>(
     const controller = new AbortController()
     inFlight.current = controller
     setLoading(true)
-    function finish(value: T | null, failed: boolean, failure?: string, unusable?: T, partial = false, previous = false, dataCheck?: DataCheck) {
+    function finish(response: T | null, assessment: MarketAssessment) {
       if (controller.signal.aborted) return
       inFlight.current = undefined
-      const valid = value ?? lastEntry.current?.valid ?? null
-      const fallback = value === null && !!valid && (failed || partial)
-      const data = value ?? (fallback ? valid : null) ?? unusable ?? null
-      const retained = failed && (fallback || !!valid && previous)
-      const check = retained ? 'retained' : partial ? 'partial' : dataCheck ?? (failed ? 'failed' : 'confirmed')
+      const { outcome, completeness, publication, usable, previous, unconfigured, reason } = assessment
+      const failed = outcome === 'failure'
+      const incomplete = completeness === 'partial'
+      const prior = lastEntry.current?.valid ?? null
+      const value = response !== null && prior !== null && preserve ? preserve(response, prior) : response
+      const hasValue = value !== null && (usable || value !== response)
+      const valid = hasValue ? value : prior
+      const fallback = !hasValue && valid !== null && (failed || incomplete)
+      const data = hasValue || !fallback ? value : valid
+      const retained = failed && (fallback || hasValue && previous)
+      const check = retained ? 'retained' : incomplete ? 'partial' : unconfigured ? 'unconfigured'
+        : failed ? 'failed' : publication === 'unpublished' && value !== response ? 'unpublished-previous' : publication
       const message = failed
-        ? (failure ?? failureText) + (retained ? ' · 이전 조회값 표시' : valid ? ' · 유효한 조회값 표시' : '')
-        : fallback && failure ? failure + ' · 이전 조회값 표시' : undefined
-      const next: Entry<T> = { revision, checkedAt: Date.now(), data, valid, failed, check, message }
+        ? (reason ?? failureText) + (retained ? ' · 이전 조회값 표시' : hasValue ? ' · 유효한 조회값 표시' : '')
+        : fallback && reason ? reason + ' · 이전 조회값 표시' : undefined
+      const next: Entry<T> = { revision, checkedAt: Date.now(), data, valid, failed, incomplete, check, message }
       lastEntry.current = next
       setEntry(next)
       setLoading(false)
-      onResult(key, failed)
+      onResult(key, failed || incomplete)
     }
-    void load(controller.signal).then(value => {
-      const { usable, failed, partial, previous, reason, dataCheck } = assess(value)
-      finish(usable ? value : null, failed, reason, value, partial, previous, dataCheck)
-    }, error => finish(null, true, marketRequestMessage(error, failureText)))
-  }, [page, revision, load, assess, failureText, key, onResult])
+    void load(controller.signal).then(value => finish(value, assess(value)), error => finish(null, {
+      outcome: 'failure', completeness: 'missing', publication: 'confirmed', usable: false,
+      reason: marketRequestMessage(error, failureText),
+    }))
+  }, [page, revision, load, assess, failureText, key, onResult, preserve])
 
   const checking = !!page && (loading || !entry)
   return { entry, loading: checking, check: checking ? 'checking' as const : entry?.check }
