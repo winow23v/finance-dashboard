@@ -74,21 +74,35 @@ const indexUnavailable = {
 }
 
 function assessIndices(quotes: MarketIndex[]) {
-  const unsuccessful = quotes.filter(quote => quote.status === 'unavailable'
-    || quote.reason === 'provider-error' || quote.reason === 'rate-limited' || quote.reason === 'not-published')
+  const unpublished = quotes.filter(quote => quote.reason === 'not-published')
+  const unsuccessful = quotes.filter(quote => quote.reason !== 'not-published'
+    && (quote.status === 'unavailable' || quote.reason === 'provider-error' || quote.reason === 'rate-limited'))
+  const allUnpublished = unpublished.length > 0 && unpublished.length === quotes.length
+  const usable = quotes.some(quote => quote.status !== 'unavailable')
   return {
-    usable: quotes.some(quote => quote.status !== 'unavailable'),
+    usable,
     failed: !quotes.length || unsuccessful.length > 0,
-    partial: unsuccessful.length > 0 && unsuccessful.length < quotes.length,
+    partial: usable && !allUnpublished && unsuccessful.length < quotes.length && unsuccessful.length + unpublished.length > 0,
     previous: unsuccessful.length === quotes.length && quotes.some(quote => quote.status === 'stale'),
+    dataCheck: allUnpublished ? unpublished.some(quote => quote.status === 'stale')
+      ? 'unpublished-previous' as const : 'unpublished' as const
+      : quotes.length && quotes.every(quote => quote.reason === 'provider-not-configured') ? 'unconfigured' as const : undefined,
   }
 }
 
 function assessKrx(data: KrxOverview) {
-  return { usable: !!data.tradingDate, failed: !data.tradingDate
-    || data.reason === 'provider-error' || data.reason === 'provider-not-configured'
-    || data.reason === 'not-published' || data.reason === 'same-date-data-unavailable',
-    previous: data.usingPreviousClose, reason: krxOverviewReason(data.reason) ?? (!data.tradingDate ? 'KRX 자료 미확인' : undefined) }
+  const usable = !!data.tradingDate
+  const unpublished = data.reason === 'not-published'
+  const partial = data.reason === 'same-date-data-unavailable'
+  return {
+    usable,
+    failed: data.reason === 'provider-error' || data.reason === 'provider-not-configured',
+    partial,
+    previous: data.usingPreviousClose,
+    dataCheck: unpublished ? usable && data.usingPreviousClose ? 'unpublished-previous' as const : 'unpublished' as const
+      : data.reason === 'provider-not-configured' ? 'unconfigured' as const : undefined,
+    reason: krxOverviewReason(data.reason) ?? (!usable ? 'KRX 자료 미확인' : undefined),
+  }
 }
 
 function MarketIndexValue({ quote, message, market }: { quote?: MarketIndex; message?: string; market: 'KR' | 'US' }) {

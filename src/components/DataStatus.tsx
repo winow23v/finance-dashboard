@@ -10,6 +10,9 @@ const labels = {
 
 const checks = {
   checking: '확인 중',
+  unpublished: '확정 종가 미공표',
+  unconfigured: '공급자 미연결',
+  'unpublished-previous': '정상 미공표 · 이전 정상 종가',
   partial: '일부 자료 미확인',
   failed: '조회 실패',
   retained: '갱신 실패 · 이전 유효값 표시',

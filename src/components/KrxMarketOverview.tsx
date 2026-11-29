@@ -16,7 +16,7 @@ export function krxOverviewReason(reason: KrxOverview['reason']) {
 }
 
 const state = (data?: KrxOverview | null) => data === undefined ? 'KRX 시장 데이터를 불러오는 중입니다.'
-  : krxOverviewReason(data?.reason ?? null) ?? 'KRX 조회 실패'
+  : data === null ? 'KRX 조회 실패' : krxOverviewReason(data.reason) ?? 'KRX 자료 미확인'
 const mobileHeatmap = '(max-width: 780px)'
 function subscribeMobileHeatmap(onChange: () => void) {
   const query = matchMedia(mobileHeatmap)
