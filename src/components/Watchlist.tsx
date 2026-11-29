@@ -14,11 +14,9 @@ import { krxObservation, registeredObservation, watchlistObservations, type Obse
 import { readKrxStockHistory, readUsStockHistory } from '../services/stockHistoryCache'
 import { memberDataEpoch } from '../services/memberTransport'
 import { createRequestCache } from '../services/requestCache'
-import { calculateTechnicalIndicators } from '../services/technicalIndicators'
-import { assessTechnicalTrend } from '../services/technicalAssessment'
+import { summarizeWatchlistHistory, storeWatchlistAnalysis, type AnalysisSummary } from '../services/watchlistAnalysis'
 import { rankWatchlist, type WatchlistSort, type WatchlistTrend } from '../services/watchlistView'
 
-type AnalysisSummary = { date: string; trend: WatchlistTrend; rsi: number | null; aboveEma20: boolean | null }
 const analysisCache = createRequestCache<AnalysisSummary | null>(64, 5 * 60_000)
 const trendLabels: Record<WatchlistTrend, string> = {
   up: '상승', down: '하락', sideways: '횡보', 'turn-up': '상승 전환 후보', 'turn-down': '하락 전환 후보', unavailable: '추세 자료 부족',
@@ -26,14 +24,7 @@ const trendLabels: Record<WatchlistTrend, string> = {
 
 async function loadAnalysis(listing: MarketSymbol) {
   const result = await (listing.market === 'KR' ? readKrxStockHistory(listing.symbol) : readUsStockHistory(listing.symbol))
-  if (result.reason === 'provider-error' || result.reason === 'rate-limited') {
-    throw new Error('Stock history provider request failed')
-  }
-  if (!('history' in result) || !result.quote || result.history.bars.at(-1)?.tradingDate !== result.quote.tradingDate) return null
-  const indicators = calculateTechnicalIndicators(result.history)
-  if (!indicators) return null
-  return { date: indicators.tradingDate, trend: assessTechnicalTrend(result.history.bars, indicators).trend,
-    rsi: indicators.rsi14, aboveEma20: indicators.ema[20] === null ? null : indicators.close > indicators.ema[20] }
+  return summarizeWatchlistHistory(result)
 }
 
 type Props = {
@@ -103,7 +94,7 @@ export function Watchlist({ selected, onToggle, market, blocked, loading, live, 
     setAnalysisKey(key)
     setAnalysisBusy(true)
     setAnalysisFailed(false)
-    void analysisCache.load(key, () => loadAnalysis(listing))
+    void analysisCache.load(key, () => loadAnalysis(listing), storeWatchlistAnalysis)
       .then(data => setAnalysisResults(previous => new Map([...previous, [key, data]])),
         () => setAnalysisFailed(true))
       .finally(() => setAnalysisBusy(false))
@@ -248,9 +239,11 @@ export function Watchlist({ selected, onToggle, market, blocked, loading, live, 
         <button type="button" className="button" aria-expanded={expanded} disabled={analysisBusy}
           onClick={() => showAnalysis(listing)}>기술 요약</button>
         {expanded && <small role="status">{analysisBusy ? '확정 일봉을 확인하는 중입니다.' : analysisFailed ? '기술 요약을 조회하지 못했습니다.' : !data ? '분석 자료 부족'
-          : <><time dateTime={data.date}>{data.date}</time> · {trendLabels[data.trend]} · RSI {data.rsi === null ? '자료 부족'
+          : <>분석 기준일 <time dateTime={data.date}>{data.date}</time> · {trendLabels[data.trend]} · RSI {data.rsi === null ? '자료 부족'
             : data.rsi >= 70 ? '과매수 구간' : data.rsi <= 30 ? '과매도 구간' : '중립 구간'}
-            {data.aboveEma20 !== null && ' · EMA 20 ' + (data.aboveEma20 ? '위' : '이하')}</>}</small>}
+            {data.aboveEma20 !== null && ' · EMA 20 ' + (data.aboveEma20 ? '위' : '이하')}
+            {data.refreshFailure === 'provider-error' && ' · 최신 일봉 수집 실패, 이전 일봉 사용'}
+            {data.refreshFailure === 'rate-limited' && ' · 최신 일봉 수집 요청 한도 도달, 이전 일봉 사용'}</>}</small>}
       </div>
     } : undefined} />
 

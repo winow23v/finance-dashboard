@@ -160,6 +160,24 @@ def download(downloader, request, symbol, target, calendar, window):
     return raw, adjusted
 
 
+class PriceBasisMismatch(DataError):
+    def __init__(self, branch, overlap, mismatches, reference=None):
+        super().__init__("raw-adjusted-basis-mismatch")
+        self.diagnostic = {
+            "branch": branch,
+            "comparison": {
+                "raw-ohlc": "cached raw OHLC vs downloaded raw OHLC",
+                "adjustment-factor": "cached vs downloaded adjusted/raw ratios relative to the reference",
+            }[branch],
+            "mismatches": {
+                iso(date): [field for field, differs in zip(PRICE_COLUMNS, row) if differs]
+                for date, row in zip(overlap, mismatches) if row.any()
+            },
+        }
+        if reference is not None:
+            self.diagnostic["reference"] = {"date": iso(reference), "field": "Close"}
+
+
 def merge(pair, fresh, selected):
     if pair is None:
         return fresh
@@ -172,14 +190,16 @@ def merge(pair, fresh, selected):
     if len(overlap):
         old_prices = raw.loc[overlap, PRICE_COLUMNS].to_numpy()
         new_prices = new_raw.loc[overlap, PRICE_COLUMNS].to_numpy()
-        # A split can rebase both series while leaving their ratio unchanged.
-        if not np.allclose(old_prices, new_prices, rtol=1e-4, atol=1e-8):
-            raise DataError("raw-adjusted-basis-mismatch")
+        # A provider split rebase can change the raw series even when the ratio is constant.
+        raw_mismatches = ~np.isclose(old_prices, new_prices, rtol=1e-4, atol=1e-8)
+        if raw_mismatches.any():
+            raise PriceBasisMismatch("raw-ohlc", overlap, raw_mismatches)
         old_factor = adjusted.loc[overlap, PRICE_COLUMNS].to_numpy() / old_prices
         new_factor = new_adjusted.loc[overlap, PRICE_COLUMNS].to_numpy() / new_prices
         scale = old_factor / new_factor
-        if not np.allclose(scale, scale[-1, -1], rtol=1e-4, atol=1e-8):
-            raise DataError("raw-adjusted-basis-mismatch")
+        factor_mismatches = ~np.isclose(scale, scale[-1, -1], rtol=1e-4, atol=1e-8)
+        if factor_mismatches.any():
+            raise PriceBasisMismatch("adjustment-factor", overlap, factor_mismatches, overlap[-1])
         if not np.isclose(scale[-1, -1], 1, rtol=1e-6):
             new_adjusted = new_adjusted.copy()
             new_adjusted[PRICE_COLUMNS] *= scale[-1, -1]
@@ -369,6 +389,9 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
             raise
         except DataError as error:
             reason, detail = category(error)
+            if isinstance(error, PriceBasisMismatch):
+                logging.warning("US_PRICE_BASIS_MISMATCH %s %s %s %s",
+                                symbol, phase, iso(target), json.dumps(error.diagnostic))
         except Exception as error:
             reason, detail = category(error)
         else:
