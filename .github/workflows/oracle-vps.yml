@@ -77,6 +77,8 @@ jobs:
             vps-api/package-lock.json
       - run: npm ci --include=dev
       - run: npm ci --prefix vps-api
+        env:
+          NPM_CONFIG_INCLUDE: dev
       - run: npm test
       - name: Record API release identity
         run: |
