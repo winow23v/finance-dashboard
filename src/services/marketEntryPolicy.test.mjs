@@ -57,3 +57,44 @@ test('restores only the same index, market and symbol, keeps good data, and repl
   assert.equal(resolveIndexSnapshot([recovered], result.valid).display[0], recovered)
   assert.deepEqual(resolveIndexSnapshot(unmatched, null), { display: unmatched, valid: null, restored: false })
 })
+
+test('a request failure preserves the prior display scope and keeps historical values untouched', () => {
+  const prior = [indexPrice('a'), indexPrice('b'), indexPrice('c')]
+  const absent = unavailableIndex('c', 'no-observation')
+  for (const response of [
+    [unavailableIndex('a', 'not-published'), unavailableIndex('b', 'provider-error'), absent],
+    [unavailableIndex('a', 'provider-error'), unavailableIndex('b', 'rate-limited'), absent],
+  ]) {
+    const mixed = resolveIndexSnapshot(response, prior)
+    const failed = resolveIndexSnapshot(null, mixed.valid, mixed.display)
+    assert.deepEqual(failed.valid, prior)
+    assert.deepEqual(failed.display, [
+      { ...prior[0], status: 'stale', reason: null },
+      { ...prior[1], status: 'stale', reason: null },
+      absent,
+    ])
+    assert.equal(failed.restored, true)
+  }
+})
+
+test('empty snapshots retain only previously visible prices and can recover on the next request', () => {
+  const prior = [indexPrice('a'), indexPrice('b')]
+  const absent = unavailableIndex('b', 'no-observation')
+  const empty = resolveIndexSnapshot([], prior, [prior[0], absent])
+  assert.deepEqual(empty.display, [{ ...prior[0], status: 'stale', reason: null }, absent])
+  assert.deepEqual(empty.valid, prior)
+  assert.equal(empty.restored, true)
+  assert.deepEqual(resolveIndexSnapshot([], null, null), { display: [], valid: null, restored: false })
+  const fresh = indexPrice('a', 'KR', { price: 190, tradingDate: '2026-11-27' })
+  const recovered = resolveIndexSnapshot([fresh], empty.valid, empty.display)
+  assert.equal(recovered.display[0], fresh)
+  assert.equal(recovered.valid[0], fresh)
+  assert.equal(recovered.restored, false)
+})
+
+test('an older observation never replaces the latest stored snapshot', () => {
+  const latest = indexPrice('a', 'KR', { tradingDate: '2026-11-27', price: 190 })
+  const older = indexPrice('a')
+  const result = resolveIndexSnapshot([older], [latest], [latest])
+  assert.equal(result.valid[0], latest)
+})

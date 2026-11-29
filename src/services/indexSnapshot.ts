@@ -2,7 +2,24 @@ import type { MarketIndex } from '../types/finance'
 
 const matches = (a: MarketIndex, b: MarketIndex) => a.id === b.id && a.market === b.market && a.symbol === b.symbol
 
-export function resolveIndexSnapshot(quotes: MarketIndex[], prior: MarketIndex[] | null) {
+export function resolveIndexSnapshot(
+  quotes: MarketIndex[] | null,
+  prior: MarketIndex[] | null,
+  previousDisplay: MarketIndex[] | null = null,
+) {
+  if (!quotes?.length) {
+    if (!prior || !previousDisplay) return { display: quotes, valid: prior, restored: false }
+    const known = new Map(prior.map(quote => [quote.id, quote]))
+    const display = previousDisplay.map(quote => {
+      if (quote.status === 'unavailable') return quote
+      const previous = known.get(quote.id)
+      const observed = previous && previous.status !== 'unavailable' && matches(previous, quote) ? previous : quote
+      return { ...observed, status: 'stale' as const, reason: null }
+    })
+    const restored = display.some(quote => quote.status !== 'unavailable')
+    return { display: restored ? display : quotes, valid: prior, restored }
+  }
+
   const known = new Map((prior ?? []).filter((quote): quote is Exclude<MarketIndex, { status: 'unavailable' }> => quote.status !== 'unavailable').map(quote => [quote.id, quote]))
   let restored = false
   const display = quotes.map(quote => {

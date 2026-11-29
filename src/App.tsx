@@ -236,7 +236,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
     getMarketIndices, assessIndices, '시장지수 조회 실패', 'indices', onRefreshResult, resolveIndexSnapshot)
   const krx = useMarketEntry(isApi && showKrxOverview ? tab : undefined, request,
     getKrxOverview, assessKrx, 'KRX 조회 실패', 'krx', onRefreshResult)
-  const marketQuotes = indices.entry?.data
+  const marketQuotes = indices.entry?.display
   const krxOverview = krx.entry
   const quoteProps = (index: typeof marketIndices[number]) => ({
     index, message: marketQuotes === null ? '지수 응답 없음' : undefined, quote: marketQuotes?.find(quote => quote.id === index.id),
@@ -414,7 +414,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {information ? <>
           <SiteInformation page={information} />
           {information === 'sources' && <section className="panel provider-status-panel" aria-label="공급자별 데이터 상태">
-            <DataStatus api={isApi} indices={marketQuotes} indexCheck={indices.check} krx={krxOverview?.data} krxCheck={krx.check} />
+            <DataStatus api={isApi} indices={marketQuotes} indexCheck={indices.check} krx={krxOverview?.display} krxCheck={krx.check} />
           </section>}
         </> : stock ?
           <StockDetail revision={request} onRefreshResult={onRefreshResult} refreshing={refreshing} refreshLabel={refreshLabel} onRefresh={refresh} refreshDisabled={refreshDisabled} favoriteDisabled={blocked || !!member && !isWatchlistSymbol(stock)} listing={stock} saved={watchlist.some(item => favoriteKey(item) === favoriteKey(stock))}
@@ -437,7 +437,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         <Suspense fallback={<LoadingSkeleton message="차트를 준비하는 중입니다." shape="chart" />}>
         {overview && <section className="market-index-section" aria-label="핵심 시장지수">
             <div className="section-heading"><h2>핵심 시장지수</h2></div>
-            {indices.entry?.message && <p className="heatmap-meta" role="status">{indices.entry.message}</p>}
+            {indices.entry?.lastCheck.message && <p className="heatmap-meta" role="status">{indices.entry.lastCheck.message}</p>}
             <IndexCarousel slides={marketIndices.map(index => ({
               label: index.name, content: <MarketQuote {...quoteProps(index)} />,
             }))} />
@@ -460,22 +460,22 @@ export function App({ member, signOut, accountBusy, accountError }: {
             <FxDashboard revision={economyRevision} detailed={economyPage} requestedPair={fxPair} onRefreshReady={setFxReady} onRefreshResult={onRefreshResult} showSettings={tab === 'economy/fx-settings'} />
           </Suspense>
         </div>}
-        {showKrxOverview && krxOverview?.valid && krxOverview.message && <p className="heatmap-meta" role="status">{krxOverview.message}</p>}
+        {showKrxOverview && krxOverview?.lastValid && krxOverview.lastCheck.message && <p className="heatmap-meta" role="status">{krxOverview.lastCheck.message}</p>}
         {isMarket && <>
           {overview ? <>
             {!isApi && error && <p role="alert">데이터 갱신에 실패했습니다.</p>}
             <div className="overview-market-grid">
-              <KrxMovers data={isApi ? krxOverview?.data : null}
-                message={isApi ? krxOverview?.message : 'KRX 공급자 미연결'} summary />
-              {isApi ? <KrxHeatmap data={krxOverview?.data} message={krxOverview?.message} summary />
+              <KrxMovers data={isApi ? krxOverview?.display : null}
+                message={isApi ? krxOverview?.lastCheck.message : 'KRX 공급자 미연결'} summary />
+              {isApi ? <KrxHeatmap data={krxOverview?.display} message={krxOverview?.lastCheck.message} summary />
                 : <MarketHeatmap market="KR" favorites={watchlist} summary />}
             </div>
           </> : <>
             {market === 'KR' && <>
               {isApi && <KrxStocks {...watchlistProps} />}
-              <KrxMovers data={isApi ? krxOverview?.data : null}
-                message={isApi ? krxOverview?.message : 'KRX 공급자 미연결'} />
-              {isApi ? <KrxHeatmap data={krxOverview?.data} message={krxOverview?.message} />
+              <KrxMovers data={isApi ? krxOverview?.display : null}
+                message={isApi ? krxOverview?.lastCheck.message : 'KRX 공급자 미연결'} />
+              {isApi ? <KrxHeatmap data={krxOverview?.display} message={krxOverview?.lastCheck.message} />
                 : <MarketHeatmap market="KR" favorites={watchlist} />}
               <Watchlist key={'watchlist:' + tab} {...watchlistProps} market="KR" />
             </>}
