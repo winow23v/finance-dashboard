@@ -1,3 +1,4 @@
+import { resolveIndexSnapshot } from './services/indexSnapshot'
 import { useMarketEntry, type MarketAssessment } from './services/useMarketEntry'
 import { CompactMarketQuote } from './components/CompactMarketQuote'
 import { LoadingSkeleton } from "./components/LoadingSkeleton"
@@ -92,19 +93,6 @@ function assessIndices(quotes: MarketIndex[]): MarketAssessment {
   }
 }
 
-function preserveUnpublishedIndices(quotes: MarketIndex[], prior: MarketIndex[]): MarketIndex[] {
-  const previousQuotes = new Map(prior.map(quote => [quote.id, quote]))
-  let reused = false
-  const display = quotes.map(quote => {
-    if (quote.status !== 'unavailable' || quote.reason !== 'not-published') return quote
-    const previous = previousQuotes.get(quote.id)
-    if (!previous || previous.status === 'unavailable' || previous.market !== quote.market) return quote
-    reused = true
-    return { ...previous, status: 'stale' as const, reason: 'not-published' as const }
-  })
-  return reused ? display : quotes
-}
-
 function assessKrx(data: KrxOverview): MarketAssessment {
   const usable = !!data.tradingDate
   return {
@@ -130,7 +118,8 @@ function MarketIndexValue({ quote, message, market }: { quote?: MarketIndex; mes
       : <small>{quote.change !== null ? '등락폭 ' + financialNumber(quote.change, 2, true)
         : quote.changePercent !== null ? '등락률 ' + financialPercent(quote.changePercent, true) : '등락 비교 불가'}</small>}
     {(quote.status === 'stale' || (quote.reason && quote.reason !== 'before-collection' && quote.reason !== 'weekend')) && <small className="muted-badge" data-stale={quote.status === 'stale'}>
-      {quote.reason === 'provider-error' ? '마지막 유효값' : quote.status === 'stale' && quote.reason === 'not-published'
+      {quote.reason === 'provider-error' ? '갱신 실패 · 이전 정상 가격'
+        : quote.status === 'stale' && quote.reason === 'rate-limited' ? '공급자 요청 제한 · 이전 정상 가격' : quote.status === 'stale' && quote.reason === 'not-published'
         ? '미공표 · 이전 정상 종가' : quote.reason && quote.reason !== 'weekend' && quote.reason !== 'before-collection' ? indexUnavailable[quote.reason] : '갱신 지연'}
     </small>}
   </>
@@ -244,7 +233,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const isMarket = tab === 'overview' || market !== undefined
   const showKrxOverview = isMarket && market !== 'US'
   const indices = useMarketEntry(isApi && overview ? tab : undefined, request,
-    getMarketIndices, assessIndices, '시장지수 조회 실패', 'indices', onRefreshResult, preserveUnpublishedIndices)
+    getMarketIndices, assessIndices, '시장지수 조회 실패', 'indices', onRefreshResult, resolveIndexSnapshot)
   const krx = useMarketEntry(isApi && showKrxOverview ? tab : undefined, request,
     getKrxOverview, assessKrx, 'KRX 조회 실패', 'krx', onRefreshResult)
   const marketQuotes = indices.entry?.data

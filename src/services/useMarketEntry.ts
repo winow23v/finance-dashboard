@@ -33,7 +33,7 @@ export function useMarketEntry<T>(
   failureText: string,
   key: string,
   onResult: (key: string, incomplete: boolean) => void,
-  preserve?: (value: T, previous: T) => T,
+  resolve?: (response: T, previous: T | null) => { display: T; valid: T | null; restored: boolean },
 ) {
   const lastEntry = useRef<Entry<T>>(undefined)
   const [entry, setEntry] = useState<Entry<T>>()
@@ -62,14 +62,16 @@ export function useMarketEntry<T>(
       const failed = outcome === 'failure'
       const incomplete = completeness === 'partial'
       const prior = lastEntry.current?.valid ?? null
-      const value = response !== null && prior !== null && preserve ? preserve(response, prior) : response
-      const hasValue = value !== null && (usable || value !== response)
-      const valid = hasValue ? value : prior
-      const fallback = !hasValue && valid !== null && (failed || incomplete)
-      const data = hasValue || !fallback ? value : valid
-      const retained = failed && (fallback || hasValue && previous)
+      const resolved = response !== null ? resolve?.(response, prior) : undefined
+      const value = resolved?.display ?? response
+      const restored = resolved?.restored ?? false
+      const hasValue = usable || restored
+      const valid = resolved ? resolved.valid : usable ? response : prior
+      const fallback = !resolved && !hasValue && valid !== null && (failed || incomplete)
+      const data = fallback ? valid : value
+      const retained = failed && (fallback || hasValue && previous || restored && !usable)
       const check = retained ? 'retained' : incomplete ? 'partial' : unconfigured ? 'unconfigured'
-        : failed ? 'failed' : publication === 'unpublished' && value !== response ? 'unpublished-previous' : publication
+        : failed ? 'failed' : publication === 'unpublished' && restored ? 'unpublished-previous' : publication
       const message = failed
         ? (reason ?? failureText) + (retained ? ' · 이전 조회값 표시' : hasValue ? ' · 유효한 조회값 표시' : '')
         : fallback && reason ? reason + ' · 이전 조회값 표시' : undefined
@@ -83,7 +85,7 @@ export function useMarketEntry<T>(
       outcome: 'failure', completeness: 'missing', publication: 'confirmed', usable: false,
       reason: marketRequestMessage(error, failureText),
     }))
-  }, [page, revision, load, assess, failureText, key, onResult, preserve])
+  }, [page, revision, load, assess, failureText, key, onResult, resolve])
 
   const checking = !!page && (loading || !entry)
   return { entry, loading: checking, check: checking ? 'checking' as const : entry?.check }

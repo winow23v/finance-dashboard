@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { canReuseMarketEntry } from './marketEntryPolicy.ts'
+import { resolveIndexSnapshot } from './indexSnapshot.ts'
 
 test('reuse is bounded and cannot suppress manual refresh or retries', () => {
   const entry = { revision: 2, checkedAt: 100_000, failed: false }
@@ -15,4 +16,44 @@ test('reuse is bounded and cannot suppress manual refresh or retries', () => {
 test('a successful response with incomplete market data must be checked again on reentry', () => {
   const entry = { revision: 2, checkedAt: 100_000, failed: false, incomplete: true }
   assert.equal(canReuseMarketEntry(entry, 2, 100_001), false)
+})
+
+const indexPrice = (id, market = 'KR', values = {}) => ({
+  id, market, symbol: id, name: id, status: 'available', price: 100,
+  change: 2, changePercent: 2.04, tradingDate: '2026-11-26',
+  observedAt: '2026-11-26T06:30:00Z', collectedAt: '2026-11-26T07:00:00Z', source: 'MOCK',
+  ...values,
+})
+const unavailableIndex = (id, reason, identity = {}) => ({
+  id, market: 'KR', symbol: id, name: id, status: 'unavailable', reason,
+  price: null, change: null, changePercent: null, tradingDate: null,
+  observedAt: null, collectedAt: null, source: null, ...identity,
+})
+
+test('all-price-missing mixed index responses retain exact prior data and their own reasons', () => {
+  const prior = [indexPrice('a'), indexPrice('b', 'KR', { price: 200 }), indexPrice('c')]
+  const response = [
+    unavailableIndex('a', 'not-published'), unavailableIndex('b', 'provider-error'), unavailableIndex('c', 'rate-limited'),
+  ]
+  const { display, valid, restored } = resolveIndexSnapshot(response, prior)
+  assert.equal(restored, true)
+  assert.deepEqual(display, prior.map((quote, i) => ({ ...quote, status: 'stale', reason: response[i].reason })))
+  assert.deepEqual(valid, prior)
+})
+
+test('restores only the same index, market and symbol, keeps good data, and replaces it on recovery', () => {
+  const prior = [indexPrice('a'), indexPrice('b'), indexPrice('c'), indexPrice('d')]
+  const fresh = indexPrice('a', 'KR', { price: 180, tradingDate: '2026-11-27' })
+  const unmatched = [
+    unavailableIndex('b', 'provider-error', { market: 'US' }),
+    unavailableIndex('c', 'provider-error', { symbol: 'other' }),
+    unavailableIndex('e', 'not-published'),
+  ]
+  const result = resolveIndexSnapshot([fresh, ...unmatched, unavailableIndex('d', 'provider-error')], prior)
+  assert.deepEqual(result.display.slice(0, 4), [fresh, ...unmatched])
+  assert.equal(result.display[4].price, 100)
+  assert.deepEqual(result.valid, [fresh, ...prior.slice(1)])
+  const recovered = indexPrice('d', 'KR', { price: 175, tradingDate: '2026-11-27' })
+  assert.equal(resolveIndexSnapshot([recovered], result.valid).display[0], recovered)
+  assert.deepEqual(resolveIndexSnapshot(unmatched, null), { display: unmatched, valid: null, restored: false })
 })
