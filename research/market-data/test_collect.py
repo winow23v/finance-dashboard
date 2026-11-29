@@ -277,38 +277,72 @@ def test_visa_plan_apply_and_idempotence(tmp_path):
 
 
 @pytest.mark.parametrize("apply_only", [True, False], ids=["recovery", "regular"])
-def test_adjusted_rebase_uses_stored_price_scale(tmp_path, apply_only):
+@pytest.mark.parametrize("factor", [0.98, 0.5], ids=["dividend", "split"])
+def test_adjusted_rebase_uses_stored_price_scale(tmp_path, apply_only, factor, caplog):
     import collect_us as us
 
     original = us_seed(tmp_path, attempt_count=0)
     raw = us_series()
     adjusted = raw.copy()
-    adjusted[us.PRICE_COLUMNS] *= 0.5
+    adjusted[us.PRICE_COLUMNS] *= factor
     downloader = USDownloader(raw, adjusted=adjusted)
     assert us.collect(tmp_path, ["V"], downloader, CALENDAR, US_NOW,
                       apply_only=apply_only, minimum_interval=0) == 0
     updated = us.read_json(us.path_for(tmp_path, "V"))["snapshot"]
     assert updated["adjusted"][:-1] == original["snapshot"]["adjusted"]
-    assert updated["adjusted"][-1] == updated["raw"][-1]
+    for field in ("open", "high", "low", "close"):
+        assert updated["adjusted"][-1][field] == pytest.approx(updated["raw"][-1][field])
+    assert "US_PRICE_BASIS_MISMATCH" not in caplog.text
 
 
 @pytest.mark.parametrize("apply_only", [True, False], ids=["recovery", "regular"])
-def test_raw_rebase_preserves_last_good_snapshot(tmp_path, apply_only):
+@pytest.mark.parametrize("branch", ["raw-ohlc", "adjustment-factor"])
+def test_us_basis_mismatch_logs_fields_and_preserves_snapshot(tmp_path, apply_only, branch, caplog):
     import collect_us as us
 
-    original = us_seed(tmp_path, attempt_count=0)
-    rebased = us_series()
-    rebased[us.PRICE_COLUMNS] *= 0.5
-    downloader = USDownloader(rebased)
-    assert us.collect(tmp_path, ["V"], downloader, CALENDAR, US_NOW,
-                      apply_only=apply_only, minimum_interval=0) == 1
-    assert us.read_json(us.path_for(tmp_path, "V"))["snapshot"] == original["snapshot"]
-    if apply_only:
-        journal = us.read_json(tmp_path / ".collection-state.json")
-        attempt = journal["recovery"]["V"]["2026-11-23"]
+    original = us_seed(tmp_path, symbol="GOOGL", attempt_count=0)
+    raw = us_series()
+    adjusted = raw.copy()
+    if branch == "raw-ohlc":
+        raw.loc[PRIOR, "High"] += 1
     else:
-        attempt = us.read_json(us.path_for(tmp_path, "V"))["attempt"]
+        adjusted.loc[PRIOR, "High"] += 1
+    downloader = USDownloader(raw, adjusted=adjusted)
+    downloader.ticker.history_metadata["credential"] = "private-provider-value"
+    path = us.path_for(tmp_path, "GOOGL")
+    before = path.read_bytes()
+    assert us.collect(tmp_path, ["GOOGL"], downloader, CALENDAR, US_NOW,
+                      apply_only=apply_only, minimum_interval=0) == 1
+    assert us.read_json(path)["snapshot"] == original["snapshot"]
+    if apply_only:
+        assert path.read_bytes() == before
+        journal = us.read_json(tmp_path / ".collection-state.json")
+        attempt = journal["recovery"]["GOOGL"]["2026-11-23"]
+    else:
+        attempt = us.read_json(path)["attempt"]
     assert attempt["detail"] == "raw-adjusted-basis-mismatch"
+
+    [message] = [message for message in caplog.messages if message.startswith("US_PRICE_BASIS_MISMATCH")]
+    _, symbol, phase, target, payload = message.split(maxsplit=4)
+    assert (symbol, phase, target) == ("GOOGL", "recovery" if apply_only else "regular", "2026-11-23")
+    diagnostic = json.loads(payload)
+    assert diagnostic["branch"] == branch
+    assert diagnostic["mismatches"] == {"2026-11-20": ["High"]}
+    if branch == "adjustment-factor":
+        assert diagnostic["reference"] == {"date": "2026-11-20", "field": "Close"}
+    assert "private-provider-value" not in caplog.text
+
+
+def test_split_rebasing_raw_and_adjusted_is_still_rejected():
+    import collect_us as us
+
+    raw = us_series()
+    old = raw.loc[:PRIOR]
+    rebased = raw.copy()
+    rebased[us.PRICE_COLUMNS] *= 0.5
+    with pytest.raises(us.PriceBasisMismatch) as error:
+        us.merge((old, old), (rebased, rebased), pd.DatetimeIndex([VISA]))
+    assert error.value.diagnostic["branch"] == "raw-ohlc"
 
 
 @pytest.mark.parametrize("kind", ["empty", "stale", "duplicate", "mismatch", "network", "rate"])

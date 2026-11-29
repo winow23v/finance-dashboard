@@ -268,8 +268,8 @@ export const apiFinanceService: Pick<FinanceService, 'getPriceHistory' | 'getKey
 
 const usReasons = ['provider-not-configured', 'not-published', 'collecting', 'provider-error', 'rate-limited', 'unsupported'] as const
 type UsReason = typeof usReasons[number]
-type UsAnalysis = { status: 'unavailable'; reason: UsReason } | {
-  status: 'available' | 'stale'; reason: UsReason | null; source: string; collectedAt: string;
+export type UsAnalysis = { status: 'unavailable'; reason: UsReason } | {
+  status: 'available' | 'stale'; reason: UsReason | null; source: string; collectedAt: string; tradingDate: string;
   analysisStatus: 'available' | 'insufficient-history';
   quote: DailyOhlcvBar & { change: number | null; changePercent: number | null };
   history: MarketDailyHistory;
@@ -287,14 +287,14 @@ export async function getUsAnalysis(symbol: string, signal: AbortSignal, request
   if (!isRecord(value)) throw new Error('Invalid US market response')
   const reason = usReasons.find(reason => reason === value.reason)
   if (value.status === 'unavailable' && reason) return { status: 'unavailable', reason }
-  const { status, source, collectedAt, quote, history, analysisStatus } = value
+  const { status, source, collectedAt, tradingDate, quote, history, analysisStatus } = value
   if ((status !== 'available' && status !== 'stale') || !isText(source) || !isDate(collectedAt)
-    || (analysisStatus !== 'available' && analysisStatus !== 'insufficient-history')
+    || !isDate(tradingDate) || (analysisStatus !== 'available' && analysisStatus !== 'insufficient-history')
     || !isRecord(quote) || !isNullableNumber(quote.change) || !isNullableNumber(quote.changePercent) || !isUsBar(quote)
     || !isRecord(history) || history.currency !== 'USD' || history.timeZone !== 'America/New_York'
     || history.adjustment !== (indexId ? 'unadjusted' : 'total-return-adjusted') || history.completeness !== 'complete'
     || !Array.isArray(history.bars) || history.bars.length > 550 || !history.bars.every(isUsBar)) throw new Error('Invalid US stock history')
-  return { status, reason: reason ?? null, source, collectedAt, analysisStatus,
+  return { status, reason: reason ?? null, source, collectedAt, tradingDate, analysisStatus,
     quote: { ...quote, change: quote.change as number | null, changePercent: quote.changePercent as number | null },
     history: { currency: history.currency, timeZone: history.timeZone, adjustment: indexId ? 'unadjusted' : 'total-return-adjusted',
       completeness: history.completeness, bars: history.bars } }

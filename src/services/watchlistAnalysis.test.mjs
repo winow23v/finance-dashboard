@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { createServer } from 'vite'
+import { createRequestCache } from './requestCache.ts'
+import { calculateTechnicalIndicators } from './technicalIndicators.ts'
+import { storeWatchlistAnalysis, summarizeWatchlistHistory } from './watchlistAnalysis.ts'
+
+function response(count = 501, reason = null, date = '2026-11-25') {
+  const bars = []
+  for (const day = new Date(date + 'T00:00:00Z'); bars.length < count; day.setUTCDate(day.getUTCDate() - 1)) {
+    if ([0, 6].includes(day.getUTCDay())) continue
+    const close = 700 - bars.length
+    bars.push({ tradingDate: day.toISOString().slice(0, 10), open: close,
+      high: close + 1, low: close - 1, close, volume: 1000 })
+  }
+  bars.reverse()
+  return { status: reason ? 'stale' : 'available', reason, analysisStatus: 'available',
+    tradingDate: date, collectedAt: '2026-11-26T01:00:00Z', source: 'Yahoo Finance via yfinance',
+    quote: { ...bars.at(-1), change: 1, changePercent: 0.14 },
+    history: { currency: 'USD', timeZone: 'America/New_York', adjustment: 'total-return-adjusted',
+      completeness: 'complete', bars } }
+}
+
+test('fresh and cached GOOGL histories calculate the same indicators with the actual bar date', () => {
+  const expected = { date: '2026-11-25', trend: 'up', rsi: 100, aboveEma20: true, refreshFailure: null }
+  assert.deepEqual(summarizeWatchlistHistory(response()), expected)
+  for (const reason of ['provider-error', 'rate-limited']) {
+    assert.deepEqual(summarizeWatchlistHistory(response(501, reason)), { ...expected, refreshFailure: reason })
+    assert.throws(() => summarizeWatchlistHistory({ status: 'unavailable', reason }), /provider request failed/)
+  }
+})
+
+test('requires API analysis eligibility and at least 260 valid sessions; SMA 365 has its own warmup', () => {
+  for (const data of [response(259), { ...response(), analysisStatus: 'insufficient-history' }]) {
+    assert.equal(summarizeWatchlistHistory(data), null)
+    assert.throws(() => summarizeWatchlistHistory({ ...data, status: 'stale', reason: 'provider-error' }))
+  }
+  const data = response(260, 'provider-error')
+  assert.equal(summarizeWatchlistHistory(data).rsi, 100)
+  assert.equal(calculateTechnicalIndicators(data.history).sma[365], null)
+})
+
+test('rejects duplicate or invalid OHLCV, incompatible price bases and conflicting dates', () => {
+  const corruptions = [
+    data => { data.history.bars[1] = data.history.bars[0] },
+    data => { data.history.bars[0].high = 1 },
+    data => { data.history.bars[0].volume = 0.5 },
+    data => { data.history.adjustment = 'unadjusted' },
+    data => { data.history.completeness = 'missing-observations' },
+    data => { data.tradingDate = '2026-11-27' },
+    data => { data.quote.tradingDate = '2026-11-27' },
+  ]
+  for (const corrupt of corruptions) {
+    const data = response()
+    corrupt(data)
+    assert.equal(summarizeWatchlistHistory(data), null)
+    assert.throws(() => summarizeWatchlistHistory({ ...data, status: 'stale', reason: 'rate-limited' }))
+  }
+})
+
+let server
+let readUsStockHistory
+let invalidateStockHistory
+before(async () => {
+  server = await createServer({ configFile: false, envDir: false, server: { middlewareMode: true, ws: false, watch: null } })
+  ;({ readUsStockHistory, invalidateStockHistory } = await server.ssrLoadModule('/src/services/stockHistoryCache.ts'))
+})
+after(async () => { await server?.close() })
+
+test('watchlist retries degraded history, rejects transport and HTTP failures, and caches recovered data', async t => {
+  const cache = createRequestCache(64, 5 * 60_000)
+  const symbol = 'GOOGL'
+  const openSummary = () => cache.load(symbol,
+    async () => summarizeWatchlistHistory(await readUsStockHistory(symbol)), storeWatchlistAnalysis)
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(response(501, 'provider-error')))
+
+  const [previous, concurrent] = await Promise.all([openSummary(), openSummary()])
+  assert.equal(previous.date, '2026-11-25')
+  assert.equal(previous.refreshFailure, 'provider-error')
+  assert.equal(concurrent, previous)
+  assert.equal(fetch.mock.callCount(), 1)
+  assert.equal(cache.read(symbol), undefined)
+
+  fetch.mock.mockImplementation(async () => { throw new TypeError('Network error') })
+  await assert.rejects(openSummary(), /Network error/)
+  fetch.mock.mockImplementation(async () => Response.json(response(501, 'rate-limited'), { status: 429 }))
+  await assert.rejects(openSummary(), /Finance API request failed: 429/)
+  assert.equal(cache.read(symbol), undefined)
+
+  fetch.mock.mockImplementation(async () => Response.json(response(502, null, '2026-11-27')))
+  const recovered = await openSummary()
+  assert.equal(recovered.date, '2026-11-27')
+  assert.equal(recovered.refreshFailure, null)
+  assert.equal(await openSummary(), recovered)
+  assert.equal(fetch.mock.callCount(), 4)
+
+  invalidateStockHistory('US', symbol)
+  await readUsStockHistory(symbol)
+  assert.equal(fetch.mock.callCount(), 5)
+})
