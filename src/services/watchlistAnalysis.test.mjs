@@ -58,12 +58,22 @@ test('rejects duplicate or invalid OHLCV, incompatible price bases and conflicti
   }
 })
 
+const apiBase = 'https://watchlist.example.invalid'
 let server
 let readUsStockHistory
 let invalidateStockHistory
 before(async () => {
-  server = await createServer({ configFile: false, envDir: false, server: { middlewareMode: true, ws: false, watch: null } })
-  ;({ readUsStockHistory, invalidateStockHistory } = await server.ssrLoadModule('/src/services/stockHistoryCache.ts'))
+  const original = process.env.VITE_API_BASE_URL
+  process.env.VITE_API_BASE_URL = apiBase
+  try {
+    server = await createServer({ configFile: false, envDir: false, server: { middlewareMode: true, ws: false, watch: null } })
+    const historyCache = await server.ssrLoadModule('/src/services/stockHistoryCache.ts')
+    readUsStockHistory = historyCache.readUsStockHistory
+    invalidateStockHistory = historyCache.invalidateStockHistory
+  } finally {
+    if (original === undefined) delete process.env.VITE_API_BASE_URL
+    else process.env.VITE_API_BASE_URL = original
+  }
 })
 after(async () => { await server?.close() })
 
@@ -79,6 +89,7 @@ test('watchlist retries degraded history, rejects transport and HTTP failures, a
   assert.equal(previous.refreshFailure, 'provider-error')
   assert.equal(concurrent, previous)
   assert.equal(fetch.mock.callCount(), 1)
+  assert.equal(fetch.mock.calls[0].arguments[0], apiBase + '/api/v1/market/us/stocks/GOOGL/history')
   assert.equal(cache.read(symbol), undefined)
 
   fetch.mock.mockImplementation(async () => { throw new TypeError('Network error') })
