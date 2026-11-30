@@ -62,14 +62,15 @@ as $$
   select exists (
     select 1 from jsonb_to_recordset(refs) as r(year integer, scope text, "filedAt" date,
       "receiptId" text, "sourceHash" text)
-    join public.finance_annual_filings f on f.corp_code = issuer and f.business_year = r.year
-      and f.filed_at <= evaluation_day
     left join public.finance_annual_filings referenced on referenced.corp_code = issuer
-      and referenced.business_year = r.year and referenced.report_code = f.report_code
+      and referenced.business_year = r.year and referenced.report_code = '11011'
       and referenced.scope = r.scope and referenced.receipt_id = r."receiptId"
       and referenced.source_hash = r."sourceHash"
-    where (f.filed_at, f.receipt_id) > (r."filedAt", r."receiptId")
-      or (f.scope = r.scope and f.receipt_id = r."receiptId" and exists (
+    where exists (
+      select 1 from public.finance_annual_filings f
+      where f.corp_code = issuer and f.business_year = r.year and f.filed_at <= evaluation_day
+        and (f.filed_at, f.receipt_id) > (r."filedAt", r."receiptId")
+    ) or (referenced.corp_code is not null and exists (
         -- A conflicting legacy timestamp is not evidence of supersession.
         -- Compare only within one format. In newer formats the earliest
         -- observation is the baseline, so reverting to it clears the change.
@@ -335,7 +336,7 @@ begin
       select 1 from public.finance_fundamental_snapshots s
       where s.snapshot_id = header.snapshot_id and s.corp_code = header.corp_code
         and s.publication_state = 'invalidated'
-        and (s.filing_invalidated or s.invalidation_reason = 'superseding-filing')
+        and s.filing_invalidated
     ) then
       return jsonb_build_object('snapshotId', header.snapshot_id, 'status', 'superseded');
     end if;

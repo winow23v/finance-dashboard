@@ -464,9 +464,9 @@ test('a returning filing digest restores eligibility without duplicating account
   await review(db, payload.snapshot.snapshot_id)
   assert.equal(await snapshotState(), 'published')
   assert.equal(await snapshotState(newerReplacement.snapshot.snapshot_id), 'invalidated')
-  await review(db, newerReplacement.snapshot.snapshot_id, 'invalidate', 'operator hold')
+  await review(db, newerReplacement.snapshot.snapshot_id, 'invalidate', 'superseding-filing')
   assert.equal((await db.query('select invalidation_reason from public.finance_fundamental_snapshots where snapshot_id = $1',
-    [newerReplacement.snapshot.snapshot_id])).rows[0].invalidation_reason, 'operator hold')
+    [newerReplacement.snapshot.snapshot_id])).rows[0].invalidation_reason, 'superseding-filing')
   await store({ ...digestB, collected_at: day + 'T05:00:00Z' })
   assert.equal((await stageReport(db, newerReplacement)).status, 'unchanged')
   assert.equal(await snapshotState(newerReplacement.snapshot.snapshot_id), 'invalidated')
