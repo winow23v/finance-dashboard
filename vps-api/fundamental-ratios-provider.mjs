@@ -1,4 +1,4 @@
-import { dartOpeningDate } from './dart-accounts-provider.mjs'
+import { dartOpeningDate, fullAnnualPeriod } from './dart-accounts-provider.mjs'
 import { isDay } from './public-provider.mjs'
 
 export const fundamentalFormulaVersion = '1'
@@ -216,12 +216,6 @@ function freeCashFlow(report) {
     normalizedOutflow: text(negate(outflow(operands[index].amount))), conversion: 'absolute-disclosed-acquisition' })
   const value = add(add(operating, outflow(tangible)), outflow(intangible))
   return { ...success(text(value), evidence), amount: value, currency: operands[0].currency }
-}
-
-function fullAnnualPeriod(period) {
-  if (!isDay(period?.start) || !isDay(period?.end)) return false
-  const days = (Date.parse(period.end) - Date.parse(period.start)) / 86_400_000 + 1
-  return [365, 366].includes(days)
 }
 
 function annualIncomePeriod(report, operand) {

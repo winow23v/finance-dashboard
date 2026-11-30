@@ -238,6 +238,10 @@ test('calculates ROE from the explicit annual parent subtotal and retains its so
     account_id: 'dart_EquityAtBeginningOfPeriod', thstrm_amount: '1' }
   annual.accounts = normalized([comparative, ...rows])
   assert.equal(compute(data).roe.evidence[1].amount, opening.thstrm_amount)
+  const shortPeriod = { IS: { current: { start: '2025-07-01', end: '2025-12-31' } } }
+  const midyearOpening = { ...opening, account_nm: '2025.07.01 (기초자본)' }
+  const short = normalizeDartAccounts([midyearOpening, ...rows.slice(1)], { ...context, incomePeriods: shortPeriod })
+  assert.equal(short.accounts.find(a => a.id === 'openingParentEquity').current.status, 'missing')
   annual.accounts = normalized([comparative, ...rows.slice(1)])
   assert.equal(compute(data).roe.status, 'missing-data')
   for (const account_nm of ['2024.1.1 (기초자본)', '2024 (기초자본)']) {

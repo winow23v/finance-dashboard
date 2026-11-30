@@ -112,8 +112,10 @@ test('collects three annual slots sequentially, resumes after failure, and reuse
   t.after(() => rm(root, { recursive: true, force: true }))
   const calls = []
   let failed = true
+  let refreshBlocked = false
   const requestRows = async (path, params) => {
     calls.push([path, params.bsns_year, params.fs_div])
+    if (refreshBlocked) throw new ProviderError(503, 'DART_PROVIDER_LIMITED')
     if (path === 'list.json') return [{ corp_code: corpCode, rcept_no: receipt, rcept_dt: '20260401', report_nm: '[기재정정]사업보고서' }]
     if (path === 'fnlttSinglAcnt.json') return [
       { stock_code: '999999', rcept_no: receipt, bsns_year: year, reprt_code: reportCode,
@@ -166,7 +168,15 @@ test('collects three annual slots sequentially, resumes after failure, and reuse
   const savedPath = join(root, '005930-0.json')
   const legacy = JSON.parse(await readFile(savedPath, 'utf8'))
   delete legacy.normalizationRevision
-  await writeFile(savedPath, JSON.stringify(legacy))
+  const legacyBytes = JSON.stringify(legacy)
+  await writeFile(savedPath, legacyBytes)
+  refreshBlocked = true
+  const degraded = await createDartFinancialCollector(options)('005930')
+  assert.deepEqual(degraded.years.map(({ cache }) => cache), ['hit', 'hit', 'hit'])
+  assert.deepEqual(calls.map(([path]) => path), ['fnlttSinglAcntAll.json'])
+  assert.equal(await readFile(savedPath, 'utf8'), legacyBytes)
+  refreshBlocked = false
+  calls.length = 0
   const migrated = await createDartFinancialCollector(options)('005930')
   assert.deepEqual(migrated.years.map(({ cache }) => cache), ['updated', 'hit', 'hit'])
   assert.deepEqual(calls.map(([path]) => path), ['fnlttSinglAcntAll.json', 'list.json', 'fnlttSinglAcnt.json'])

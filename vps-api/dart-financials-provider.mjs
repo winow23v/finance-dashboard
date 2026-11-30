@@ -13,6 +13,10 @@ const version = 1
 const normalizationRevision = 1
 const maxFileBytes = 128 * 1024
 const dayMs = 86_400_000
+const refreshFailures = new Set([
+  'DART_FINANCIAL_BUDGET_EXHAUSTED', 'DART_PROVIDER_LIMITED', 'DART_UPSTREAM_TRANSIENT',
+  'PROVIDER_TIMEOUT', 'PROVIDER_UNAVAILABLE',
+])
 const reportCode = '11011'
 const period = 'annual'
 
@@ -180,21 +184,28 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
     if (!mapping.issuer || !sample.has(symbol)) return { mapping, years: [], progress: { status: 'identity-only' } }
     const { corpCode } = mapping.issuer
     const results = []
+    let refreshFailure
     for (const year of years) {
       const path = join(root, symbol + '-' + (Number(year) % 3) + '.json')
       const saved = cached.get(year)
-      if (saved?.corpCode === corpCode && saved.normalizationRevision === normalizationRevision &&
-          clock() >= saved.savedAt && clock() - saved.savedAt < dayMs &&
-          (!saved.mapping || (saved.mapping.issue?.isin === issue.isin && saved.mapping.issue?.market === issue.market &&
-          saved.mapping.issue?.shareClass === issue.shareClass))) {
+      const fresh = saved?.corpCode === corpCode && clock() >= saved.savedAt && clock() - saved.savedAt < dayMs &&
+        (!saved.mapping || (saved.mapping.issue?.isin === issue.isin && saved.mapping.issue?.market === issue.market &&
+          saved.mapping.issue?.shareClass === issue.shareClass))
+      if (fresh && (saved.normalizationRevision === normalizationRevision || refreshFailure)) {
         results.push({ ...saved.statement, cache: 'hit' })
         continue
       }
       try {
+        if (refreshFailure) throw refreshFailure
         const statement = await collectYear(corpCode, symbol, year)
         await saveSnapshot(path, { version, normalizationRevision, corpCode, year, savedAt: clock(), mapping, statement })
         results.push({ ...statement, cache: 'updated' })
       } catch (error) {
+        if (fresh && error instanceof ProviderError && refreshFailures.has(error.code)) {
+          refreshFailure = error
+          results.push({ ...saved.statement, cache: 'hit' })
+          continue
+        }
         if (!(error instanceof ProviderError) || !results.length) throw error
         return { mapping, years: results, progress: { status: 'partial', failedYear: year, reason: error.code } }
       }

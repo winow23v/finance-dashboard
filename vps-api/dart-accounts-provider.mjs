@@ -124,6 +124,12 @@ function normalizedAccount(id, rule, rows, period, scope, fiscalStart) {
   return { ...first, quality: reason === null ? 'reported' : reason === 'not-provided' ? 'missing' : 'invalid', reason }
 }
 
+export function fullAnnualPeriod(period) {
+  if (!isDay(period?.start) || !isDay(period?.end)) return false
+  const days = (Date.parse(period.end) - Date.parse(period.start)) / 86_400_000 + 1
+  return [365, 366].includes(days)
+}
+
 export function prepareDartAccounts(rows, { corpCode, year, period, reportCode, scope }) {
   let receipt
   const receipts = new Set()
@@ -147,7 +153,7 @@ export function prepareDartAccounts(rows, { corpCode, year, period, reportCode, 
     const netId = scope === 'OFS' ? 'netIncome' : 'parentNetIncome'
     const net = normalizedAccount(netId, accounts[netId], current, period, scope)
     const incomePeriod = incomePeriods?.[net.statement]?.current
-    const opening = incomePeriod?.end === fiscalEnd ? incomePeriod?.start : undefined
+    const opening = fullAnnualPeriod(incomePeriod) && incomePeriod.end === fiscalEnd ? incomePeriod.start : undefined
     const normalized = Object.entries(accounts).map(([id, rule]) =>
       id === netId ? net : normalizedAccount(id, rule, current, period, scope, opening))
     const parentEquity = normalized.find(account => account.id === 'parentEquity')
