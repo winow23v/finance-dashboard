@@ -257,11 +257,18 @@ test('uses retained date-matched KRX snapshots when the latest cache has advance
   await verify()
 
   const earlierCatalog = { ...historical, date: '2026-11-26' }
-  await write('sto-stk_isu_base_info.json', { version: 1, history: [], data: current, previousData: earlierCatalog })
-  const ambiguous = createIssuerMarketReader(newProvider(), [evidence])
-  const rejected = await evaluate(ambiguous, common, evidence.corpCode)
-  assert.equal(rejected.market.issuer.coverage, 'unverified')
-  assert.deepEqual(valuations(rejected).map(metric => metric.value), [null, null])
+  for (const conflictingListing of [
+    current.rows[0],
+    { ...list[0], shareClass: '우선주' },
+    { ...list[0], listedOn: date },
+  ]) {
+    await write('sto-stk_isu_base_info.json', { version: 1, history: [],
+      data: { ...current, rows: [conflictingListing] }, previousData: earlierCatalog })
+    const ambiguous = createIssuerMarketReader(newProvider(), [evidence])
+    const rejected = await evaluate(ambiguous, common, evidence.corpCode)
+    assert.equal(rejected.market.issuer.coverage, 'unverified')
+    assert.deepEqual(valuations(rejected).map(metric => metric.value), [null, null])
+  }
 
   const laterListing = { ...current, rows: [{ ...current.rows[0], listedOn: nextDate }] }
   await write('sto-stk_isu_base_info.json', { version: 1, history: [], data: laterListing, previousData: earlierCatalog })
