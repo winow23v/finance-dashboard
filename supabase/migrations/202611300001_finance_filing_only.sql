@@ -328,7 +328,18 @@ begin
         ))) and s.report_versions = refs
         and not public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date)
         and not public.finance_has_publication_successor(s);
-    return jsonb_build_object('snapshotId', header.snapshot_id, 'status', case when found then 'staged' else 'unchanged' end);
+    if found then
+      return jsonb_build_object('snapshotId', header.snapshot_id, 'status', 'staged');
+    end if;
+    if exists (
+      select 1 from public.finance_fundamental_snapshots s
+      where s.snapshot_id = header.snapshot_id and s.corp_code = header.corp_code
+        and s.publication_state = 'invalidated'
+        and (s.filing_invalidated or s.invalidation_reason = 'superseding-filing')
+    ) then
+      return jsonb_build_object('snapshotId', header.snapshot_id, 'status', 'superseded');
+    end if;
+    return jsonb_build_object('snapshotId', header.snapshot_id, 'status', 'unchanged');
   end if;
   insert into public.finance_fundamental_snapshots
     (snapshot_id, corp_code, issuer_name, market, symbol, issue_as_of, evaluation_date, source_observed_at, calculated_at,

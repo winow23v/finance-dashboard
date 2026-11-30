@@ -391,7 +391,7 @@ test('migration reconciles pre-existing stale publications and keeps earlier eva
   await db.query(`update public.finance_fundamental_snapshots
     set filing_invalidated = true, invalidation_reason = 'superseding-filing-as-of' where snapshot_id = $1`,
   [payload.snapshot.snapshot_id])
-  assert.equal((await stageReport(db, payload)).status, 'unchanged')
+  assert.equal((await stageReport(db, payload)).status, 'superseded')
   assert.deepEqual(await states(), ['invalidated', 'invalidated'])
   assert.equal((await db.query("select count(*)::int as n from public.finance_fundamental_snapshots where publication_state = 'published'")).rows[0].n, 0)
 
