@@ -108,9 +108,10 @@ function normalizedAccount(id, rule, rows, period, scope, fiscalStart) {
     const scored = classify(row, rule, id, date, annualOpening)
     if (!scored) continue
     const values = periodAmounts(row, period)
-    // Prefer a current balance, then a comparative balance, then a verified date.
-    const blankCurrent = annualOpening && values.current.status === 'missing'
-    const balanceTier = blankCurrent ? (values.previous.status === 'reported' ? 2 : 0) : 4
+    const currency = typeof row.currency === 'string' && /^[A-Z]{3}$/.test(row.currency) ? row.currency : null
+    // A valid current balance takes precedence over all presentation-only rows.
+    const balanceTier = !annualOpening || (values.current.status === 'reported' && currency) ? 6
+      : values.current.status !== 'missing' ? 4 : values.previous.status === 'reported' ? 2 : 0
     const tier = balanceTier + (date ? 1 : 0)
     if (tier < selectedTier || (tier === selectedTier && scored < rank)) continue
     if (tier > selectedTier || scored > rank) candidates = []
@@ -120,16 +121,17 @@ function normalizedAccount(id, rule, rows, period, scope, fiscalStart) {
       values.basis = 'opening-balance'
       if (date) values.asOf = date
     }
-    const currency = typeof row.currency === 'string' && /^[A-Z]{3}$/.test(row.currency) ? row.currency : null
     candidates.push({ id, statement: row.sj_div, ...values, currency, unit: currency ? 'currency-unit' : null,
       original: { accountId: row.account_id || null, name: row.account_nm, detail: row.account_detail || null },
       mapping: rank >= 4 ? 'standard-id' : 'exact-alias' })
   }
   if (!candidates.length) return unavailable('not-provided')
-  const [first] = candidates
+  const first = (annualOpening && candidates.find(candidate => candidate.previous.status !== 'missing')) || candidates[0]
   const fields = ({ currency, current, previous, reportedQuarter }) =>
-    JSON.stringify([currency, current, previous, reportedQuarter])
-  if (candidates.some(candidate => fields(candidate) !== fields(first))) return unavailable('conflicting-accounts')
+    JSON.stringify([currency, current, annualOpening ? null : previous, reportedQuarter])
+  if (candidates.some(candidate => fields(candidate) !== fields(first) ||
+      (annualOpening && candidate.previous.status !== 'missing' &&
+        JSON.stringify(candidate.previous) !== JSON.stringify(first.previous)))) return unavailable('conflicting-accounts')
   const reason = !first.currency ? 'currency-not-provided' : first.current.reason
   return { ...first, quality: reason === null ? 'reported' : reason === 'not-provided' ? 'missing' : 'invalid', reason }
 }

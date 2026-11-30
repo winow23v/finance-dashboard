@@ -275,6 +275,14 @@ test('calculates ROE from the explicit annual parent subtotal and retains its so
   annual.accounts = normalized([{ ...emptyDated, frmtrm_amount: '1' }, ...rows.slice(1)])
   assert.equal(annual.accounts.find(a => a.id === 'openingParentEquity').previous.value, '1')
   assert.equal(compute(data).roe.status, 'missing-data')
+  const malformedDated = { ...opening, thstrm_amount: 'invalid' }
+  annual.accounts = normalized([malformedDated, undated, ...rows.slice(1)])
+  assert.equal(compute(data).roe.evidence[1].amount, opening.thstrm_amount)
+  annual.accounts = normalized([...rows, { ...opening, frmtrm_amount: '2' }])
+  assert.equal(annual.accounts.find(a => a.id === 'openingParentEquity').previous.value, '2')
+  assert.equal(compute(data).roe.status, 'success')
+  annual.accounts = normalized([...rows, { ...opening, frmtrm_amount: '2' }, { ...opening, frmtrm_amount: '3' }])
+  assert.equal(compute(data).roe.status, 'not-calculable')
   const originalMember = { ...undated, account_detail: '자본 [member]|지배기업 소유주지분' }
   annual.accounts = normalized([originalMember, { ...undated, thstrm_amount: '-' }, ...rows.slice(1)])
   assert.equal(compute(data).roe.evidence[1].amount, opening.thstrm_amount)
