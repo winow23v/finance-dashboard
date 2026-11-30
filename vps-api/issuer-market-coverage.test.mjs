@@ -199,3 +199,14 @@ test('treats dated overlapping ownership claims with invalid filing metadata as 
     }
   }
 })
+
+test('does not report verified public coverage when the registry issuer differs from DART', async () => {
+  const reader = marketReader([evidence])
+  assert.equal((await reader(common.symbol, date)).coverage.status, 'verified')
+  const result = await evaluate(reader, common, other.corpCode)
+  assert.equal(result.market.issuer.coverage, 'unverified')
+  assert.equal(result.market.issuer.value, null)
+  assert.deepEqual(valuations(result).map(metric => [metric.value, metric.reason]), [
+    [null, 'issuer-issue-set-unverified'], [null, 'issuer-issue-set-unverified'],
+  ])
+})

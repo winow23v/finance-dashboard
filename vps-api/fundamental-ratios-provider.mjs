@@ -96,13 +96,15 @@ function aggregateMarket(market, mapping, date) {
   const currency = /^[A-Z]{3}$/.test(market?.currency ?? '') ? market.currency : null
   const coverage = market?.coverage
   const corpCode = mapping?.issuer?.corpCode
-  const base = { currency, coverage: coverage?.status ?? 'unverified', candidates: [] }
+  const mappedIssuer = Boolean(key && issuerCode.test(corpCode ?? '') && mapping?.status === 'exact-code')
+  const verifiedCoverage = mappedIssuer && coverage?.status === 'verified' &&
+    coverage.corpCode === corpCode && coverage.asOf === date
+  const base = { currency, coverage: verifiedCoverage ? 'verified' : 'unverified', candidates: [] }
   const result = (status, reason, details = {}) => ({ ...base, ...invalid(status, reason), ...details })
-  if (!key || !issuerCode.test(corpCode ?? '') || mapping?.status !== 'exact-code')
+  if (!mappedIssuer)
     return { issue: primary, issuer: result('unverified', 'issuer-mapping-unverified') }
   if (!currency) return { issue: primary, issuer: result('unverified', 'market-currency-unverified') }
-  if (coverage?.status !== 'verified' || coverage.corpCode !== corpCode || coverage.asOf !== date ||
-      !Array.isArray(coverage.issues) || !coverage.issues.length)
+  if (!verifiedCoverage || !Array.isArray(coverage.issues) || !coverage.issues.length)
     return { issue: primary, issuer: result('partial-coverage', 'issuer-issue-set-unverified') }
   const expected = new Map()
   const seenIsins = new Set()
