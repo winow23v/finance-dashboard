@@ -191,6 +191,9 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(header.corp_code, 0));
   perform public.finance_store_instrument(instrument);
   refs := public.finance_store_reports(header.corp_code, payload->'reports', header.evaluation_date, header.calculated_at);
+  if public.finance_has_newer_filing(header.corp_code, refs, header.evaluation_date) then
+    raise exception 'financial evaluation uses a superseded filing' using errcode = '22023';
+  end if;
   if exists (select 1 from public.finance_fundamental_snapshots s where s.snapshot_id = header.snapshot_id) then
     perform public.finance_invalidate_evaluations(header.corp_code);
     update public.finance_fundamental_snapshots s
@@ -234,7 +237,8 @@ begin
 
   if decision = 'invalidate' and length(btrim(reason)) between 1 and 200
     and reason <> 'superseding-filing-as-of' then
-    if target.publication_state <> 'invalidated' then
+    if target.publication_state <> 'invalidated'
+      or target.invalidation_reason = 'superseding-filing-as-of' then
       update public.finance_fundamental_snapshots
         set publication_state = 'invalidated', invalidated_at = clock_timestamp(), invalidation_reason = reason
         where snapshot_id = target_id;
@@ -265,6 +269,8 @@ begin
     or public.finance_has_newer_filing(target.corp_code, target.report_versions, target.evaluation_date)
     or exists (select 1 from public.finance_fundamental_snapshots s where s.corp_code = target.corp_code
       and s.published_at is not null
+      and not (s.evaluation_date = target.evaluation_date
+        and s.invalidation_reason is not distinct from 'superseding-filing-as-of')
       and (s.evaluation_date, s.source_observed_at, s.stored_at, s.snapshot_id)
         > (target.evaluation_date, target.source_observed_at, target.stored_at, target.snapshot_id)) then
     raise exception 'financial snapshot is not eligible for publication' using errcode = '22023';

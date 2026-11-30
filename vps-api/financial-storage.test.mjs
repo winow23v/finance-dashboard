@@ -400,22 +400,45 @@ test('a returning filing digest restores eligibility without duplicating account
     'select public.finance_store_annual_filing($1) as result',
     [JSON.stringify({ mode: payload.mode, instrument: payload.instrument, report })])).rows[0].result)
   const digestA = payload.reports[0]
-  const snapshotState = async () => (await db.query('select publication_state from public.finance_fundamental_snapshots')).rows[0].publication_state
+  const snapshotState = async (id = payload.snapshot.snapshot_id) => (await db.query(
+    'select publication_state from public.finance_fundamental_snapshots where snapshot_id = $1', [id])).rows[0].publication_state
   const renormalized = { ...digestA, source_version: 2, source_hash: 'a'.repeat(64), collected_at: day + 'T02:00:00Z' }
   assert.equal((await store(renormalized)).status, 'stored')
   assert.equal(await snapshotState(), 'published')
   const digestB = { ...digestA, source_hash: 'b'.repeat(64), collected_at: day + 'T03:00:00Z' }
   assert.equal((await store(digestB)).status, 'stored')
   assert.equal(await snapshotState(), 'invalidated')
+  const stale = structuredClone(payload)
+  stale.snapshot.snapshot_id = 'c'.repeat(64)
+  await assert.rejects(stageReport(db, stale), { code: '22023' })
+  const replacement = structuredClone(payload)
+  replacement.reports = [digestB]
+  replacement.snapshot.snapshot_id = 'b'.repeat(64)
+  replacement.snapshot.source_observed_at = digestB.collected_at
+  for (const metric of Object.values(replacement.snapshot.metrics)) {
+    if (metric.reportRef) metric.reportRef.sourceHash = digestB.source_hash
+  }
+  await stageReport(db, replacement)
+  await review(db, replacement.snapshot.snapshot_id)
+  assert.equal(await snapshotState(replacement.snapshot.snapshot_id), 'published')
   const digestAReturns = { ...digestA, collected_at: day + 'T04:00:00Z' }
   assert.equal((await store(digestAReturns)).status, 'unchanged')
   assert.equal((await store(digestAReturns)).status, 'unchanged')
   assert.equal(await snapshotState(), 'invalidated')
   assert.equal((await stageReport(db, payload)).status, 'staged')
   assert.equal(await snapshotState(), 'staged')
+  await review(db, payload.snapshot.snapshot_id)
+  assert.equal(await snapshotState(), 'published')
+  assert.equal(await snapshotState(replacement.snapshot.snapshot_id), 'invalidated')
+  await review(db, replacement.snapshot.snapshot_id, 'invalidate', 'operator hold')
+  assert.equal((await db.query('select invalidation_reason from public.finance_fundamental_snapshots where snapshot_id = $1',
+    [replacement.snapshot.snapshot_id])).rows[0].invalidation_reason, 'operator hold')
+  await store({ ...digestB, collected_at: day + 'T05:00:00Z' })
+  assert.equal((await stageReport(db, replacement)).status, 'unchanged')
+  assert.equal(await snapshotState(replacement.snapshot.snapshot_id), 'invalidated')
   const counts = (await db.query(`select
     (select count(*)::int from public.finance_annual_filings) as filings,
     (select count(*)::int from public.finance_annual_accounts) as accounts,
     (select count(*)::int from public.finance_annual_filing_observations) as observations`)).rows[0]
-  assert.deepEqual(counts, { filings: 3, accounts: 9, observations: 4 })
+  assert.deepEqual(counts, { filings: 3, accounts: 9, observations: 5 })
 })
