@@ -480,3 +480,22 @@ test('filing-only ingestion invalidates an evaluation missing the latest publish
     [{ publication_state: 'invalidated', filing_invalidated: true }])
   assert.equal((await stageReport(db, oldPayload)).status, 'superseded')
 })
+
+test('a revision confirmed within a newer normalization invalidates an older format evaluation', async t => {
+  const db = await fixtureDatabase(t)
+  let payload
+  const saved = await createFinancialStorage({
+    readFinancials: async () => financials(), readMarket: async () => market, clock,
+    stage: async body => { payload = body; return stageReport(db, body) },
+  })(issue.symbol)
+  await review(db, saved.snapshotId)
+  const store = report => asRole(db, 'service_role', tx => tx.query('select public.finance_store_annual_filing($1)', [
+    JSON.stringify({ mode: payload.mode, instrument: payload.instrument, report }),
+  ]))
+  const state = async () => (await db.query('select publication_state from public.finance_fundamental_snapshots')).rows[0].publication_state
+  const format2 = { ...payload.reports[0], source_version: 2, source_hash: 'a'.repeat(64), collected_at: day + 'T01:00:00Z' }
+  await store(format2)
+  assert.equal(await state(), 'published')
+  await store({ ...format2, source_hash: 'b'.repeat(64), collected_at: day + 'T02:00:00Z' })
+  assert.equal(await state(), 'invalidated')
+})

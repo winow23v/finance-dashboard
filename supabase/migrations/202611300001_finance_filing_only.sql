@@ -76,6 +76,21 @@ as $$
                  o.source_hash
         fetch first row only
       ))
+      -- A normalization-only change is not a revision. Two different
+      -- observations in the same newer format are independent evidence.
+      or (f.scope = r.scope and f.receipt_id = r."receiptId" and exists (
+        select 1
+        from public.finance_annual_filing_observations later
+        join public.finance_annual_filing_observations earlier
+          using (corp_code, business_year, report_code, scope, receipt_id, source_version)
+        where (later.corp_code, later.business_year, later.report_code, later.scope, later.receipt_id)
+          = (referenced.corp_code, referenced.business_year, referenced.report_code,
+             referenced.scope, referenced.receipt_id)
+          and later.source_version > referenced.source_version
+          and later.observed_at > referenced.collected_at
+          and later.observed_at < ((evaluation_day + 1)::timestamp at time zone 'Asia/Seoul')
+          and earlier.observed_at < later.observed_at and earlier.source_hash <> later.source_hash
+      ))
   ) or exists (
     select 1 from public.finance_annual_filings f
     where f.corp_code = issuer and f.filed_at <= evaluation_day
