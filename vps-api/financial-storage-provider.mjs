@@ -88,6 +88,9 @@ export function createFinancialStorage({ readFinancials, readMarket, stage, cloc
     const payload = { mode: result.mode, instrument, reports,
       snapshot: { ...snapshot, snapshot_id: snapshotId, source_observed_at: newestReport } }
     const saved = await stage(payload)
+    if (saved?.snapshotId === snapshotId && saved.status === 'superseded') {
+      throw new ProviderError(409, 'FINANCIAL_STORAGE_FILING_SUPERSEDED')
+    }
     if (saved?.snapshotId !== snapshotId || !['staged', 'unchanged'].includes(saved.status)) {
       throw new ProviderError(503, 'FINANCIAL_STORAGE_UNAVAILABLE')
     }
