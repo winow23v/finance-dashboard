@@ -80,14 +80,19 @@ as $$
             and o.observed_at < ((evaluation_day + 1)::timestamp at time zone 'Asia/Seoul')
           group by o.source_version, o.observed_at
           having count(*) = 1
+        ), sequence as (
+          select o.*, lag(o.source_hash) over (partition by o.source_version order by o.observed_at) as previous_hash
+          from observations o
         ), boundaries as (
           select distinct on (o.source_version) o.source_version, o.observed_at, o.source_hash,
             first_value(o.source_hash) over (partition by o.source_version order by o.observed_at) as initial_hash
-          from observations o
+          from sequence o
+          where o.previous_hash is distinct from o.source_hash
           order by o.source_version, o.observed_at desc
         )
         select 1 from boundaries o
-        where (o.source_version = referenced.source_version and o.source_hash <> r."sourceHash")
+        where (o.source_version = referenced.source_version and o.source_hash <> r."sourceHash"
+            and o.observed_at > referenced.collected_at)
           or (o.source_version > referenced.source_version and o.observed_at > referenced.collected_at
             and o.source_hash <> o.initial_hash)
       ))
