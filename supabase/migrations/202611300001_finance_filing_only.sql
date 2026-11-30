@@ -91,17 +91,14 @@ as $$
           order by o.source_version, o.observed_at desc
         ), reference_time as (
           select min(o.observed_at) as first_seen, max(o.observed_at) as last_seen
-          from public.finance_annual_filing_observations o
-          where (o.corp_code, o.business_year, o.report_code, o.scope, o.receipt_id, o.source_version, o.source_hash)
-            = (referenced.corp_code, referenced.business_year, referenced.report_code, referenced.scope,
-               referenced.receipt_id, referenced.source_version, referenced.source_hash)
-            and o.observed_at < ((evaluation_day + 1)::timestamp at time zone 'Asia/Seoul')
+          from observations o
+          where o.source_version = referenced.source_version and o.source_hash = r."sourceHash"
         )
         select 1 from boundaries o cross join reference_time rtime
         where (o.source_version = referenced.source_version and o.source_hash <> r."sourceHash"
-            and (rtime.last_seen is null or o.observed_at > rtime.last_seen))
+            and o.observed_at > rtime.last_seen)
           or (o.source_version > referenced.source_version and o.source_hash <> o.initial_hash
-            and (rtime.first_seen is null or o.observed_at > rtime.first_seen))
+            and o.observed_at > rtime.first_seen)
       ))
   ) or exists (
     select 1 from public.finance_annual_filings f
