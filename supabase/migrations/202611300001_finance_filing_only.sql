@@ -191,18 +191,6 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(header.corp_code, 0));
   perform public.finance_store_instrument(instrument);
   refs := public.finance_store_reports(header.corp_code, payload->'reports', header.evaluation_date, header.calculated_at);
-  if public.finance_has_newer_filing(header.corp_code, refs, header.evaluation_date) then
-    raise exception 'financial evaluation uses a superseded filing' using errcode = '22023';
-  end if;
-  if exists (select 1 from public.finance_fundamental_snapshots s where s.snapshot_id = header.snapshot_id) then
-    perform public.finance_invalidate_evaluations(header.corp_code);
-    update public.finance_fundamental_snapshots s
-      set publication_state = 'staged', invalidated_at = null, invalidation_reason = null
-      where s.snapshot_id = header.snapshot_id and s.corp_code = header.corp_code
-        and s.invalidation_reason = 'superseding-filing-as-of' and s.report_versions = refs
-        and not public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date);
-    return jsonb_build_object('snapshotId', header.snapshot_id, 'status', case when found then 'staged' else 'unchanged' end);
-  end if;
   if exists (
     select 1 from jsonb_each(header.metrics) as m(id, metric)
     where m.metric->>'formulaVersion' is distinct from header.formula_version
@@ -213,6 +201,19 @@ begin
       or (m.metric #>> '{receipt,id}' is distinct from m.metric #>> '{reportRef,receiptId}')
   ) then
     raise exception 'financial metric has inconsistent provenance' using errcode = '22023';
+  end if;
+  if public.finance_has_newer_filing(header.corp_code, refs, header.evaluation_date) then
+    perform public.finance_invalidate_evaluations(header.corp_code);
+    return jsonb_build_object('snapshotId', header.snapshot_id, 'status', 'superseded');
+  end if;
+  if exists (select 1 from public.finance_fundamental_snapshots s where s.snapshot_id = header.snapshot_id) then
+    perform public.finance_invalidate_evaluations(header.corp_code);
+    update public.finance_fundamental_snapshots s
+      set publication_state = 'staged', invalidated_at = null, invalidation_reason = null
+      where s.snapshot_id = header.snapshot_id and s.corp_code = header.corp_code
+        and s.invalidation_reason = 'superseding-filing-as-of' and s.report_versions = refs
+        and not public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date);
+    return jsonb_build_object('snapshotId', header.snapshot_id, 'status', case when found then 'staged' else 'unchanged' end);
   end if;
   insert into public.finance_fundamental_snapshots
     (snapshot_id, corp_code, issuer_name, market, symbol, issue_as_of, evaluation_date, source_observed_at, calculated_at,
@@ -269,8 +270,11 @@ begin
     or public.finance_has_newer_filing(target.corp_code, target.report_versions, target.evaluation_date)
     or exists (select 1 from public.finance_fundamental_snapshots s where s.corp_code = target.corp_code
       and s.published_at is not null
-      and not (s.evaluation_date = target.evaluation_date
-        and s.invalidation_reason is not distinct from 'superseding-filing-as-of')
+      and not (s.evaluation_date = target.evaluation_date and (
+        s.invalidation_reason is not distinct from 'superseding-filing-as-of'
+        or (s.publication_state = 'superseded'
+          and public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date))
+      ))
       and (s.evaluation_date, s.source_observed_at, s.stored_at, s.snapshot_id)
         > (target.evaluation_date, target.source_observed_at, target.stored_at, target.snapshot_id)) then
     raise exception 'financial snapshot is not eligible for publication' using errcode = '22023';
