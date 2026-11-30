@@ -115,8 +115,12 @@ as $$
         select 1 from boundaries o cross join reference_time rtime
         where (o.source_version = referenced.source_version and o.source_hash <> r."sourceHash"
             and o.observed_at > rtime.last_seen)
-          or (o.source_version > referenced.source_version and o.source_hash <> o.initial_hash
-            and o.observed_at > rtime.first_seen)
+          or (o.source_version > referenced.source_version and o.observed_at > rtime.first_seen
+            and o.source_hash <> coalesce((
+              select baseline.source_hash from observations baseline
+              where baseline.source_version = o.source_version and baseline.observed_at <= rtime.first_seen
+              order by baseline.observed_at desc limit 1
+            ), o.initial_hash))
       ))
   ) or exists (
     select 1 from public.finance_annual_filings f
