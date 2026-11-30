@@ -252,6 +252,14 @@ test('calculates ROE from the explicit annual parent subtotal and retains its so
   assert.equal(compute(data).roe.reason, 'opening-equity-date-mismatch')
   savedOpening.original.name = comparative.account_nm
   assert.equal(compute(data).roe.reason, 'opening-equity-date-mismatch')
+  const undated = { ...opening, account_id: 'dart_EquityAtBeginningOfPeriod', account_nm: '기초자본' }
+  const emptyDated = { ...opening, thstrm_amount: '-' }
+  for (const candidates of [[undated, emptyDated], [emptyDated, undated]]) {
+    annual.accounts = normalized([...candidates, ...rows.slice(1)])
+    assert.equal(compute(data).roe.evidence[1].amount, opening.thstrm_amount)
+  }
+  annual.accounts = normalized([emptyDated, ...rows.slice(1)])
+  assert.equal(compute(data).roe.status, 'missing-data')
   annual.accounts = normalized(rows.slice(1))
   assert.equal(compute(data).roe.status, 'missing-data')
   annual.accounts = normalized(rows.slice(0, -1))

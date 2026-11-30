@@ -96,12 +96,14 @@ function normalizedAccount(id, rule, rows, period, scope, fiscalStart) {
     if (date && date !== fiscalStart) continue
     const scored = classify(row, rule, id, date)
     if (!scored || (verifiedDate && !date)) continue
+    const values = periodAmounts(row, period)
+    // A blank presentation row supplies no balance to prefer over a reported account.
+    if (date && values.current.status === 'missing') continue
     const firstVerifiedDate = date && !verifiedDate
     if (!firstVerifiedDate && scored < rank) continue
     if (firstVerifiedDate || scored > rank) candidates = []
     verifiedDate ||= Boolean(date)
     rank = scored
-    const values = periodAmounts(row, period)
     if (rule[0] === 'SCE') {
       values.basis = 'opening-balance'
       if (date) values.asOf = date
