@@ -21,7 +21,7 @@ const minutes = [16 * 60 + 30, 17 * 60 + 30, 19 * 60]
 const isoDay = value => typeof value === 'string' ? value.replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3') : ''
 const codePattern = /^[0-9A-Z]{6}$/
 const nameText = value => typeof value === 'string' ? value.trim() : ''
-const shortCode = value => {
+export const normalizeKrxSymbol = value => {
   const code = nameText(value).toUpperCase()
   return /^\d{1,6}$/.test(code) ? code.padStart(6, '0') : codePattern.test(code) ? code : null
 }
@@ -172,7 +172,7 @@ function stockObservation(market, current, trade, catalog, prior, date) {
     return { listing, quote: trade.price > 0 ? { ...trade, ...tradeValues(trade) } : null }
   }
   // Keep the current listing addressable when older trades belong to another issue.
-  if (current && (catalog.data.date >= date || !trade || shortCode(trade.name) === trade.symbol || !trade.name)) {
+  if (current && (catalog.data.date >= date || !trade || normalizeKrxSymbol(trade.name) === trade.symbol || !trade.name)) {
     return { listing: current, quote: null }
   }
   if (!trade) return { listing: current, quote: null }
@@ -188,7 +188,7 @@ function normalize(path, rows, date) {
     return quote ? [{ ...quote, indexClass: market, indexName: config.name }] : []
   }
   if (path === config.listings) return unique(rows.flatMap(row => {
-    const symbol = shortCode(row?.ISU_SRT_CD)
+    const symbol = normalizeKrxSymbol(row?.ISU_SRT_CD)
     if (!symbol || row.MKT_TP_NM !== market || !nameText(row.ISU_ABBRV) ||
       !isDay(isoDay(row.LIST_DD)) || isoDay(row.LIST_DD) > date) return []
     return [{ symbol, market, name: nameText(row.ISU_ABBRV), englishName: nameText(row.ISU_ENG_NM),
@@ -197,7 +197,7 @@ function normalize(path, rows, date) {
   }))
   return unique(rows.flatMap(row => {
     const quote = observation(row, date, false)
-    const symbol = shortCode(row?.ISU_CD)
+    const symbol = normalizeKrxSymbol(row?.ISU_CD)
     if (!quote || row.MKT_NM !== market || !symbol) return []
     return [{ ...quote, symbol, name: nameText(row.ISU_NM), market }]
   }))

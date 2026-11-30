@@ -1,4 +1,4 @@
-import { createIssuerMarketReader, loadIssuerCoverage } from './issuer-market-coverage.mjs'
+import { createIssuerMarketReader, loadIssuerCoverage } from './issuer-market-coverage-provider.mjs'
 import { createFinancialStorage } from './financial-storage-provider.mjs'
 import { createFundamentalsProvider } from './fundamentals-provider.mjs'
 import { registerOciMonitorWeb } from './oci-monitor-web-provider.mjs'

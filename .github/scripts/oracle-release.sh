@@ -229,6 +229,10 @@ runuser -u "$deploy_user" -- bash -euc '
     esac
   done
   test -f server.mjs
+  if [[ ! -f issuer-market-coverage-provider.mjs ]]; then
+    echo "Release is missing issuer-market-coverage-provider.mjs." >&2
+    exit 1
+  fi
   test -f package-lock.json
   npm ci --omit=dev --ignore-scripts --no-audit --no-fund --maxsockets=4
 ' bash "$work" 9>&-

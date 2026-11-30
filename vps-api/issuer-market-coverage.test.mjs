@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { calculateFundamentals } from './fundamental-ratios-provider.mjs'
-import { createIssuerMarketReader } from './issuer-market-coverage.mjs'
+import { createIssuerMarketReader } from './issuer-market-coverage-provider.mjs'
 
 const date = '2026-11-27'
 const common = { market: 'KOSPI', symbol: '000101', isin: 'KR0000000101', shareClass: '보통주', listedShares: 140 }
@@ -50,5 +50,128 @@ test('leaves coverage unverified for expiry, conflicting attestations, and incom
   ]) {
     const lookUp = createIssuerMarketReader(krx(trade => trade.symbol === preferred.symbol ? change(trade) : trade), [evidence])
     assert.equal((await lookUp(common.symbol, date)).coverage.status, 'unverified')
+  }
+})
+
+const second = { ...common, symbol: '000201', isin: 'KR0000000201' }
+const independent = { ...common, symbol: '000301', isin: 'KR0000000301' }
+const other = { ...evidence, corpCode: '00020000', issues: [second, preferred] }
+const third = { ...evidence, corpCode: '00030000', issues: [independent] }
+
+function marketReader(entries, tradingDate = date) {
+  const issues = new Map([common, preferred, second, independent].map(issue => [issue.symbol, issue]))
+  return createIssuerMarketReader({
+    cachedIssue: async symbol => ({ ...issues.get(symbol), asOf: evidence.validFrom }),
+    cachedMarketObservation: async issue => ({
+      ...issue, tradingDate, listedSharesVerified: true, marketCap: 1_000, source: 'KRX OPEN API',
+    }),
+  }, entries)
+}
+
+async function evaluate(reader, issue, corpCode) {
+  const market = await reader(issue.symbol, date)
+  const account = (id, value, statement, basis) => ({
+    id, current: { value, status: 'reported' }, quality: 'reported', statement, basis,
+    currency: 'KRW', unit: 'currency-unit',
+  })
+  return calculateFundamentals({
+    evaluationDate: date, market,
+    financials: {
+      mapping: { status: 'exact-code', issue, issueAsOf: date, issuer: { corpCode } },
+      years: [{
+        year: '2025', status: 'available', period: 'annual', reportCode: '11011', scope: 'CFS',
+        fiscalEnd: '2025-12-31', receipt: { id: '20260328000001', filedAt: '2026-03-28' },
+        source: 'synthetic-dart', collectedAt: '2026-11-26T00:00Z',
+        incomePeriods: { IS: { current: { start: '2025-01-01', end: '2025-12-31' } } },
+        accounts: [account('parentNetIncome', '20', 'IS', 'annual'),
+          account('closingParentEquity', '100', 'BS', 'point-in-time')],
+      }],
+    },
+  })
+}
+
+const valuations = result => ['per', 'pbr'].map(id => result.metrics.find(metric => metric.id === id))
+
+test('keeps both issuers unverified for overlapping claims regardless of entry order', async () => {
+  for (const contested of [
+    preferred,
+    common,
+    { ...preferred, symbol: ' 102 ', isin: 'KR0000000999', market: 'KOSDAQ' },
+    { ...preferred, symbol: '000999', isin: ' kr0000000102 ', shareClass: '보통주' },
+  ]) {
+    const conflict = { ...other, issues: [second, contested], validFrom: '2026-11-27', validThrough: '2026-12-10' }
+    for (const entries of [[evidence, conflict, third], [third, conflict, evidence]]) {
+      const reader = marketReader(entries)
+      for (const [issue, issuer] of [[common, evidence], [second, other]]) {
+        assert.equal((await reader(issue.symbol, date)).coverage.status, 'unverified')
+        const result = await evaluate(reader, issue, issuer.corpCode)
+        assert.equal(result.market.issuer.value, null)
+        assert.deepEqual(valuations(result).map(metric => [metric.value, metric.reason]), [
+          [null, 'issuer-issue-set-unverified'], [null, 'issuer-issue-set-unverified'],
+        ])
+      }
+      const result = await evaluate(reader, independent, third.corpCode)
+      assert.equal(result.market.issuer.value, '1000')
+      assert.deepEqual(valuations(result).map(metric => metric.value), ['50', '10'])
+    }
+  }
+})
+
+test('accepts non-overlapping historical claims and verifies a common-only issuer', async () => {
+  const historical = { ...other, validThrough: '2026-11-26' }
+  const current = { ...evidence, validFrom: '2026-11-27' }
+  const previousDate = historical.validThrough
+  const previous = await marketReader([current, historical], previousDate)(preferred.symbol, previousDate)
+  assert.equal(previous.coverage.status, 'verified')
+  assert.equal(previous.coverage.corpCode, historical.corpCode)
+  const reader = marketReader([historical, current])
+  assert.equal((await reader(preferred.symbol, date)).coverage.corpCode, evidence.corpCode)
+  const result = await evaluate(reader, common, evidence.corpCode)
+  assert.equal(result.market.issuer.value, '2000')
+  assert.deepEqual(valuations(result).map(metric => metric.value), ['100', '20'])
+
+  const commonOnly = marketReader([{ ...evidence, issues: [common], gdrTreatment: 'none-issued' }])
+  assert.equal((await commonOnly(common.symbol, date)).coverage.status, 'verified')
+  assert.equal((await evaluate(commonOnly, common, evidence.corpCode)).market.issuer.value, '1000')
+})
+
+test('rejects duplicate domestic identities and separately listed depositary receipts', async () => {
+  for (const issues of [
+    [common, { ...preferred, symbol: common.symbol }],
+    [common, { ...preferred, isin: common.isin }],
+    [common, { ...preferred, shareClass: 'GDR' }],
+    [common, { ...preferred, shareClass: '주식예탁증권' }],
+    [common, { ...preferred, isin: 'US0000000102' }],
+  ]) {
+    const reader = marketReader([{ ...evidence, issues }])
+    assert.equal((await reader(common.symbol, date)).coverage.status, 'unverified')
+    const result = await evaluate(reader, common, evidence.corpCode)
+    assert.deepEqual(valuations(result).map(metric => metric.value), [null, null])
+  }
+})
+
+test('preserves unavailable PER and PBR for missing or invalid evidence', async () => {
+  for (const entries of [[], [{ ...evidence, corpCode: '10000' }],
+    [{ ...evidence, filing: { ...evidence.filing, receiptId: 20261101000001 } }],
+    [{ ...evidence, issues: [common, { ...preferred, listedShares: 999 }] }],
+  ]) {
+    const result = await evaluate(marketReader(entries), common, evidence.corpCode)
+    assert.equal(result.market.issuer.coverage, 'unverified')
+    assert.deepEqual(valuations(result).map(metric => [metric.value, metric.reason]), [
+      [null, 'issuer-issue-set-unverified'], [null, 'issuer-issue-set-unverified'],
+    ])
+  }
+})
+
+test('rejects overlapping same-issuer attestations with an empty or unavailable issue list', async () => {
+  for (const issues of [[], undefined]) {
+    const empty = { ...evidence, issues }
+    for (const entries of [[evidence, empty, third], [third, empty, evidence]]) {
+      const reader = marketReader(entries)
+      const result = await evaluate(reader, common, evidence.corpCode)
+      assert.equal(result.market.issuer.coverage, 'unverified')
+      assert.deepEqual(valuations(result).map(metric => metric.value), [null, null])
+      assert.equal((await evaluate(reader, independent, third.corpCode)).market.issuer.value, '1000')
+    }
   }
 })
