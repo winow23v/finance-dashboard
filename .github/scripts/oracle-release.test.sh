@@ -10,7 +10,7 @@ trap 'rm -rf -- "$fixture"' EXIT
 
 required=(
   server.mjs market-cache.mjs krx-backfill.mjs oci-monitor-status-provider.mjs oci-monitor-web-provider.mjs package.json package-lock.json
-  membership-provider.mjs market-index-provider.mjs krx-provider.mjs krx-calendar-provider.mjs us-market-provider.mjs
+  issuer-market-coverage-provider.mjs membership-provider.mjs market-index-provider.mjs krx-provider.mjs krx-calendar-provider.mjs us-market-provider.mjs
   fred-provider.mjs ecos-provider.mjs dart-provider.mjs fx-provider.mjs public-provider.mjs
 )
 
@@ -139,7 +139,7 @@ sandbox="$fixture/dart-release"
 mkdir -p "$sandbox/bin" "$sandbox/live/node_modules" "$sandbox/dropins"
 cp -- "$repo/vps-api/server.mjs" "$sandbox/live/server.mjs"
 cp -- "$repo/vps-api/market-cache.mjs" "$work/market-cache.mjs"
-printf 'candidate runtime\n' > "$work/server.mjs"
+cp -- "$repo/vps-api/server.mjs" "$work/server.mjs"
 tar -cf "$sandbox/incoming.tar" -C "$work" .
 cat > "$sandbox/bin/systemctl" <<'SH'
 #!/usr/bin/env bash
@@ -244,6 +244,19 @@ bash -euc '
     grep -Fxq "Invalid release mode." "$sandbox/legacy-mode.log"
     [[ ! -e $sandbox/live.deploy.lock ]]
   done
+  cp "$sandbox/incoming.tar" "$sandbox/complete.tar"
+  tar --delete -f "$sandbox/incoming.tar" ./issuer-market-coverage-provider.mjs
+  if release validate-dart-cache-v1 2> "$sandbox/missing-module.log"; then
+    echo "Receiver accepted a release missing issuer coverage" >&2
+    exit 1
+  fi
+  grep -Fxq "Release is missing issuer-market-coverage-provider.mjs." "$sandbox/missing-module.log"
+  mkdir "$sandbox/legacy"
+  tar -xf "$sandbox/incoming.tar" -C "$sandbox/legacy"
+  printf "pre-coverage runtime\n" > "$sandbox/legacy/server.mjs"
+  tar -cf "$sandbox/incoming.tar" -C "$sandbox/legacy" .
+  release validate-dart-cache-v1
+  mv "$sandbox/complete.tar" "$sandbox/incoming.tar"
   release validate-dart-cache-v1
   if FAIL_STAGE=1 release deploy-dart-cache-v1; then
     echo "Receiver accepted a failed dependency installation" >&2

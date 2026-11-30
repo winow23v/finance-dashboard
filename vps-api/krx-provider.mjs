@@ -21,7 +21,7 @@ const minutes = [16 * 60 + 30, 17 * 60 + 30, 19 * 60]
 const isoDay = value => typeof value === 'string' ? value.replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3') : ''
 const codePattern = /^[0-9A-Z]{6}$/
 const nameText = value => typeof value === 'string' ? value.trim() : ''
-const shortCode = value => {
+export const normalizeKrxSymbol = value => {
   const code = nameText(value).toUpperCase()
   return /^\d{1,6}$/.test(code) ? code.padStart(6, '0') : codePattern.test(code) ? code : null
 }
@@ -172,7 +172,7 @@ function stockObservation(market, current, trade, catalog, prior, date) {
     return { listing, quote: trade.price > 0 ? { ...trade, ...tradeValues(trade) } : null }
   }
   // Keep the current listing addressable when older trades belong to another issue.
-  if (current && (catalog.data.date >= date || !trade || shortCode(trade.name) === trade.symbol || !trade.name)) {
+  if (current && (catalog.data.date >= date || !trade || normalizeKrxSymbol(trade.name) === trade.symbol || !trade.name)) {
     return { listing: current, quote: null }
   }
   if (!trade) return { listing: current, quote: null }
@@ -188,7 +188,7 @@ function normalize(path, rows, date) {
     return quote ? [{ ...quote, indexClass: market, indexName: config.name }] : []
   }
   if (path === config.listings) return unique(rows.flatMap(row => {
-    const symbol = shortCode(row?.ISU_SRT_CD)
+    const symbol = normalizeKrxSymbol(row?.ISU_SRT_CD)
     if (!symbol || row.MKT_TP_NM !== market || !nameText(row.ISU_ABBRV) ||
       !isDay(isoDay(row.LIST_DD)) || isoDay(row.LIST_DD) > date) return []
     return [{ symbol, market, name: nameText(row.ISU_ABBRV), englishName: nameText(row.ISU_ENG_NM),
@@ -197,7 +197,7 @@ function normalize(path, rows, date) {
   }))
   return unique(rows.flatMap(row => {
     const quote = observation(row, date, false)
-    const symbol = shortCode(row?.ISU_CD)
+    const symbol = normalizeKrxSymbol(row?.ISU_CD)
     if (!quote || row.MKT_NM !== market || !symbol) return []
     return [{ ...quote, symbol, name: nameText(row.ISU_NM), market }]
   }))
@@ -1018,23 +1018,38 @@ export function createKrxProvider({
       const state = await load(endpoint[market].index, target)
       return { ...state.data?.rows[0], ...metadata(state, target) }
     },
-    async cachedMarketObservation(issue) {
+    async cachedMarketObservation(issue, date) {
       const config = endpoint[issue.market]
-      if (!config) return null
+      if (!config || (date !== undefined && !isDay(date))) return null
       const [catalog, trades] = await Promise.all([readState(config.listings), readState(config.trades)])
-      if (catalog.data?.date !== issue.asOf || !trades.data || trades.data.date < issue.asOf) return null
-      const listing = catalog.data.rows.find(row => row.symbol === issue.symbol && row.isin === issue.isin &&
+      const listingData = [catalog.data, catalog.previousData].find(data => data?.date === issue.asOf)
+      // Use only retained KRX snapshots. OHLCV archives can also contain imported rows.
+      const tradeData = date === undefined ? trades.data :
+        [trades.data, trades.previousData].find(snapshot => snapshot && snapshot.date <= date)
+      const tradingDate = tradeData?.date
+      if (!listingData || !isDay(tradingDate) || tradingDate < issue.asOf) return null
+      const listing = listingData.rows.find(row => row.symbol === issue.symbol && row.isin === issue.isin &&
         row.shareClass === issue.shareClass)
-      const trade = trades.data?.rows.find(row => row.symbol === issue.symbol)
-      if (!listing || !trade || trade.tradingDate !== trades.data.date ||
-          tradeListing(trade, trades.data.date, listing, catalog.data.date, undefined, undefined) !== listing) return null
+      if (!listing) return null
+      if (listingData.date < tradingDate && catalog.data?.date > tradingDate &&
+          catalog.data.rows.some(row => row.symbol === issue.symbol &&
+            (!isDay(row.listedOn) || row.listedOn <= tradingDate) &&
+            (row.isin !== listing.isin || row.shareClass !== listing.shareClass || row.listedOn !== listing.listedOn))) {
+        return null
+      }
+      const trade = tradeData.rows.find(row => row.symbol === issue.symbol)
+      if (!trade || trade.tradingDate !== tradingDate ||
+          tradeListing(trade, tradingDate, listing, listingData.date, undefined, undefined) !== listing) return null
       return { symbol: issue.symbol, market: issue.market, isin: issue.isin, shareClass: issue.shareClass,
-        tradingDate: trade.tradingDate, close: trade.price, ...tradeValues(trade),
+        tradingDate, close: trade.price, ...tradeValues(trade),
         listedSharesVerified: validTradeValue(trade.listedShares), source }
     },
-    async cachedIssue(symbol) {
+    async cachedIssue(symbol, date) {
+      if (date !== undefined && !isDay(date)) return null
       const matches = (await Promise.all(markets.map(async market => {
-        const { data } = await readState(endpoint[market].listings)
+        const state = await readState(endpoint[market].listings)
+        const data = date === undefined ? state.data :
+          [state.data, state.previousData].find(snapshot => snapshot && snapshot.date <= date)
         const row = data?.rows.find(item => item.symbol === symbol)
         if (!row) return null
         return { symbol, market, name: listingDisplayName(symbol, row),

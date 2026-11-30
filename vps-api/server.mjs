@@ -1,3 +1,4 @@
+import { createIssuerMarketReader, loadIssuerCoverage } from './issuer-market-coverage-provider.mjs'
 import { createFinancialStorage } from './financial-storage-provider.mjs'
 import { createFundamentalsProvider } from './fundamentals-provider.mjs'
 import { registerOciMonitorWeb } from './oci-monitor-web-provider.mjs'
@@ -82,6 +83,7 @@ export async function buildApp({
   memberRateLimit = 60,
   fx = createFxProvider(),
   ecos = createEcosProvider(),
+  issuerCoverage,
   dart = createDartProvider(),
   providerHealth = createProviderHealth({ configured: {
     krx: Boolean(memberKrx || localKrx), yfinance: Boolean(memberUs), 'kr-intraday': false,
@@ -333,15 +335,11 @@ export async function buildApp({
 
   const readFinancials = dart.readCachedFinancials ?? dart.collectFinancials?.readCached
   if (membership && readFinancials && memberKrx?.cachedMarketObservation) {
-    async function readMarket(symbol) {
-      const issue = await memberKrx.cachedIssue(symbol)
-      const observation = issue ? await memberKrx.cachedMarketObservation(issue) : null
-      // A single observation does not establish the issuer's complete issue set.
-      return { currency: 'KRW', coverage: { status: 'unverified' }, issues: observation ? [observation] : [] }
-    }
+    const readMarket = createIssuerMarketReader(memberKrx, issuerCoverage)
     const fundamentals = createFundamentalsProvider({ readFinancials, readMarket })
     if (financialStorageEnabled && membership.stageFundamentals) {
-      const sync = createFinancialStorage({ readFinancials, readMarket,
+      // Registry changes affect the live valuation only; snapshot publication retains its existing inputs.
+      const sync = createFinancialStorage({ readFinancials, readMarket: createIssuerMarketReader(memberKrx),
         stage: payload => membership.stageFundamentals(payload) })
       app.post('/api/v1/financials/kr/:symbol/storage-sync', {
         config: { access: 'admin' },
@@ -542,6 +540,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     } : {
       membership: createMembership(),
       financialStorageEnabled: process.env.FINANCE_STORAGE_SYNC === '1',
+      issuerCoverage: await loadIssuerCoverage(process.env.FINANCE_ISSUER_COVERAGE_FILE),
       ociMonitorWeb: {
         username: process.env.OCI_MONITOR_WEB_USER,
         passwordHash: process.env.OCI_MONITOR_WEB_PASSWORD_HASH,
@@ -555,7 +554,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       providerHealth,
       memberFred: configureMemberFred(),
       ...((process.env.DART_FINANCIAL_SAMPLE === '1' || process.env.FINANCE_STORAGE_SYNC === '1') && memberKrx && {
-        dart: createDartProvider({ issueFor: symbol => memberKrx.cachedIssue(symbol),
+        dart: createDartProvider({ issueFor: (symbol, date) => memberKrx.cachedIssue(symbol, date),
           financialCollectionEnabled: process.env.DART_FINANCIAL_SAMPLE === '1' }),
       }),
       localKrx: krx,

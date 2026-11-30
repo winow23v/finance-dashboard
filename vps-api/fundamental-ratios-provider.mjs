@@ -96,13 +96,15 @@ function aggregateMarket(market, mapping, date) {
   const currency = /^[A-Z]{3}$/.test(market?.currency ?? '') ? market.currency : null
   const coverage = market?.coverage
   const corpCode = mapping?.issuer?.corpCode
-  const base = { currency, coverage: coverage?.status ?? 'unverified', candidates: [] }
+  const mappedIssuer = Boolean(key && issuerCode.test(corpCode ?? '') && mapping?.status === 'exact-code')
+  const verifiedCoverage = mappedIssuer && coverage?.status === 'verified' &&
+    coverage.corpCode === corpCode && coverage.asOf === date
+  const base = { currency, coverage: verifiedCoverage ? 'verified' : 'unverified', candidates: [] }
   const result = (status, reason, details = {}) => ({ ...base, ...invalid(status, reason), ...details })
-  if (!key || !issuerCode.test(corpCode ?? '') || mapping?.status !== 'exact-code')
+  if (!mappedIssuer)
     return { issue: primary, issuer: result('unverified', 'issuer-mapping-unverified') }
   if (!currency) return { issue: primary, issuer: result('unverified', 'market-currency-unverified') }
-  if (coverage?.status !== 'verified' || coverage.corpCode !== corpCode || coverage.asOf !== date ||
-      !Array.isArray(coverage.issues) || !coverage.issues.length)
+  if (!verifiedCoverage || !Array.isArray(coverage.issues) || !coverage.issues.length)
     return { issue: primary, issuer: result('partial-coverage', 'issuer-issue-set-unverified') }
   const expected = new Map()
   const seenIsins = new Set()
@@ -141,6 +143,7 @@ function aggregateMarket(market, mapping, date) {
       stale ? 'market-date-mismatch' : 'issuer-market-cap-incomplete', { candidates }) }
   }
   return { issue: primary, issuer: { ...base, candidates,
+    ...(coverage.provenance && { provenance: coverage.provenance }),
     ...success(text(total), candidates.flatMap(candidate => candidate.evidence)) } }
 }
 
@@ -360,7 +363,7 @@ function publicMetric(id, result, report, market, calculatedAt, mock) {
     evidence: result.evidence, fiscalEnd: report?.fiscalEnd ?? null, marketDate: market?.date ?? null,
     receipt: report?.receipt ?? null, scope: report?.scope ?? null, basis: report ? family(report).basis : null,
     sources: { financial: report?.source ?? null, financialCollectedAt: report?.collectedAt ?? null,
-      market: market?.sources ?? [] }, calculatedAt,
+      market: market?.sources ?? [], ...(market?.provenance && { marketCoverage: market.provenance }) }, calculatedAt,
     status: result.status !== 'success' ? result.status : mock ? 'mock' : report?.snapshotStale ? 'stale' : 'success',
     reason: result.status === 'success' && report?.snapshotStale ? 'financial-snapshot-expired' : result.reason }
 }
@@ -384,7 +387,7 @@ export function calculateFundamentals({ evaluationDate, financials, market, mode
   const marketEvidence = [...issuer.evidence, ...issuer.candidates.flatMap(candidate => candidate.evidence), ...issue.evidence]
   const marketDates = [...new Set(marketEvidence.map(row => row.tradingDate).filter(Boolean))]
   const marketMetadata = { date: marketDates.length === 1 ? marketDates[0] : null,
-    sources: [...new Set(marketEvidence.map(row => row.source).filter(Boolean))] }
+    sources: [...new Set(marketEvidence.map(row => row.source).filter(Boolean))], provenance: issuer.provenance }
   const values = latest ? calculate(latest, issuer, mapping.sector) : {}
   const trend = Array.from({ length: 3 }, (_, index) => String(firstYear - 2 + index)).map(year => {
     const report = selections.get(year)

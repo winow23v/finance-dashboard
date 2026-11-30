@@ -1,0 +1,104 @@
+import { constants } from 'node:fs'
+import { open } from 'node:fs/promises'
+import { normalizeKrxSymbol } from './krx-provider.mjs'
+import { isDay } from './public-provider.mjs'
+
+const maxBytes = 128 * 1024
+const identity = ({ market, symbol, isin, shareClass }) => JSON.stringify([market, symbol, isin, shareClass])
+const claimedSymbol = symbol => normalizeKrxSymbol(Number.isSafeInteger(symbol) ? String(symbol) : symbol)
+const normalizedIsin = isin => typeof isin === 'string' ? isin.trim().toUpperCase() : ''
+const domesticShareClass = new Set(['보통주', '우선주', '구형우선주', '신형우선주', '종류주권'])
+const validIssue = issue => issue && ['KOSPI', 'KOSDAQ'].includes(issue.market) &&
+  typeof issue.symbol === 'string' && /^[0-9A-Z]{6}$/.test(issue.symbol) &&
+  typeof issue.isin === 'string' && /^KR[A-Z0-9]{10}$/.test(issue.isin) &&
+  domesticShareClass.has(issue.shareClass) &&
+  Number.isSafeInteger(issue.listedShares) && issue.listedShares > 0
+
+// This operator-managed registry attests that the issue list is complete.
+// Loading it does not verify a filing over the network or infer coverage from tickers.
+export async function loadIssuerCoverage(filename) {
+  if (!filename) return []
+  let file
+  try {
+    file = await open(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    const stat = await file.stat()
+    if (!stat.isFile() || stat.uid !== 0 || (stat.mode & 0o022) || stat.size > maxBytes) return []
+    const bytes = Buffer.alloc(maxBytes + 1)
+    let used = 0
+    while (used < bytes.length) {
+      const result = await file.read(bytes, used, bytes.length - used, null)
+      if (!result.bytesRead) break
+      used += result.bytesRead
+    }
+    if (used > maxBytes) return []
+    const registry = JSON.parse(bytes.toString('utf8', 0, used))
+    return registry?.schemaVersion === 1 && Array.isArray(registry.issuers) ? registry.issuers : []
+  } catch {
+    return []
+  } finally {
+    await file?.close().catch(() => {})
+  }
+}
+
+function activeClaim(entry, date) {
+  return isDay(entry?.validFrom) && isDay(entry.validThrough) &&
+    entry.validFrom <= date && date <= entry.validThrough
+}
+
+function validEvidence(entry) {
+  const filing = entry.filing
+  return typeof entry.corpCode === 'string' && /^\d{8}$/.test(entry.corpCode) &&
+    typeof filing?.receiptId === 'string' && /^\d{14}$/.test(filing.receiptId) &&
+    isDay(filing.publishedOn) && filing.receiptId.startsWith(filing.publishedOn.replaceAll('-', '')) &&
+    isDay(entry.evidenceAsOf) && entry.evidenceAsOf <= filing.publishedOn &&
+    filing.publishedOn <= entry.validFrom
+}
+
+function completeIssueSet(entry) {
+  return ['included-in-domestic-shares', 'none-issued'].includes(entry.gdrTreatment) &&
+    Array.isArray(entry.issues) && entry.issues.length > 0 && entry.issues.length <= 20 &&
+    entry.issues.every(validIssue) &&
+    new Set(entry.issues.map(issue => issue.isin)).size === entry.issues.length &&
+    new Set(entry.issues.map(issue => issue.symbol)).size === entry.issues.length
+}
+
+function hasConflictingClaim(entry, active) {
+  // A dated claim can conflict even when its issue set cannot be verified.
+  // Use normalized security identifiers independently of market and share class.
+  const symbols = new Set(entry.issues.map(issue => issue.symbol))
+  const isins = new Set(entry.issues.map(issue => issue.isin))
+  return active.some(other => other !== entry && (other.corpCode === entry.corpCode ||
+    (Array.isArray(other.issues) && other.issues.some(issue =>
+      symbols.has(claimedSymbol(issue?.symbol)) || isins.has(normalizedIsin(issue?.isin))))))
+}
+
+export function createIssuerMarketReader(memberKrx, registry = []) {
+  return async (symbol, date) => {
+    const primary = await memberKrx.cachedIssue(symbol, date)
+    const observation = primary ? await memberKrx.cachedMarketObservation(primary, date) : null
+    const unavailable = {
+      currency: 'KRW', coverage: { status: 'unverified' }, issues: observation ? [observation] : [],
+    }
+    if (!primary || !observation || !isDay(date)) return unavailable
+    const active = registry.filter(entry => activeClaim(entry, date))
+    const matches = active.filter(entry => validEvidence(entry) && completeIssueSet(entry) &&
+      entry.issues.some(issue => identity(issue) === identity(primary)))
+    if (matches.length !== 1) return unavailable
+    const entry = matches[0]
+    if (hasConflictingClaim(entry, active)) return unavailable
+    const observed = await Promise.all(entry.issues.map(async expected => {
+      const main = expected.symbol === symbol
+      const issue = main ? primary : await memberKrx.cachedIssue(expected.symbol, date)
+      if (!issue || identity(issue) !== identity(expected) || !isDay(issue.asOf) || issue.asOf > date) return null
+      const trade = main ? observation : await memberKrx.cachedMarketObservation(issue, date)
+      if (!trade || identity(trade) !== identity(expected) || trade.tradingDate !== date ||
+          trade.listedSharesVerified !== true || trade.listedShares !== expected.listedShares) return null
+      return { ...trade, corpCode: entry.corpCode, mappingStatus: 'verified' }
+    }))
+    if (observed.some(issue => !issue)) return unavailable
+    const { corpCode, filing, evidenceAsOf, validFrom, validThrough, gdrTreatment } = entry
+    return { currency: 'KRW', coverage: { status: 'verified', corpCode, asOf: date, issues: entry.issues,
+      provenance: { filing: { receiptId: filing.receiptId, publishedOn: filing.publishedOn },
+        evidenceAsOf, validFrom, validThrough, gdrTreatment } }, issues: observed }
+  }
+}
