@@ -453,3 +453,30 @@ test('a returning filing digest restores eligibility without duplicating account
     (select count(*)::int from public.finance_annual_filing_observations) as observations`)).rows[0]
   assert.deepEqual(counts, { filings: 4, accounts: 12, observations: 6 })
 })
+
+test('filing-only ingestion invalidates an evaluation missing the latest published year', async t => {
+  const db = await fixtureDatabase(t)
+  const data = financials()
+  const report = data.years[0]
+  let payload
+  data.years = [{ ...report, year: '2024', fiscalEnd: '2024-12-31',
+    receipt: { id: '20250328000001', filedAt: '2025-03-28' } }]
+  const sync = createFinancialStorage({
+    readFinancials: async () => data, readMarket: async () => market, clock,
+    stage: async body => { payload = body; return stageReport(db, body) },
+  })
+  const old = await sync(issue.symbol)
+  await review(db, old.snapshotId)
+  const oldPayload = payload
+  data.years = [report]
+  await createFinancialStorage({
+    readFinancials: async () => data, readMarket: async () => market, clock,
+    stage: async body => { payload = body; return { snapshotId: body.snapshot.snapshot_id, status: 'staged' } },
+  })(issue.symbol)
+  await asRole(db, 'service_role', tx => tx.query('select public.finance_store_annual_filing($1)', [
+    JSON.stringify({ mode: payload.mode, instrument: payload.instrument, report: payload.reports[0] }),
+  ]))
+  assert.deepEqual((await db.query('select publication_state, filing_invalidated from public.finance_fundamental_snapshots')).rows,
+    [{ publication_state: 'invalidated', filing_invalidated: true }])
+  assert.equal((await stageReport(db, oldPayload)).status, 'superseded')
+})

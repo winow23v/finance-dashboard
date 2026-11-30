@@ -1,5 +1,14 @@
 begin;
 
+lock table public.finance_issuers, public.finance_instruments, public.finance_annual_filings,
+  public.finance_annual_accounts in share row exclusive mode nowait;
+lock table public.finance_fundamental_snapshots in access exclusive mode nowait;
+
+-- PostgreSQL stores this constant default in metadata. Existing manual
+-- invalidations remain false regardless of the operator's reason text.
+alter table public.finance_fundamental_snapshots
+  add column filing_invalidated boolean not null default false;
+
 -- Store observations separately so a previously seen digest can become
 -- current again without duplicating the filing or its accounts.
 create table public.finance_annual_filing_observations (
@@ -17,6 +26,26 @@ create table public.finance_annual_filing_observations (
 );
 alter table public.finance_annual_filing_observations enable row level security;
 revoke all on public.finance_annual_filing_observations from public, anon, authenticated, service_role;
+
+-- Install the insert trigger before backfilling. Its table DDL lock serializes
+-- the backfill with old writers, including calls still using the old RPC body.
+create function public.finance_record_initial_filing_observation()
+returns trigger language plpgsql security invoker set search_path = ''
+as $$
+begin
+  insert into public.finance_annual_filing_observations
+    values (new.corp_code, new.business_year, new.report_code, new.scope, new.receipt_id,
+      new.source_hash, new.source_version, new.collected_at)
+    on conflict do nothing;
+  return new;
+end;
+$$;
+revoke all on function public.finance_record_initial_filing_observation()
+  from public, anon, authenticated, service_role;
+create trigger finance_record_initial_filing_observation
+after insert on public.finance_annual_filings
+for each row execute function public.finance_record_initial_filing_observation();
+
 insert into public.finance_annual_filing_observations
 select corp_code, business_year, report_code, scope, receipt_id, source_hash, source_version, collected_at
 from public.finance_annual_filings;
@@ -47,6 +76,10 @@ as $$
                  o.source_hash
         fetch first row only
       ))
+  ) or exists (
+    select 1 from public.finance_annual_filings f
+    where f.corp_code = issuer and f.filed_at <= evaluation_day
+      and f.business_year > (select max(r.year) from jsonb_to_recordset(refs) as r(year integer))
   );
 $$;
 revoke all on function public.finance_has_newer_filing(text, jsonb, date) from public, anon, authenticated, service_role;
@@ -56,7 +89,7 @@ returns void language sql security invoker set search_path = ''
 as $$
   update public.finance_fundamental_snapshots s
   set publication_state = 'invalidated', invalidated_at = clock_timestamp(),
-      invalidation_reason = 'superseding-filing-as-of'
+      invalidation_reason = 'superseding-filing-as-of', filing_invalidated = true
   where s.corp_code = issuer and s.publication_state in ('staged', 'published')
     and public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date);
 $$;
@@ -209,9 +242,9 @@ begin
   if exists (select 1 from public.finance_fundamental_snapshots s where s.snapshot_id = header.snapshot_id) then
     perform public.finance_invalidate_evaluations(header.corp_code);
     update public.finance_fundamental_snapshots s
-      set publication_state = 'staged', invalidated_at = null, invalidation_reason = null
+      set publication_state = 'staged', invalidated_at = null, invalidation_reason = null, filing_invalidated = false
       where s.snapshot_id = header.snapshot_id and s.corp_code = header.corp_code
-        and s.invalidation_reason = 'superseding-filing-as-of' and s.report_versions = refs
+        and s.filing_invalidated and s.report_versions = refs
         and not public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date);
     return jsonb_build_object('snapshotId', header.snapshot_id, 'status', case when found then 'staged' else 'unchanged' end);
   end if;
@@ -236,12 +269,11 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(target.corp_code, 0));
   select * into strict target from public.finance_fundamental_snapshots where snapshot_id = target_id;
 
-  if decision = 'invalidate' and length(btrim(reason)) between 1 and 200
-    and reason <> 'superseding-filing-as-of' then
+  if decision = 'invalidate' and length(btrim(reason)) between 1 and 200 then
     if target.publication_state <> 'invalidated'
-      or target.invalidation_reason = 'superseding-filing-as-of' then
+      or target.filing_invalidated then
       update public.finance_fundamental_snapshots
-        set publication_state = 'invalidated', invalidated_at = clock_timestamp(), invalidation_reason = reason
+        set publication_state = 'invalidated', invalidated_at = clock_timestamp(), invalidation_reason = reason, filing_invalidated = false
         where snapshot_id = target_id;
     end if;
     return 'invalidated';
@@ -257,7 +289,7 @@ begin
       raise exception 'financial snapshot is not eligible for historical restoration' using errcode = '22023';
     end if;
     update public.finance_fundamental_snapshots
-      set publication_state = 'staged', invalidated_at = null, invalidation_reason = null
+      set publication_state = 'staged', invalidated_at = null, invalidation_reason = null, filing_invalidated = false
       where snapshot_id = target_id;
     return 'staged';
   end if;
@@ -271,7 +303,7 @@ begin
     or exists (select 1 from public.finance_fundamental_snapshots s where s.corp_code = target.corp_code
       and s.published_at is not null
       and not (s.evaluation_date = target.evaluation_date and (
-        s.invalidation_reason is not distinct from 'superseding-filing-as-of'
+        s.filing_invalidated
         or (s.publication_state = 'superseded'
           and public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date))
       ))
@@ -291,7 +323,7 @@ $$;
 -- Keep historical rows and their metrics, including already superseded rows.
 update public.finance_fundamental_snapshots s
 set publication_state = 'invalidated', invalidated_at = clock_timestamp(),
-    invalidation_reason = 'superseding-filing-as-of'
+    invalidation_reason = 'superseding-filing-as-of', filing_invalidated = true
 where s.publication_state in ('staged', 'published')
   and public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date);
 
