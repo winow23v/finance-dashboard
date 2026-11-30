@@ -122,11 +122,14 @@ test('collects three annual slots sequentially, resumes after failure, and reuse
         fs_div: 'CFS', sj_div: 'BS', thstrm_dt: '2025.12.31 현재' },
       { stock_code: '005930', rcept_no: receipt, bsns_year: year, reprt_code: reportCode,
         fs_div: 'CFS', sj_div: 'IS', thstrm_dt: '2025.01.01 ~ 2025.12.31' },
+      { stock_code: '005930', rcept_no: receipt, bsns_year: year, reprt_code: reportCode,
+        fs_div: 'CFS', sj_div: 'CIS', thstrm_dt: '2025.07.01 ~ 2025.12.31' },
     ]
     if (params.bsns_year === '2025') {
       const parentSubtotal = { account_detail: '자본 [member]|지배기업 소유주지분 합계' }
       return [
         row('ifrs-full_Revenue', '매출액', 'IS', '9'),
+        row('ifrs-full_ProfitLossAttributableToOwnersOfParent', '지배기업 소유주 귀속 당기순이익', 'IS', '2'),
         row('dart_EquityAtBeginningOfPeriod', '2024.01.01 (기초자본)', 'SCE', '70', parentSubtotal),
         row('', '2025.01.01 (기초자본)', 'SCE', '90', parentSubtotal),
       ]

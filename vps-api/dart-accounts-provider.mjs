@@ -134,9 +134,13 @@ export function prepareDartAccounts(rows, { corpCode, year, period, reportCode, 
     if (row.rcept_no === receipt) current.push(row)
   }
   const earlierReceipts = [...receipts].filter(id => id !== receipt).sort()
-  return { receipt, normalize(fiscalStart) {
+  return { receipt, normalize({ fiscalEnd, incomePeriods } = {}) {
+    const netId = scope === 'OFS' ? 'netIncome' : 'parentNetIncome'
+    const net = normalizedAccount(netId, accounts[netId], current, period, scope)
+    const incomePeriod = incomePeriods?.[net.statement]?.current
+    const opening = incomePeriod?.end === fiscalEnd ? incomePeriod?.start : undefined
     const normalized = Object.entries(accounts).map(([id, rule]) =>
-      normalizedAccount(id, rule, current, period, scope, fiscalStart))
+      id === netId ? net : normalizedAccount(id, rule, current, period, scope, opening))
     const parentEquity = normalized.find(account => account.id === 'parentEquity')
     return { receipt, accounts: [...normalized, { ...parentEquity, id: 'closingParentEquity', sameBalanceAs: 'parentEquity' }],
       rowCount: current.length, earlierReceipts }
@@ -144,7 +148,7 @@ export function prepareDartAccounts(rows, { corpCode, year, period, reportCode, 
 }
 
 export function normalizeDartAccounts(rows, options) {
-  return prepareDartAccounts(rows, options).normalize(options.fiscalStart)
+  return prepareDartAccounts(rows, options).normalize(options)
 }
 
 export function dartFiscalDates(rows, { receipt, stockCode, year, reportCode, scope }) {

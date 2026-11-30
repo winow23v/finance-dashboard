@@ -204,7 +204,7 @@ test('calculates ROE from the explicit annual parent subtotal and retains its so
   const data = input()
   const annual = data.financials.years[0]
   const context = { corpCode, year: annual.year, period: annual.period, reportCode: annual.reportCode, scope: 'CFS',
-    fiscalStart: '2025-01-01' }
+    fiscalEnd: annual.fiscalEnd, incomePeriods: annual.incomePeriods }
   const row = (sj_div, account_id, account_nm, thstrm_amount, account_detail) => ({
     sj_div, account_id, account_nm, thstrm_amount, account_detail, currency: 'KRW',
     corp_code: corpCode, bsns_year: context.year, reprt_code: context.reportCode,

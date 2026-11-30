@@ -155,9 +155,7 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
       typeof row.rcept_dt === 'string' && /^\d{8}$/.test(row.rcept_dt) && dayFromReceipt(row.rcept_dt) === hint)
     const particulars = await request('fnlttSinglAcnt.json', params)
     const { fiscalEnd, incomePeriods } = dartFiscalDates(particulars, { receipt: prepared.receipt, stockCode, year, reportCode, scope })
-    const starts = new Set(Object.values(incomePeriods)
-      .filter(({ current }) => current.end === fiscalEnd).map(({ current }) => current.start))
-    const normalized = prepared.normalize(starts.size === 1 ? [...starts][0] : undefined)
+    const normalized = prepared.normalize({ fiscalEnd, incomePeriods })
     const name = typeof filing?.report_nm === 'string' ? filing.report_nm : null
     return { ...report, collectedAt: new Date(clock()).toISOString(), status: 'available', scope, scopeReason: scope === 'CFS' ? 'consolidated' : 'consolidated-unavailable',
       fiscalEnd, incomePeriods, receipt: { id: normalized.receipt, filedAt: filing ? dayFromReceipt(filing.rcept_dt) : null,
