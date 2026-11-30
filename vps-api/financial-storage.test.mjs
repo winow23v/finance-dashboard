@@ -384,8 +384,31 @@ test('migration reconciles pre-existing stale publications and keeps earlier eva
   // override requires an operator decision and is never changed by migration.
   await db.query(`update public.finance_fundamental_snapshots
     set invalidation_reason = 'superseding-filing' where snapshot_id = $1`, [payload.snapshot.snapshot_id])
-  assert.equal((await review(db, payload.snapshot.snapshot_id, 'restore-historical')).rows[0].finance_review_fundamentals, 'staged')
-  assert.deepEqual(await states(), ['staged', 'invalidated'])
+  await assert.rejects(review(db, payload.snapshot.snapshot_id, 'restore-historical'), { code: '22023' })
+  await assert.rejects(review(db, payload.snapshot.snapshot_id), { code: '22023' })
+  // Even an automatic invalidation cannot bypass a later evaluation's
+  // publication order when the historical content is observed again.
+  await db.query(`update public.finance_fundamental_snapshots
+    set filing_invalidated = true, invalidation_reason = 'superseding-filing-as-of' where snapshot_id = $1`,
+  [payload.snapshot.snapshot_id])
+  assert.equal((await stageReport(db, payload)).status, 'unchanged')
+  assert.deepEqual(await states(), ['invalidated', 'invalidated'])
+  assert.equal((await db.query("select count(*)::int as n from public.finance_fundamental_snapshots where publication_state = 'published'")).rows[0].n, 0)
+
+  const corrected = structuredClone(payload)
+  corrected.reports = [correction.report]
+  corrected.snapshot.snapshot_id = 'c'.repeat(64)
+  corrected.snapshot.evaluation_date = '2026-11-29'
+  corrected.snapshot.calculated_at = '2026-11-29T06:00:00Z'
+  corrected.snapshot.source_observed_at = correction.report.collected_at
+  for (const metric of Object.values(corrected.snapshot.metrics)) {
+    if (!metric.reportRef) continue
+    Object.assign(metric.reportRef, { receiptId: correction.report.receipt_id, sourceHash: correction.report.source_hash })
+    Object.assign(metric.receipt, { id: correction.report.receipt_id, filedAt: correction.report.filed_at })
+  }
+  assert.equal((await stageReport(db, corrected)).status, 'staged')
+  await review(db, corrected.snapshot.snapshot_id)
+  assert.deepEqual(await states(), ['invalidated', 'invalidated', 'published'])
 })
 
 test('a returning filing digest restores eligibility without duplicating accounts or ranking normalization changes', async t => {

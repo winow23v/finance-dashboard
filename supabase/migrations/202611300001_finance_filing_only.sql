@@ -261,6 +261,22 @@ $$;
 revoke all on function public.finance_store_annual_filing(jsonb) from public, anon, authenticated, service_role;
 grant execute on function public.finance_store_annual_filing(jsonb) to service_role;
 
+-- Restaging and publishing use the same ordering rule. Historical rows
+-- remain available for audit without becoming candidates for current results.
+create function public.finance_has_publication_successor(target public.finance_fundamental_snapshots)
+returns boolean language sql stable security invoker set search_path = ''
+as $$
+  select exists (select 1 from public.finance_fundamental_snapshots s where s.corp_code = target.corp_code
+      and s.published_at is not null
+      and not (s.evaluation_date = target.evaluation_date
+        and (s.filing_invalidated or s.publication_state = 'superseded')
+        and public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date))
+      and (s.evaluation_date, s.source_observed_at, s.stored_at, s.snapshot_id)
+        > (target.evaluation_date, target.source_observed_at, target.stored_at, target.snapshot_id));
+$$;
+revoke all on function public.finance_has_publication_successor(public.finance_fundamental_snapshots)
+  from public, anon, authenticated, service_role;
+
 create or replace function public.finance_stage_fundamentals(payload jsonb)
 returns jsonb language plpgsql security definer set search_path = ''
 as $$
@@ -310,7 +326,8 @@ begin
             and current_snapshot.evaluation_date >= s.evaluation_date
             and current_snapshot.publication_state = 'published'
         ))) and s.report_versions = refs
-        and not public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date);
+        and not public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date)
+        and not public.finance_has_publication_successor(s);
     return jsonb_build_object('snapshotId', header.snapshot_id, 'status', case when found then 'staged' else 'unchanged' end);
   end if;
   insert into public.finance_fundamental_snapshots
@@ -344,34 +361,15 @@ begin
     return 'invalidated';
   end if;
 
-  -- Legacy versions allowed manual use of the same reason as automatic
-  -- invalidation. Require explicit review and never republish automatically.
-  if decision = 'restore-historical' and reason is null then
-    if target.publication_state <> 'invalidated'
-      or target.invalidation_reason <> 'superseding-filing'
-      or not public.finance_has_newer_filing(target.corp_code, target.report_versions)
-      or public.finance_has_newer_filing(target.corp_code, target.report_versions, target.evaluation_date) then
-      raise exception 'financial snapshot is not eligible for historical restoration' using errcode = '22023';
-    end if;
-    update public.finance_fundamental_snapshots
-      set publication_state = 'staged', invalidated_at = null, invalidation_reason = null, filing_invalidated = false
-      where snapshot_id = target_id;
-    return 'staged';
-  end if;
-
   if decision is distinct from 'publish' or reason is not null then
     raise exception 'invalid financial publication decision' using errcode = '22023';
   end if;
   if target.publication_state = 'published' then return 'published'; end if;
-  if target.publication_state <> 'staged'
-    or public.finance_has_newer_filing(target.corp_code, target.report_versions, target.evaluation_date)
-    or exists (select 1 from public.finance_fundamental_snapshots s where s.corp_code = target.corp_code
-      and s.published_at is not null
-      and not (s.evaluation_date = target.evaluation_date
-        and (s.filing_invalidated or s.publication_state = 'superseded')
-        and public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date))
-      and (s.evaluation_date, s.source_observed_at, s.stored_at, s.snapshot_id)
-        > (target.evaluation_date, target.source_observed_at, target.stored_at, target.snapshot_id)) then
+  if target.filing_invalidated
+    or public.finance_has_newer_filing(target.corp_code, target.report_versions, target.evaluation_date) then
+    raise exception 'financial evaluation requires revalidation against current filing evidence' using errcode = '22023';
+  end if;
+  if target.publication_state <> 'staged' or public.finance_has_publication_successor(target) then
     raise exception 'financial snapshot is not eligible for publication' using errcode = '22023';
   end if;
 
