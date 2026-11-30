@@ -26,7 +26,7 @@ const financials = () => ({
 })
 const market = { currency: 'KRW', coverage: { status: 'unverified' }, issues: [] }
 
-async function fixtureDatabase(t) {
+async function fixtureDatabase(t, beforeMigration) {
   const db = new PGlite()
   t.after(() => db.close())
   await db.exec(`
@@ -42,7 +42,7 @@ async function fixtureDatabase(t) {
     grant usage on schema auth to authenticated, anon;
   `)
   const migrations = new URL('../supabase/migrations/', import.meta.url)
-  for (const file of (await readdir(migrations)).filter(file => file.endsWith('.sql')).sort()) {
+  for (const file of (await readdir(migrations)).filter(file => file.endsWith('.sql') && (!beforeMigration || file < beforeMigration)).sort()) {
     await db.exec(await readFile(new URL(file, migrations), 'utf8'))
   }
   return db
@@ -340,4 +340,35 @@ test('filing-only RPC preserves point-in-time history and shares transactional f
   assert.equal((await write(input)).status, 'unchanged')
   assert.deepEqual(await counts(), { filings: 3, accounts: 9, snapshots: 2 })
   assert.deepEqual(await states(), ['published', 'invalidated'])
+})
+
+test('migration reconciles pre-existing stale publications and keeps earlier evaluations', async t => {
+  const migration = '202611300001_finance_filing_only.sql'
+  const db = await fixtureDatabase(t, migration)
+  let payload
+  await createFinancialStorage({
+    readFinancials: async () => financials(), readMarket: async () => market, clock,
+    stage: async body => {
+      payload = body
+      return stageReport(db, body)
+    },
+  })(issue.symbol)
+  const latest = structuredClone(payload)
+  latest.snapshot.snapshot_id = 'b'.repeat(64)
+  latest.snapshot.evaluation_date = '2026-11-28'
+  latest.snapshot.calculated_at = '2026-11-28T05:00:00Z'
+  await stageReport(db, latest)
+  await review(db, latest.snapshot.snapshot_id)
+
+  // An existing normalized revision under the same receipt was invisible to
+  // the legacy supersession check. Keep this fixture in the pre-migration DB.
+  await db.query(`insert into public.finance_annual_filings
+    select corp_code,business_year,report_code,scope,receipt_id,$1,2,$2,fiscal_end,filed_at,provenance
+    from public.finance_annual_filings`, ['e'.repeat(64), '2026-11-27T05:00:00Z'])
+  const states = async () => (await db.query(`select publication_state
+    from public.finance_fundamental_snapshots order by evaluation_date`)).rows.map(row => row.publication_state)
+  assert.deepEqual(await states(), ['staged', 'published'])
+  await db.exec(await readFile(new URL('../supabase/migrations/' + migration, import.meta.url), 'utf8'))
+  assert.deepEqual(await states(), ['staged', 'invalidated'])
+  assert.equal((await db.query('select count(*)::int as n from public.finance_annual_filings')).rows[0].n, 2)
 })

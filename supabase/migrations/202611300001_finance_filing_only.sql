@@ -222,4 +222,12 @@ begin
   return 'published';
 end;
 $$;
+-- Reconcile snapshots staged before the point-in-time rule was installed.
+-- Keep historical rows and their metrics, including already superseded rows.
+update public.finance_fundamental_snapshots s
+set publication_state = 'invalidated', invalidated_at = clock_timestamp(),
+    invalidation_reason = 'superseding-filing'
+where s.publication_state in ('staged', 'published')
+  and public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date);
+
 commit;
