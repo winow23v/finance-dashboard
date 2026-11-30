@@ -75,11 +75,12 @@ export function createFinancialStorage({ readFinancials, readMarket, stage, cloc
     const result = calculateFundamentals({ evaluationDate, financials, market }, () => calculatedAt)
     const instrument = { market: issue.market, symbol, isin: issue.isin, share_class: issue.shareClass,
       as_of: issueAsOf, corp_code: issuer.corpCode }
+    const issuerMarketCap = result.market.issuer.status === 'success' ? result.market.issuer.value : null
     const snapshot = {
       corp_code: issuer.corpCode, issuer_name: issuer.name, market: issue.market, symbol, issue_as_of: issueAsOf,
       evaluation_date: evaluationDate, formula_version: result.version, calculated_at: result.calculatedAt,
-      coverage: 'partial-coverage', sector: mapping.sector,
-      issuer_market_cap: result.market.issuer.status === 'success' ? result.market.issuer.value : null,
+      coverage: issuerMarketCap === null ? 'partial-coverage' : 'complete', sector: mapping.sector,
+      issuer_market_cap: issuerMarketCap,
       metrics: storedMetrics(result.metrics, reports),
     }
     const versions = reports.map(report => report.source_hash)
