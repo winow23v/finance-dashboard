@@ -186,3 +186,16 @@ test('includes domestic preferred subclasses verified by the KRX catalog', async
     assert.deepEqual(valuations(result).map(metric => metric.value), ['100', '20'])
   }
 })
+
+test('treats dated overlapping ownership claims with invalid filing metadata as conflicts', async () => {
+  for (const filing of [undefined, { ...other.filing, receiptId: 20261101000001 }]) {
+    const incomplete = { ...other, filing }
+    for (const entries of [[evidence, incomplete, third], [third, incomplete, evidence]]) {
+      const reader = marketReader(entries)
+      const result = await evaluate(reader, common, evidence.corpCode)
+      assert.equal(result.market.issuer.coverage, 'unverified')
+      assert.deepEqual(valuations(result).map(metric => metric.value), [null, null])
+      assert.equal((await evaluate(reader, independent, third.corpCode)).market.issuer.value, '1000')
+    }
+  }
+})

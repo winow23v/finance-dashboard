@@ -38,14 +38,18 @@ export async function loadIssuerCoverage(filename) {
   }
 }
 
-function validEvidence(entry, date) {
-  const filing = entry?.filing
-  return typeof entry?.corpCode === 'string' && /^\d{8}$/.test(entry.corpCode) &&
+function activeClaim(entry, date) {
+  return isDay(entry?.validFrom) && isDay(entry.validThrough) &&
+    entry.validFrom <= date && date <= entry.validThrough
+}
+
+function validEvidence(entry) {
+  const filing = entry.filing
+  return typeof entry.corpCode === 'string' && /^\d{8}$/.test(entry.corpCode) &&
     typeof filing?.receiptId === 'string' && /^\d{14}$/.test(filing.receiptId) &&
     isDay(filing.publishedOn) && filing.receiptId.startsWith(filing.publishedOn.replaceAll('-', '')) &&
-    isDay(entry.evidenceAsOf) && isDay(entry.validFrom) && isDay(entry.validThrough) &&
-    entry.evidenceAsOf <= filing.publishedOn && filing.publishedOn <= entry.validFrom &&
-    entry.validFrom <= date && date <= entry.validThrough
+    isDay(entry.evidenceAsOf) && entry.evidenceAsOf <= filing.publishedOn &&
+    filing.publishedOn <= entry.validFrom
 }
 
 function completeIssueSet(entry) {
@@ -74,8 +78,9 @@ export function createIssuerMarketReader(memberKrx, registry = []) {
       currency: 'KRW', coverage: { status: 'unverified' }, issues: observation ? [observation] : [],
     }
     if (!primary || !observation || !isDay(date)) return unavailable
-    const active = registry.filter(entry => validEvidence(entry, date))
-    const matches = active.filter(entry => completeIssueSet(entry) && entry.issues.some(issue => identity(issue) === identity(primary)))
+    const active = registry.filter(entry => activeClaim(entry, date))
+    const matches = active.filter(entry => validEvidence(entry) && completeIssueSet(entry) &&
+      entry.issues.some(issue => identity(issue) === identity(primary)))
     if (matches.length !== 1) return unavailable
     const entry = matches[0]
     if (hasConflictingClaim(entry, active)) return unavailable
