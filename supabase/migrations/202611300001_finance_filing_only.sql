@@ -1,3 +1,7 @@
+-- Cutover precondition: stop admitting calls to the legacy stage/review RPCs
+-- and drain their existing transactions before applying this migration. The
+-- legacy RPC body can otherwise apply its non-point-in-time invalidation
+-- rule after this transaction unlocks. Resume writes only after commit.
 begin;
 
 lock table public.finance_issuers, public.finance_instruments, public.finance_annual_filings,
@@ -90,9 +94,17 @@ as $$
           where o.previous_hash is distinct from o.source_hash
           order by o.source_version, o.observed_at desc
         ), reference_time as (
-          select min(o.observed_at) as first_seen, max(o.observed_at) as last_seen
-          from observations o
-          where o.source_version = referenced.source_version and o.source_hash = r."sourceHash"
+          -- Prefer confirmed observations. If the reference exists only in
+          -- a legacy tie, use that time as a lower bound, not as a revision.
+          select coalesce(min(o.observed_at) filter (where confirmed.observed_at is not null), min(o.observed_at)) as first_seen,
+            coalesce(max(o.observed_at) filter (where confirmed.observed_at is not null), max(o.observed_at)) as last_seen
+          from public.finance_annual_filing_observations o
+          left join observations confirmed on confirmed.source_version = o.source_version
+            and confirmed.observed_at = o.observed_at
+          where (o.corp_code, o.business_year, o.report_code, o.scope, o.receipt_id, o.source_version, o.source_hash)
+            = (referenced.corp_code, referenced.business_year, referenced.report_code, referenced.scope,
+               referenced.receipt_id, referenced.source_version, referenced.source_hash)
+            and o.observed_at < ((evaluation_day + 1)::timestamp at time zone 'Asia/Seoul')
         )
         select 1 from boundaries o cross join reference_time rtime
         where (o.source_version = referenced.source_version and o.source_hash <> r."sourceHash"
