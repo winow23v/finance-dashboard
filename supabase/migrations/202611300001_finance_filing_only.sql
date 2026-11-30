@@ -90,7 +90,7 @@ as $$
           where o.previous_hash is distinct from o.source_hash
           order by o.source_version, o.observed_at desc
         ), reference_time as (
-          select max(o.observed_at) as observed_at
+          select min(o.observed_at) as first_seen, max(o.observed_at) as last_seen
           from public.finance_annual_filing_observations o
           where (o.corp_code, o.business_year, o.report_code, o.scope, o.receipt_id, o.source_version, o.source_hash)
             = (referenced.corp_code, referenced.business_year, referenced.report_code, referenced.scope,
@@ -98,9 +98,10 @@ as $$
             and o.observed_at < ((evaluation_day + 1)::timestamp at time zone 'Asia/Seoul')
         )
         select 1 from boundaries o cross join reference_time rtime
-        where (rtime.observed_at is null or o.observed_at > rtime.observed_at)
-          and ((o.source_version = referenced.source_version and o.source_hash <> r."sourceHash")
-            or (o.source_version > referenced.source_version and o.source_hash <> o.initial_hash))
+        where (o.source_version = referenced.source_version and o.source_hash <> r."sourceHash"
+            and (rtime.last_seen is null or o.observed_at > rtime.last_seen))
+          or (o.source_version > referenced.source_version and o.source_hash <> o.initial_hash
+            and (rtime.first_seen is null or o.observed_at > rtime.first_seen))
       ))
   ) or exists (
     select 1 from public.finance_annual_filings f
@@ -120,6 +121,24 @@ as $$
     and public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date);
 $$;
 revoke all on function public.finance_invalidate_evaluations(text) from public, anon, authenticated, service_role;
+
+-- A write already executing the old RPC body can run after DDL unlocks.
+-- Reconcile when its transaction commits, including snapshots inserted after
+-- the initial observation trigger fired.
+create function public.finance_reconcile_filing_observation()
+returns trigger language plpgsql security definer set search_path = ''
+as $$
+begin
+  perform public.finance_invalidate_evaluations(new.corp_code);
+  return null;
+end;
+$$;
+revoke all on function public.finance_reconcile_filing_observation()
+  from public, anon, authenticated, service_role;
+create constraint trigger finance_reconcile_filing_observation
+after insert on public.finance_annual_filing_observations
+deferrable initially deferred
+for each row execute function public.finance_reconcile_filing_observation();
 
 create function public.finance_store_instrument(instrument public.finance_instruments)
 returns void language plpgsql security invoker set search_path = ''
@@ -276,7 +295,12 @@ begin
     update public.finance_fundamental_snapshots s
       set publication_state = 'staged', invalidated_at = null, invalidation_reason = null, filing_invalidated = false
       where s.snapshot_id = header.snapshot_id and s.corp_code = header.corp_code
-        and s.filing_invalidated and s.report_versions = refs
+        and (s.filing_invalidated or (s.publication_state = 'superseded' and not exists (
+          select 1 from public.finance_fundamental_snapshots current_snapshot
+          where current_snapshot.corp_code = s.corp_code
+            and current_snapshot.evaluation_date >= s.evaluation_date
+            and current_snapshot.publication_state = 'published'
+        ))) and s.report_versions = refs
         and not public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date);
     return jsonb_build_object('snapshotId', header.snapshot_id, 'status', case when found then 'staged' else 'unchanged' end);
   end if;

@@ -521,3 +521,19 @@ test('migration keeps a published snapshot when legacy observations tie', async 
   assert.equal(state, 'published')
   assert.equal((await stageReport(db, payload)).status, 'unchanged')
 })
+
+test('a legacy filing insert is reconciled when its transaction commits', async t => {
+  const db = await fixtureDatabase(t)
+  const saved = await createFinancialStorage({
+    readFinancials: async () => financials(), readMarket: async () => market, clock,
+    stage: body => stageReport(db, body),
+  })(issue.symbol)
+  await review(db, saved.snapshotId)
+  await db.transaction(async tx => {
+    await tx.query(`insert into public.finance_annual_filings
+      select corp_code,business_year,report_code,scope,receipt_id,$1,source_version,$2,fiscal_end,filed_at,provenance
+      from public.finance_annual_filings`, ['b'.repeat(64), day + 'T03:00:00Z'])
+    assert.equal((await tx.query('select publication_state from public.finance_fundamental_snapshots')).rows[0].publication_state, 'published')
+  })
+  assert.equal((await db.query('select publication_state from public.finance_fundamental_snapshots')).rows[0].publication_state, 'invalidated')
+})
