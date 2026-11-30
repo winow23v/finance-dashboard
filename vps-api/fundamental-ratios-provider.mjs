@@ -1,3 +1,4 @@
+import { dartOpeningDate, fullAnnualPeriod } from './dart-accounts-provider.mjs'
 import { isDay } from './public-provider.mjs'
 
 export const fundamentalFormulaVersion = '1'
@@ -156,7 +157,8 @@ function account(report, id, term = 'current') {
   const amount = row[term]
   const evidence = [{ id, term, amount: amount?.value ?? null, currency: row.currency ?? null, unit: row.unit ?? null,
     accountId: row.original?.accountId ?? null, accountName: row.original?.name ?? null,
-    sourceQuality: row.quality ?? null, sourceReason: amount?.reason ?? row.reason ?? null }]
+    sourceQuality: row.quality ?? null, sourceReason: amount?.reason ?? row.reason ?? null,
+    ...(row.asOf && { asOf: row.asOf }) }]
   const [status, reason] = accountReasons[amount?.status] ?? accountReasons[row.quality] ?? accountReasons.invalid
   if (amount?.status !== 'reported' || row.quality !== 'reported')
     return invalid(status, reason, evidence)
@@ -216,12 +218,6 @@ function freeCashFlow(report) {
   return { ...success(text(value), evidence), amount: value, currency: operands[0].currency }
 }
 
-function fullAnnualPeriod(period) {
-  if (!isDay(period?.start) || !isDay(period?.end)) return false
-  const days = (Date.parse(period.end) - Date.parse(period.start)) / 86_400_000 + 1
-  return [365, 366].includes(days)
-}
-
 function annualIncomePeriod(report, operand) {
   const period = report.incomePeriods?.[operand.row?.statement]
   return fullAnnualPeriod(period?.current) && period.current.end === report.fiscalEnd ? period : null
@@ -266,6 +262,13 @@ function calculate(report, issuer, sector) {
   const basis = family(report)
   const net = account(report, basis.net)
   const annualNet = requireAnnualIncome(report, net)
+  const opening = account(report, basis.opening)
+  // Legacy snapshots retain the source label even when they lack the parsed date.
+  const sourceDate = dartOpeningDate(opening.row?.original?.name)
+  const expectedStart = annualIncomePeriod(report, net)?.current.start
+  const dateMismatch = [sourceDate, opening.row?.asOf].some(date => date !== undefined && date !== expectedStart)
+  const verifiedOpening = dateMismatch
+    ? invalid('unverified', 'opening-equity-date-mismatch', opening.evidence) : opening
   const closing = account(report, basis.closing)
   const marketAmount = issuer && decimal(issuer.value)
   const cap = issuer?.status === 'success' && !marketAmount
@@ -284,7 +287,7 @@ function calculate(report, issuer, sector) {
   return {
     ...(cap && { per: ratio([cap, annualNet], quotient, 1, 'nonpositive-net-income'),
       pbr: ratio([cap, closing], quotient, 1, 'nonpositive-equity') }),
-    roe: ratio([annualNet, account(report, basis.opening), closing], (profit, open, close) => [profit, add(open, close)], 200,
+    roe: ratio([annualNet, verifiedOpening, closing], (profit, open, close) => [profit, add(open, close)], 200,
       'nonpositive-average-equity'),
     fcf, debtRatio: debt, revenueGrowth,
     operatingMargin: ratio([operatingIncome, revenue], quotient, 100, 'nonpositive-revenue'),

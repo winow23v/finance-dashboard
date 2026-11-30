@@ -24,6 +24,26 @@ const accounts = {
 const standardIds = new Set(Object.values(accounts).flatMap(([, ids]) => ids))
 const compact = text => text.replace(/\s+/g, '')
 const parentMember = '자본[member]|지배기업소유주지분'
+const parentEquityMembers = new Set([
+  parentMember,
+  '자본[member]|지배기업소유주지분합계',
+  '자본[member]|지배기업소유주지분|지배기업소유주지분합계',
+  '자본[member]|지배기업의소유주에게귀속되는자본',
+])
+
+const dateInLabel = /(?<!\d)(\d{4})([./-])(\d{1,2})\2(\d{1,2})\.?(?!\d)/g
+
+export function dartOpeningDate(name) {
+  if (typeof name !== 'string') return undefined
+  const label = compact(name)
+  const dates = [...label.matchAll(dateInLabel)]
+  // A year without a full date cannot establish the fiscal opening day.
+  if (!dates.length) return /\d{4}/.test(label) ? null : undefined
+  if (dates.length !== 1) return null
+  const [, year, , month, day] = dates[0]
+  const date = [year, month.padStart(2, '0'), day.padStart(2, '0')].join('-')
+  return isDay(date) ? date : null
+}
 const missing = reason => ({ value: null, status: reason === 'not-provided' ? 'missing' : 'invalid', reason })
 
 function amount(raw) {
@@ -53,17 +73,23 @@ function periodAmounts(row, period) {
   }
 }
 
-function classify(row, [statement, ids, aliases], id) {
+function classify(row, [statement, ids, aliases], id, date, annualOpening) {
   if (row.sj_div !== statement && !(statement === 'IS' && row.sj_div === 'CIS')) return 0
   const detail = compact(row.account_detail ?? '')
-  if (statement === 'SCE' ? detail !== (id === 'openingEquity' ? '자본[member]' : parentMember) : detail && detail !== '-') return 0
+  if (statement === 'SCE') {
+    if (date === null) return 0
+    const parentSubtotal = annualOpening ? parentEquityMembers.has(detail) : detail === parentMember
+    if (id === 'openingEquity' ? detail !== '자본[member]' : !parentSubtotal) return 0
+  } else if (detail && detail !== '-') return 0
   const sectionRank = row.sj_div === 'CIS' ? 0 : 1
   if (ids.includes(row.account_id)) return 4 + sectionRank
   if (standardIds.has(row.account_id) || /^ifrs(?:-full)?_/.test(row.account_id)) return 0
-  return aliases.some(alias => compact(alias) === compact(row.account_nm)) ? 2 + sectionRank : 0
+  const name = compact(row.account_nm)
+  const label = date ? name.replace(dateInLabel, '').replace(/[()]/g, '') : name
+  return aliases.some(alias => compact(alias) === label) ? 2 + sectionRank : 0
 }
 
-function normalizedAccount(id, rule, rows, period, scope) {
+function normalizedAccount(id, rule, rows, period, scope, fiscalStart) {
   const basis = rule[0] === 'BS' ? 'point-in-time'
     : rule[0] === 'SCE' ? 'opening-balance' : period === 'annual' ? 'annual' : 'year-to-date'
   const empty = { id, statement: rule[0], basis, original: null, mapping: null, currency: null, unit: null }
@@ -73,28 +99,50 @@ function normalizedAccount(id, rule, rows, period, scope) {
   if (scope === 'OFS' && ['parentNetIncome', 'parentEquity', 'openingParentEquity'].includes(id))
     return unavailable('scope-not-applicable')
   let rank = 0
+  let selectedTier = 0
   let candidates = []
+  const annualOpening = rule[0] === 'SCE' && period === 'annual'
   for (const row of rows) {
-    const scored = classify(row, rule, id)
-    if (!scored || scored < rank) continue
-    if (scored > rank) candidates = []
-    rank = scored
+    const date = annualOpening ? dartOpeningDate(row.account_nm) : undefined
+    if (date && date !== fiscalStart) continue
+    const scored = classify(row, rule, id, date, annualOpening)
+    if (!scored) continue
     const values = periodAmounts(row, period)
-    if (rule[0] === 'SCE') values.basis = 'opening-balance'
     const currency = typeof row.currency === 'string' && /^[A-Z]{3}$/.test(row.currency) ? row.currency : null
+    // A valid current balance takes precedence over all presentation-only rows.
+    const balanceTier = !annualOpening || (values.current.status === 'reported' && currency) ? 6
+      : values.current.status !== 'missing' ? 4 : values.previous.status === 'reported' ? 2 : 0
+    const tier = balanceTier + (date ? 1 : 0)
+    if (tier < selectedTier || (tier === selectedTier && scored < rank)) continue
+    if (tier > selectedTier || scored > rank) candidates = []
+    selectedTier = tier
+    rank = scored
+    if (rule[0] === 'SCE') {
+      values.basis = 'opening-balance'
+      if (date) values.asOf = date
+    }
     candidates.push({ id, statement: row.sj_div, ...values, currency, unit: currency ? 'currency-unit' : null,
       original: { accountId: row.account_id || null, name: row.account_nm, detail: row.account_detail || null },
       mapping: rank >= 4 ? 'standard-id' : 'exact-alias' })
   }
   if (!candidates.length) return unavailable('not-provided')
-  const [first] = candidates
-  const fields = ({ currency, current, previous, reportedQuarter }) => JSON.stringify([currency, current, previous, reportedQuarter])
-  if (candidates.some(candidate => fields(candidate) !== fields(first))) return unavailable('conflicting-accounts')
+  const first = (annualOpening && candidates.find(candidate => candidate.previous.status !== 'missing')) || candidates[0]
+  const fields = ({ currency, current, previous, reportedQuarter }) =>
+    JSON.stringify([currency, current, annualOpening ? null : previous, reportedQuarter])
+  if (candidates.some(candidate => fields(candidate) !== fields(first) ||
+      (annualOpening && candidate.previous.status !== 'missing' &&
+        JSON.stringify(candidate.previous) !== JSON.stringify(first.previous)))) return unavailable('conflicting-accounts')
   const reason = !first.currency ? 'currency-not-provided' : first.current.reason
   return { ...first, quality: reason === null ? 'reported' : reason === 'not-provided' ? 'missing' : 'invalid', reason }
 }
 
-export function normalizeDartAccounts(rows, { corpCode, year, period, reportCode, scope }) {
+export function fullAnnualPeriod(period) {
+  if (!isDay(period?.start) || !isDay(period?.end)) return false
+  const days = (Date.parse(period.end) - Date.parse(period.start)) / 86_400_000 + 1
+  return [365, 366].includes(days)
+}
+
+export function prepareDartAccounts(rows, { corpCode, year, period, reportCode, scope }) {
   let receipt
   const receipts = new Set()
   let current = []
@@ -112,10 +160,22 @@ export function normalizeDartAccounts(rows, { corpCode, year, period, reportCode
     }
     if (row.rcept_no === receipt) current.push(row)
   }
-  const normalized = Object.entries(accounts).map(([id, rule]) => normalizedAccount(id, rule, current, period, scope))
-  const parentEquity = normalized.find(account => account.id === 'parentEquity')
-  return { receipt, accounts: [...normalized, { ...parentEquity, id: 'closingParentEquity', sameBalanceAs: 'parentEquity' }],
-    rowCount: current.length, earlierReceipts: [...receipts].filter(id => id !== receipt).sort() }
+  const earlierReceipts = [...receipts].filter(id => id !== receipt).sort()
+  return { receipt, normalize({ fiscalEnd, incomePeriods } = {}) {
+    const netId = scope === 'OFS' ? 'netIncome' : 'parentNetIncome'
+    const net = normalizedAccount(netId, accounts[netId], current, period, scope)
+    const incomePeriod = incomePeriods?.[net.statement]?.current
+    const opening = fullAnnualPeriod(incomePeriod) && incomePeriod.end === fiscalEnd ? incomePeriod.start : undefined
+    const normalized = Object.entries(accounts).map(([id, rule]) =>
+      id === netId ? net : normalizedAccount(id, rule, current, period, scope, opening))
+    const parentEquity = normalized.find(account => account.id === 'parentEquity')
+    return { receipt, accounts: [...normalized, { ...parentEquity, id: 'closingParentEquity', sameBalanceAs: 'parentEquity' }],
+      rowCount: current.length, earlierReceipts }
+  } }
+}
+
+export function normalizeDartAccounts(rows, options) {
+  return prepareDartAccounts(rows, options).normalize(options)
 }
 
 export function dartFiscalDates(rows, { receipt, stockCode, year, reportCode, scope }) {

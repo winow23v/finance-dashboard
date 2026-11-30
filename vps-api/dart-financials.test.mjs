@@ -120,8 +120,21 @@ test('collects three annual slots sequentially, resumes after failure, and reuse
         fs_div: 'CFS', sj_div: 'BS', thstrm_dt: '2025.09.30 현재' },
       { stock_code: '005930', rcept_no: receipt, bsns_year: year, reprt_code: reportCode,
         fs_div: 'CFS', sj_div: 'BS', thstrm_dt: '2025.12.31 현재' },
+      { stock_code: '005930', rcept_no: receipt, bsns_year: year, reprt_code: reportCode,
+        fs_div: 'CFS', sj_div: 'IS', thstrm_dt: '2025.01.01 ~ 2025.12.31' },
+      { stock_code: '005930', rcept_no: receipt, bsns_year: year, reprt_code: reportCode,
+        fs_div: 'CFS', sj_div: 'CIS', thstrm_dt: '2025.07.01 ~ 2025.12.31' },
     ]
-    if (params.bsns_year === '2025') return [row('ifrs-full_Revenue', '매출액', 'IS', '9')]
+    if (params.bsns_year === '2025') {
+      const parentSubtotal = { account_detail: '자본 [member]|지배기업 소유주지분 합계' }
+      return [
+        row('ifrs-full_Revenue', '매출액', 'IS', '9'),
+        row('ifrs-full_ProfitLossAttributableToOwnersOfParent', '지배기업 소유주 귀속 당기순이익', 'IS', '2'),
+        row('dart_EquityAtBeginningOfPeriod', '2024.01.01 (기초자본)', 'SCE', '70', parentSubtotal),
+        row('', '2025.01.01 (기초자본)', 'SCE', '90', parentSubtotal),
+        row('dart_EquityAtBeginningOfPeriod', '기초자본', 'SCE', '80', parentSubtotal),
+      ]
+    }
     if (params.bsns_year === '2024' && params.fs_div === 'OFS') {
       if (failed) throw new ProviderError(503, 'DART_PROVIDER_LIMITED')
       return [row('ifrs-full_Equity', '자본총계', 'BS', '8', { bsns_year: '2024', fs_div: 'OFS', rcept_no: '20250331000001' })]
@@ -136,6 +149,7 @@ test('collects three annual slots sequentially, resumes after failure, and reuse
   assert.equal(partial.years[0].receipt.amendment, 'amended')
   assert.equal(partial.years[0].receipt.filedAt, '2026-04-01')
   assert.equal(partial.years[0].fiscalEnd, '2025-12-31')
+  assert.equal(byId(partial.years[0]).openingParentEquity.current.value, '90')
   assert.equal(calls.filter(call => call[1] === '2025').length, 2)
   failed = false
   calls.length = 0
@@ -148,6 +162,7 @@ test('collects three annual slots sequentially, resumes after failure, and reuse
   calls.length = 0
   await createDartFinancialCollector(options)('005930')
   assert.equal(calls.length, 0)
+
   await assert.rejects(collect('000660'), { code: 'DART_FINANCIAL_SAMPLE_NOT_FOUND' })
 })
 
