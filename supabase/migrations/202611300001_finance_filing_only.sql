@@ -71,7 +71,7 @@ as $$
         -- observation is the baseline, so reverting to it clears the change.
         with observations as (
           select o.source_version, o.observed_at,
-            case when count(*) = 1 then min(o.source_hash) end as source_hash
+            min(o.source_hash) as source_hash
           from public.finance_annual_filing_observations o
           where (o.corp_code, o.business_year, o.report_code, o.scope, o.receipt_id)
             = (referenced.corp_code, referenced.business_year, referenced.report_code,
@@ -79,6 +79,7 @@ as $$
             and o.source_version >= referenced.source_version
             and o.observed_at < ((evaluation_day + 1)::timestamp at time zone 'Asia/Seoul')
           group by o.source_version, o.observed_at
+          having count(*) = 1
         ), boundaries as (
           select distinct on (o.source_version) o.source_version, o.observed_at, o.source_hash,
             first_value(o.source_hash) over (partition by o.source_version order by o.observed_at) as initial_hash
@@ -316,11 +317,9 @@ begin
     or public.finance_has_newer_filing(target.corp_code, target.report_versions, target.evaluation_date)
     or exists (select 1 from public.finance_fundamental_snapshots s where s.corp_code = target.corp_code
       and s.published_at is not null
-      and not (s.evaluation_date = target.evaluation_date and (
-        s.filing_invalidated
-        or (s.publication_state = 'superseded'
-          and public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date))
-      ))
+      and not (s.evaluation_date = target.evaluation_date
+        and (s.filing_invalidated or s.publication_state = 'superseded')
+        and public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date))
       and (s.evaluation_date, s.source_observed_at, s.stored_at, s.snapshot_id)
         > (target.evaluation_date, target.source_observed_at, target.stored_at, target.snapshot_id)) then
     raise exception 'financial snapshot is not eligible for publication' using errcode = '22023';
