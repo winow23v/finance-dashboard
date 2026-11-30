@@ -1,3 +1,4 @@
+import { dartOpeningDate } from './dart-accounts-provider.mjs'
 import { isDay } from './public-provider.mjs'
 
 export const fundamentalFormulaVersion = '1'
@@ -268,8 +269,11 @@ function calculate(report, issuer, sector) {
   const net = account(report, basis.net)
   const annualNet = requireAnnualIncome(report, net)
   const opening = account(report, basis.opening)
-  const openingDate = opening.row?.asOf
-  const verifiedOpening = openingDate && openingDate !== annualIncomePeriod(report, net)?.current.start
+  // Legacy snapshots retain the source label even when they lack the parsed date.
+  const sourceDate = dartOpeningDate(opening.row?.original?.name)
+  const expectedStart = annualIncomePeriod(report, net)?.current.start
+  const dateMismatch = [sourceDate, opening.row?.asOf].some(date => date !== undefined && date !== expectedStart)
+  const verifiedOpening = dateMismatch
     ? invalid('unverified', 'opening-equity-date-mismatch', opening.evidence) : opening
   const closing = account(report, basis.closing)
   const marketAmount = issuer && decimal(issuer.value)

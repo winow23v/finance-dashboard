@@ -240,8 +240,17 @@ test('calculates ROE from the explicit annual parent subtotal and retains its so
   assert.equal(compute(data).roe.evidence[1].amount, opening.thstrm_amount)
   annual.accounts = normalized([comparative, ...rows.slice(1)])
   assert.equal(compute(data).roe.status, 'missing-data')
+  annual.accounts = normalized([{ ...comparative, account_nm: '2024.1.1 (기초자본)' }, ...rows.slice(1)])
+  assert.equal(compute(data).roe.status, 'missing-data')
   annual.accounts = normalized(rows)
-  annual.accounts.find(a => a.id === 'openingParentEquity').asOf = '2024-01-01'
+  const savedOpening = annual.accounts.find(a => a.id === 'openingParentEquity')
+  savedOpening.asOf = '2024-01-01'
+  assert.equal(compute(data).roe.reason, 'opening-equity-date-mismatch')
+  delete savedOpening.asOf
+  assert.equal(compute(data).roe.status, 'success')
+  savedOpening.original.name = '2024.1.1 (기초자본)'
+  assert.equal(compute(data).roe.reason, 'opening-equity-date-mismatch')
+  savedOpening.original.name = comparative.account_nm
   assert.equal(compute(data).roe.reason, 'opening-equity-date-mismatch')
   annual.accounts = normalized(rows.slice(1))
   assert.equal(compute(data).roe.status, 'missing-data')

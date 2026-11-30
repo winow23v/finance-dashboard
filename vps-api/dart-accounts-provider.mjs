@@ -30,9 +30,10 @@ const parentEquityMembers = new Set([
   '자본[member]|지배기업의소유주에게귀속되는자본',
 ])
 
-function openingDate(name) {
+export function dartOpeningDate(name) {
+  if (typeof name !== 'string') return undefined
   const date = /^(\d{4}\.\d{2}\.\d{2}|\d{4}-\d{2}-\d{2})\(기초자본\)$/.exec(compact(name))?.[1].replaceAll('.', '-')
-  if (date === undefined) return undefined
+  if (date === undefined) return /\d/.test(name) ? null : undefined
   return isDay(date) ? date : null
 }
 const missing = reason => ({ value: null, status: reason === 'not-provided' ? 'missing' : 'invalid', reason })
@@ -91,7 +92,7 @@ function normalizedAccount(id, rule, rows, period, scope, fiscalStart) {
   let verifiedDate = false
   let candidates = []
   for (const row of rows) {
-    const date = rule[0] === 'SCE' ? openingDate(row.account_nm) : undefined
+    const date = rule[0] === 'SCE' ? dartOpeningDate(row.account_nm) : undefined
     if (date && date !== fiscalStart) continue
     const scored = classify(row, rule, id, date)
     if (!scored || (verifiedDate && !date)) continue
