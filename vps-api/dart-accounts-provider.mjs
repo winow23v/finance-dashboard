@@ -31,13 +31,16 @@ const parentEquityMembers = new Set([
   '자본[member]|지배기업의소유주에게귀속되는자본',
 ])
 
+const dateInLabel = /(?<!\d)(\d{4})([./-])(\d{1,2})\2(\d{1,2})\.?(?!\d)/g
+
 export function dartOpeningDate(name) {
   if (typeof name !== 'string') return undefined
   const label = compact(name)
-  const match = /^(\d{4})([./-])(\d{1,2})\2(\d{1,2})\.?\(기초자본\)$/.exec(label)
+  const dates = [...label.matchAll(dateInLabel)]
   // A year without a full date cannot establish the fiscal opening day.
-  if (!match) return /\d{4}/.test(label) ? null : undefined
-  const [, year, , month, day] = match
+  if (!dates.length) return /\d{4}/.test(label) ? null : undefined
+  if (dates.length !== 1) return null
+  const [, year, , month, day] = dates[0]
   const date = [year, month.padStart(2, '0'), day.padStart(2, '0')].join('-')
   return isDay(date) ? date : null
 }
@@ -81,8 +84,9 @@ function classify(row, [statement, ids, aliases], id, date, annualOpening) {
   const sectionRank = row.sj_div === 'CIS' ? 0 : 1
   if (ids.includes(row.account_id)) return 4 + sectionRank
   if (standardIds.has(row.account_id) || /^ifrs(?:-full)?_/.test(row.account_id)) return 0
-  const exactAlias = aliases.some(alias => compact(alias) === compact(row.account_nm))
-  return exactAlias || date ? 2 + sectionRank : 0
+  const name = compact(row.account_nm)
+  const label = date ? name.replace(dateInLabel, '').replace(/[()]/g, '') : name
+  return aliases.some(alias => compact(alias) === label) ? 2 + sectionRank : 0
 }
 
 function normalizedAccount(id, rule, rows, period, scope, fiscalStart) {
