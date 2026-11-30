@@ -334,7 +334,6 @@ test('filing-only RPC preserves point-in-time history and shares transactional f
   assert.deepEqual(await states(), ['published', 'invalidated'])
   await assert.rejects(review(db, onCorrection.snapshot.snapshot_id), { code: '22023' })
 
-  modified.report.source_version = 2
   modified.report.collected_at = '2026-11-28T05:00:00Z'
   assert.equal((await write(modified)).status, 'stored')
   assert.equal((await write(input)).status, 'unchanged')
@@ -360,15 +359,30 @@ test('migration reconciles pre-existing stale publications and keeps earlier eva
   await stageReport(db, latest)
   await review(db, latest.snapshot.snapshot_id)
 
-  // An existing normalized revision under the same receipt was invisible to
-  // the legacy supersession check. Keep this fixture in the pre-migration DB.
+  // The legacy check ignored a changed digest under the same receipt.
   await db.query(`insert into public.finance_annual_filings
-    select corp_code,business_year,report_code,scope,receipt_id,$1,2,$2,fiscal_end,filed_at,provenance
+    select corp_code,business_year,report_code,scope,receipt_id,$1,source_version,$2,fiscal_end,filed_at,provenance
     from public.finance_annual_filings`, ['e'.repeat(64), '2026-11-27T05:00:00Z'])
   const states = async () => (await db.query(`select publication_state
     from public.finance_fundamental_snapshots order by evaluation_date`)).rows.map(row => row.publication_state)
   assert.deepEqual(await states(), ['staged', 'published'])
   await db.exec(await readFile(new URL('../supabase/migrations/' + migration, import.meta.url), 'utf8'))
   assert.deepEqual(await states(), ['staged', 'invalidated'])
+  await assert.rejects(review(db, latest.snapshot.snapshot_id, 'restore-historical'), { code: '22023' })
+  await review(db, payload.snapshot.snapshot_id, 'invalidate', 'operator override')
+  await assert.rejects(review(db, payload.snapshot.snapshot_id, 'restore-historical'), { code: '22023' })
   assert.equal((await db.query('select count(*)::int as n from public.finance_annual_filings')).rows[0].n, 2)
+
+  const correction = { mode: payload.mode, instrument: payload.instrument, report: {
+    ...payload.reports[0], receipt_id: '20261129000001', filed_at: '2026-11-29',
+    source_hash: 'f'.repeat(64), collected_at: '2026-11-29T05:00:00Z',
+  } }
+  await asRole(db, 'service_role', tx =>
+    tx.query('select public.finance_store_annual_filing($1)', [JSON.stringify(correction)]))
+  // Recreate the legacy automatic state for the earlier snapshot. A manual
+  // override requires an operator decision and is never changed by migration.
+  await db.query(`update public.finance_fundamental_snapshots
+    set invalidation_reason = 'superseding-filing' where snapshot_id = $1`, [payload.snapshot.snapshot_id])
+  assert.equal((await review(db, payload.snapshot.snapshot_id, 'restore-historical')).rows[0].finance_review_fundamentals, 'staged')
+  assert.deepEqual(await states(), ['staged', 'invalidated'])
 })

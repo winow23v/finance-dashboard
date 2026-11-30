@@ -15,7 +15,7 @@ as $$
       and referenced.scope = r.scope and referenced.receipt_id = r."receiptId"
       and referenced.source_hash = r."sourceHash"
     where (f.filed_at, f.receipt_id) > (r."filedAt", r."receiptId")
-      or (f.scope = r.scope and f.receipt_id = r."receiptId" and f.source_version > referenced.source_version
+      or (f.scope = r.scope and f.receipt_id = r."receiptId" and f.collected_at > referenced.collected_at
         and (f.collected_at at time zone 'Asia/Seoul')::date <= evaluation_day)
   );
 $$;
@@ -49,7 +49,7 @@ revoke all on function public.finance_store_instrument(public.finance_instrument
   from public, anon, authenticated, service_role;
 
 -- Both public RPCs hold the same per-issuer transaction lock before invoking this.
-create function public.finance_store_reports(issuer text, reports jsonb, as_of date, observed_by timestamptz, strict_version boolean)
+create function public.finance_store_reports(issuer text, reports jsonb, as_of date, observed_by timestamptz)
 returns jsonb language plpgsql security invoker set search_path = ''
 as $$
 declare
@@ -71,18 +71,18 @@ begin
     end if;
     refs := refs || jsonb_build_object('year', filing.business_year, 'scope', filing.scope,
       'receiptId', filing.receipt_id, 'filedAt', filing.filed_at, 'sourceHash', filing.source_hash);
-    -- The legacy staging RPC accepts ambiguous normalized versions. The
-    -- filing-only RPC requires each new digest to have a distinct version.
-    if strict_version and exists (select 1
+    -- source_version is the normalization format, not a filing revision.
+    -- A distinct digest at the same observation time cannot be ordered.
+    if exists (select 1
       from public.finance_annual_filings f
-      where (f.corp_code, f.business_year, f.report_code, f.scope, f.receipt_id, f.source_version)
-        = (filing.corp_code, filing.business_year, filing.report_code, filing.scope, filing.receipt_id, filing.source_version)
+      where (f.corp_code, f.business_year, f.report_code, f.scope, f.receipt_id, f.collected_at)
+        = (filing.corp_code, filing.business_year, filing.report_code, filing.scope, filing.receipt_id, filing.collected_at)
     ) and not exists (
       select 1 from public.finance_annual_filings f
       where (f.corp_code, f.business_year, f.report_code, f.scope, f.receipt_id, f.source_hash)
         = (filing.corp_code, filing.business_year, filing.report_code, filing.scope, filing.receipt_id, filing.source_hash)
     ) then
-      raise exception 'conflicting financial source version' using errcode = '23505';
+      raise exception 'conflicting financial observations' using errcode = '23505';
     end if;
     insert into public.finance_annual_filings select filing.* on conflict do nothing;
     if found then
@@ -96,7 +96,7 @@ begin
   return refs;
 end;
 $$;
-revoke all on function public.finance_store_reports(text, jsonb, date, timestamptz, boolean)
+revoke all on function public.finance_store_reports(text, jsonb, date, timestamptz)
   from public, anon, authenticated, service_role;
 
 create function public.finance_store_annual_filing(payload jsonb)
@@ -124,7 +124,7 @@ begin
       and f.receipt_id = report->>'receipt_id' and f.source_hash = report->>'source_hash'
   ) into already_stored;
   perform public.finance_store_instrument(instrument);
-  refs := public.finance_store_reports(instrument.corp_code, jsonb_build_array(report), today, observed_by, true);
+  refs := public.finance_store_reports(instrument.corp_code, jsonb_build_array(report), today, observed_by);
   if not already_stored then
     perform public.finance_invalidate_evaluations(instrument.corp_code);
   end if;
@@ -160,7 +160,7 @@ begin
     return jsonb_build_object('snapshotId', header.snapshot_id, 'status', 'unchanged');
   end if;
   perform public.finance_store_instrument(instrument);
-  refs := public.finance_store_reports(header.corp_code, payload->'reports', header.evaluation_date, header.calculated_at, false);
+  refs := public.finance_store_reports(header.corp_code, payload->'reports', header.evaluation_date, header.calculated_at);
   if exists (
     select 1 from jsonb_each(header.metrics) as m(id, metric)
     where m.metric->>'formulaVersion' is distinct from header.formula_version
@@ -200,6 +200,21 @@ begin
         where snapshot_id = target_id;
     end if;
     return 'invalidated';
+  end if;
+
+  -- Legacy versions allowed manual use of the same reason as automatic
+  -- invalidation. Require explicit review and never republish automatically.
+  if decision = 'restore-historical' and reason is null then
+    if target.publication_state <> 'invalidated'
+      or target.invalidation_reason <> 'superseding-filing'
+      or not public.finance_has_newer_filing(target.corp_code, target.report_versions)
+      or public.finance_has_newer_filing(target.corp_code, target.report_versions, target.evaluation_date) then
+      raise exception 'financial snapshot is not eligible for historical restoration' using errcode = '22023';
+    end if;
+    update public.finance_fundamental_snapshots
+      set publication_state = 'staged', invalidated_at = null, invalidation_reason = null
+      where snapshot_id = target_id;
+    return 'staged';
   end if;
 
   if decision is distinct from 'publish' or reason is not null then
