@@ -215,7 +215,7 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
 
   run.readCached = async (symbol, evaluationDate) => {
     if (!sample.has(symbol) && !preferredSamples.has(symbol)) throw new ProviderError(404, 'DART_FINANCIAL_SAMPLE_NOT_FOUND')
-    const currentIssue = await issueFor(symbol)
+    const currentIssue = await issueFor(symbol, evaluationDate)
     if (!currentIssue || !isDay(currentIssue.asOf) || currentIssue.asOf > evaluationDate) return { mapping: null, years: [] }
     const snapshots = []
     for (let slot = 0; slot < 3; slot++) {

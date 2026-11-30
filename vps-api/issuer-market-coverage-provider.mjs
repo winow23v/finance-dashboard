@@ -73,8 +73,8 @@ function hasConflictingClaim(entry, active) {
 
 export function createIssuerMarketReader(memberKrx, registry = []) {
   return async (symbol, date) => {
-    const primary = await memberKrx.cachedIssue(symbol)
-    const observation = primary ? await memberKrx.cachedMarketObservation(primary) : null
+    const primary = await memberKrx.cachedIssue(symbol, date)
+    const observation = primary ? await memberKrx.cachedMarketObservation(primary, date) : null
     const unavailable = {
       currency: 'KRW', coverage: { status: 'unverified' }, issues: observation ? [observation] : [],
     }
@@ -87,9 +87,9 @@ export function createIssuerMarketReader(memberKrx, registry = []) {
     if (hasConflictingClaim(entry, active)) return unavailable
     const observed = await Promise.all(entry.issues.map(async expected => {
       const main = expected.symbol === symbol
-      const issue = main ? primary : await memberKrx.cachedIssue(expected.symbol)
+      const issue = main ? primary : await memberKrx.cachedIssue(expected.symbol, date)
       if (!issue || identity(issue) !== identity(expected) || !isDay(issue.asOf) || issue.asOf > date) return null
-      const trade = main ? observation : await memberKrx.cachedMarketObservation(issue)
+      const trade = main ? observation : await memberKrx.cachedMarketObservation(issue, date)
       if (!trade || identity(trade) !== identity(expected) || trade.tradingDate !== date ||
           trade.listedSharesVerified !== true || trade.listedShares !== expected.listedShares) return null
       return { ...trade, corpCode: entry.corpCode, mappingStatus: 'verified' }

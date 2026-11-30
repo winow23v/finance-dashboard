@@ -1018,23 +1018,41 @@ export function createKrxProvider({
       const state = await load(endpoint[market].index, target)
       return { ...state.data?.rows[0], ...metadata(state, target) }
     },
-    async cachedMarketObservation(issue) {
+    async cachedMarketObservation(issue, date) {
       const config = endpoint[issue.market]
-      if (!config) return null
+      if (!config || (date !== undefined && !isDay(date))) return null
       const [catalog, trades] = await Promise.all([readState(config.listings), readState(config.trades)])
-      if (catalog.data?.date !== issue.asOf || !trades.data || trades.data.date < issue.asOf) return null
-      const listing = catalog.data.rows.find(row => row.symbol === issue.symbol && row.isin === issue.isin &&
+      const listingData = [catalog.data, catalog.previousData].find(data => data?.date === issue.asOf)
+      const tradingDate = date ?? trades.data?.date
+      if (!listingData || !isDay(tradingDate) || tradingDate < issue.asOf) return null
+      const listing = listingData.rows.find(row => row.symbol === issue.symbol && row.isin === issue.isin &&
         row.shareClass === issue.shareClass)
-      const trade = trades.data?.rows.find(row => row.symbol === issue.symbol)
-      if (!listing || !trade || trade.tradingDate !== trades.data.date ||
-          tradeListing(trade, trades.data.date, listing, catalog.data.date, undefined, undefined) !== listing) return null
+      if (!listing) return null
+
+      const sameDay = [trades.data, trades.previousData].find(data => data?.date === tradingDate)
+      let trade = sameDay?.rows.find(row => row.symbol === issue.symbol)
+      if (!sameDay && listingData.date === tradingDate) {
+        // Archived bars lack names. Only their exact-date catalog can identify the issue.
+        const history = await readHistory(issue.market, tradingDate)
+        const bar = history?.rows.find(([symbol]) => symbol === issue.symbol)
+        const amounts = history?.tradeData?.[issue.symbol]
+        if (bar && amounts) {
+          const [turnover, marketCap, listedShares] = amounts
+          trade = { market: issue.market, tradingDate, price: bar[4], turnover, marketCap, listedShares }
+        }
+      }
+      if (!trade || trade.tradingDate !== tradingDate ||
+          tradeListing(trade, tradingDate, listing, listingData.date, undefined, undefined) !== listing) return null
       return { symbol: issue.symbol, market: issue.market, isin: issue.isin, shareClass: issue.shareClass,
-        tradingDate: trade.tradingDate, close: trade.price, ...tradeValues(trade),
+        tradingDate, close: trade.price, ...tradeValues(trade),
         listedSharesVerified: validTradeValue(trade.listedShares), source }
     },
-    async cachedIssue(symbol) {
+    async cachedIssue(symbol, date) {
+      if (date !== undefined && !isDay(date)) return null
       const matches = (await Promise.all(markets.map(async market => {
-        const { data } = await readState(endpoint[market].listings)
+        const state = await readState(endpoint[market].listings)
+        const data = date === undefined ? state.data :
+          [state.data, state.previousData].find(snapshot => snapshot && snapshot.date <= date)
         const row = data?.rows.find(item => item.symbol === symbol)
         if (!row) return null
         return { symbol, market, name: listingDisplayName(symbol, row),

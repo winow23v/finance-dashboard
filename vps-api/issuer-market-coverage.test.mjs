@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { calculateFundamentals } from './fundamental-ratios-provider.mjs'
 import { createIssuerMarketReader } from './issuer-market-coverage-provider.mjs'
+import { createKrxProvider } from './krx-provider.mjs'
 
 const date = '2026-11-27'
 const common = { market: 'KOSPI', symbol: '000101', isin: 'KR0000000101', shareClass: '보통주', listedShares: 140 }
@@ -218,4 +222,43 @@ test('rejects malformed registry identifiers without breaking unrelated issuers'
     assert.equal((await reader(second.symbol, date)).coverage.status, 'unverified')
     assert.equal((await evaluate(reader, independent, third.corpCode)).market.issuer.value, '1000')
   }
+})
+
+test('uses retained date-matched KRX snapshots when the latest cache has advanced', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'issuer-history-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const nextDate = '2026-11-30'
+  const list = [common, preferred].map(issue => ({ ...issue, name: issue.symbol, listedOn: '2025-01-01' }))
+  const current = { date: nextDate, rows: [{ ...list[0], isin: 'KR0000000999' }] }
+  const historical = { date, rows: list }
+  const historicalTrades = list.map(issue => ({
+    ...issue, tradingDate: date, marketCap: 1_000, price: 10, volume: 5,
+  }))
+  const write = (file, data) => writeFile(join(root, file), JSON.stringify(data))
+  await write('sto-stk_isu_base_info.json', { version: 1, history: [], data: current, previousData: historical })
+  const latestTrade = { date: nextDate, rows: [{ ...historicalTrades[0], tradingDate: nextDate }] }
+  await write('sto-stk_bydd_trd.json', { version: 1, history: [], data: latestTrade,
+    previousData: { date, rows: historicalTrades } })
+  function newProvider() {
+    return createKrxProvider({ root, fetchImpl: () => assert.fail('must use only the retained cache') })
+  }
+  const verify = async () => {
+    const krx = newProvider()
+    assert.equal((await krx.cachedIssue(common.symbol)).isin, current.rows[0].isin)
+    const value = await evaluate(createIssuerMarketReader(krx, [evidence]), common, evidence.corpCode)
+    assert.equal(value.market.issuer.value, '2000')
+    assert.deepEqual(valuations(value).map(metric => metric.value), ['100', '20'])
+  }
+  await verify()
+
+  await write('sto-stk_bydd_trd.json', { version: 1, history: [], data: latestTrade })
+  await write('ohlcv-KOSPI-' + date + '.json', {
+    date, rows: list.map(issue => [issue.symbol, 10, 10, 10, 10, 5]),
+    tradeData: Object.fromEntries(list.map(issue => [issue.symbol, [50, 1_000, issue.listedShares]])),
+  })
+  await verify()
+
+  await write('sto-stk_isu_base_info.json', { version: 1, history: [], data: current })
+  const reader = createIssuerMarketReader(newProvider(), [evidence])
+  assert.equal((await reader(common.symbol, date)).coverage.status, 'unverified')
 })

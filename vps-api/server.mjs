@@ -553,7 +553,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       providerHealth,
       memberFred: configureMemberFred(),
       ...((process.env.DART_FINANCIAL_SAMPLE === '1' || process.env.FINANCE_STORAGE_SYNC === '1') && memberKrx && {
-        dart: createDartProvider({ issueFor: symbol => memberKrx.cachedIssue(symbol),
+        dart: createDartProvider({ issueFor: (symbol, date) => memberKrx.cachedIssue(symbol, date),
           financialCollectionEnabled: process.env.DART_FINANCIAL_SAMPLE === '1' }),
       }),
       localKrx: krx,
