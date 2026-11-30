@@ -99,21 +99,22 @@ function normalizedAccount(id, rule, rows, period, scope, fiscalStart) {
   if (scope === 'OFS' && ['parentNetIncome', 'parentEquity', 'openingParentEquity'].includes(id))
     return unavailable('scope-not-applicable')
   let rank = 0
-  let verifiedDate = false
+  let selectedTier = 0
   let candidates = []
   const annualOpening = rule[0] === 'SCE' && period === 'annual'
   for (const row of rows) {
     const date = annualOpening ? dartOpeningDate(row.account_nm) : undefined
     if (date && date !== fiscalStart) continue
     const scored = classify(row, rule, id, date, annualOpening)
-    if (!scored || (verifiedDate && !date)) continue
+    if (!scored) continue
     const values = periodAmounts(row, period)
-    // A blank presentation row supplies no balance to prefer over a reported account.
-    if (annualOpening && values.current.status === 'missing') continue
-    const firstVerifiedDate = date && !verifiedDate
-    if (!firstVerifiedDate && scored < rank) continue
-    if (firstVerifiedDate || scored > rank) candidates = []
-    verifiedDate ||= Boolean(date)
+    // Prefer a current balance, then a comparative balance, then a verified date.
+    const blankCurrent = annualOpening && values.current.status === 'missing'
+    const balanceTier = blankCurrent ? (values.previous.status === 'reported' ? 2 : 0) : 4
+    const tier = balanceTier + (date ? 1 : 0)
+    if (tier < selectedTier || (tier === selectedTier && scored < rank)) continue
+    if (tier > selectedTier || scored > rank) candidates = []
+    selectedTier = tier
     rank = scored
     if (rule[0] === 'SCE') {
       values.basis = 'opening-balance'
