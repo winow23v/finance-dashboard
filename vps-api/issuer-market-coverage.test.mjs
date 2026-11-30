@@ -210,3 +210,12 @@ test('does not report verified public coverage when the registry issuer differs 
     [null, 'issuer-issue-set-unverified'], [null, 'issuer-issue-set-unverified'],
   ])
 })
+
+test('rejects malformed registry identifiers without breaking unrelated issuers', async () => {
+  for (const key of ['symbol', 'isin']) {
+    const malformed = { ...other, issues: [second, { ...preferred, [key]: { toString: null } }] }
+    const reader = marketReader([malformed, third])
+    assert.equal((await reader(second.symbol, date)).coverage.status, 'unverified')
+    assert.equal((await evaluate(reader, independent, third.corpCode)).market.issuer.value, '1000')
+  }
+})

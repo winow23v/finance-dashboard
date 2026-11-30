@@ -229,7 +229,8 @@ runuser -u "$deploy_user" -- bash -euc '
     esac
   done
   test -f server.mjs
-  if [[ ! -f issuer-market-coverage-provider.mjs ]]; then
+  if grep -Fq "./issuer-market-coverage-provider.mjs" server.mjs &&
+      [[ ! -f issuer-market-coverage-provider.mjs ]]; then
     echo "Release is missing issuer-market-coverage-provider.mjs." >&2
     exit 1
   fi

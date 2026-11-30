@@ -8,7 +8,8 @@ const identity = ({ market, symbol, isin, shareClass }) => JSON.stringify([marke
 const normalizedIsin = isin => typeof isin === 'string' ? isin.trim().toUpperCase() : ''
 const domesticShareClass = new Set(['보통주', '우선주', '구형우선주', '신형우선주', '종류주권'])
 const validIssue = issue => issue && ['KOSPI', 'KOSDAQ'].includes(issue.market) &&
-  /^[0-9A-Z]{6}$/.test(issue.symbol) && /^KR[A-Z0-9]{10}$/.test(issue.isin) &&
+  typeof issue.symbol === 'string' && /^[0-9A-Z]{6}$/.test(issue.symbol) &&
+  typeof issue.isin === 'string' && /^KR[A-Z0-9]{10}$/.test(issue.isin) &&
   domesticShareClass.has(issue.shareClass) &&
   Number.isSafeInteger(issue.listedShares) && issue.listedShares > 0
 

@@ -139,7 +139,7 @@ sandbox="$fixture/dart-release"
 mkdir -p "$sandbox/bin" "$sandbox/live/node_modules" "$sandbox/dropins"
 cp -- "$repo/vps-api/server.mjs" "$sandbox/live/server.mjs"
 cp -- "$repo/vps-api/market-cache.mjs" "$work/market-cache.mjs"
-printf 'candidate runtime\n' > "$work/server.mjs"
+cp -- "$repo/vps-api/server.mjs" "$work/server.mjs"
 tar -cf "$sandbox/incoming.tar" -C "$work" .
 cat > "$sandbox/bin/systemctl" <<'SH'
 #!/usr/bin/env bash
@@ -251,6 +251,11 @@ bash -euc '
     exit 1
   fi
   grep -Fxq "Release is missing issuer-market-coverage-provider.mjs." "$sandbox/missing-module.log"
+  mkdir "$sandbox/legacy"
+  tar -xf "$sandbox/incoming.tar" -C "$sandbox/legacy"
+  printf "pre-coverage runtime\n" > "$sandbox/legacy/server.mjs"
+  tar -cf "$sandbox/incoming.tar" -C "$sandbox/legacy" .
+  release validate-dart-cache-v1
   mv "$sandbox/complete.tar" "$sandbox/incoming.tar"
   release validate-dart-cache-v1
   if FAIL_STAGE=1 release deploy-dart-cache-v1; then
