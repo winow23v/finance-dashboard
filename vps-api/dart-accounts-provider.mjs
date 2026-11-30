@@ -26,6 +26,7 @@ const compact = text => text.replace(/\s+/g, '')
 const parentMember = '자본[member]|지배기업소유주지분'
 const parentEquityMembers = new Set([
   parentMember,
+  '자본[구성요소]|지배기업의소유주에게귀속되는지분[구성요소]',
   '자본[member]|지배기업소유주지분합계',
   '자본[member]|지배기업소유주지분|지배기업소유주지분합계',
   '자본[member]|지배기업의소유주에게귀속되는자본',

@@ -63,6 +63,25 @@ test('normalizes exact accounts and decimals across statement types without merg
   assert.throws(() => normalizeDartAccounts([{ ...revenue, fs_div: 'OFS' }], options), ProviderError)
 })
 
+test('reads the parent opening subtotal from the observed OpenDART component path', () => {
+  const detail = '자본 [구성요소]|지배기업의 소유주에게 귀속되는 지분 [구성요소]'
+  const opening = (account_detail, value) => row('dart_EquityAtBeginningOfPeriod', '기초자본', 'SCE', value, {
+    account_detail, fs_div: 'CFS', thstrm_nm: '제 57 기', frmtrm_amount: '353233775000000',
+  })
+  const reported = opening(detail, '391687603000000')
+  const other = [
+    opening(detail + '|이익잉여금 [구성요소]', '370513188000000'),
+    opening('자본 [구성요소]|비지배지분 [구성요소]', '10504467000000'),
+    opening('연결재무제표 [member]', '402192070000000'),
+  ]
+  const accounts = byId(normalizeDartAccounts([...other, reported], options))
+  assert.equal(accounts.openingParentEquity.current.value, '391687603000000')
+  assert.deepEqual(accounts.openingParentEquity.original, {
+    accountId: 'dart_EquityAtBeginningOfPeriod', name: '기초자본', detail,
+  })
+  assert.equal(byId(normalizeDartAccounts(other, options)).openingParentEquity.current.status, 'missing')
+})
+
 test('distinguishes missing, invalid, signed and cumulative values using the source period and scope', () => {
   const quarterly = { ...options, period: 'half', reportCode: '11012', scope: 'OFS' }
   const context = { fs_div: 'OFS', reprt_code: '11012' }
