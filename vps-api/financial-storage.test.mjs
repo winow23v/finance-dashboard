@@ -299,7 +299,8 @@ test('filing-only RPC preserves point-in-time history and shares transactional f
     has_function_privilege('authenticated',p.oid,'execute') as member
     from pg_proc p join pg_namespace n on n.oid=p.pronamespace
     where n.nspname='public' and p.proname='finance_store_annual_filing'`)).rows[0]
-  assert.deepEqual(permissions, { prosecdef: true, proconfig: ['search_path=""'], service: true, member: false })
+  assert.deepEqual(permissions, { prosecdef: true,
+    proconfig: ['search_path=""', 'finance.filing_reconciliation=synchronous'], service: true, member: false })
   await assert.rejects(asRole(db, 'service_role', tx =>
     tx.query('select public.finance_invalidate_evaluations($1)', [corpCode])), { code: '42501' })
 

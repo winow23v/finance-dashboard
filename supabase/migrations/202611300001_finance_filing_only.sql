@@ -153,7 +153,9 @@ revoke all on function public.finance_reconcile_filing_observation()
 create constraint trigger finance_reconcile_filing_observation
 after insert on public.finance_annual_filing_observations
 deferrable initially deferred
-for each row execute function public.finance_reconcile_filing_observation();
+for each row
+when (current_setting('finance.filing_reconciliation', true) is distinct from 'synchronous')
+execute function public.finance_reconcile_filing_observation();
 
 create function public.finance_store_instrument(instrument public.finance_instruments)
 returns void language plpgsql security invoker set search_path = ''
@@ -235,6 +237,7 @@ revoke all on function public.finance_store_reports(text, jsonb, date, timestamp
 
 create function public.finance_store_annual_filing(payload jsonb)
 returns jsonb language plpgsql security definer set search_path = ''
+set finance.filing_reconciliation = 'synchronous'
 as $$
 declare
   instrument public.finance_instruments;
@@ -285,6 +288,7 @@ revoke all on function public.finance_has_publication_successor(public.finance_f
 
 create or replace function public.finance_stage_fundamentals(payload jsonb)
 returns jsonb language plpgsql security definer set search_path = ''
+set finance.filing_reconciliation = 'synchronous'
 as $$
 declare
   header public.finance_fundamental_snapshots;
