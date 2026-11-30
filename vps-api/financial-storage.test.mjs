@@ -263,29 +263,3 @@ test('storage rejects mock and unverified identity and keeps an incomplete lates
   assert.equal(payload.snapshot.metrics.fcf.reportRef.scope, 'CFS')
   assert.equal(payload.reports[0].scope, 'OFS')
 })
-
-test('stages complete coverage only when the full issuer valuation succeeds', async t => {
-  const db = await fixtureDatabase(t)
-  const verified = {
-    currency: 'KRW', coverage: { status: 'verified', corpCode, asOf: day, issues: [issue] },
-    issues: [{ ...issue, corpCode, mappingStatus: 'verified', tradingDate: day,
-      marketCap: 123, source: 'KRX OPEN API' }],
-  }
-  let observed = verified
-  const sync = createFinancialStorage({
-    readFinancials: async () => financials(),
-    readMarket: async () => observed,
-    stage: payload => stageReport(db, payload),
-    clock,
-  })
-  const complete = await sync(issue.symbol)
-  observed = { ...verified, issues: [] }
-  const partial = await sync(issue.symbol)
-  const { rows } = await db.query(
-    'select snapshot_id, coverage, issuer_market_cap::text from public.finance_fundamental_snapshots order by coverage',
-  )
-  assert.deepEqual(rows, [
-    { snapshot_id: complete.snapshotId, coverage: 'complete', issuer_market_cap: '123' },
-    { snapshot_id: partial.snapshotId, coverage: 'partial-coverage', issuer_market_cap: null },
-  ])
-})

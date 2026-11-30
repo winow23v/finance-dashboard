@@ -5,6 +5,7 @@ import { isDay } from './public-provider.mjs'
 
 const maxBytes = 128 * 1024
 const identity = ({ market, symbol, isin, shareClass }) => JSON.stringify([market, symbol, isin, shareClass])
+const claimedSymbol = symbol => normalizeKrxSymbol(Number.isSafeInteger(symbol) ? String(symbol) : symbol)
 const normalizedIsin = isin => typeof isin === 'string' ? isin.trim().toUpperCase() : ''
 const domesticShareClass = new Set(['보통주', '우선주', '구형우선주', '신형우선주', '종류주권'])
 const validIssue = issue => issue && ['KOSPI', 'KOSDAQ'].includes(issue.market) &&
@@ -68,7 +69,7 @@ function hasConflictingClaim(entry, active) {
   const isins = new Set(entry.issues.map(issue => issue.isin))
   return active.some(other => other !== entry && (other.corpCode === entry.corpCode ||
     (Array.isArray(other.issues) && other.issues.some(issue =>
-      symbols.has(normalizeKrxSymbol(issue?.symbol)) || isins.has(normalizedIsin(issue?.isin))))))
+      symbols.has(claimedSymbol(issue?.symbol)) || isins.has(normalizedIsin(issue?.isin))))))
 }
 
 export function createIssuerMarketReader(memberKrx, registry = []) {

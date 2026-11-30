@@ -338,7 +338,8 @@ export async function buildApp({
     const readMarket = createIssuerMarketReader(memberKrx, issuerCoverage)
     const fundamentals = createFundamentalsProvider({ readFinancials, readMarket })
     if (financialStorageEnabled && membership.stageFundamentals) {
-      const sync = createFinancialStorage({ readFinancials, readMarket,
+      // Registry changes affect the live valuation only; snapshot publication retains its existing inputs.
+      const sync = createFinancialStorage({ readFinancials, readMarket: createIssuerMarketReader(memberKrx),
         stage: payload => membership.stageFundamentals(payload) })
       app.post('/api/v1/financials/kr/:symbol/storage-sync', {
         config: { access: 'admin' },

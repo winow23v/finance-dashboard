@@ -413,3 +413,45 @@ test('approved admin route reads existing files only; old snapshots without iden
   assert.ok(!complete.body.includes('secret-fixture'))
   assert.equal((await app.inject({ url: url.replace(date, '2026-02-31'), headers })).statusCode, 400)
 })
+
+test('registry valuation is admin-only and does not change storage sync inputs', async t => {
+  const today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10)
+  const data = input()
+  data.financials.years = [{ ...data.financials.years[0], issuerCorpCode: corpCode, sourceVersion: 1 }]
+  const listed = { ...issue, listedShares: 1 }
+  const issuerCoverage = [{
+    corpCode, filing: { receiptId: '20260328000001', publishedOn: '2026-03-28' },
+    evidenceAsOf: '2025-12-31', validFrom: today, validThrough: today,
+    gdrTreatment: 'none-issued', issues: [listed],
+  }]
+  let staged
+  let admin = false
+  const app = await buildApp({
+    dart: { readCachedFinancials: async () => data.financials }, logger: false,
+    issuerCoverage, financialStorageEnabled: true,
+    memberKrx: {
+      cachedIssue: async () => listed,
+      cachedMarketObservation: async () => ({ ...listing(listed, 180), tradingDate: today, listedSharesVerified: true }),
+    },
+    membership: {
+      verify: () => ({ id: 'fixture' }), read: () => ({ status: 'approved' }), isAdmin: () => admin,
+      stageFundamentals: async payload => {
+        staged = payload.snapshot
+        return { snapshotId: staged.snapshot_id, status: 'staged' }
+      },
+    },
+  })
+  t.after(() => app.close())
+  const route = '/api/v1/financials/kr/' + issue.symbol
+  const headers = { authorization: 'Bearer a.b.c' }
+  assert.equal((await app.inject({ method: 'POST', url: route + '/storage-sync', headers })).statusCode, 403)
+  admin = true
+  const live = await app.inject({ url: route + '/fundamentals?asOf=' + today, headers })
+  assert.equal(live.statusCode, 200)
+  assert.equal(live.json().market.issuer.value, '180')
+  assert.equal(byId(live.json().metrics).per.value, '9')
+  assert.equal((await app.inject({ method: 'POST', url: route + '/storage-sync', headers })).statusCode, 200)
+  assert.equal(staged.coverage, 'partial-coverage')
+  assert.equal(staged.issuer_market_cap, null)
+  assert.equal(staged.metrics.per.value, null)
+})

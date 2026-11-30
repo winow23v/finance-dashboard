@@ -100,6 +100,7 @@ test('keeps both issuers unverified for overlapping claims regardless of entry o
   for (const contested of [
     preferred,
     common,
+    { ...preferred, symbol: 102, isin: null },
     { ...preferred, symbol: ' 102 ', isin: 'KR0000000999', market: 'KOSDAQ' },
     { ...preferred, symbol: '000999', isin: ' kr0000000102 ', shareClass: '보통주' },
   ]) {

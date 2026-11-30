@@ -71,16 +71,15 @@ export function createFinancialStorage({ readFinancials, readMarket, stage, cloc
       .map(report => storedReport(report, issuer.corpCode))
       .sort((a, b) => a.business_year - b.business_year || a.receipt_id.localeCompare(b.receipt_id))
     if (!reports.length || new Set(reports.map(report => report.business_year)).size !== reports.length) throw new ProviderError(409, 'FINANCIAL_STORAGE_NO_VERIFIED_FILINGS')
-    const market = await readMarket(symbol, evaluationDate)
+    const market = await readMarket(symbol)
     const result = calculateFundamentals({ evaluationDate, financials, market }, () => calculatedAt)
     const instrument = { market: issue.market, symbol, isin: issue.isin, share_class: issue.shareClass,
       as_of: issueAsOf, corp_code: issuer.corpCode }
-    const issuerMarketCap = result.market.issuer.status === 'success' ? result.market.issuer.value : null
     const snapshot = {
       corp_code: issuer.corpCode, issuer_name: issuer.name, market: issue.market, symbol, issue_as_of: issueAsOf,
       evaluation_date: evaluationDate, formula_version: result.version, calculated_at: result.calculatedAt,
-      coverage: issuerMarketCap === null ? 'partial-coverage' : 'complete', sector: mapping.sector,
-      issuer_market_cap: issuerMarketCap,
+      coverage: 'partial-coverage', sector: mapping.sector,
+      issuer_market_cap: result.market.issuer.status === 'success' ? result.market.issuer.value : null,
       metrics: storedMetrics(result.metrics, reports),
     }
     const versions = reports.map(report => report.source_hash)
