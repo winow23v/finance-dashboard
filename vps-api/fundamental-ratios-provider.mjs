@@ -156,7 +156,8 @@ function account(report, id, term = 'current') {
   const amount = row[term]
   const evidence = [{ id, term, amount: amount?.value ?? null, currency: row.currency ?? null, unit: row.unit ?? null,
     accountId: row.original?.accountId ?? null, accountName: row.original?.name ?? null,
-    sourceQuality: row.quality ?? null, sourceReason: amount?.reason ?? row.reason ?? null }]
+    sourceQuality: row.quality ?? null, sourceReason: amount?.reason ?? row.reason ?? null,
+    ...(row.asOf && { asOf: row.asOf }) }]
   const [status, reason] = accountReasons[amount?.status] ?? accountReasons[row.quality] ?? accountReasons.invalid
   if (amount?.status !== 'reported' || row.quality !== 'reported')
     return invalid(status, reason, evidence)
@@ -266,6 +267,10 @@ function calculate(report, issuer, sector) {
   const basis = family(report)
   const net = account(report, basis.net)
   const annualNet = requireAnnualIncome(report, net)
+  const opening = account(report, basis.opening)
+  const openingDate = opening.row?.asOf
+  const verifiedOpening = openingDate && openingDate !== annualIncomePeriod(report, net)?.current.start
+    ? invalid('unverified', 'opening-equity-date-mismatch', opening.evidence) : opening
   const closing = account(report, basis.closing)
   const marketAmount = issuer && decimal(issuer.value)
   const cap = issuer?.status === 'success' && !marketAmount
@@ -284,7 +289,7 @@ function calculate(report, issuer, sector) {
   return {
     ...(cap && { per: ratio([cap, annualNet], quotient, 1, 'nonpositive-net-income'),
       pbr: ratio([cap, closing], quotient, 1, 'nonpositive-equity') }),
-    roe: ratio([annualNet, account(report, basis.opening), closing], (profit, open, close) => [profit, add(open, close)], 200,
+    roe: ratio([annualNet, verifiedOpening, closing], (profit, open, close) => [profit, add(open, close)], 200,
       'nonpositive-average-equity'),
     fcf, debtRatio: debt, revenueGrowth,
     operatingMargin: ratio([operatingIncome, revenue], quotient, 100, 'nonpositive-revenue'),

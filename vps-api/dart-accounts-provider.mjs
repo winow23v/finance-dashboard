@@ -23,7 +23,18 @@ const accounts = {
 
 const standardIds = new Set(Object.values(accounts).flatMap(([, ids]) => ids))
 const compact = text => text.replace(/\s+/g, '')
-const parentMember = '자본[member]|지배기업소유주지분'
+const parentEquityMembers = new Set([
+  '자본[member]|지배기업소유주지분',
+  '자본[member]|지배기업소유주지분합계',
+  '자본[member]|지배기업소유주지분|지배기업소유주지분합계',
+  '자본[member]|지배기업의소유주에게귀속되는자본',
+])
+
+function openingDate(name) {
+  const date = /^(\d{4}\.\d{2}\.\d{2}|\d{4}-\d{2}-\d{2})\(기초자본\)$/.exec(compact(name))?.[1].replaceAll('.', '-')
+  if (date === undefined) return undefined
+  return isDay(date) ? date : null
+}
 const missing = reason => ({ value: null, status: reason === 'not-provided' ? 'missing' : 'invalid', reason })
 
 function amount(raw) {
@@ -53,14 +64,18 @@ function periodAmounts(row, period) {
   }
 }
 
-function classify(row, [statement, ids, aliases], id) {
+function classify(row, [statement, ids, aliases], id, date) {
   if (row.sj_div !== statement && !(statement === 'IS' && row.sj_div === 'CIS')) return 0
   const detail = compact(row.account_detail ?? '')
-  if (statement === 'SCE' ? detail !== (id === 'openingEquity' ? '자본[member]' : parentMember) : detail && detail !== '-') return 0
+  if (statement === 'SCE') {
+    if (date === null) return 0
+    if (id === 'openingEquity' ? detail !== '자본[member]' : !parentEquityMembers.has(detail)) return 0
+  } else if (detail && detail !== '-') return 0
   const sectionRank = row.sj_div === 'CIS' ? 0 : 1
   if (ids.includes(row.account_id)) return 4 + sectionRank
   if (standardIds.has(row.account_id) || /^ifrs(?:-full)?_/.test(row.account_id)) return 0
-  return aliases.some(alias => compact(alias) === compact(row.account_nm)) ? 2 + sectionRank : 0
+  const exactAlias = aliases.some(alias => compact(alias) === compact(row.account_nm))
+  return exactAlias || date ? 2 + sectionRank : 0
 }
 
 function normalizedAccount(id, rule, rows, period, scope) {
@@ -75,12 +90,16 @@ function normalizedAccount(id, rule, rows, period, scope) {
   let rank = 0
   let candidates = []
   for (const row of rows) {
-    const scored = classify(row, rule, id)
+    const date = rule[0] === 'SCE' ? openingDate(row.account_nm) : undefined
+    const scored = classify(row, rule, id, date)
     if (!scored || scored < rank) continue
     if (scored > rank) candidates = []
     rank = scored
     const values = periodAmounts(row, period)
-    if (rule[0] === 'SCE') values.basis = 'opening-balance'
+    if (rule[0] === 'SCE') {
+      values.basis = 'opening-balance'
+      if (date) values.asOf = date
+    }
     const currency = typeof row.currency === 'string' && /^[A-Z]{3}$/.test(row.currency) ? row.currency : null
     candidates.push({ id, statement: row.sj_div, ...values, currency, unit: currency ? 'currency-unit' : null,
       original: { accountId: row.account_id || null, name: row.account_nm, detail: row.account_detail || null },
@@ -88,7 +107,8 @@ function normalizedAccount(id, rule, rows, period, scope) {
   }
   if (!candidates.length) return unavailable('not-provided')
   const [first] = candidates
-  const fields = ({ currency, current, previous, reportedQuarter }) => JSON.stringify([currency, current, previous, reportedQuarter])
+  const fields = ({ currency, current, previous, reportedQuarter, asOf }) =>
+    JSON.stringify([currency, current, previous, reportedQuarter, asOf])
   if (candidates.some(candidate => fields(candidate) !== fields(first))) return unavailable('conflicting-accounts')
   const reason = !first.currency ? 'currency-not-provided' : first.current.reason
   return { ...first, quality: reason === null ? 'reported' : reason === 'not-provided' ? 'missing' : 'invalid', reason }

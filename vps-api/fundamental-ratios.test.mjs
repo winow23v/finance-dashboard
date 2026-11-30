@@ -200,6 +200,59 @@ test('requires a verified full annual income period for PER and ROE with the mat
   assert.equal(compute(data).roe.value, '25')
 })
 
+test('calculates ROE from the explicit annual parent subtotal and retains its source', () => {
+  const data = input()
+  const annual = data.financials.years[0]
+  const context = { corpCode, year: annual.year, period: annual.period, reportCode: annual.reportCode, scope: 'CFS' }
+  const row = (sj_div, account_id, account_nm, thstrm_amount, account_detail) => ({
+    sj_div, account_id, account_nm, thstrm_amount, account_detail, currency: 'KRW',
+    corp_code: corpCode, bsns_year: context.year, reprt_code: context.reportCode,
+    fs_div: 'CFS', rcept_no: annual.receipt.id,
+  })
+  // Values in won from Samsung Electronics' 2025 consolidated statements.
+  // The DART API row layout is simulated; the cached snapshot omits the raw SCE row.
+  const opening = row('SCE', '-표준계정코드 미사용-', '2025.01.01 (기초자본)', '391687603000000',
+    '자본 [member]|지배기업 소유주지분|지배기업 소유주지분 합계')
+  const rows = [
+    opening,
+    row('SCE', opening.account_id, opening.account_nm, '402192070000000', '자본 [member]'),
+    row('SCE', opening.account_id, opening.account_nm, '10504467000000', '자본 [member]|비지배지분'),
+    row('SCE', opening.account_id, opening.account_nm, '897514000000',
+      '자본 [member]|지배기업 소유주지분|자본금'),
+    row('IS', 'ifrs-full_ProfitLoss', '당기순이익', '45206805000000'),
+    row('IS', 'ifrs-full_ProfitLossAttributableToOwnersOfParent', '지배기업 귀속 순이익', '44260956000000'),
+    row('BS', 'ifrs-full_EquityAttributableToOwnersOfParent', '지배기업 소유주지분', '424313255000000'),
+  ]
+  const normalized = inputRows => normalizeDartAccounts(inputRows, context).accounts
+  annual.accounts = normalized(rows)
+  assert.ok(Math.abs(Number(compute(data).roe.value) -
+    (44_260_956_000_000 / ((391_687_603_000_000 + 424_313_255_000_000) / 2) * 100)) < 1e-12)
+  assert.deepEqual(compute(data).roe.evidence[1], {
+    id: 'openingParentEquity', term: 'current', amount: '391687603000000', currency: 'KRW',
+    unit: 'currency-unit', accountId: opening.account_id, accountName: opening.account_nm,
+    sourceQuality: 'reported', sourceReason: null, asOf: '2025-01-01',
+  })
+
+  annual.accounts = normalized([{ ...opening, account_nm: '2024-01-01 (기초자본)' }, ...rows.slice(1)])
+  assert.equal(compute(data).roe.reason, 'opening-equity-date-mismatch')
+  annual.accounts = normalized(rows.slice(1))
+  assert.equal(compute(data).roe.status, 'missing-data')
+  annual.accounts = normalized(rows.slice(0, -1))
+  assert.equal(compute(data).roe.status, 'missing-data')
+  annual.accounts = normalized([...rows, { ...opening, thstrm_amount: '1' }])
+  assert.equal(compute(data).roe.status, 'not-calculable')
+  assert.throws(() => normalized([...rows, { ...opening, fs_div: 'OFS' }]))
+
+  const amended = rows.slice(1).map(value => ({ ...value, rcept_no: '20260329000001' }))
+  annual.accounts = normalized([...rows, ...amended])
+  assert.equal(compute(data).roe.status, 'missing-data')
+
+  for (const amount of ['-424313255000000', '-424313255000001']) {
+    annual.accounts = normalized([{ ...opening, thstrm_amount: amount }, ...rows.slice(1)])
+    assert.equal(compute(data).roe.reason, 'nonpositive-average-equity')
+  }
+})
+
 test('computes exact decimals, labels mock inputs and handles financial-insurance applicability', () => {
   const data = input()
   replace(data, 'operatingCashFlow', account('operatingCashFlow', '9007199254740993.000000000000000001'))
