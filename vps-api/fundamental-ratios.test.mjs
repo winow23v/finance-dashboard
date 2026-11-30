@@ -268,6 +268,13 @@ test('calculates ROE from the explicit annual parent subtotal and retains its so
   }
   annual.accounts = normalized([emptyDated, ...rows.slice(1)])
   assert.equal(compute(data).roe.status, 'missing-data')
+  const originalMember = { ...undated, account_detail: '자본 [member]|지배기업 소유주지분' }
+  annual.accounts = normalized([originalMember, { ...undated, thstrm_amount: '-' }, ...rows.slice(1)])
+  assert.equal(compute(data).roe.evidence[1].amount, opening.thstrm_amount)
+  const interim = normalizeDartAccounts([{ ...originalMember, account_nm: opening.account_nm }], {
+    ...context, period: 'half',
+  })
+  assert.equal(interim.accounts.find(a => a.id === 'openingParentEquity').current.value, opening.thstrm_amount)
   annual.accounts = normalized(rows.slice(1))
   assert.equal(compute(data).roe.status, 'missing-data')
   annual.accounts = normalized(rows.slice(0, -1))

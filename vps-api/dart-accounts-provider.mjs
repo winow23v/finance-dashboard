@@ -23,8 +23,9 @@ const accounts = {
 
 const standardIds = new Set(Object.values(accounts).flatMap(([, ids]) => ids))
 const compact = text => text.replace(/\s+/g, '')
+const parentMember = '자본[member]|지배기업소유주지분'
 const parentEquityMembers = new Set([
-  '자본[member]|지배기업소유주지분',
+  parentMember,
   '자본[member]|지배기업소유주지분합계',
   '자본[member]|지배기업소유주지분|지배기업소유주지분합계',
   '자본[member]|지배기업의소유주에게귀속되는자본',
@@ -69,12 +70,13 @@ function periodAmounts(row, period) {
   }
 }
 
-function classify(row, [statement, ids, aliases], id, date) {
+function classify(row, [statement, ids, aliases], id, date, annualOpening) {
   if (row.sj_div !== statement && !(statement === 'IS' && row.sj_div === 'CIS')) return 0
   const detail = compact(row.account_detail ?? '')
   if (statement === 'SCE') {
     if (date === null) return 0
-    if (id === 'openingEquity' ? detail !== '자본[member]' : !parentEquityMembers.has(detail)) return 0
+    const parentSubtotal = annualOpening ? parentEquityMembers.has(detail) : detail === parentMember
+    if (id === 'openingEquity' ? detail !== '자본[member]' : !parentSubtotal) return 0
   } else if (detail && detail !== '-') return 0
   const sectionRank = row.sj_div === 'CIS' ? 0 : 1
   if (ids.includes(row.account_id)) return 4 + sectionRank
@@ -95,14 +97,15 @@ function normalizedAccount(id, rule, rows, period, scope, fiscalStart) {
   let rank = 0
   let verifiedDate = false
   let candidates = []
+  const annualOpening = rule[0] === 'SCE' && period === 'annual'
   for (const row of rows) {
-    const date = rule[0] === 'SCE' ? dartOpeningDate(row.account_nm) : undefined
+    const date = annualOpening ? dartOpeningDate(row.account_nm) : undefined
     if (date && date !== fiscalStart) continue
-    const scored = classify(row, rule, id, date)
+    const scored = classify(row, rule, id, date, annualOpening)
     if (!scored || (verifiedDate && !date)) continue
     const values = periodAmounts(row, period)
     // A blank presentation row supplies no balance to prefer over a reported account.
-    if (date && values.current.status === 'missing') continue
+    if (annualOpening && values.current.status === 'missing') continue
     const firstVerifiedDate = date && !verifiedDate
     if (!firstVerifiedDate && scored < rank) continue
     if (firstVerifiedDate || scored > rank) candidates = []
