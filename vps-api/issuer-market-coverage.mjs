@@ -1,0 +1,80 @@
+import { constants } from 'node:fs'
+import { open } from 'node:fs/promises'
+import { isDay } from './public-provider.mjs'
+
+const maxBytes = 128 * 1024
+const identity = ({ market, symbol, isin, shareClass }) => JSON.stringify([market, symbol, isin, shareClass])
+const validIssue = issue => issue && ['KOSPI', 'KOSDAQ'].includes(issue.market) &&
+  /^[0-9A-Z]{6}$/.test(issue.symbol) && /^KR[A-Z0-9]{10}$/.test(issue.isin) &&
+  typeof issue.shareClass === 'string' && issue.shareClass.length > 0 &&
+  Number.isSafeInteger(issue.listedShares) && issue.listedShares > 0
+
+// This operator-managed registry attests that the issue list is complete.
+// Loading it does not verify a filing over the network or infer coverage from tickers.
+export async function loadIssuerCoverage(filename) {
+  if (!filename) return []
+  let file
+  try {
+    file = await open(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    const stat = await file.stat()
+    if (!stat.isFile() || stat.uid !== 0 || (stat.mode & 0o022) || stat.size > maxBytes) return []
+    const bytes = Buffer.alloc(maxBytes + 1)
+    let used = 0
+    while (used < bytes.length) {
+      const result = await file.read(bytes, used, bytes.length - used, null)
+      if (!result.bytesRead) break
+      used += result.bytesRead
+    }
+    if (used > maxBytes) return []
+    const registry = JSON.parse(bytes.toString('utf8', 0, used))
+    return registry?.schemaVersion === 1 && Array.isArray(registry.issuers) ? registry.issuers : []
+  } catch {
+    return []
+  } finally {
+    await file?.close().catch(() => {})
+  }
+}
+
+function validEvidence(entry, date) {
+  const filing = entry?.filing
+  return /^\d{8}$/.test(entry?.corpCode) && /^\d{14}$/.test(filing?.receiptId) &&
+    isDay(filing.publishedOn) && filing.receiptId.startsWith(filing.publishedOn.replaceAll('-', '')) &&
+    isDay(entry.evidenceAsOf) && isDay(entry.validFrom) && isDay(entry.validThrough) &&
+    entry.evidenceAsOf <= filing.publishedOn && filing.publishedOn <= entry.validFrom &&
+    entry.validFrom <= date && date <= entry.validThrough &&
+    ['included-in-domestic-shares', 'none-issued'].includes(entry.gdrTreatment) &&
+    Array.isArray(entry.issues) && entry.issues.length > 0 && entry.issues.length <= 20 &&
+    entry.issues.every(validIssue) &&
+    new Set(entry.issues.map(issue => issue.isin)).size === entry.issues.length &&
+    new Set(entry.issues.map(issue => issue.symbol)).size === entry.issues.length
+}
+
+export function createIssuerMarketReader(memberKrx, registry = []) {
+  return async (symbol, date) => {
+    const primary = await memberKrx.cachedIssue(symbol)
+    const observation = primary ? await memberKrx.cachedMarketObservation(primary) : null
+    const unavailable = {
+      currency: 'KRW', coverage: { status: 'unverified' }, issues: observation ? [observation] : [],
+    }
+    if (!primary || !observation || !isDay(date)) return unavailable
+    const active = registry.filter(entry => validEvidence(entry, date))
+    const matches = active.filter(entry => entry.issues.some(issue => identity(issue) === identity(primary)))
+    if (matches.length !== 1) return unavailable
+    const entry = matches[0]
+    if (active.some(other => other !== entry && other.corpCode === entry.corpCode)) return unavailable
+    const observed = await Promise.all(entry.issues.map(async expected => {
+      const main = expected.symbol === symbol
+      const issue = main ? primary : await memberKrx.cachedIssue(expected.symbol)
+      if (!issue || identity(issue) !== identity(expected) || !isDay(issue.asOf) || issue.asOf > date) return null
+      const trade = main ? observation : await memberKrx.cachedMarketObservation(issue)
+      if (!trade || identity(trade) !== identity(expected) || trade.tradingDate !== date ||
+          trade.listedSharesVerified !== true || trade.listedShares !== expected.listedShares) return null
+      return { ...trade, corpCode: entry.corpCode, mappingStatus: 'verified' }
+    }))
+    if (observed.some(issue => !issue)) return unavailable
+    const { corpCode, filing, evidenceAsOf, validFrom, validThrough, gdrTreatment } = entry
+    return { currency: 'KRW', coverage: { status: 'verified', corpCode, asOf: date, issues: entry.issues,
+      provenance: { filing: { receiptId: filing.receiptId, publishedOn: filing.publishedOn },
+        evidenceAsOf, validFrom, validThrough, gdrTreatment } }, issues: observed }
+  }
+}
