@@ -65,31 +65,30 @@ as $$
       and referenced.scope = r.scope and referenced.receipt_id = r."receiptId"
       and referenced.source_hash = r."sourceHash"
     where (f.filed_at, f.receipt_id) > (r."filedAt", r."receiptId")
-      or (f.scope = r.scope and f.receipt_id = r."receiptId" and r."sourceHash" <> (
-        select o.source_hash from public.finance_annual_filing_observations o
-        where (o.corp_code, o.business_year, o.report_code, o.scope, o.receipt_id, o.source_version)
-          = (referenced.corp_code, referenced.business_year, referenced.report_code, referenced.scope,
-             referenced.receipt_id, referenced.source_version)
-          and o.observed_at < ((evaluation_day + 1)::timestamp at time zone 'Asia/Seoul')
-        order by o.observed_at desc,
-                 (o.source_hash = r."sourceHash"),
-                 o.source_hash
-        fetch first row only
-      ))
-      -- A normalization-only change is not a revision. Two different
-      -- observations in the same newer format are independent evidence.
       or (f.scope = r.scope and f.receipt_id = r."receiptId" and exists (
-        select 1
-        from public.finance_annual_filing_observations later
-        join public.finance_annual_filing_observations earlier
-          using (corp_code, business_year, report_code, scope, receipt_id, source_version)
-        where (later.corp_code, later.business_year, later.report_code, later.scope, later.receipt_id)
-          = (referenced.corp_code, referenced.business_year, referenced.report_code,
-             referenced.scope, referenced.receipt_id)
-          and later.source_version > referenced.source_version
-          and later.observed_at > referenced.collected_at
-          and later.observed_at < ((evaluation_day + 1)::timestamp at time zone 'Asia/Seoul')
-          and earlier.observed_at < later.observed_at and earlier.source_hash <> later.source_hash
+        -- A conflicting legacy timestamp is not evidence of supersession.
+        -- Compare only within one format. In newer formats the earliest
+        -- observation is the baseline, so reverting to it clears the change.
+        with observations as (
+          select o.source_version, o.observed_at,
+            case when count(*) = 1 then min(o.source_hash) end as source_hash
+          from public.finance_annual_filing_observations o
+          where (o.corp_code, o.business_year, o.report_code, o.scope, o.receipt_id)
+            = (referenced.corp_code, referenced.business_year, referenced.report_code,
+               referenced.scope, referenced.receipt_id)
+            and o.source_version >= referenced.source_version
+            and o.observed_at < ((evaluation_day + 1)::timestamp at time zone 'Asia/Seoul')
+          group by o.source_version, o.observed_at
+        ), boundaries as (
+          select distinct on (o.source_version) o.source_version, o.observed_at, o.source_hash,
+            first_value(o.source_hash) over (partition by o.source_version order by o.observed_at) as initial_hash
+          from observations o
+          order by o.source_version, o.observed_at desc
+        )
+        select 1 from boundaries o
+        where (o.source_version = referenced.source_version and o.source_hash <> r."sourceHash")
+          or (o.source_version > referenced.source_version and o.observed_at > referenced.collected_at
+            and o.source_hash <> o.initial_hash)
       ))
   ) or exists (
     select 1 from public.finance_annual_filings f

@@ -498,4 +498,24 @@ test('a revision confirmed within a newer normalization invalidates an older for
   assert.equal(await state(), 'published')
   await store({ ...format2, source_hash: 'b'.repeat(64), collected_at: day + 'T02:00:00Z' })
   assert.equal(await state(), 'invalidated')
+  await store({ ...format2, collected_at: day + 'T03:00:00Z' })
+  assert.equal((await stageReport(db, payload)).status, 'staged')
+  await review(db, saved.snapshotId)
+  assert.equal(await state(), 'published')
+})
+
+test('migration keeps a published snapshot when legacy observations tie', async t => {
+  const migration = '202611300001_finance_filing_only.sql'
+  const db = await fixtureDatabase(t, migration)
+  const saved = await createFinancialStorage({
+    readFinancials: async () => financials(), readMarket: async () => market, clock,
+    stage: body => stageReport(db, body),
+  })(issue.symbol)
+  await review(db, saved.snapshotId)
+  await db.query(`insert into public.finance_annual_filings
+    select corp_code,business_year,report_code,scope,receipt_id,$1,source_version,collected_at,fiscal_end,filed_at,provenance
+    from public.finance_annual_filings`, ['f'.repeat(64)])
+  await db.exec(await readFile(new URL('../supabase/migrations/' + migration, import.meta.url), 'utf8'))
+  const state = (await db.query('select publication_state from public.finance_fundamental_snapshots')).rows[0].publication_state
+  assert.equal(state, 'published')
 })
