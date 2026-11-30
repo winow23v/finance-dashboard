@@ -32,8 +32,10 @@ const parentEquityMembers = new Set([
 
 export function dartOpeningDate(name) {
   if (typeof name !== 'string') return undefined
-  const date = /^(\d{4}\.\d{2}\.\d{2}|\d{4}-\d{2}-\d{2})\(기초자본\)$/.exec(compact(name))?.[1].replaceAll('.', '-')
-  if (date === undefined) return /\d{4}(?:[./-]\d|년)|\d{8}/.test(compact(name)) ? null : undefined
+  const label = compact(name)
+  const date = /^(\d{4}\.\d{2}\.\d{2}|\d{4}-\d{2}-\d{2})\(기초자본\)$/.exec(label)?.[1].replaceAll('.', '-')
+  // A year without a full date cannot establish the fiscal opening day.
+  if (date === undefined) return /\d{4}/.test(label) ? null : undefined
   return isDay(date) ? date : null
 }
 const missing = reason => ({ value: null, status: reason === 'not-provided' ? 'missing' : 'invalid', reason })
