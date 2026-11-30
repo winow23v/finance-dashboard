@@ -1,5 +1,26 @@
 begin;
 
+-- Store observations separately so a previously seen digest can become
+-- current again without duplicating the filing or its accounts.
+create table public.finance_annual_filing_observations (
+  corp_code text not null,
+  business_year integer not null,
+  report_code text not null,
+  scope text not null,
+  receipt_id text not null,
+  source_hash text not null,
+  source_version integer not null,
+  observed_at timestamptz not null,
+  primary key (corp_code, business_year, report_code, scope, receipt_id, source_version, observed_at, source_hash),
+  foreign key (corp_code, business_year, report_code, scope, receipt_id, source_hash)
+    references public.finance_annual_filings
+);
+alter table public.finance_annual_filing_observations enable row level security;
+revoke all on public.finance_annual_filing_observations from public, anon, authenticated, service_role;
+insert into public.finance_annual_filing_observations
+select corp_code, business_year, report_code, scope, receipt_id, source_hash, source_version, collected_at
+from public.finance_annual_filings;
+
 -- Snapshot eligibility uses the KST evaluation date. Financial releases after
 -- that date cannot change the validity of a historical evaluation.
 create function public.finance_has_newer_filing(issuer text, refs jsonb, evaluation_day date)
@@ -15,8 +36,17 @@ as $$
       and referenced.scope = r.scope and referenced.receipt_id = r."receiptId"
       and referenced.source_hash = r."sourceHash"
     where (f.filed_at, f.receipt_id) > (r."filedAt", r."receiptId")
-      or (f.scope = r.scope and f.receipt_id = r."receiptId" and f.collected_at > referenced.collected_at
-        and (f.collected_at at time zone 'Asia/Seoul')::date <= evaluation_day)
+      or (f.scope = r.scope and f.receipt_id = r."receiptId" and r."sourceHash" <> (
+        select o.source_hash from public.finance_annual_filing_observations o
+        where (o.corp_code, o.business_year, o.report_code, o.scope, o.receipt_id, o.source_version)
+          = (referenced.corp_code, referenced.business_year, referenced.report_code, referenced.scope,
+             referenced.receipt_id, referenced.source_version)
+          and o.observed_at < ((evaluation_day + 1)::timestamp at time zone 'Asia/Seoul')
+        order by o.observed_at desc,
+                 (o.source_hash = r."sourceHash"),
+                 o.source_hash
+        fetch first row only
+      ))
   );
 $$;
 revoke all on function public.finance_has_newer_filing(text, jsonb, date) from public, anon, authenticated, service_role;
@@ -26,7 +56,7 @@ returns void language sql security invoker set search_path = ''
 as $$
   update public.finance_fundamental_snapshots s
   set publication_state = 'invalidated', invalidated_at = clock_timestamp(),
-      invalidation_reason = 'superseding-filing'
+      invalidation_reason = 'superseding-filing-as-of'
   where s.corp_code = issuer and s.publication_state in ('staged', 'published')
     and public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date);
 $$;
@@ -71,19 +101,6 @@ begin
     end if;
     refs := refs || jsonb_build_object('year', filing.business_year, 'scope', filing.scope,
       'receiptId', filing.receipt_id, 'filedAt', filing.filed_at, 'sourceHash', filing.source_hash);
-    -- source_version is the normalization format, not a filing revision.
-    -- A distinct digest at the same observation time cannot be ordered.
-    if exists (select 1
-      from public.finance_annual_filings f
-      where (f.corp_code, f.business_year, f.report_code, f.scope, f.receipt_id, f.collected_at)
-        = (filing.corp_code, filing.business_year, filing.report_code, filing.scope, filing.receipt_id, filing.collected_at)
-    ) and not exists (
-      select 1 from public.finance_annual_filings f
-      where (f.corp_code, f.business_year, f.report_code, f.scope, f.receipt_id, f.source_hash)
-        = (filing.corp_code, filing.business_year, filing.report_code, filing.scope, filing.receipt_id, filing.source_hash)
-    ) then
-      raise exception 'conflicting financial observations' using errcode = '23505';
-    end if;
     insert into public.finance_annual_filings select filing.* on conflict do nothing;
     if found then
       insert into public.finance_annual_accounts
@@ -92,6 +109,24 @@ begin
       from jsonb_to_recordset(report->'accounts') as a(account_key text, current_amount numeric,
         previous_amount numeric, currency text, unit text, evidence jsonb);
     end if;
+    if not exists (
+      select 1 from public.finance_annual_filings f
+      where (f.corp_code, f.business_year, f.report_code, f.scope, f.receipt_id, f.source_hash, f.source_version)
+        = (filing.corp_code, filing.business_year, filing.report_code, filing.scope,
+           filing.receipt_id, filing.source_hash, filing.source_version)
+    ) or exists (
+      select 1 from public.finance_annual_filing_observations o
+      where (o.corp_code, o.business_year, o.report_code, o.scope, o.receipt_id, o.source_version, o.observed_at)
+        = (filing.corp_code, filing.business_year, filing.report_code, filing.scope,
+           filing.receipt_id, filing.source_version, filing.collected_at)
+        and o.source_hash <> filing.source_hash
+    ) then
+      raise exception 'conflicting financial observations' using errcode = '23505';
+    end if;
+    insert into public.finance_annual_filing_observations
+      values (filing.corp_code, filing.business_year, filing.report_code, filing.scope,
+        filing.receipt_id, filing.source_hash, filing.source_version, filing.collected_at)
+      on conflict do nothing;
   end loop;
   return refs;
 end;
@@ -125,9 +160,7 @@ begin
   ) into already_stored;
   perform public.finance_store_instrument(instrument);
   refs := public.finance_store_reports(instrument.corp_code, jsonb_build_array(report), today, observed_by);
-  if not already_stored then
-    perform public.finance_invalidate_evaluations(instrument.corp_code);
-  end if;
+  perform public.finance_invalidate_evaluations(instrument.corp_code);
   return jsonb_build_object('status', case when already_stored then 'unchanged' else 'stored' end,
     'report', refs->0);
 end;
@@ -156,11 +189,17 @@ begin
     raise exception 'invalid financial storage envelope' using errcode = '22023';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(header.corp_code, 0));
-  if exists (select 1 from public.finance_fundamental_snapshots s where s.snapshot_id = header.snapshot_id) then
-    return jsonb_build_object('snapshotId', header.snapshot_id, 'status', 'unchanged');
-  end if;
   perform public.finance_store_instrument(instrument);
   refs := public.finance_store_reports(header.corp_code, payload->'reports', header.evaluation_date, header.calculated_at);
+  if exists (select 1 from public.finance_fundamental_snapshots s where s.snapshot_id = header.snapshot_id) then
+    perform public.finance_invalidate_evaluations(header.corp_code);
+    update public.finance_fundamental_snapshots s
+      set publication_state = 'staged', invalidated_at = null, invalidation_reason = null
+      where s.snapshot_id = header.snapshot_id and s.corp_code = header.corp_code
+        and s.invalidation_reason = 'superseding-filing-as-of' and s.report_versions = refs
+        and not public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date);
+    return jsonb_build_object('snapshotId', header.snapshot_id, 'status', case when found then 'staged' else 'unchanged' end);
+  end if;
   if exists (
     select 1 from jsonb_each(header.metrics) as m(id, metric)
     where m.metric->>'formulaVersion' is distinct from header.formula_version
@@ -193,7 +232,8 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(target.corp_code, 0));
   select * into strict target from public.finance_fundamental_snapshots where snapshot_id = target_id;
 
-  if decision = 'invalidate' and length(btrim(reason)) between 1 and 200 then
+  if decision = 'invalidate' and length(btrim(reason)) between 1 and 200
+    and reason <> 'superseding-filing-as-of' then
     if target.publication_state <> 'invalidated' then
       update public.finance_fundamental_snapshots
         set publication_state = 'invalidated', invalidated_at = clock_timestamp(), invalidation_reason = reason
@@ -241,7 +281,7 @@ $$;
 -- Keep historical rows and their metrics, including already superseded rows.
 update public.finance_fundamental_snapshots s
 set publication_state = 'invalidated', invalidated_at = clock_timestamp(),
-    invalidation_reason = 'superseding-filing'
+    invalidation_reason = 'superseding-filing-as-of'
 where s.publication_state in ('staged', 'published')
   and public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date);
 

@@ -386,3 +386,36 @@ test('migration reconciles pre-existing stale publications and keeps earlier eva
   assert.equal((await review(db, payload.snapshot.snapshot_id, 'restore-historical')).rows[0].finance_review_fundamentals, 'staged')
   assert.deepEqual(await states(), ['staged', 'invalidated'])
 })
+
+test('a returning filing digest restores eligibility without duplicating accounts or ranking normalization changes', async t => {
+  const db = await fixtureDatabase(t)
+  let payload
+  await createFinancialStorage({
+    readFinancials: async () => financials(), readMarket: async () => market,
+    clock: () => Date.parse(day + 'T09:00:00Z'),
+    stage: async body => { payload = body; return stageReport(db, body) },
+  })(issue.symbol)
+  await review(db, payload.snapshot.snapshot_id)
+  const store = report => asRole(db, 'service_role', async tx => (await tx.query(
+    'select public.finance_store_annual_filing($1) as result',
+    [JSON.stringify({ mode: payload.mode, instrument: payload.instrument, report })])).rows[0].result)
+  const digestA = payload.reports[0]
+  const snapshotState = async () => (await db.query('select publication_state from public.finance_fundamental_snapshots')).rows[0].publication_state
+  const renormalized = { ...digestA, source_version: 2, source_hash: 'a'.repeat(64), collected_at: day + 'T02:00:00Z' }
+  assert.equal((await store(renormalized)).status, 'stored')
+  assert.equal(await snapshotState(), 'published')
+  const digestB = { ...digestA, source_hash: 'b'.repeat(64), collected_at: day + 'T03:00:00Z' }
+  assert.equal((await store(digestB)).status, 'stored')
+  assert.equal(await snapshotState(), 'invalidated')
+  const digestAReturns = { ...digestA, collected_at: day + 'T04:00:00Z' }
+  assert.equal((await store(digestAReturns)).status, 'unchanged')
+  assert.equal((await store(digestAReturns)).status, 'unchanged')
+  assert.equal(await snapshotState(), 'invalidated')
+  assert.equal((await stageReport(db, payload)).status, 'staged')
+  assert.equal(await snapshotState(), 'staged')
+  const counts = (await db.query(`select
+    (select count(*)::int from public.finance_annual_filings) as filings,
+    (select count(*)::int from public.finance_annual_accounts) as accounts,
+    (select count(*)::int from public.finance_annual_filing_observations) as observations`)).rows[0]
+  assert.deepEqual(counts, { filings: 3, accounts: 9, observations: 4 })
+})
