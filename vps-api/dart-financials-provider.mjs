@@ -10,6 +10,7 @@ const sample = new Map([
 ])
 const preferredSamples = new Set(['005935'])
 const version = 1
+const normalizationRevision = 1
 const maxFileBytes = 128 * 1024
 const dayMs = 86_400_000
 const reportCode = '11011'
@@ -182,7 +183,8 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
     for (const year of years) {
       const path = join(root, symbol + '-' + (Number(year) % 3) + '.json')
       const saved = cached.get(year)
-      if (saved?.corpCode === corpCode && clock() >= saved.savedAt && clock() - saved.savedAt < dayMs &&
+      if (saved?.corpCode === corpCode && saved.normalizationRevision === normalizationRevision &&
+          clock() >= saved.savedAt && clock() - saved.savedAt < dayMs &&
           (!saved.mapping || (saved.mapping.issue?.isin === issue.isin && saved.mapping.issue?.market === issue.market &&
           saved.mapping.issue?.shareClass === issue.shareClass))) {
         results.push({ ...saved.statement, cache: 'hit' })
@@ -190,7 +192,7 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
       }
       try {
         const statement = await collectYear(corpCode, symbol, year)
-        await saveSnapshot(path, { version, corpCode, year, savedAt: clock(), mapping, statement })
+        await saveSnapshot(path, { version, normalizationRevision, corpCode, year, savedAt: clock(), mapping, statement })
         results.push({ ...statement, cache: 'updated' })
       } catch (error) {
         if (!(error instanceof ProviderError) || !results.length) throw error

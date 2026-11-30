@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, open, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, open, readFile, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
@@ -162,6 +162,14 @@ test('collects three annual slots sequentially, resumes after failure, and reuse
   calls.length = 0
   await createDartFinancialCollector(options)('005930')
   assert.equal(calls.length, 0)
+
+  const savedPath = join(root, '005930-0.json')
+  const legacy = JSON.parse(await readFile(savedPath, 'utf8'))
+  delete legacy.normalizationRevision
+  await writeFile(savedPath, JSON.stringify(legacy))
+  const migrated = await createDartFinancialCollector(options)('005930')
+  assert.deepEqual(migrated.years.map(({ cache }) => cache), ['updated', 'hit', 'hit'])
+  assert.deepEqual(calls.map(([path]) => path), ['fnlttSinglAcntAll.json', 'list.json', 'fnlttSinglAcnt.json'])
   await assert.rejects(collect('000660'), { code: 'DART_FINANCIAL_SAMPLE_NOT_FOUND' })
 })
 
