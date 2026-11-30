@@ -231,8 +231,8 @@ test('uses retained date-matched KRX snapshots when the latest cache has advance
   const list = [common, preferred].map(issue => ({ ...issue, name: issue.symbol, listedOn: '2025-01-01' }))
   const current = { date: nextDate, rows: [{ ...list[0], isin: 'KR0000000999' }] }
   const historical = { date, rows: list }
-  const historicalTrades = list.map(issue => ({
-    ...issue, tradingDate: date, marketCap: 1_000, price: 10, volume: 5,
+  const historicalTrades = list.map((issue, index) => ({
+    ...issue, tradingDate: date, marketCap: 1_000, price: index ? null : 10, volume: index ? 0 : 5,
   }))
   const write = (file, data) => writeFile(join(root, file), JSON.stringify(data))
   await write('sto-stk_isu_base_info.json', { version: 1, history: [], data: current, previousData: historical })
@@ -245,9 +245,13 @@ test('uses retained date-matched KRX snapshots when the latest cache has advance
   const verify = async () => {
     const krx = newProvider()
     assert.equal((await krx.cachedIssue(common.symbol)).isin, current.rows[0].isin)
-    const value = await evaluate(createIssuerMarketReader(krx, [evidence]), common, evidence.corpCode)
+    const reader = createIssuerMarketReader(krx, [evidence])
+    const value = await evaluate(reader, common, evidence.corpCode)
     assert.equal(value.market.issuer.value, '2000')
     assert.deepEqual(valuations(value).map(metric => metric.value), ['100', '20'])
+    const stale = await reader(common.symbol, '2026-11-28')
+    assert.equal(stale.coverage.status, 'unverified')
+    assert.equal(stale.issues[0].tradingDate, date)
   }
   await verify()
 
@@ -256,9 +260,10 @@ test('uses retained date-matched KRX snapshots when the latest cache has advance
     date, rows: list.map(issue => [issue.symbol, 10, 10, 10, 10, 5]),
     tradeData: Object.fromEntries(list.map(issue => [issue.symbol, [50, 1_000, issue.listedShares]])),
   })
-  await verify()
+  const archived = createIssuerMarketReader(newProvider(), [evidence])
+  assert.equal((await archived(common.symbol, date)).coverage.status, 'unverified')
 
   await write('sto-stk_isu_base_info.json', { version: 1, history: [], data: current })
-  const reader = createIssuerMarketReader(newProvider(), [evidence])
-  assert.equal((await reader(common.symbol, date)).coverage.status, 'unverified')
+  const noCatalog = createIssuerMarketReader(newProvider(), [evidence])
+  assert.equal((await noCatalog(common.symbol, date)).coverage.status, 'unverified')
 })

@@ -1023,24 +1023,15 @@ export function createKrxProvider({
       if (!config || (date !== undefined && !isDay(date))) return null
       const [catalog, trades] = await Promise.all([readState(config.listings), readState(config.trades)])
       const listingData = [catalog.data, catalog.previousData].find(data => data?.date === issue.asOf)
-      const tradingDate = date ?? trades.data?.date
+      // Use only retained KRX snapshots. OHLCV archives can also contain imported rows.
+      const tradeData = date === undefined ? trades.data :
+        [trades.data, trades.previousData].find(snapshot => snapshot && snapshot.date <= date)
+      const tradingDate = tradeData?.date
       if (!listingData || !isDay(tradingDate) || tradingDate < issue.asOf) return null
       const listing = listingData.rows.find(row => row.symbol === issue.symbol && row.isin === issue.isin &&
         row.shareClass === issue.shareClass)
       if (!listing) return null
-
-      const sameDay = [trades.data, trades.previousData].find(data => data?.date === tradingDate)
-      let trade = sameDay?.rows.find(row => row.symbol === issue.symbol)
-      if (!sameDay && listingData.date === tradingDate) {
-        // Archived bars lack names. Only their exact-date catalog can identify the issue.
-        const history = await readHistory(issue.market, tradingDate)
-        const bar = history?.rows.find(([symbol]) => symbol === issue.symbol)
-        const amounts = history?.tradeData?.[issue.symbol]
-        if (bar && amounts) {
-          const [turnover, marketCap, listedShares] = amounts
-          trade = { market: issue.market, tradingDate, price: bar[4], turnover, marketCap, listedShares }
-        }
-      }
+      const trade = tradeData.rows.find(row => row.symbol === issue.symbol)
       if (!trade || trade.tradingDate !== tradingDate ||
           tradeListing(trade, tradingDate, listing, listingData.date, undefined, undefined) !== listing) return null
       return { symbol: issue.symbol, market: issue.market, isin: issue.isin, shareClass: issue.shareClass,
