@@ -560,3 +560,21 @@ test('a legacy filing insert is reconciled when its transaction commits', async 
   })
   assert.equal((await db.query('select publication_state from public.finance_fundamental_snapshots')).rows[0].publication_state, 'invalidated')
 })
+
+test('same-receipt consolidated evidence supersedes only the affected separate-statement evaluation', async t => {
+  const db = await fixtureDatabase(t)
+  const data = financials()
+  data.years[0].scope = 'OFS'
+  let payload
+  const saved = await createFinancialStorage({
+    readFinancials: async () => data, readMarket: async () => market, clock,
+    stage: async body => { payload = body; return stageReport(db, body) },
+  })(issue.symbol)
+  await review(db, saved.snapshotId)
+  const consolidated = { ...payload.reports[0], scope: 'CFS', source_hash: 'a'.repeat(64), collected_at: day + 'T02:00:00Z' }
+  await asRole(db, 'service_role', tx => tx.query('select public.finance_store_annual_filing($1)', [
+    JSON.stringify({ mode: payload.mode, instrument: payload.instrument, report: consolidated }),
+  ]))
+  assert.equal((await db.query('select publication_state from public.finance_fundamental_snapshots')).rows[0].publication_state, 'invalidated')
+  assert.equal((await stageReport(db, payload)).status, 'superseded')
+})

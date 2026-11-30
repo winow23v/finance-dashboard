@@ -70,7 +70,12 @@ as $$
       select 1 from public.finance_annual_filings f
       where f.corp_code = issuer and f.business_year = r.year and f.filed_at <= evaluation_day
         and (f.filed_at, f.receipt_id) > (r."filedAt", r."receiptId")
-    ) or (referenced.corp_code is not null and exists (
+    ) or (r.scope = 'OFS' and exists (
+      select 1 from public.finance_annual_filing_observations o
+      where o.corp_code = issuer and o.business_year = r.year and o.report_code = '11011'
+        and o.scope = 'CFS' and o.receipt_id = r."receiptId"
+        and o.observed_at < ((evaluation_day + 1)::timestamp at time zone 'Asia/Seoul')
+    )) or (referenced.corp_code is not null and exists (
         -- A conflicting legacy timestamp is not evidence of supersession.
         -- Compare only within one format. In newer formats the earliest
         -- observation is the baseline, so reverting to it clears the change.
