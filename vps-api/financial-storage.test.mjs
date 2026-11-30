@@ -263,3 +263,81 @@ test('storage rejects mock and unverified identity and keeps an incomplete lates
   assert.equal(payload.snapshot.metrics.fcf.reportRef.scope, 'CFS')
   assert.equal(payload.reports[0].scope, 'OFS')
 })
+
+test('filing-only RPC preserves point-in-time history and shares transactional filing storage', async t => {
+  const db = await fixtureDatabase(t)
+  let payload
+  const sync = createFinancialStorage({
+    readFinancials: async () => financials(), readMarket: async () => market, clock,
+    stage: async body => {
+      payload = body
+      return { snapshotId: body.snapshot.snapshot_id, status: 'staged' }
+    },
+  })
+  await sync(issue.symbol)
+  const input = { mode: payload.mode, instrument: payload.instrument, report: payload.reports[0] }
+  const write = (body, role = 'service_role', claims) => asRole(db, role, async tx =>
+    (await tx.query('select public.finance_store_annual_filing($1) as result', [JSON.stringify(body)])).rows[0].result,
+  claims)
+  const counts = async () => (await db.query(`select
+    (select count(*)::int from public.finance_annual_filings) as filings,
+    (select count(*)::int from public.finance_annual_accounts) as accounts,
+    (select count(*)::int from public.finance_fundamental_snapshots) as snapshots`)).rows[0]
+  for (const [role, claims] of [
+    ['anon', {}], ['authenticated', {}], ['authenticated', { app_metadata: { role: 'admin' } }],
+  ]) await assert.rejects(write(input, role, claims), { code: '42501' })
+  const id = '00000000-0000-4000-8000-000000000002'
+  await db.query('insert into auth.users(id,email) values ($1,$2)', [id, 'filing-only@example.test'])
+  await db.query("insert into public.finance_members (user_id,email,status) values ($1,$2,'approved')",
+    [id, 'filing-only@example.test'])
+  await assert.rejects(write(input, 'authenticated', { sub: id, role: 'authenticated' }), { code: '42501' })
+  await assert.rejects(asRole(db, 'service_role', tx => tx.exec("insert into public.finance_issuers values ('99900002')")),
+    { code: '42501' })
+  const permissions = (await db.query(`select p.prosecdef, p.proconfig,
+    has_function_privilege('service_role',p.oid,'execute') as service,
+    has_function_privilege('authenticated',p.oid,'execute') as member
+    from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+    where n.nspname='public' and p.proname='finance_store_annual_filing'`)).rows[0]
+  assert.deepEqual(permissions, { prosecdef: true, proconfig: ['search_path=""'], service: true, member: false })
+  await assert.rejects(asRole(db, 'service_role', tx =>
+    tx.query('select public.finance_invalidate_evaluations($1)', [corpCode])), { code: '42501' })
+
+  const attempts = await Promise.all(Array.from({ length: 5 }, () => write(input)))
+  assert.deepEqual(attempts.map(result => result.status).sort(),
+    ['stored', 'unchanged', 'unchanged', 'unchanged', 'unchanged'])
+  assert.deepEqual(await counts(), { filings: 1, accounts: 3, snapshots: 0 })
+  const historical = await stageReport(db, payload)
+  await review(db, historical.snapshotId)
+  const onCorrection = structuredClone(payload)
+  onCorrection.snapshot.snapshot_id = 'b'.repeat(64)
+  onCorrection.snapshot.evaluation_date = '2026-11-27'
+  onCorrection.snapshot.calculated_at = '2026-11-27T05:00:00Z'
+  await stageReport(db, onCorrection)
+
+  const modified = structuredClone(input)
+  modified.report.source_hash = 'c'.repeat(64)
+  await assert.rejects(write(modified), { code: '23505' })
+  const correction = structuredClone(input)
+  Object.assign(correction.report, {
+    receipt_id: '20261127000001', filed_at: '2026-11-27', collected_at: '2026-11-27T05:00:00Z',
+    source_hash: 'd'.repeat(64),
+  })
+  const invalid = structuredClone(correction)
+  invalid.report.accounts.push(invalid.report.accounts[0])
+  await assert.rejects(write(invalid), { code: '23505' })
+  assert.deepEqual(await counts(), { filings: 1, accounts: 3, snapshots: 2 })
+  assert.equal((await write(correction)).status, 'stored')
+  assert.equal((await write(correction)).status, 'unchanged')
+  assert.deepEqual(await counts(), { filings: 2, accounts: 6, snapshots: 2 })
+  const states = async () => (await db.query(`select publication_state from public.finance_fundamental_snapshots
+    order by evaluation_date`)).rows.map(row => row.publication_state)
+  assert.deepEqual(await states(), ['published', 'invalidated'])
+  await assert.rejects(review(db, onCorrection.snapshot.snapshot_id), { code: '22023' })
+
+  modified.report.source_version = 2
+  modified.report.collected_at = '2026-11-28T05:00:00Z'
+  assert.equal((await write(modified)).status, 'stored')
+  assert.equal((await write(input)).status, 'unchanged')
+  assert.deepEqual(await counts(), { filings: 3, accounts: 9, snapshots: 2 })
+  assert.deepEqual(await states(), ['published', 'invalidated'])
+})
