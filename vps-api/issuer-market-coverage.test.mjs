@@ -58,8 +58,8 @@ const independent = { ...common, symbol: '000301', isin: 'KR0000000301' }
 const other = { ...evidence, corpCode: '00020000', issues: [second, preferred] }
 const third = { ...evidence, corpCode: '00030000', issues: [independent] }
 
-function marketReader(entries, tradingDate = date) {
-  const issues = new Map([common, preferred, second, independent].map(issue => [issue.symbol, issue]))
+function marketReader(entries, tradingDate = date, listings = [common, preferred, second, independent]) {
+  const issues = new Map(listings.map(issue => [issue.symbol, issue]))
   return createIssuerMarketReader({
     cachedIssue: async symbol => ({ ...issues.get(symbol), asOf: evidence.validFrom }),
     cachedMarketObservation: async issue => ({
@@ -173,5 +173,16 @@ test('rejects overlapping same-issuer attestations with an empty or unavailable 
       assert.deepEqual(valuations(result).map(metric => metric.value), [null, null])
       assert.equal((await evaluate(reader, independent, third.corpCode)).market.issuer.value, '1000')
     }
+  }
+})
+
+test('includes domestic preferred subclasses verified by the KRX catalog', async () => {
+  for (const shareClass of ['구형우선주', '신형우선주', '종류주권']) {
+    const preferredSubclass = { ...preferred, shareClass }
+    const reader = marketReader([{ ...evidence, issues: [common, preferredSubclass] }],
+      date, [common, preferredSubclass])
+    const result = await evaluate(reader, common, evidence.corpCode)
+    assert.equal(result.market.issuer.value, '2000')
+    assert.deepEqual(valuations(result).map(metric => metric.value), ['100', '20'])
   }
 })
