@@ -88,13 +88,17 @@ function normalizedAccount(id, rule, rows, period, scope, fiscalStart) {
   if (scope === 'OFS' && ['parentNetIncome', 'parentEquity', 'openingParentEquity'].includes(id))
     return unavailable('scope-not-applicable')
   let rank = 0
+  let verifiedDate = false
   let candidates = []
   for (const row of rows) {
     const date = rule[0] === 'SCE' ? openingDate(row.account_nm) : undefined
     if (date && date !== fiscalStart) continue
     const scored = classify(row, rule, id, date)
-    if (!scored || scored < rank) continue
-    if (scored > rank) candidates = []
+    if (!scored || (verifiedDate && !date)) continue
+    const firstVerifiedDate = date && !verifiedDate
+    if (!firstVerifiedDate && scored < rank) continue
+    if (firstVerifiedDate || scored > rank) candidates = []
+    verifiedDate ||= Boolean(date)
     rank = scored
     const values = periodAmounts(row, period)
     if (rule[0] === 'SCE') {
@@ -107,7 +111,7 @@ function normalizedAccount(id, rule, rows, period, scope, fiscalStart) {
       mapping: rank >= 4 ? 'standard-id' : 'exact-alias' })
   }
   if (!candidates.length) return unavailable('not-provided')
-  const first = candidates.find(candidate => candidate.asOf) ?? candidates[0]
+  const [first] = candidates
   const fields = ({ currency, current, previous, reportedQuarter }) =>
     JSON.stringify([currency, current, previous, reportedQuarter])
   if (candidates.some(candidate => fields(candidate) !== fields(first))) return unavailable('conflicting-accounts')

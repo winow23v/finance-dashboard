@@ -132,6 +132,7 @@ test('collects three annual slots sequentially, resumes after failure, and reuse
         row('ifrs-full_ProfitLossAttributableToOwnersOfParent', '지배기업 소유주 귀속 당기순이익', 'IS', '2'),
         row('dart_EquityAtBeginningOfPeriod', '2024.01.01 (기초자본)', 'SCE', '70', parentSubtotal),
         row('', '2025.01.01 (기초자본)', 'SCE', '90', parentSubtotal),
+        row('dart_EquityAtBeginningOfPeriod', '기초자본', 'SCE', '80', parentSubtotal),
       ]
     }
     if (params.bsns_year === '2024' && params.fs_div === 'OFS') {
