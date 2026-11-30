@@ -89,12 +89,18 @@ as $$
           from sequence o
           where o.previous_hash is distinct from o.source_hash
           order by o.source_version, o.observed_at desc
+        ), reference_time as (
+          select max(o.observed_at) as observed_at
+          from public.finance_annual_filing_observations o
+          where (o.corp_code, o.business_year, o.report_code, o.scope, o.receipt_id, o.source_version, o.source_hash)
+            = (referenced.corp_code, referenced.business_year, referenced.report_code, referenced.scope,
+               referenced.receipt_id, referenced.source_version, referenced.source_hash)
+            and o.observed_at < ((evaluation_day + 1)::timestamp at time zone 'Asia/Seoul')
         )
-        select 1 from boundaries o
-        where (o.source_version = referenced.source_version and o.source_hash <> r."sourceHash"
-            and o.observed_at > referenced.collected_at)
-          or (o.source_version > referenced.source_version and o.observed_at > referenced.collected_at
-            and o.source_hash <> o.initial_hash)
+        select 1 from boundaries o cross join reference_time rtime
+        where (rtime.observed_at is null or o.observed_at > rtime.observed_at)
+          and ((o.source_version = referenced.source_version and o.source_hash <> r."sourceHash")
+            or (o.source_version > referenced.source_version and o.source_hash <> o.initial_hash))
       ))
   ) or exists (
     select 1 from public.finance_annual_filings f
@@ -154,6 +160,26 @@ begin
     end if;
     refs := refs || jsonb_build_object('year', filing.business_year, 'scope', filing.scope,
       'receiptId', filing.receipt_id, 'filedAt', filing.filed_at, 'sourceHash', filing.source_hash);
+    if exists (
+      select 1 from public.finance_annual_filings f
+      where (f.corp_code, f.business_year, f.report_code, f.scope, f.receipt_id, f.source_hash)
+        = (filing.corp_code, filing.business_year, filing.report_code, filing.scope, filing.receipt_id, filing.source_hash)
+        and f.source_version <> filing.source_version
+    ) or (
+      not exists (
+        select 1 from public.finance_annual_filing_observations o
+        where (o.corp_code, o.business_year, o.report_code, o.scope, o.receipt_id, o.source_version, o.observed_at, o.source_hash)
+          = (filing.corp_code, filing.business_year, filing.report_code, filing.scope,
+             filing.receipt_id, filing.source_version, filing.collected_at, filing.source_hash)
+      ) and exists (
+        select 1 from public.finance_annual_filing_observations o
+        where (o.corp_code, o.business_year, o.report_code, o.scope, o.receipt_id, o.source_version, o.observed_at)
+          = (filing.corp_code, filing.business_year, filing.report_code, filing.scope,
+             filing.receipt_id, filing.source_version, filing.collected_at)
+      )
+    ) then
+      raise exception 'conflicting financial observations' using errcode = '23505';
+    end if;
     insert into public.finance_annual_filings select filing.* on conflict do nothing;
     if found then
       insert into public.finance_annual_accounts
@@ -161,20 +187,6 @@ begin
         a.account_key, a.current_amount, a.previous_amount, a.currency, a.unit, a.evidence
       from jsonb_to_recordset(report->'accounts') as a(account_key text, current_amount numeric,
         previous_amount numeric, currency text, unit text, evidence jsonb);
-    end if;
-    if not exists (
-      select 1 from public.finance_annual_filings f
-      where (f.corp_code, f.business_year, f.report_code, f.scope, f.receipt_id, f.source_hash, f.source_version)
-        = (filing.corp_code, filing.business_year, filing.report_code, filing.scope,
-           filing.receipt_id, filing.source_hash, filing.source_version)
-    ) or exists (
-      select 1 from public.finance_annual_filing_observations o
-      where (o.corp_code, o.business_year, o.report_code, o.scope, o.receipt_id, o.source_version, o.observed_at)
-        = (filing.corp_code, filing.business_year, filing.report_code, filing.scope,
-           filing.receipt_id, filing.source_version, filing.collected_at)
-        and o.source_hash <> filing.source_hash
-    ) then
-      raise exception 'conflicting financial observations' using errcode = '23505';
     end if;
     insert into public.finance_annual_filing_observations
       values (filing.corp_code, filing.business_year, filing.report_code, filing.scope,

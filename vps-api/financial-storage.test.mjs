@@ -507,9 +507,10 @@ test('a revision confirmed within a newer normalization invalidates an older for
 test('migration keeps a published snapshot when legacy observations tie', async t => {
   const migration = '202611300001_finance_filing_only.sql'
   const db = await fixtureDatabase(t, migration)
+  let payload
   const saved = await createFinancialStorage({
     readFinancials: async () => financials(), readMarket: async () => market, clock,
-    stage: body => stageReport(db, body),
+    stage: body => { payload = body; return stageReport(db, body) },
   })(issue.symbol)
   await review(db, saved.snapshotId)
   await db.query(`insert into public.finance_annual_filings
@@ -518,4 +519,5 @@ test('migration keeps a published snapshot when legacy observations tie', async 
   await db.exec(await readFile(new URL('../supabase/migrations/' + migration, import.meta.url), 'utf8'))
   const state = (await db.query('select publication_state from public.finance_fundamental_snapshots')).rows[0].publication_state
   assert.equal(state, 'published')
+  assert.equal((await stageReport(db, payload)).status, 'unchanged')
 })
