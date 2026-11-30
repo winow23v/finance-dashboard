@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, open, rename, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
-import { dartFiscalDates, normalizeDartAccounts } from './dart-accounts-provider.mjs'
+import { dartFiscalDates, prepareDartAccounts } from './dart-accounts-provider.mjs'
 import { isDay, ProviderError } from './public-provider.mjs'
 
 const sample = new Map([
@@ -146,15 +146,18 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
     if (!rows.length) return { ...report, collectedAt: new Date(clock()).toISOString(), status: 'not-provided', scope: null, scopeReason: 'both-unavailable',
       receipt: null, fiscalEnd: null, accounts: [], reason: 'no-report' }
 
-    const normalized = normalizeDartAccounts(rows, { corpCode, year, period, reportCode, scope })
-    const hint = dayFromReceipt(normalized.receipt)
+    const prepared = prepareDartAccounts(rows, { corpCode, year, period, reportCode, scope })
+    const hint = dayFromReceipt(prepared.receipt)
     const compact = hint?.replaceAll('-', '')
     const filings = hint ? await request('list.json', { corp_code: corpCode, bgn_de: compact, end_de: compact,
       pblntf_ty: 'A', last_reprt_at: 'N', page_count: '100' }) : []
-    const filing = filings.find(row => row?.rcept_no === normalized.receipt && row.corp_code === corpCode &&
+    const filing = filings.find(row => row?.rcept_no === prepared.receipt && row.corp_code === corpCode &&
       typeof row.rcept_dt === 'string' && /^\d{8}$/.test(row.rcept_dt) && dayFromReceipt(row.rcept_dt) === hint)
     const particulars = await request('fnlttSinglAcnt.json', params)
-    const { fiscalEnd, incomePeriods } = dartFiscalDates(particulars, { receipt: normalized.receipt, stockCode, year, reportCode, scope })
+    const { fiscalEnd, incomePeriods } = dartFiscalDates(particulars, { receipt: prepared.receipt, stockCode, year, reportCode, scope })
+    const starts = new Set(Object.values(incomePeriods)
+      .filter(({ current }) => current.end === fiscalEnd).map(({ current }) => current.start))
+    const normalized = prepared.normalize(starts.size === 1 ? [...starts][0] : undefined)
     const name = typeof filing?.report_nm === 'string' ? filing.report_nm : null
     return { ...report, collectedAt: new Date(clock()).toISOString(), status: 'available', scope, scopeReason: scope === 'CFS' ? 'consolidated' : 'consolidated-unavailable',
       fiscalEnd, incomePeriods, receipt: { id: normalized.receipt, filedAt: filing ? dayFromReceipt(filing.rcept_dt) : null,

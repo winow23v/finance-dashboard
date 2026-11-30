@@ -78,7 +78,7 @@ function classify(row, [statement, ids, aliases], id, date) {
   return exactAlias || date ? 2 + sectionRank : 0
 }
 
-function normalizedAccount(id, rule, rows, period, scope) {
+function normalizedAccount(id, rule, rows, period, scope, fiscalStart) {
   const basis = rule[0] === 'BS' ? 'point-in-time'
     : rule[0] === 'SCE' ? 'opening-balance' : period === 'annual' ? 'annual' : 'year-to-date'
   const empty = { id, statement: rule[0], basis, original: null, mapping: null, currency: null, unit: null }
@@ -91,6 +91,7 @@ function normalizedAccount(id, rule, rows, period, scope) {
   let candidates = []
   for (const row of rows) {
     const date = rule[0] === 'SCE' ? openingDate(row.account_nm) : undefined
+    if (date && date !== fiscalStart) continue
     const scored = classify(row, rule, id, date)
     if (!scored || scored < rank) continue
     if (scored > rank) candidates = []
@@ -106,15 +107,15 @@ function normalizedAccount(id, rule, rows, period, scope) {
       mapping: rank >= 4 ? 'standard-id' : 'exact-alias' })
   }
   if (!candidates.length) return unavailable('not-provided')
-  const [first] = candidates
-  const fields = ({ currency, current, previous, reportedQuarter, asOf }) =>
-    JSON.stringify([currency, current, previous, reportedQuarter, asOf])
+  const first = candidates.find(candidate => candidate.asOf) ?? candidates[0]
+  const fields = ({ currency, current, previous, reportedQuarter }) =>
+    JSON.stringify([currency, current, previous, reportedQuarter])
   if (candidates.some(candidate => fields(candidate) !== fields(first))) return unavailable('conflicting-accounts')
   const reason = !first.currency ? 'currency-not-provided' : first.current.reason
   return { ...first, quality: reason === null ? 'reported' : reason === 'not-provided' ? 'missing' : 'invalid', reason }
 }
 
-export function normalizeDartAccounts(rows, { corpCode, year, period, reportCode, scope }) {
+export function prepareDartAccounts(rows, { corpCode, year, period, reportCode, scope }) {
   let receipt
   const receipts = new Set()
   let current = []
@@ -132,10 +133,18 @@ export function normalizeDartAccounts(rows, { corpCode, year, period, reportCode
     }
     if (row.rcept_no === receipt) current.push(row)
   }
-  const normalized = Object.entries(accounts).map(([id, rule]) => normalizedAccount(id, rule, current, period, scope))
-  const parentEquity = normalized.find(account => account.id === 'parentEquity')
-  return { receipt, accounts: [...normalized, { ...parentEquity, id: 'closingParentEquity', sameBalanceAs: 'parentEquity' }],
-    rowCount: current.length, earlierReceipts: [...receipts].filter(id => id !== receipt).sort() }
+  const earlierReceipts = [...receipts].filter(id => id !== receipt).sort()
+  return { receipt, normalize(fiscalStart) {
+    const normalized = Object.entries(accounts).map(([id, rule]) =>
+      normalizedAccount(id, rule, current, period, scope, fiscalStart))
+    const parentEquity = normalized.find(account => account.id === 'parentEquity')
+    return { receipt, accounts: [...normalized, { ...parentEquity, id: 'closingParentEquity', sameBalanceAs: 'parentEquity' }],
+      rowCount: current.length, earlierReceipts }
+  } }
+}
+
+export function normalizeDartAccounts(rows, options) {
+  return prepareDartAccounts(rows, options).normalize(options.fiscalStart)
 }
 
 export function dartFiscalDates(rows, { receipt, stockCode, year, reportCode, scope }) {

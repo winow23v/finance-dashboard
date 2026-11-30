@@ -203,7 +203,8 @@ test('requires a verified full annual income period for PER and ROE with the mat
 test('calculates ROE from the explicit annual parent subtotal and retains its source', () => {
   const data = input()
   const annual = data.financials.years[0]
-  const context = { corpCode, year: annual.year, period: annual.period, reportCode: annual.reportCode, scope: 'CFS' }
+  const context = { corpCode, year: annual.year, period: annual.period, reportCode: annual.reportCode, scope: 'CFS',
+    fiscalStart: '2025-01-01' }
   const row = (sj_div, account_id, account_nm, thstrm_amount, account_detail) => ({
     sj_div, account_id, account_nm, thstrm_amount, account_detail, currency: 'KRW',
     corp_code: corpCode, bsns_year: context.year, reprt_code: context.reportCode,
@@ -233,7 +234,14 @@ test('calculates ROE from the explicit annual parent subtotal and retains its so
     sourceQuality: 'reported', sourceReason: null, asOf: '2025-01-01',
   })
 
-  annual.accounts = normalized([{ ...opening, account_nm: '2024-01-01 (기초자본)' }, ...rows.slice(1)])
+  const comparative = { ...opening, account_nm: '2024-01-01 (기초자본)',
+    account_id: 'dart_EquityAtBeginningOfPeriod', thstrm_amount: '1' }
+  annual.accounts = normalized([comparative, ...rows])
+  assert.equal(compute(data).roe.evidence[1].amount, opening.thstrm_amount)
+  annual.accounts = normalized([comparative, ...rows.slice(1)])
+  assert.equal(compute(data).roe.status, 'missing-data')
+  annual.accounts = normalized(rows)
+  annual.accounts.find(a => a.id === 'openingParentEquity').asOf = '2024-01-01'
   assert.equal(compute(data).roe.reason, 'opening-equity-date-mismatch')
   annual.accounts = normalized(rows.slice(1))
   assert.equal(compute(data).roe.status, 'missing-data')
