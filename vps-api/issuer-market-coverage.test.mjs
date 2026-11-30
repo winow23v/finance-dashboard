@@ -228,7 +228,7 @@ test('uses retained date-matched KRX snapshots when the latest cache has advance
   const root = await mkdtemp(join(tmpdir(), 'issuer-history-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const nextDate = '2026-11-30'
-  const list = [common, preferred].map(issue => ({ ...issue, name: issue.symbol, listedOn: '2025-01-01' }))
+  const list = [common, preferred].map(issue => ({ ...issue, name: 'Fixture ' + issue.symbol, listedOn: '2025-01-01' }))
   const current = { date: nextDate, rows: [{ ...list[0], isin: 'KR0000000999' }] }
   const historical = { date, rows: list }
   const historicalTrades = list.map((issue, index) => ({
@@ -255,6 +255,18 @@ test('uses retained date-matched KRX snapshots when the latest cache has advance
   }
   await verify()
 
+  const earlierCatalog = { ...historical, date: '2026-11-26' }
+  await write('sto-stk_isu_base_info.json', { version: 1, history: [], data: current, previousData: earlierCatalog })
+  const ambiguous = createIssuerMarketReader(newProvider(), [evidence])
+  const rejected = await evaluate(ambiguous, common, evidence.corpCode)
+  assert.equal(rejected.market.issuer.coverage, 'unverified')
+  assert.deepEqual(valuations(rejected).map(metric => metric.value), [null, null])
+
+  const laterListing = { ...current, rows: [{ ...current.rows[0], listedOn: nextDate }] }
+  await write('sto-stk_isu_base_info.json', { version: 1, history: [], data: laterListing, previousData: earlierCatalog })
+  await verify()
+
+  await write('sto-stk_isu_base_info.json', { version: 1, history: [], data: current, previousData: historical })
   await write('sto-stk_bydd_trd.json', { version: 1, history: [], data: latestTrade })
   await write('ohlcv-KOSPI-' + date + '.json', {
     date, rows: list.map(issue => [issue.symbol, 10, 10, 10, 10, 5]),

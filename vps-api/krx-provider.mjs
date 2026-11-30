@@ -1031,6 +1031,9 @@ export function createKrxProvider({
       const listing = listingData.rows.find(row => row.symbol === issue.symbol && row.isin === issue.isin &&
         row.shareClass === issue.shareClass)
       if (!listing) return null
+      if (listingData.date < tradingDate && catalog.data?.date > tradingDate &&
+          catalog.data.rows.some(row => row.symbol === issue.symbol && row.isin !== issue.isin &&
+            isDay(row.listedOn) && row.listedOn <= tradingDate)) return null
       const trade = tradeData.rows.find(row => row.symbol === issue.symbol)
       if (!trade || trade.tradingDate !== tradingDate ||
           tradeListing(trade, tradingDate, listing, listingData.date, undefined, undefined) !== listing) return null
