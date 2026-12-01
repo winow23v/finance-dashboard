@@ -1,5 +1,30 @@
 Finance Dashboard US market collector
 
+Hotfix candidate: paired responses and bounded overlap
+- Existing cached symbols request ten confirmed exchange sessions before the
+  first selected missing day through an exclusive next-session end. They do not
+  repeat a two-year request. Initial uncached imports retain the existing scope.
+- Stocks and ETFs derive adjusted OHLC from Adj Close/Close in one unadjusted
+  response. Volume and trading dates are shared. No repair, back-adjustment or
+  relaxed validation is enabled. The original price-basis checks still reject
+  incompatible cached raw prices or nonuniform adjustment changes.
+- A basis mismatch requires review. Only after separate operational approval,
+  --apply --symbols=SYMBOL --rebuild-basis requests the complete cached date range
+  for one stock/ETF. Both bases must contain every original session through the
+  target, with at most 550 bars. The original record is archived under
+  basis-backups with a canonical JSON SHA-256 before atomic replacement. Errors
+  leave the previous snapshot in place. This mode does not bypass retry limits,
+  backoff, cooldown or request budgets. It is never selected by the systemd unit.
+- US_COLLECTION_SUMMARY requests counts history calls, not all HTTP exchanges
+  performed internally by yfinance. Paired stock requests use one history call;
+  skip counters distinguish current caches, backoff, exhausted attempts and budget.
+- The existing 20-minute publication grace stays in place. At 06:00 KST in
+  winter the 16:00 New York close has just occurred, so the target is the prior
+  session. The 07:00 slot can target the new close. Summer and half-day boundaries
+  come from the exchange calendar. Timer and publication rules are unchanged.
+- The candidate is tested offline. Production installation, forced collection
+  and any full-history recovery require separate approval.
+
 Scope and prerequisites
 - Use the approved Yahoo Finance source for daily US index and equity/ETF market
   data in authenticated, approved-member views. The interface labels quoted
