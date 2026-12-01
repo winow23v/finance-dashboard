@@ -12,6 +12,19 @@ CALENDAR = xcals.get_calendar("XNYS")
 NOW = pd.Timestamp("2026-10-12T22:00:00Z")
 
 
+@pytest.fixture(autouse=True)
+def no_live_provider(monkeypatch):
+    import collect
+    import socket
+
+    def blocked(*args, **kwargs):
+        pytest.fail("collector tests must not contact a live provider")
+
+    monkeypatch.setattr(collect.yf, "Ticker", blocked)
+    monkeypatch.setattr(socket.socket, "connect", blocked)
+    monkeypatch.setattr(socket.socket, "connect_ex", blocked)
+
+
 def bars(length=300):
     days = CALENDAR.sessions_in_range("2025-01-02", "2026-10-12")[-length:]
     close = np.arange(len(days), dtype=float) + 100
@@ -172,7 +185,7 @@ def test_us_collector_persists_history_and_preserves_it_when_refresh_fails(tmp_p
             "currency": "USD", "exchangeTimezoneName": "America/New_York", "instrumentType": "EQUITY",
         })
 
-        def history(self, symbol, adjusted):
+        def history(self, symbol, adjusted, **window):
             self.calls += 1
             if self.offline:
                 raise RateLimited("rate-limited")
@@ -515,3 +528,332 @@ def test_only_regular_collection_expires_queue_entries(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", [*command, "V"])
     assert us.main() == 0
     assert not expired.exists() and active.exists()
+
+
+HOTFIX_NOW = pd.Timestamp("2026-12-01T01:00:00Z")
+HOTFIX_TARGET = pd.Timestamp("2026-11-30")
+
+
+def hotfix_series():
+    dates = CALENDAR.sessions_in_range("2024-11-25", HOTFIX_TARGET)
+    assert len(dates) == 504
+    value = np.arange(len(dates), dtype=float) + 100
+    return pd.DataFrame(dict(Open=value, High=value + 1, Low=value - 1,
+                             Close=value, Volume=100, **{"Adj Close": value}), index=dates)
+
+
+def hotfix_seed(root, symbol, last="2026-11-24", *, attempt=None, now=HOTFIX_NOW):
+    import collect_us as us
+    from collect import paired_bars
+
+    frame = hotfix_series().loc[:last]
+    snapshot = us.build_snapshot(symbol, paired_bars(frame, symbol), now,
+                                 CALENDAR, pd.Timestamp(last))
+    record = dict(version=1, symbol=symbol, snapshot=snapshot, attempt=attempt or {})
+    us.publish(us.path_for(root, symbol), record)
+    return record
+
+
+class PairedDownloader:
+    def __init__(self, frame=None, error=None):
+        from types import SimpleNamespace
+        self.frame = hotfix_series() if frame is None else frame
+        self.error = error
+        self.calls = []
+        self.ticker = SimpleNamespace(history_metadata=dict(
+            currency="USD", exchangeTimezoneName="America/New_York", instrumentType="EQUITY"))
+
+    def history_pair(self, symbol, **window):
+        from collect import paired_bars
+        self.calls.append((symbol, window))
+        if self.error:
+            raise self.error
+        frame = self.frame
+        if window and not frame.empty:
+            frame = frame.loc[(frame.index >= window["start"]) & (frame.index < window["end"])]
+        return paired_bars(frame, symbol)
+
+
+@pytest.mark.parametrize("symbol,last,count", [
+    ("GOOGL", "2026-11-24", 501), ("DELL", "2026-11-24", 501),
+    ("AAPL", "2026-11-27", 503), ("MSFT", "2026-11-27", 503),
+    ("NVDA", "2026-11-27", 503),
+])
+def test_hotfix_bounded_overlap_recovers_missing_days_without_replacing_old_bars(tmp_path, symbol, last, count):
+    import collect_us as us
+
+    original = hotfix_seed(tmp_path, symbol, last)
+    downloader = PairedDownloader()
+    assert us.collect(tmp_path, [symbol], downloader, CALENDAR, HOTFIX_NOW, minimum_interval=0) == 0
+    snapshot = us.read_json(us.path_for(tmp_path, symbol))["snapshot"]
+    assert len(downloader.calls) == 1
+    for key in ("raw", "adjusted"):
+        assert len(snapshot[key]) == 504
+        assert snapshot[key][:count] == original["snapshot"][key]
+        assert snapshot[key][-1]["tradingDate"] == "2026-11-30"
+    window = downloader.calls[0][1]
+    assert window["end"] == "2026-12-01"  # exclusive
+    assert window["start"] > "2026-10-01"
+    assert pd.Timestamp(window["start"]) < pd.Timestamp(last)
+    assert len(CALENDAR.sessions_in_range(window["start"], HOTFIX_TARGET)) == 11
+
+
+@pytest.mark.parametrize("symbol", ["VOO", "AMZN", "BRK-B", "SCHD"])
+def test_hotfix_current_504_bar_symbols_are_not_requested_or_rewritten(tmp_path, symbol, capsys):
+    import collect_us as us
+
+    hotfix_seed(tmp_path, symbol, "2026-11-30")
+    path = us.path_for(tmp_path, symbol)
+    before = path.read_bytes()
+    downloader = PairedDownloader()
+    assert us.collect(tmp_path, [symbol], downloader, CALENDAR, HOTFIX_NOW, minimum_interval=0) == 0
+    assert not downloader.calls and path.read_bytes() == before
+    summary = json.loads(capsys.readouterr().out.splitlines()[-1].split(" ", 1)[1])
+    assert summary["requests"] == 0 and summary["skipped"]["current"] == 1
+
+
+def test_hotfix_consecutive_recovery_gaps_include_cached_sessions(tmp_path):
+    import collect_us as us
+
+    hotfix_seed(tmp_path, "GOOGL")
+    downloader = PairedDownloader()
+    dates = pd.DatetimeIndex(["2026-11-25", "2026-11-27", "2026-11-30"])
+    assert us.collect(tmp_path, ["GOOGL"], downloader, CALENDAR, HOTFIX_NOW,
+                      apply_only=True, dates=dates, minimum_interval=0) == 0
+    assert downloader.calls[0][1]["start"] < "2026-11-24"
+    assert len(us.read_json(us.path_for(tmp_path, "GOOGL"))["snapshot"]["raw"]) == 504
+
+
+@pytest.mark.parametrize("branch", ["no-overlap", "raw-ohlc", "adjusted-close", "empty", "timeout", "rate"])
+def test_hotfix_bad_response_is_isolated_and_preserves_snapshot(tmp_path, branch):
+    import collect_us as us
+
+    original = hotfix_seed(tmp_path, "GOOGL")
+    frame = hotfix_series()
+    error = None
+    if branch == "no-overlap":
+        frame = frame.loc["2026-11-25":]
+    elif branch == "raw-ohlc":
+        frame.loc["2026-11-24", "High"] += 1
+    elif branch == "adjusted-close":
+        frame.loc["2026-11-24", "Adj Close"] *= 0.5
+    elif branch == "empty":
+        frame = pd.DataFrame()
+    elif branch == "timeout":
+        error = TimeoutError("private provider detail")
+    else:
+        error = us.RateLimited("429")
+    downloader = PairedDownloader(frame, error)
+    expected = 75 if branch == "rate" else 1
+    assert us.collect(tmp_path, ["GOOGL"], downloader, CALENDAR, HOTFIX_NOW, minimum_interval=0) == expected
+    record = us.read_json(us.path_for(tmp_path, "GOOGL"))
+    assert record["snapshot"] == original["snapshot"]
+    assert "private provider detail" not in json.dumps(record)
+
+
+@pytest.mark.parametrize("factor", [0.98, 0.5], ids=["dividend", "split"])
+def test_hotfix_full_basis_rebuild_is_explicit_complete_and_archives_original(tmp_path, factor):
+    import collect_us as us
+
+    original = hotfix_seed(tmp_path, "GOOGL")
+    frame = hotfix_series()
+    frame.loc[frame.index <= pd.Timestamp("2026-11-24"), us.PRICE_COLUMNS] *= factor
+    frame["Adj Close"] = frame["Close"] * 0.95
+    frame["Dividends"] = 0.0
+    frame["Stock Splits"] = 0.0
+    frame.loc["2026-11-25", "Dividends" if factor == 0.98 else "Stock Splits"] = 1.0 if factor == 0.98 else 2.0
+    # The normal path cannot silently append or rebase the cached history.
+    assert us.collect(tmp_path, ["GOOGL"], PairedDownloader(frame), CALENDAR, HOTFIX_NOW,
+                      minimum_interval=0) == 1
+    assert us.read_json(us.path_for(tmp_path, "GOOGL"))["snapshot"] == original["snapshot"]
+    before_rebuild = us.read_json(us.path_for(tmp_path, "GOOGL"))
+    downloader = PairedDownloader(frame)
+    assert us.collect(tmp_path, ["GOOGL"], downloader, CALENDAR, HOTFIX_NOW + pd.Timedelta(hours=1),
+                      apply_only=True, rebuild_basis=True, minimum_interval=0) == 0
+    record = us.read_json(us.path_for(tmp_path, "GOOGL"))
+    assert len(record["snapshot"]["raw"]) == len(record["snapshot"]["adjusted"]) == 504
+    assert downloader.calls[0][1] == dict(start="2024-11-25", end="2026-12-01")
+    assert us.read_json(tmp_path / record["basisRebuild"]["originalRecord"]) == before_rebuild
+    for r, a in zip(record["snapshot"]["raw"], record["snapshot"]["adjusted"]):
+        assert r["tradingDate"] == a["tradingDate"] and r["volume"] == a["volume"]
+        assert a["close"] / r["close"] == pytest.approx(0.95)
+
+
+def test_hotfix_incomplete_full_rebuild_keeps_original(tmp_path):
+    import collect_us as us
+
+    original = hotfix_seed(tmp_path, "DELL")
+    downloader = PairedDownloader(hotfix_series().iloc[1:])
+    assert us.collect(tmp_path, ["DELL"], downloader, CALENDAR, HOTFIX_NOW, apply_only=True,
+                      rebuild_basis=True, minimum_interval=0) == 1
+    assert us.read_json(us.path_for(tmp_path, "DELL"))["snapshot"] == original["snapshot"]
+    assert not (tmp_path / "basis-backups").exists()
+
+
+@pytest.mark.parametrize("mode", ["attemptLimit", "retryNotDue"])
+def test_hotfix_0600_winter_grace_and_retry_skip_are_observable(tmp_path, mode, capsys):
+    import collect_us as us
+
+    attempt = dict(target="2026-11-27", count=3 if mode == "attemptLimit" else 1,
+                   nextRetryAt=None if mode == "attemptLimit" else "2026-11-30T22:00:00Z")
+    hotfix_seed(tmp_path, "AAPL", "2026-11-25", attempt=attempt,
+                now=pd.Timestamp("2026-11-30T20:00:00Z"))
+    downloader = PairedDownloader()
+    assert us.collect(tmp_path, ["AAPL"], downloader, CALENDAR,
+                      pd.Timestamp("2026-11-30T21:00:00Z"), minimum_interval=0) == 1
+    summary = json.loads(capsys.readouterr().out.splitlines()[-1].split(" ", 1)[1])
+    assert summary["targetDate"] == "2026-11-27" and summary["requests"] == 0
+    assert summary["skipped"][mode] == 1 and not downloader.calls
+
+
+def test_hotfix_pair_budget_and_failure_isolation(tmp_path, capsys):
+    import collect_us as us
+
+    for symbol in ["GOOGL", "DELL", "AAPL"]:
+        hotfix_seed(tmp_path, symbol)
+    downloader = PairedDownloader()
+    assert us.collect(tmp_path, ["GOOGL", "DELL", "AAPL"], downloader, CALENDAR,
+                      HOTFIX_NOW, max_requests=1, minimum_interval=0) == 0
+    assert [symbol for symbol, window in downloader.calls] == ["GOOGL"]
+    summary = json.loads(capsys.readouterr().out.splitlines()[-1].split(" ", 1)[1])
+    assert summary["requests"] == 1 and summary["requestUnit"] == "history-call"
+    assert summary["pending"] == 2 and summary["skipped"]["requestBudget"] >= 2
+
+
+def test_downloader_pair_uses_one_unadjusted_response_and_adj_close(monkeypatch):
+    import collect
+    from types import SimpleNamespace
+
+    calls = []
+    frame = hotfix_series()
+    frame["Adj Close"] *= 0.98
+    def history(**options):
+        calls.append(options)
+        return frame
+    monkeypatch.setattr(collect.yf, "Ticker", lambda symbol: SimpleNamespace(history=history))
+    raw, adjusted = collect.Downloader(attempts=1).history_pair("GOOGL", start="2026-11-16", end="2026-12-01")
+    assert len(calls) == 1 and calls[0]["auto_adjust"] is False
+    assert calls[0]["end"] == "2026-12-01" and calls[0]["repair"] is False
+    assert adjusted["Close"].to_numpy() == pytest.approx(frame["Adj Close"].to_numpy())
+    assert raw["Volume"].equals(adjusted["Volume"])
+
+
+@pytest.mark.parametrize("options", [[], ["--apply"], ["--apply", "GOOGL", "DELL"], ["--apply", "^GSPC"]])
+def test_hotfix_rebuild_cli_rejects_implicit_or_multiple_symbols(tmp_path, monkeypatch, options):
+    import sys
+    import collect_us as us
+
+    monkeypatch.setattr(sys, "argv", ["collect_us.py", "--cache", str(tmp_path), "--rebuild-basis", *options])
+    with pytest.raises(SystemExit) as error:
+        us.main()
+    assert error.value.code == 2
+
+
+def test_hotfix_one_symbol_failure_does_not_block_another(tmp_path):
+    import collect_us as us
+
+    original = hotfix_seed(tmp_path, "GOOGL")
+    hotfix_seed(tmp_path, "DELL")
+    class IsolatedDownloader(PairedDownloader):
+        def history_pair(self, symbol, **window):
+            if symbol == "GOOGL":
+                self.calls.append((symbol, window))
+                raise DataError("empty-response")
+            return super().history_pair(symbol, **window)
+    downloader = IsolatedDownloader()
+    assert us.collect(tmp_path, ["GOOGL", "DELL"], downloader, CALENDAR, HOTFIX_NOW, minimum_interval=0) == 0
+    assert us.read_json(us.path_for(tmp_path, "GOOGL"))["snapshot"] == original["snapshot"]
+    assert us.read_json(us.path_for(tmp_path, "DELL"))["snapshot"]["tradingDate"] == "2026-11-30"
+
+
+def test_hotfix_rebuild_atomic_replace_failure_keeps_snapshot_and_archive(tmp_path, monkeypatch):
+    import collect_us as us
+
+    original = hotfix_seed(tmp_path, "DELL")
+    path = us.path_for(tmp_path, "DELL")
+    replace = us.Path.replace
+    def fail_new_snapshot(src, target):
+        if target == path and json.loads(src.read_text())["snapshot"]["tradingDate"] == "2026-11-30":
+            raise OSError("simulated final replacement failure")
+        return replace(src, target)
+    monkeypatch.setattr(us.Path, "replace", fail_new_snapshot)
+    assert us.collect(tmp_path, ["DELL"], PairedDownloader(), CALENDAR, HOTFIX_NOW,
+                      apply_only=True, rebuild_basis=True, minimum_interval=0) == 1
+    assert us.read_json(path)["snapshot"] == original["snapshot"]
+    [backup] = (tmp_path / "basis-backups").glob("DELL-*.json")
+    assert us.read_json(backup) == original
+
+
+def test_hotfix_unconfirmed_future_bar_never_reaches_cache(tmp_path):
+    import collect_us as us
+
+    hotfix_seed(tmp_path, "AAPL", "2026-11-27")
+    frame = hotfix_series()
+    frame.loc[pd.Timestamp("2026-12-01")] = frame.iloc[-1]
+    assert us.collect(tmp_path, ["AAPL"], PairedDownloader(frame), CALENDAR, HOTFIX_NOW, minimum_interval=0) == 0
+    record = us.read_json(us.path_for(tmp_path, "AAPL"))
+    assert record["snapshot"]["tradingDate"] == "2026-11-30"
+    assert len(record["snapshot"]["raw"]) == 504
+
+
+@pytest.mark.parametrize("utc,expected", [
+    ("2026-07-06T21:00:00Z", "2026-07-06"),
+    ("2026-11-30T21:00:00Z", "2026-11-27"),
+    ("2026-11-30T21:20:00Z", "2026-11-30"),
+    ("2026-11-27T21:00:00Z", "2026-11-27"),
+    ("2026-11-26T21:00:00Z", "2026-11-25"),
+])
+def test_hotfix_scheduler_target_respects_dst_holiday_half_day_and_grace(tmp_path, utc, expected):
+    import collect_us as us
+
+    target, entries = us.plan(tmp_path, [], CALENDAR, pd.Timestamp(utc))
+    assert us.iso(target) == expected and entries == []
+
+
+@pytest.mark.parametrize("bad_adj_close", [None, 0, np.inf])
+def test_hotfix_missing_or_invalid_adj_close_is_rejected(bad_adj_close):
+    from collect import paired_bars
+
+    frame = hotfix_series()
+    if bad_adj_close is None:
+        frame = frame.drop(columns="Adj Close")
+    else:
+        frame.loc[frame.index[-1], "Adj Close"] = bad_adj_close
+    with pytest.raises(DataError, match="adjust"):
+        paired_bars(frame, "AAPL")
+
+
+@pytest.mark.parametrize("failure", ["empty", "incomplete", "attempt-limit", "backoff", "budget", "rate"])
+def test_current_cache_does_not_mask_failed_or_skipped_explicit_rebuild(tmp_path, failure, capsys):
+    import collect_us as us
+
+    attempt = dict(target="2026-11-30", count=3 if failure == "attempt-limit" else 0)
+    if failure == "backoff":
+        attempt.update(count=1, nextRetryAt="2026-12-01T03:00:00Z")
+    original = hotfix_seed(tmp_path, "AAPL", "2026-11-30", attempt=attempt)
+    frame = pd.DataFrame() if failure == "empty" else hotfix_series()
+    if failure == "incomplete":
+        frame = frame.iloc[1:]
+    downloader = PairedDownloader(frame, us.RateLimited("429") if failure == "rate" else None)
+    result = us.collect(tmp_path, ["AAPL"], downloader, CALENDAR, HOTFIX_NOW,
+                        apply_only=True, rebuild_basis=True, max_requests=0 if failure == "budget" else 1,
+                        minimum_interval=0)
+    assert result == (75 if failure == "rate" else 1)
+    assert us.read_json(us.path_for(tmp_path, "AAPL"))["snapshot"] == original["snapshot"]
+    summary = json.loads(capsys.readouterr().out.splitlines()[-1].split(" ", 1)[1])
+    assert summary["success"] == 0 and summary["pending"] == 1
+    assert not (tmp_path / "basis-backups").exists()
+
+
+def test_current_cache_explicit_rebuild_success_requires_publication(tmp_path, capsys):
+    import collect_us as us
+
+    original = hotfix_seed(tmp_path, "AAPL", "2026-11-30")
+    assert us.collect(tmp_path, ["AAPL"], PairedDownloader(), CALENDAR,
+                      HOTFIX_NOW + pd.Timedelta(minutes=1), apply_only=True,
+                      rebuild_basis=True, minimum_interval=0) == 0
+    record = us.read_json(us.path_for(tmp_path, "AAPL"))
+    assert record["basisRebuild"]["originalRecord"]
+    assert record["snapshot"]["collectedAt"] != original["snapshot"]["collectedAt"]
+    summary = json.loads(capsys.readouterr().out.splitlines()[-1].split(" ", 1)[1])
+    assert summary["success"] == 1 and summary["pending"] == 0

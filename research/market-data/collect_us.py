@@ -2,6 +2,7 @@
 
 import argparse
 import fcntl
+from hashlib import sha256
 import json
 import logging
 import math
@@ -24,6 +25,7 @@ DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 SOURCE = "Yahoo Finance via yfinance"
 ATTEMPT_LIMIT = 3
 LOOKBACK = 10
+OVERLAP_SESSIONS = 10
 MAX_SNAPSHOT_BARS = 550  # Existing member API cache contract.
 
 
@@ -96,6 +98,8 @@ def snapshot_pair(record, symbol, calendar, now):
             or pd.Timestamp(snapshot["nextSessionClose"]) != calendar.session_close(calendar.next_session(latest))):
         raise DataError("invalid-timestamps")
     overlap = raw.index.intersection(adjusted.index)
+    if not raw.index.equals(adjusted.index):
+        raise DataError("raw-adjusted-session-mismatch")
     if not raw.loc[overlap, "Volume"].equals(adjusted.loc[overlap, "Volume"]):
         raise DataError("raw-adjusted-volume-mismatch")
     return raw, adjusted
@@ -124,7 +128,8 @@ def category(error):
     if code.startswith("raw-adjusted-"):
         return "raw-adjusted-mismatch", code
     if code in ("unsupported-listing", "connection-failure", "missing-or-invalid-trading-session",
-                "snapshot-capacity-exceeded", "insufficient-history"):
+                "snapshot-capacity-exceeded", "insufficient-history", "missing-adjusted-close",
+                "invalid-adjustment-factor", "basis-rebuild-incomplete-history"):
         return (code if code == "unsupported-listing" else "provider-error"), code
     if code in {"duplicate-session-date", "invalid-session-date", "invalid-ohlcv-columns",
                 "ambiguous-symbol-columns", "missing-close", "missing-volume", "invalid-price-or-volume",
@@ -140,10 +145,13 @@ def metadata(symbol, target, now, count, latest, status, reason=None, detail=Non
 
 
 def download(downloader, request, symbol, target, calendar, window):
-    raw = normalize(request(symbol, False, **window), symbol)
-    adjusted = raw
+    if symbol not in INDICES and callable(getattr(downloader, "history_pair", None)):
+        raw, adjusted = request(symbol, None, **window)
+        raw, adjusted = normalize(raw, symbol), normalize(adjusted, symbol)
+    else:
+        raw = normalize(request(symbol, False, **window), symbol)
+        adjusted = raw if symbol in INDICES else normalize(request(symbol, True, **window), symbol)
     if symbol not in INDICES:
-        adjusted = normalize(request(symbol, True, **window), symbol)
         listing = downloader.ticker.history_metadata
         if (listing.get("currency") != "USD" or listing.get("exchangeTimezoneName") != "America/New_York"
                 or listing.get("instrumentType") not in ("EQUITY", "ETF")):
@@ -158,6 +166,32 @@ def download(downloader, request, symbol, target, calendar, window):
     if not all(calendar.is_session(date) for date in raw.index):
         raise DataError("missing-or-invalid-trading-session")
     return raw, adjusted
+
+
+def request_window(pair, selected, calendar, *, rebuild=False):
+    if pair is None:
+        return {}
+    # Calendar sessions, including the short Friday after Thanksgiving. The
+    # left edge precedes the first missing day, even across consecutive gaps.
+    first = selected.min()
+    sessions = calendar.sessions_in_range(first - pd.Timedelta(days=45), first)
+    start = sessions[max(0, len(sessions) - OVERLAP_SESSIONS - 1)]
+    start = pair[0].index[0] if rebuild else max(start, pair[0].index[0])
+    return dict(start=iso(start), end=iso(calendar.next_session(selected.max())))
+
+
+def rebuild_pair(pair, fresh, target, calendar):
+    """Explicit recovery replaces BOTH bases, never just a revised tail."""
+    if pair is None:
+        raise DataError("basis-rebuild-requires-cache")
+    expected = calendar.sessions_in_range(pair[0].index[0], target).rename("Date")
+    if len(expected) > MAX_SNAPSHOT_BARS:
+        raise DataError("snapshot-capacity-exceeded")
+    if not fresh[0].index.equals(expected) or not fresh[1].index.equals(expected):
+        raise DataError("basis-rebuild-incomplete-history")
+    if not fresh[0]["Volume"].equals(fresh[1]["Volume"]):
+        raise DataError("raw-adjusted-volume-mismatch")
+    return fresh
 
 
 class PriceBasisMismatch(DataError):
@@ -258,7 +292,7 @@ def plan(root, symbols, calendar, now, dates=None):
 
 
 def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates=None,
-            max_requests=40, minimum_interval=2.0):
+            max_requests=40, minimum_interval=2.0, rebuild_basis=False):
     target = completed_session(now - pd.Timedelta(minutes=20), calendar)
     journal_path = root / ".collection-state.json"
     journal = read_json(journal_path)
@@ -268,6 +302,7 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
     partial = False
     halted = False
     counts = dict(success=0, pending=0, failed=0, rateLimited=0, recovered=0)
+    skipped = dict(current=0, retryNotDue=0, attemptLimit=0, requestBudget=0, unsupported=0)
     today = now.tz_convert("America/New_York").date().isoformat()
     market_closed = not calendar.is_session(today)
     cooldown = pd.Timestamp(journal["cooldownUntil"]) if journal.get("cooldownUntil") else None
@@ -296,12 +331,15 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
         publish(journal_path, journal)
         requests += 1
         try:
+            if adjusted is None:
+                return downloader.history_pair(symbol, **window)
             return downloader.history(symbol, adjusted, **window)
         except OSError:
             raise DataError("connection-failure") from None
 
     profiles = {}
     regular_dispatched = set()
+    rebuilt_symbols = set()
 
     for symbol in symbols:
         path = path_for(root, symbol)
@@ -313,14 +351,21 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
             counts["failed"] += 1
             logging.error("%s %s invalid-cache %s", symbol, iso(target), category(error)[1])
 
+    if rebuild_basis and (not apply_only or len(symbols) != 1 or symbols[0] in INDICES
+                          or symbols[0] not in profiles or profiles[symbols[0]][1] is None
+                          or not callable(getattr(downloader, "history_pair", None))):
+        raise DataError("basis-rebuild-requires-single-cached-stock-and-paired-source")
+
     def run(symbol, phase, selected):
         nonlocal requests, halted, partial
         record, pair = profiles[symbol]
+        original_record = json.loads(json.dumps(record)) if rebuild_basis else None
         path = path_for(root, symbol)
         visible = record.get("snapshot")
         latest = visible["tradingDate"] if visible else None
-        needed = 1 if symbol in INDICES else 2
+        needed = 1 if symbol in INDICES or callable(getattr(downloader, "history_pair", None)) else 2
         if halted or requests + needed > max_requests:
+            skipped["requestBudget"] += 1
             partial = True
             return
         if phase == "regular":
@@ -340,6 +385,9 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
             if count < ATTEMPT_LIMIT and (not retry or now >= pd.Timestamp(retry)):
                 due.append(key)
         if not due:
+            exhausted = all(attempts.get(key, {}).get("attemptCount", attempts.get(key, {}).get("count", 0))
+                            >= ATTEMPT_LIMIT for key in keys)
+            skipped["attemptLimit" if exhausted else "retryNotDue"] += 1
             partial = True
             return
         selected = pd.DatetimeIndex(due)
@@ -364,11 +412,9 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
         if phase == "regular":
             record["attempt"] = dict(attempts[due[0]], count=counts_by_target[due[0]])
             write_record()
+        window = {}
         try:
-            window = {}
-            if phase == "recovery":
-                start = calendar.previous_session(selected.min())
-                window = dict(start=iso(start), end=iso(calendar.next_session(selected.max()) + pd.Timedelta(days=1)))
+            window = request_window(pair, selected, calendar, rebuild=rebuild_basis)
             fresh = download(downloader, request, symbol, target, calendar, window)
             if not selected.isin(fresh[0].index).all():
                 observed = fresh[0].index[-1]
@@ -379,10 +425,11 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
             if phase == "regular" and pair is not None:
                 eligible_fresh = fresh[0].index.intersection(sessions)
                 additions = pd.DatetimeIndex(missing(pair, eligible_fresh))
-            merged = merge(pair, fresh, additions)
+            merged = rebuild_pair(pair, fresh, target, calendar) if rebuild_basis else merge(pair, fresh, additions)
             latest_date = merged[0].index[-1]
-            visible = build_snapshot(symbol, merged, now, calendar, latest_date, visible,
-                                     rolling=phase == "regular")
+            visible = build_snapshot(symbol, merged, now, calendar, latest_date,
+                                     None if rebuild_basis else visible,
+                                     rolling=phase == "regular" and not rebuild_basis)
             if phase == "regular":
                 merged = tuple(frame.iloc[-MAX_SNAPSHOT_BARS:] for frame in merged)
         except OSError:
@@ -397,6 +444,12 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
         else:
             reason = detail = None
             latest = visible["tradingDate"]
+            if rebuild_basis:
+                digest = sha256(json.dumps(original_record, sort_keys=True).encode()).hexdigest()
+                backup = root / "basis-backups" / (symbol + "-" + digest + ".json")
+                publish(backup, original_record)
+                record["basisRebuild"] = dict(originalRecord=backup.relative_to(root).as_posix(),
+                                             originalDigest=digest, rebuiltAt=now.isoformat())
 
         update("pending" if reason else "success", reason, detail)
         outcome = attempts[due[-1]]
@@ -420,19 +473,26 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
             write_record()
         if not reason:
             profiles[symbol][1] = merged
+            if rebuild_basis:
+                rebuilt_symbols.add(symbol)
             counts["recovered"] += len(additions) if phase == "recovery" else sum(date < target for date in additions)
-        logging.info("US_COLLECTION_RESULT %s", json.dumps(outcome))
+        logging.info("US_COLLECTION_RESULT %s", json.dumps(dict(outcome, phase=phase, window=window,
+                                                               basisRebuild=rebuild_basis)))
 
     try:
-        if not apply_only:
+        if not apply_only or rebuild_basis:
             for symbol, (record, pair) in profiles.items():
-                if ((pair is None or pair[0].index[-1] < target)
+                if record.get("attempt", {}).get("reason") == "unsupported":
+                    skipped["unsupported"] += 1
+                elif pair is not None and pair[0].index[-1] >= target and not rebuild_basis:
+                    skipped["current"] += 1
+                if ((rebuild_basis or pair is None or pair[0].index[-1] < target)
                         and record.get("attempt", {}).get("reason") != "unsupported"):
                     run(symbol, "regular", [])
         for symbol, (record, pair) in profiles.items():
             # Let regular slots own the latest date. Manual recovery may target it.
             candidates = eligible if apply_only else eligible[eligible < target]
-            if (symbol in regular_dispatched or record.get("attempt", {}).get("reason") == "unsupported"
+            if (rebuild_basis or symbol in regular_dispatched or record.get("attempt", {}).get("reason") == "unsupported"
                     or any(entry.get("reason") == "unsupported-listing"
                            for entry in journal["recovery"].get(symbol, {}).values())):
                 continue
@@ -443,16 +503,18 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
         counts["failed"] += 1
         logging.error("US_COLLECTION_STORAGE_FAILED")
 
-    for record, pair in profiles.values():
+    for symbol, (record, pair) in profiles.items():
         required = eligible if apply_only else sessions
-        if pair is not None and (apply_only or pair[0].index[-1] == target) and not missing(pair, required):
+        if (pair is not None and (not rebuild_basis or symbol in rebuilt_symbols)
+                and (apply_only or pair[0].index[-1] == target) and not missing(pair, required)):
             counts["success"] += 1
         else:
             counts["pending"] += 1
     state = ("failed" if counts["failed"] else "rate-limited" if counts["rateLimited"] else
              "partial-success" if counts["success"] and (partial or counts["pending"]) else
              "failed" if counts["pending"] else "market-closed" if market_closed and not requests else "success")
-    print("US_COLLECTION_SUMMARY", json.dumps(dict(targetDate=iso(target), status=state, requests=requests, **counts)))
+    print("US_COLLECTION_SUMMARY", json.dumps(dict(targetDate=iso(target), status=state, requests=requests,
+          requestUnit="history-call", publicationDelayMinutes=20, skipped=skipped, **counts)))
     return {"failed": 1, "rate-limited": 75}.get(state, 0)
 
 
@@ -482,6 +544,8 @@ def main():
         modes.add_argument(f"--{mode}", action="store_true")
     parser.add_argument("--symbols", dest="selected")
     parser.add_argument("--dates")
+    parser.add_argument("--rebuild-basis", action="store_true",
+                        help="explicitly approved single-symbol full cached-range recovery; requires --apply")
     parser.add_argument("--max-requests", type=int, default=40)
     parser.add_argument("--minimum-interval", type=float, default=2.0)
     parser.add_argument("symbols", nargs="*")
@@ -489,6 +553,8 @@ def main():
     symbols = args.selected.split(",") if args.selected is not None else args.symbols
     if (args.selected is not None and args.symbols) or any(symbol not in INDICES and not TICKER.fullmatch(symbol) for symbol in symbols):
         parser.error("invalid US ticker selection")
+    if args.rebuild_basis and (not args.apply or len(symbols) != 1 or symbols[0] in INDICES or args.dates):
+        parser.error("--rebuild-basis requires --apply and exactly one stock/ETF, without --dates")
     if not 1 <= args.max_requests <= 100 or not math.isfinite(args.minimum_interval) or args.minimum_interval < 2:
         parser.error("invalid request policy")
     dates = None
@@ -537,7 +603,8 @@ def main():
                 return 0
             return collect(args.cache, selected_symbols(expire_queue=not args.apply), Downloader(attempts=1, minimum_interval=args.minimum_interval),
                            calendar, now, apply_only=args.apply, dates=dates,
-                           max_requests=args.max_requests, minimum_interval=args.minimum_interval)
+                           max_requests=args.max_requests, minimum_interval=args.minimum_interval,
+                           rebuild_basis=args.rebuild_basis)
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         logging.error("US_COLLECTION_FAILED cache or journal unavailable")
         return 1

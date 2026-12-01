@@ -87,6 +87,24 @@ def normalize(frame, symbol):
     return frame
 
 
+def paired_bars(frame, symbol):
+    """Derive both price bases from one response, including its Adj Close."""
+    raw = normalize(frame, symbol)
+    if "Adj Close" not in frame.columns:
+        raise DataError("missing-adjusted-close")
+    # normalize already rejects interior missing closes. Match its permitted
+    # removal of a trailing unpublished row before validating Adj Close.
+    adjusted_source = frame.loc[pd.to_numeric(frame["Close"], errors="coerce").notna()].copy()
+    close = pd.to_numeric(adjusted_source["Close"], errors="coerce")
+    adj_close = pd.to_numeric(adjusted_source["Adj Close"], errors="coerce")
+    factor = adj_close / close
+    if not np.isfinite(factor).all() or (factor <= 0).any():
+        raise DataError("invalid-adjustment-factor")
+    for field in PRICE_COLUMNS:
+        adjusted_source[field] = pd.to_numeric(adjusted_source[field], errors="coerce") * factor
+    return raw, normalize(adjusted_source, symbol)
+
+
 @dataclass
 class Downloader:
     minimum_interval: float = 2.0
@@ -94,6 +112,12 @@ class Downloader:
     next_request: float = 0.0
 
     def history(self, symbol, adjusted, *, start=None, end=None):
+        return self._history(symbol, adjusted, start=start, end=end)
+
+    def history_pair(self, symbol, *, start=None, end=None):
+        return self._history(symbol, False, start=start, end=end, paired=True)
+
+    def _history(self, symbol, adjusted, *, start=None, end=None, paired=False):
         window = {"period": "2y"} if start is None else {"start": start, "end": end}
         for attempt in range(self.attempts):
             sleep(max(0, self.next_request - monotonic()))
@@ -102,9 +126,9 @@ class Downloader:
                 self.ticker = yf.Ticker(symbol)
                 frame = self.ticker.history(
                     interval="1d", auto_adjust=adjusted, keepna=True, **window,
-                    timeout=12,
+                    timeout=12, actions=True, back_adjust=False, repair=False,
                 )
-                return normalize(frame, symbol)
+                return paired_bars(frame, symbol) if paired else normalize(frame, symbol)
             except YFRateLimitError:
                 category, delay = "rate-limited", 15
             except (YFPricesMissingError, EmptyData):
