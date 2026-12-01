@@ -821,3 +821,39 @@ def test_hotfix_missing_or_invalid_adj_close_is_rejected(bad_adj_close):
         frame.loc[frame.index[-1], "Adj Close"] = bad_adj_close
     with pytest.raises(DataError, match="adjust"):
         paired_bars(frame, "AAPL")
+
+
+@pytest.mark.parametrize("failure", ["empty", "incomplete", "attempt-limit", "backoff", "budget", "rate"])
+def test_current_cache_does_not_mask_failed_or_skipped_explicit_rebuild(tmp_path, failure, capsys):
+    import collect_us as us
+
+    attempt = dict(target="2026-11-30", count=3 if failure == "attempt-limit" else 0)
+    if failure == "backoff":
+        attempt.update(count=1, nextRetryAt="2026-12-01T03:00:00Z")
+    original = hotfix_seed(tmp_path, "AAPL", "2026-11-30", attempt=attempt)
+    frame = pd.DataFrame() if failure == "empty" else hotfix_series()
+    if failure == "incomplete":
+        frame = frame.iloc[1:]
+    downloader = PairedDownloader(frame, us.RateLimited("429") if failure == "rate" else None)
+    result = us.collect(tmp_path, ["AAPL"], downloader, CALENDAR, HOTFIX_NOW,
+                        apply_only=True, rebuild_basis=True, max_requests=0 if failure == "budget" else 1,
+                        minimum_interval=0)
+    assert result == (75 if failure == "rate" else 1)
+    assert us.read_json(us.path_for(tmp_path, "AAPL"))["snapshot"] == original["snapshot"]
+    summary = json.loads(capsys.readouterr().out.splitlines()[-1].split(" ", 1)[1])
+    assert summary["success"] == 0 and summary["pending"] == 1
+    assert not (tmp_path / "basis-backups").exists()
+
+
+def test_current_cache_explicit_rebuild_success_requires_publication(tmp_path, capsys):
+    import collect_us as us
+
+    original = hotfix_seed(tmp_path, "AAPL", "2026-11-30")
+    assert us.collect(tmp_path, ["AAPL"], PairedDownloader(), CALENDAR,
+                      HOTFIX_NOW + pd.Timedelta(minutes=1), apply_only=True,
+                      rebuild_basis=True, minimum_interval=0) == 0
+    record = us.read_json(us.path_for(tmp_path, "AAPL"))
+    assert record["basisRebuild"]["originalRecord"]
+    assert record["snapshot"]["collectedAt"] != original["snapshot"]["collectedAt"]
+    summary = json.loads(capsys.readouterr().out.splitlines()[-1].split(" ", 1)[1])
+    assert summary["success"] == 1 and summary["pending"] == 0

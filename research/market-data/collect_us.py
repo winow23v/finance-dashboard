@@ -339,6 +339,7 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
 
     profiles = {}
     regular_dispatched = set()
+    rebuilt_symbols = set()
 
     for symbol in symbols:
         path = path_for(root, symbol)
@@ -472,6 +473,8 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
             write_record()
         if not reason:
             profiles[symbol][1] = merged
+            if rebuild_basis:
+                rebuilt_symbols.add(symbol)
             counts["recovered"] += len(additions) if phase == "recovery" else sum(date < target for date in additions)
         logging.info("US_COLLECTION_RESULT %s", json.dumps(dict(outcome, phase=phase, window=window,
                                                                basisRebuild=rebuild_basis)))
@@ -500,9 +503,10 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
         counts["failed"] += 1
         logging.error("US_COLLECTION_STORAGE_FAILED")
 
-    for record, pair in profiles.values():
+    for symbol, (record, pair) in profiles.items():
         required = eligible if apply_only else sessions
-        if pair is not None and (apply_only or pair[0].index[-1] == target) and not missing(pair, required):
+        if (pair is not None and (not rebuild_basis or symbol in rebuilt_symbols)
+                and (apply_only or pair[0].index[-1] == target) and not missing(pair, required)):
             counts["success"] += 1
         else:
             counts["pending"] += 1
