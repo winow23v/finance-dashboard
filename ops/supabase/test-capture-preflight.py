@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Offline tests: capture-db-backup.py stops before any credential handoff or DB use."""
 import importlib.util
+import json
 import os
 import shutil
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -63,6 +67,99 @@ class Preflight(unittest.TestCase):
 
     def test_no_tmp_dependency(self):
         self.assertNotIn('/tmp/', (HERE / 'capture-db-backup.py').read_text())
+
+
+class SessionSettings(unittest.TestCase):
+    """The hidden-session handoff must not let service files or host overrides weaken or redirect the connection."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='capture-session-', dir='/tmp'))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.home = self.tmp / 'home'
+        (self.home / 'finance-db-backups').mkdir(parents=True)
+        spec = importlib.util.spec_from_file_location('share_under_test', HERE / 'share-db-session.py')
+        self.share = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.share)
+        self.good = {'PGHOST': 'aws-1-example.pooler.supabase.com', 'PGPORT': '5432', 'PGUSER': 'postgres.x', 'PGDATABASE': 'postgres', 'PGPASSWORD': 'pw'}
+
+    def reject(self, settings, name):
+        with self.assertRaises(RuntimeError) as ctx:
+            self.share.validate_settings(settings)
+        self.assertIn(name, str(ctx.exception))
+        self.assertNotIn('pw', str(ctx.exception).replace(name, ''))
+
+    def test_service_file_and_host_overrides_are_rejected(self):
+        for name in ('PGSERVICE', 'PGSERVICEFILE', 'PGHOSTADDR', 'PGOPTIONS', 'PGSYSCONFDIR'):
+            with self.subTest(name=name):
+                self.reject(dict(self.good, **{name: 'x'}), name)
+
+    def test_tcp_requires_tls_and_defaults_to_require(self):
+        self.assertEqual(self.share.validate_settings(self.good)['PGSSLMODE'], 'require')
+        for mode in ('require', 'verify-ca', 'verify-full'):
+            self.assertEqual(self.share.validate_settings(dict(self.good, PGSSLMODE=mode))['PGSSLMODE'], mode)
+        for mode in ('disable', 'allow', 'prefer', ''):
+            with self.subTest(mode=mode):
+                self.reject(dict(self.good, PGSSLMODE=mode), 'tls-required')
+
+    def test_unix_socket_and_missing_settings(self):
+        sock = dict(self.good, PGHOST='/tmp/isolated', PGSSLMODE='disable')
+        self.assertEqual(self.share.validate_settings(sock)['PGSSLMODE'], 'disable')
+        for name in ('PGHOST', 'PGUSER', 'PGDATABASE'):
+            with self.subTest(name=name):
+                bad = dict(self.good)
+                bad.pop(name)
+                self.reject(bad, 'missing-setting:' + name)
+        self.reject(dict(self.good, PGUSER='a\nb'), 'invalid-value:PGUSER')
+
+    def test_sender_refuses_service_file_before_any_prompt_or_socket(self):
+        svc = self.tmp / 'svc.conf'
+        svc.write_text('[evil]\nhost=db.example.com\nsslmode=disable\n')
+        env = {'PATH': os.environ['PATH'], 'HOME': str(self.home), 'PGSERVICE': 'evil', 'PGSERVICEFILE': str(svc),
+               'PGHOST': 'aws-1-example.pooler.supabase.com', 'PGUSER': 'postgres.x', 'PGDATABASE': 'postgres', 'PGSSLMODE': 'require'}
+        r = subprocess.run([sys.executable, '-I', str(HERE / 'share-db-session.py')], env=env, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('PGSERVICE', r.stderr)
+        self.assertNotIn('Local session ready', r.stdout)
+        self.assertEqual([p.name for p in (self.home / 'finance-db-backups').iterdir()], [])   # no session socket directory
+
+    def test_sender_refuses_tls_downgrade_for_tcp(self):
+        env = {'PATH': os.environ['PATH'], 'HOME': str(self.home), 'PGHOST': 'aws-1-example.pooler.supabase.com',
+               'PGUSER': 'postgres.x', 'PGDATABASE': 'postgres', 'PGSSLMODE': 'disable'}
+        r = subprocess.run([sys.executable, '-I', str(HERE / 'share-db-session.py')], env=env, capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('tls-required', r.stderr)
+
+    def handoff(self, settings):
+        """Serve one capture session with arbitrary settings, as a hostile or buggy sender would."""
+        root = self.home / 'finance-db-backups'
+        d = Path(tempfile.mkdtemp(prefix='.db-session-', dir=root))
+        d.chmod(0o700)
+        endpoint = d / 'socket'
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(str(endpoint))
+        endpoint.chmod(0o600)
+        server.listen(1)
+
+        def serve():
+            conn = server.accept()[0]
+            payload = json.dumps(settings).encode()
+            conn.sendall(struct.pack('!I', len(payload)) + payload)
+            conn.close()
+        t = threading.Thread(target=serve, daemon=True)
+        t.start()
+        env = {'PATH': os.environ['PATH'], 'HOME': str(self.home)}
+        r = subprocess.run([sys.executable, '-I', str(HERE / 'capture-db-backup.py'), str(endpoint)], env=env, capture_output=True, text=True, timeout=60)
+        server.close()
+        return r
+
+    def test_capture_rejects_hostile_handoff_before_creating_a_backup(self):
+        for bad in (dict(self.good, PGSERVICE='evil'), dict(self.good, PGSSLMODE='disable'), dict(self.good, PGHOSTADDR='192.0.2.9')):
+            with self.subTest(bad=sorted(bad)[-1]):
+                r = self.handoff(bad)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn('PREFLIGHT_FAILED stage=session-settings', r.stderr)
+                self.assertNotIn('pw', r.stdout + r.stderr)
+                self.assertEqual([p.name for p in (self.home / 'finance-db-backups').iterdir() if p.name.startswith('phase18-2-')], [])
 
 
 if __name__ == '__main__':

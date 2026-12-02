@@ -11,7 +11,7 @@ permissions:
 jobs:
   native-postgres:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
         with:
@@ -28,3 +28,16 @@ jobs:
         env:
           PATH: /usr/lib/postgresql/17/bin:/usr/local/bin:/usr/bin:/bin
         run: python3 ops/supabase/test-phase18-integration.py
+      - name: Static and integrity checks of backup and cutover tooling
+        run: |
+          set -euo pipefail
+          for f in ops/supabase/phase19-cutover/*.sh; do bash -n "$f"; done
+          python3 -I -c 'import ast,sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' ops/supabase/*.py ops/supabase/phase19-cutover/*.py
+          (cd ops/supabase/phase19-cutover && sha256sum -c --quiet CUTOVER-SHA256SUMS)
+          (cd ops/supabase && sha256sum -c --quiet BACKUP-TOOLS-SHA256SUMS)
+      - name: Backup tooling tests (offline; no database connection)
+        run: python3 -I ops/supabase/test-capture-preflight.py
+      - name: Cutover tooling tests (stub CLI, synthetic PostgreSQL; no production access)
+        env:
+          PATH: /usr/lib/postgresql/17/bin:/usr/local/bin:/usr/bin:/bin
+        run: python3 -I ops/supabase/test-phase19-cutover.py
