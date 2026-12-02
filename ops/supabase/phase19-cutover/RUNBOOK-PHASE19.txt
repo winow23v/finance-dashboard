@@ -1,0 +1,49 @@
+Phase 19 cutover runbook (PLAN ONLY — no step here is authorized by this file)
+Base: origin/main 25a30b20be20dab1faeb505402c0ac01482fafe1. Migrations: 202611300001 (Phase 18), 202612020001 (SEC).
+Secrets: password only via hidden prompt into PGPASSWORD; never in args, files, chat or logs. Use `set +o history`.
+Common env (no password). Approval flags are command-line ONLY (environment values are ignored):
+  export DO_NOT_TRACK=1
+  Scripts resolve their own directory, verify CUTOVER-SHA256SUMS, require a password-less sslmode=require URL,
+  print TARGET=<user@host:port/db>, and need --apply --confirm-target '<that exact TARGET>' to change anything.
+  export FIN_URL='postgresql://postgres.<PROJECT_REF>@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=require'
+  read -rs -p 'DB password: ' PGPASSWORD; export PGPASSWORD; echo
+  WD_FULL=~/finance-cli-wd-full  (git archive origin/main supabase/migrations)   # all 6 files
+  WD_P18=~/finance-cli-wd-p18    (same, then delete 202612020001_*.sql)           # first 4 + 202611300001
+  Verify: sha256sum of the two migration files = 5bc6b423...2317b and 09d41caa...c5c96.
+Verify this directory first:  cd <this directory> && sha256sum -c CUTOVER-SHA256SUMS   (scripts also do it themselves)
+  WD_FULL / WD_P18 must contain exactly the pinned migrations (scripts verify names and SHA256).
+
+PRE-CHECKS (read-only, before Approval A)
+  1 status.supabase.com + project health: no active DB/Auth/API incident.
+  2 Oracle: `systemctl show -p InvocationID --value finance-dashboard-api.service` equals first field of deploy-stamp.
+  3 supabase migration list --remote="$FIN_URL" --workdir $WD_FULL : remote exactly the first four versions.
+  4 supabase db push --remote="$FIN_URL" --dry-run --skip-vault --workdir $WD_FULL : exactly the two pending (no --yes).
+  STOP on any difference.
+
+APPROVAL A — write gate + final backup
+  A1 ./approval-a-preimage.sh                (read-only; aborts unless original ACLs match and current_user=postgres)
+  A2 ./approval-a-close-gate.sh --preimage <dir printed> --apply --confirm-target '<TARGET>'   (dry run without --apply; revokes service_role EXECUTE on stage/review RPC only)
+     Also: no one uses SQL Editor/CLI/service-role scripts on finance RPCs; no Oracle restart; FINANCE_STORAGE_SYNC stays 0.
+     Drain: total_pre_revoke_open_txns must reach 0 (re-run drain-after-revoke.sql with the printed timestamp). Do not cancel sessions without approval.
+  A3 Final backup (two terminals, hidden prompt): share-db-session.py / capture-db-backup.py (see BACKUP-RESTORE.txt).
+     Then: sha256sum -c SHA256SUMS ; ./compare-backups.sh <previous> <new> ; restore drill under `unshare --user --map-current-user --net`.
+  ABORT/rollback of A: psql "$FIN_URL" -f ./gate-open-before-phase18.sql  (restores the exact original ACL).
+
+APPROVAL B — Phase 18 only
+  ./stage-a-phase18.sh --apply --confirm-target '<TARGET>'    (dry run without --apply; needs closed gate; dry-run must be exactly [202611300001]; revokes new RPC immediately; prints exposure window and drain)
+  Exit: 0 ok, 1 push failed, 2 guard abort (nothing changed), 3 CRITICAL revoke failed, 4 drain pending.
+  STOP if: exit 2 (guard), 3 (CRITICAL revoke failed -> run the printed revoke command, report), 4 (drain pending), 1 (push failed).
+  Require verify output: history = first four + 202611300001; counts 0|0|0|0|0 (baseline all zero); view still {security_barrier=true}; ensure_rls enabled.
+  Additionally review Dashboard API Gateway logs for rpc/finance_store_annual_filing during the window; Postgres logs for errors.
+
+APPROVAL C — SEC only
+  ./stage-b-sec.sh --p18-verified --apply --confirm-target '<TARGET>'   (also checks state itself: table present, write RPCs closed, SEC absent; history must equal five versions; dry-run exactly [202612020001])
+  Require: history 6; view {security_barrier=true,security_invoker=true}, no API-role access; rls_auto_enable EXECUTE false for all three; ensure_rls enabled; view_refs_auth_users 0.
+  Then Security Advisor (both Critical findings gone) and real OAuth/JWT checks (anon/pending/rejected/suspended denied; approved + admin allowed).
+  If SEC fails after Phase 18 committed: keep the gate closed, do NOT run migration repair, investigate; re-running the same push retries only SEC.
+
+APPROVAL D — reopen writes
+  Only after B and C verification: psql "$FIN_URL" -f ./gate-open-after-phase18.sql ; psql "$FIN_URL" -f ./gate-status.sql
+  Expect all four write RPCs service_role=X/postgres. Keep FINANCE_STORAGE_SYNC=0. Check Oracle service health.
+
+Never: migration repair, history INSERT/UPDATE/DELETE, --include-all/--include-roles/--include-seed, --password argument, Vault changes.
