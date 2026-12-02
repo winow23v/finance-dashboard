@@ -21,3 +21,41 @@ where c.oid='public.finance_published_fundamentals'::regclass;
 select attname,attacl from pg_attribute
 where attrelid='public.finance_published_fundamentals'::regclass and attnum>0 and not attisdropped;
 rollback;
+
+-- Additional checks only: complements the user's confirmed four-version
+-- history, absent observation table/column and production role attributes.
+-- Run this block in Production and every identified permanent DB. Keep the
+-- output private. A missing function is expected before Phase 18.
+begin transaction read only;
+set local statement_timeout='15s';
+set local search_path='';
+with expected(signature) as (values
+ ('public.finance_record_initial_filing_observation()'),
+ ('public.finance_has_newer_filing(text,jsonb,date)'),
+ ('public.finance_invalidate_evaluations(text)'),
+ ('public.finance_reconcile_filing_observation()'),
+ ('public.finance_store_instrument(public.finance_instruments)'),
+ ('public.finance_store_reports(text,jsonb,date,timestamptz)'),
+ ('public.finance_store_annual_filing(jsonb)'),
+ ('public.finance_has_publication_successor(public.finance_fundamental_snapshots)')
+)
+select signature,to_regprocedure(signature) is not null as exists_in_database
+from expected order by signature;
+select n.nspname,c.relname,t.tgname,pg_get_triggerdef(t.oid) as definition
+from pg_trigger t join pg_class c on c.oid=t.tgrelid
+join pg_namespace n on n.oid=c.relnamespace
+where n.nspname='public' and not t.tgisinternal and
+ (t.tgname in ('finance_record_initial_filing_observation','finance_reconcile_filing_observation')
+  or c.relname='finance_annual_filing_observations');
+select p.oid::regprocedure as signature,p.proowner::regrole,p.proacl,p.proconfig,
+ encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex') as definition_sha256,
+ p.prosrc like '%filing_invalidated%' as uses_phase18_column,
+ p.prosrc like '%finance_store_reports%' as uses_phase18_helper
+from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+where n.nspname='public' and p.proname in ('finance_stage_fundamentals','finance_review_fundamentals');
+select n.nspname,c.relname,c.relkind
+from pg_class c join pg_namespace n on n.oid=c.relnamespace
+where n.nspname='public' and c.relname like 'finance_annual_filing_observations%';
+select evtname,evtowner::regrole,evtenabled,evtfoid::regprocedure
+from pg_event_trigger where evtname='ensure_rls';
+rollback;

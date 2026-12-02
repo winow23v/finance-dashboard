@@ -1,0 +1,155 @@
+Phase 18-3 / SEC — merge and production release gates
+
+This is an execution PLAN. No production DDL/DML, history repair, migration,
+deployment, restart, storage-sync activation, paid-plan change or PR merge/close
+is authorized by this document. PR #37 is the integration PR; retain PR #36
+until the user approves the final integration and decides its disposition.
+
+Evidence and merge readiness
+
+PASS: user-provided Production SQL confirms the first four migrations only,
+Phase 18/SEC absent from history, the observation table and filing flag absent,
+and the expected PostgreSQL owner-role attributes. The supplied View ACL still
+permits authenticated SELECT. Raw receipts stay private and untracked.
+This does not establish the entire catalog, View definition/options, absence
+of every partial Phase 18 function/trigger, or another permanent DB's history.
+
+PASS: source configuration and its Git history show the existing production
+deployment path, with no configured alternate Supabase migration environment
+found. PR #37 contains PR #36's latest security commit. No merge conflict with
+the checked main was found. The public GitHub environment/deployment inventory was also inspected and
+showed only the existing Pages/Oracle deployment environments. No extra DB
+environment was found there, but this is not a complete Supabase project/branch
+inventory. Operator confirmation is still required for other permanent DBs.
+
+BLOCKED: before replacing the historical Phase 18 migration, establish that
+ALL permanent environments are unapplied and that none is partially applied.
+Use phase18-readonly-preflight.sql's final block and identify every permanent
+project/branch. All eight new functions must be absent, no new triggers or
+observation relation/indexes may exist, and stage/review definitions/ACLs must
+match the known four-migration baseline. Unexpected results require analysis,
+not cleanup or an applied/reverted marker. If any environment is applied,
+preserve the historical migration and design a versioned repair/bootstrap path.
+
+Until these gates are satisfied, the PR's original migration and candidate stay
+separate. A private preparation checkout can validate the exact proposed
+promotion patch, but does not prove promotion or PR readiness. After promotion,
+tests and CI must read supabase/migrations directly; remove candidate selection,
+duplicate SQL and superseded reports. Do not count a prepared patch as merged.
+
+Fix rationale and prepared regression results
+
+The earlier failure was SQLSTATE 42501 on a persisted CREATE FUNCTION SET for
+an unregistered custom parameter. Runtime SET is caller-controlled and has a
+different privilege check. The prepared promotion removes the two function SET
+clauses and the trigger WHEN skip predicate, keeps synchronous RPC invalidation,
+and always queues the deferred safety check. It adds no grant or role elevation.
+
+The private prepared checkout uses the actual migration filenames, with no
+candidate selector or duplicated SQL. Restored-copy native checks, SEC tests,
+full npm tests, typecheck and build passed there. Coverage includes temporal
+metrics/amendments, duplicates/concurrency/locks, RPCs, auth/View boundaries,
+explicit security_invoker, unchanged ensure_rls, automatic RLS and rollback.
+These preparation results are distinct from the still-gated PR migration.
+Once the gates pass, transfer the exact patch, run CI and reviews on its new
+Head, and delete this preparation caveat. Do not bypass the gates to get CI green.
+
+Pre-application plan (requires separate operational approval)
+
+1. Pin the approved integration Head and verify clean tracked migration files,
+   checksums, deployment inventory and current schema/history. Re-run only
+   time-sensitive catalog/transaction checks; retain the supplied historical
+   receipt without expanding its scope. Compare definitions, owners, ACLs,
+   column ACLs, inherited role access, policies, constraints and event triggers
+   against the verified isolated environment. No extra SET grants or role-flag
+   changes are part of this release.
+2. Obtain a fresh read-only backup using a consistent snapshot, protected roles
+   metadata without passwords and checksums. Restore into an empty isolated
+   compatible environment and verify schema/ACL/data fingerprints. The earlier
+   Vault-excluded restore is not proof of a fresh complete platform restore.
+   Validate required extensions and platform recovery separately. Capture the
+   pre-cutover stage/review definitions and snapshot-state preimage privately.
+3. Check https://status.supabase.com and the project's service health immediately
+   before cutover. Investigate active database/Auth/API incidents and defer the
+   release if they affect it. This document records no current incident verdict.
+4. Block admissions to finance_stage_fundamentals and finance_review_fundamentals
+   from every authorized writer. Include the administrator collect and storage
+   routes, direct service-role RPCs, jobs, SQL Editor and CLI actors. Keeping
+   FINANCE_STORAGE_SYNC=0 alone does not block the independent collect route.
+   Preserve normal reads, and do not restart or deploy Oracle as part of this
+   task. The specific future ingress/actor control must be approved first.
+5. Drain existing transactions. Inspect pg_stat_activity and relevant pg_locks
+   without recording query text or client identifiers. Confirm no legacy RPC
+   body can commit after migration locks release. Do not silently terminate
+   sessions; investigate/obtain authorization for any required cancellation.
+
+Approved application sequence (PLAN ONLY; do not run from this task)
+
+First four migrations already applied -> corrected 202611300001 -> 202612020001.
+Once promotion and all operational gates pass, use a pinned compatible Supabase
+CLI and protected existing credentials. Never put a password/JWT in arguments,
+chat, logs or tracked files. In the approved linked production checkout:
+
+  supabase migration list --remote
+  supabase db push --remote --dry-run
+  supabase db push --remote
+
+Check the exact installed CLI syntax first. The dry-run must list ONLY the two
+approved pending versions in chronological order. Do not pass --include-all,
+--include-roles or --include-seed for this standard sequence. No history repair,
+ad-hoc history INSERT/UPDATE/DELETE, version renaming or manual skipped version.
+If the plan differs, stop. SQL files have individual BEGIN/COMMIT boundaries;
+do not assume both files form one globally atomic transaction. This task has
+not run the CLI against production or changed history in the rehearsal DBs.
+
+Failure and recovery plan
+
+- Before a file's COMMIT: its transaction must roll back completely. Stop on
+  SQLSTATE 42501/55P03/other errors. Recheck schema/data/history before retrying;
+  do not grant SET privileges or ignore a partial apply to force progress.
+- If Phase 18 commits and SEC fails: retain the write gate, record the actual
+  committed version, and investigate SEC. Do not report the full release atomic
+  or mark SEC applied. An approved forward repair or verified cutover recovery
+  is required. Do not use migration repair to mask reality.
+- Before admitting post-cutover writes: the verified, production-specific
+  preimage can support a reviewed rollback. Local fixture rollback SQL is not
+  production SQL. Prefer retaining SEC while rolling back Phase 18.
+- After new writes: dropping the observation table discards new evidence.
+  Use a separately verified backup/recovery or forward repair plan. Restoring
+  the insecure View is never the default response. The separate SEC rollback
+  intentionally restores prior warnings and needs explicit authorization.
+
+Post-application checks (future approved operational work)
+
+- Confirm versions exactly once via the supported runner; verify owner-role
+  flags/parameter ACLs unchanged. Confirm no unexpected direct table/function
+  privileges or public policies were introduced.
+- Check observations/backfill, filing/account dedupe, snapshot state transitions,
+  preserved historical metrics/provenance/evaluation dates and allowed changes
+  to invalidation state. Row counts alone do not prove preservation.
+- Verify the View's security_invoker=true, no auth.users/membership dependency,
+  no API-role table/column/inherited access, and internal-only auto-RLS EXECUTE.
+  Check ensure_rls enabled and its definition/owner unchanged. New-table RLS
+  regression belongs in the isolated environment, not production test DDL.
+- Use existing authorized OAuth sessions: anon/pending/rejected/suspended must
+  fail protected financial GETs; approved users must succeed; admins must retain
+  their allowed reads. Verify live Auth/PostgREST revocation and user separation.
+  Do approval/watchlist write regressions with isolated fixtures, never by
+  creating or modifying production test users without separate approval.
+- Compare public health GET and protected authenticated financial endpoints;
+  check API Health 200, cached PER/PBR/ROE responses and authorization failures.
+  Do not trigger collection/OpenDART merely to probe the read path.
+- Re-run Security Advisor and save the full report privately. Both Critical
+  findings on the legacy View must be absent. Preserve intentional internal
+  RLS/no-policy warnings and Free-plan limitations without granting access.
+- Resume approved writers only after data, security and API checks pass. Keep
+  FINANCE_STORAGE_SYNC=0 unless a later, separate instruction authorizes otherwise.
+
+Review gates
+
+Require full npm tests, typecheck/build, Pages and native Supabase Security CI,
+latest-Head Code Review and unresolved-thread inspection after the final code
+change. Request separate @codex security review. A missing distinct security
+result remains UNVERIFIED; a Code Review receipt is not a substitute.
+PR #37 approval/merge and production migration authorization are separate
+decisions. Do not merge or close either PR automatically.
