@@ -4,9 +4,8 @@
 # Exit: 0 ok | 2 abort | 3 ACL/user differs from the verified original
 set -uo pipefail
 SD=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); . "$SD/lib-guard.sh"
-parse_args "$@"; fin_guard
+parse_args "$@"; fin_guard; fin_connect_check
 umask 077; export PGOPTIONS='-c default_transaction_read_only=on'
-Q() { psql "$FIN_URL" -X -qAt -v ON_ERROR_STOP=1 "$@"; }
 dir="${PREIMAGE_ROOT:-$HOME/finance-db-backups}/phase19-preimage-$(date -u +%Y%m%dT%H%M%SZ)"; install -d -m 0700 "$dir" || exit 2
 { echo "target=$TARGET"
   Q -c "select 'server', version(), current_user, current_setting('statement_timeout'), current_setting('lock_timeout'), current_setting('track_functions')"

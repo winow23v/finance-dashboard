@@ -1,5 +1,6 @@
 # Sourced by the cutover scripts (never executed directly). Requires SD = this directory.
-# Guards: file integrity, target shape (no password in URL, TLS), explicit target confirmation, pinned migrations.
+# Guards: file integrity, strict connection normalisation, effective-target confirmation, pinned migrations,
+# and the shared, interruption-safe revoke of the RPC that Phase 18 grants.
 PINS='17c0b2341175e5dd9adbaf7462646d75f5e4fe7ee08f3d064d4245d8aa6b194e  202611210001_finance_members.sql
 ed54351f8f04a6df33040c95bec9030337c3c7049e6106334cf29ab49f1c78c8  202611210002_finance_member_service_grants.sql
 7676f4e04b5bdfb44673f86cdbba771b748092c1529657b7ff159410f3d27a0c  202611230001_finance_member_watchlist.sql
@@ -15,27 +16,40 @@ parse_args() {
       --confirm-target) CONFIRM=${2:-}; shift ;;
       --p18-verified) P18=1 ;;
       --preimage) PREIMAGE=${2:-}; shift ;;
-      *) echo "ABORT: unknown argument $1"; exit 2 ;;
+      *) echo "ABORT: unknown argument"; exit 2 ;;
     esac; shift
   done
   # Approval flags are command-line only. Environment values are ignored on purpose.
 }
 
+Q() { psql -X -qAt -w -v ON_ERROR_STOP=1 "$@"; }
+
 fin_guard() {
   [ -n "${FIN_URL:-}" ] || { echo "ABORT: FIN_URL is not set"; exit 2; }
   (cd "$SD" && sha256sum -c CUTOVER-SHA256SUMS --quiet) >/dev/null 2>&1 \
     || { echo "ABORT: cutover files differ from CUTOVER-SHA256SUMS"; exit 2; }
-  TARGET=$(python3 -I -c '
-import sys, urllib.parse as u
-p = u.urlsplit(sys.argv[1]); q = u.parse_qs(p.query)
-if p.scheme not in ("postgresql", "postgres") or p.password is not None or not p.username or not p.path.strip("/"):
-    sys.exit(3)
-host = (q.get("host", [""])[0] or p.hostname or "")
-if not host.startswith("/") and q.get("sslmode", [""])[0] not in ("require", "verify-ca", "verify-full"):
-    sys.exit(4)
-print("%s@%s:%s/%s" % (p.username, host, p.port or 5432, p.path.strip("/")))
-' "$FIN_URL") || { echo "ABORT: FIN_URL must be postgresql://user@host:port/db with sslmode=require and NO password"; exit 2; }
-  echo "TARGET=$TARGET"
+  local norm rc
+  norm=$(python3 -I "$SD/normalize-target.py" "$FIN_URL" 2>&1); rc=$?
+  if [ $rc -ne 0 ]; then
+    echo "ABORT: connection URL rejected ($(printf '%s' "$norm" | tr -dc 'A-Za-z0-9:_-' | cut -c1-40))"; exit 2   # reason code only, never the URL
+  fi
+  IFS='|' read -r MODE FHOST FPORT FUSER FDB FSSL <<<"$norm"
+  # The clients receive ONLY these values. Every other inherited PG* setting (PGHOSTADDR, PGSERVICE,
+  # PGSERVICEFILE, PGSYSCONFDIR, PGOPTIONS, PGPASSFILE, ...) is dropped; PGPASSWORD is the only credential channel.
+  local v keep_cert=
+  [ "$FSSL" = verify-full ] && keep_cert=${PGSSLROOTCERT:-}
+  for v in $(compgen -e | grep '^PG' || true); do [ "$v" = PGPASSWORD ] || unset "$v"; done
+  if [ "$FSSL" = verify-full ]; then
+    [ -n "$keep_cert" ] && [ -f "$keep_cert" ] || { echo "ABORT: verify-full needs PGSSLROOTCERT pointing to the CA file"; exit 2; }
+    export PGSSLROOTCERT=$keep_cert
+  fi
+  export PGHOST=$FHOST PGPORT=$FPORT PGUSER=$FUSER PGDATABASE=$FDB PGSSLMODE=$FSSL \
+         PGCONNECT_TIMEOUT=15 PGAPPNAME=finance-phase19-cutover PGGSSENCMODE=disable PGPASSFILE=/dev/null
+  if [ "$MODE" = production ]; then FIN_CLI_URL="postgresql://$FUSER@$FHOST:$FPORT/$FDB?sslmode=$FSSL"
+  else FIN_CLI_URL="postgresql://$FUSER@localhost:$FPORT/$FDB?host=$FHOST&sslmode=disable"; fi
+  TARGET="$FUSER@$FHOST:$FPORT/$FDB"
+  echo "MODE=$MODE TARGET=$TARGET"
+  [ "$FSSL" != require ] || echo "NOTE: sslmode=require encrypts but does not authenticate the server; prefer verify-full with the Supabase CA (see runbook)."
 }
 
 fin_confirm() {
@@ -43,11 +57,52 @@ fin_confirm() {
   [ "$CONFIRM" = "$TARGET" ] || { echo "ABORT: --apply needs --confirm-target equal to the TARGET printed above"; exit 2; }
 }
 
+# Prove the live connection matches the confirmed target (user, database, and TLS in use for TCP).
+fin_connect_check() {
+  local r
+  r=$(Q -c "select current_user||'|'||current_database()||'|'||coalesce((select ssl::text from pg_stat_ssl where pid=pg_backend_pid()),'null')") \
+    || { echo "ABORT: cannot connect to the target"; exit 2; }
+  [ "${r%|*}" = "$FUSER|$FDB" ] || { echo "ABORT: connected identity differs from the confirmed target"; exit 2; }
+  if [ "$MODE" = production ] && [ "${r##*|}" != true ]; then echo "ABORT: the connection is not using TLS"; exit 2; fi
+}
+
 check_wd() { # dir, number of pinned migrations that must be present (and nothing else)
   local dir=$1 n=$2 want have
   want=$(printf '%s\n' "$PINS" | head -n "$n" | awk '{print $2}')
   have=$(ls "$dir/supabase/migrations" 2>/dev/null)
-  [ "$want" = "$have" ] || { echo "ABORT: $dir must contain exactly the first $n pinned migrations"; exit 2; }
+  [ "$want" = "$have" ] || { echo "ABORT: work directory must contain exactly the first $n pinned migrations"; exit 2; }
   printf '%s\n' "$PINS" | head -n "$n" | (cd "$dir/supabase/migrations" && sha256sum -c --quiet) >/dev/null 2>&1 \
-    || { echo "ABORT: migration checksum mismatch in $dir"; exit 2; }
+    || { echo "ABORT: migration checksum mismatch"; exit 2; }
 }
+
+# --- Interruption-safe closure of finance_store_annual_filing (granted by the Phase 18 migration) ---
+new_rpc_exec_count() { # direct, PUBLIC and inherited EXECUTE for every API role
+  Q -c "select count(*) from pg_proc where pronamespace='public'::regnamespace and proname='finance_store_annual_filing' and (has_function_privilege('service_role',oid,'EXECUTE') or has_function_privilege('anon',oid,'EXECUTE') or has_function_privilege('authenticated',oid,'EXECUTE'))"
+}
+write_rpc_exec_count() { # stage/review/new RPC: any API role may execute
+  Q -c "select count(*) from pg_proc where pronamespace='public'::regnamespace and proname in ('finance_stage_fundamentals','finance_review_fundamentals') and (has_function_privilege('service_role',oid,'EXECUTE') or has_function_privilege('anon',oid,'EXECUTE') or has_function_privilege('authenticated',oid,'EXECUTE'))"
+}
+wait_migration_lock_release() { # Phase 18 holds ACCESS EXCLUSIVE on the snapshot table from its start until COMMIT/rollback
+  local i n
+  for i in $(seq 1 "${FIN_LOCK_WAIT:-60}"); do
+    n=$(Q -c "select count(*) from pg_locks where locktype='relation' and relation='public.finance_fundamental_snapshots'::regclass and mode='AccessExclusiveLock' and granted and pid<>pg_backend_pid()") || n=x
+    [ "$n" = 0 ] && return 0
+    sleep 1
+  done
+  return 1
+}
+# Returns 0 closed+verified | 3 could not revoke/verify | 5 commit state uncertain (lock still held)
+close_new_rpc() {
+  local barrier=ok rv=1 out i
+  REVOKE_TS=
+  wait_migration_lock_release || barrier=timeout
+  for i in 1 2 3 4 5; do
+    if out=$(Q -f "$SD/gate-close-after-phase18-safe.sql" 2>&1); then rv=0; REVOKE_TS=$(printf '%s\n' "$out" | tail -1); break; fi
+    sleep 1
+  done
+  [ $rv = 0 ] || return 3
+  [ "$(new_rpc_exec_count 2>/dev/null || echo x)" = 0 ] || return 3
+  [ "$barrier" = ok ] || return 5
+  return 0
+}
+drain_pending() { Q -v revoke_ts="'$REVOKE_TS'" -f "$SD/drain-after-revoke.sql" | tail -1; }
