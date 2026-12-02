@@ -1,204 +1,48 @@
-Finance Dashboard SEC-01~06 — 2026-12-02
+Finance Dashboard SEC-01~07 — review record
 
-총괄: PARTIAL. 보안 변경과 격리 검증 완료, 운영 미적용.
-기준: origin/main ef6cd1fddef259d8faff76d39682de558eeafc7d.
-브랜치: security/sec-01-06-20261202.
-원래 작업 폴더의 수정/미추적 Phase 17/18 파일과 로컬 main을 보존했다.
-구현 체크아웃: /tmp/finance-sec-20261202 (원본 작업 폴더와 별도).
+Status: PARTIAL; production changes prohibited pending separate approval.
+The user confirmed Critical Exposed Auth Users and Security Definer View
+warnings on public.finance_published_fundamentals.
 
-증거 범위
+The legacy view is unused by application/server runtime code. SEC removes its
+identity/membership dependencies, adds security_invoker=true, and revokes
+PUBLIC and all three API roles at table and column level. Unexpected inherited
+access aborts the transaction. Base-table privileges and policies are unchanged.
 
-PASS: 12/01 운영 백업의 검증된 Vault 제외 복원 cluster를 복사하여 재검증.
-원본: /home/deck/finance-db-backups/phase18-2-wk_ji98g/restore-test-07nsejuv/data.
-백업/원본 cluster를 수정하거나 시작하지 않았다. 테스트마다 새 /tmp 복사본 사용.
-외부 네트워크 없는 user/network namespace에서 로컬 Unix socket만 사용.
-실제 snapshot의 역할 속성/멤버십/ACL을 그대로 유지하며 DDL은 postgres
-NOSUPERUSER BYPASSRLS로 실행. runtime은 anon/authenticated NOSUPERUSER
-NOBYPASSRLS, service_role NOSUPERUSER BYPASSRLS로 실행했다.
-관리형 event trigger를 준비하는 합성 CI fixture에만 임시 bootstrap 권한이 필요하며,
-모든 migration/runtime 시험 전에 postgres를 NOSUPERUSER로 복구한다.
-운영 복원본 모드에서는 해당 초기화나 별도 권한 추가를 하지 않는다.
+public.rls_auto_enable() retains its definition and internal event execution;
+PUBLIC and API-role direct EXECUTE privileges are revoked. ensure_rls remains.
 
-UNVERIFIED: 12/02 운영 DB 현재 catalog, 전체 Security Advisor 내보내기,
-미적용 migration 현황의 당일 변경. 현재 native DB 세션/management token 없음.
-사용자에게 기존 전체 경고 파일 및 일회성 socket 경로를 요청했다.
-이전 백업의 경고 후보 재구성은 최신 Advisor 전체 목록을 대체하지 않는다.
-Vault 미설치로 전체 플랫폼 복원은 기존 PARTIAL 상태다.
-보안 변경 검증의 PASS를 전체 플랫폼 복원 PASS로 확대하지 않는다.
+Local native PostgreSQL tests passed on synthetic data and a private COPY of
+a previously verified restore, using original role flags and ACLs. Tests cover
+RPCs, metrics, watchlists, unauthorized access, automatic RLS, inherited grants,
+injected failure rollback and explicit rollback. No production records were
+inserted, updated or deleted. FINANCE_STORAGE_SYNC configuration was unchanged.
 
-SEC-01 PARTIAL — 객체와 실효 권한
+Historical results are not current production catalog evidence. Current full
+Advisor output, native production session and real OAuth/JWT E2E remain
+UNVERIFIED. Latest backup readiness and migration history require a read-only
+operational check. The previously observed Phase 18 custom-parameter privilege
+failure prevents assuming chronological db push is ready.
 
-정확한 view: public.finance_published_fundamentals (이 계열 view는 백업에 1개).
-소유자 postgres, security_barrier=true, security_invoker 미지정(기본 false).
-ACL: postgres=arwdDxtm/postgres, authenticated=r/postgres.
-직접 의존: public.finance_fundamental_snapshots, public.finance_members,
-auth.users, auth.jwt(), auth.uid(). 다른 view를 통한 중첩 참조는 발견되지 않음.
-재무 데이터 14개 컬럼만 반환하며 auth.users의 email/id/password를 반환하지 않음.
-auth.users는 현재 사용자 UUID/승인/Google/이메일 확인/비익명 여부의 EXISTS 조건에만 사용.
-따라서 auth.users 직접 참조와 owner 권한 실행은 확인됐지만 사용자 목록/개인정보
-전체가 유출됐다는 증거는 없음. 직접 auth.users SELECT는 외부 세 역할 모두 불가.
-finance_members의 user_id/reviewed_by FK도 auth.users 참조. FK는 조회 권한이 아님.
+Private catalog snapshots, restore results and operational notes have been
+removed from Git tracking and retained locally. They contain no discovered
+user records, passwords or tokens, but environment details do not belong in
+review artifacts. Prior commits still contain the removed material; no history
+rewrite or credential rotation is warranted by the inspected content.
 
-정확한 function: public.rls_auto_enable(), RETURNS event_trigger.
-소유자 postgres, SECURITY DEFINER, search_path=pg_catalog, proacl=NULL.
-PUBLIC 기본 EXECUTE로 anon/authenticated/service_role의 실효 EXECUTE=true.
-단, 변경 전에도 일반 SELECT 호출은 PostgreSQL의
-"trigger functions can only be called as triggers" 오류로 차단됨을 실제 확인.
-ACL 노출을 일반 RPC 실행 성공이나 권한 상승 성공으로 오인하지 않는다.
-연결 event trigger: ensure_rls, owner=postgres, enabled=O,
-ddl_command_end, CREATE TABLE/CREATE TABLE AS/SELECT INTO.
-함수/이벤트 정의와 소유권을 변경하거나 삭제하지 않았다.
+Tracked material consists of implementation, repeatable synthetic fixtures,
+tests and this sanitized review record. Test scripts keep detailed results in
+private local directories. Code review of the initial SEC commit completed
+with no major findings and no unresolved threads. Security review is requested
+separately; current status and exact Head SHA are recorded in PR metadata.
 
-백업/복원 server: PostgreSQL 17.12. security_invoker는 PG15+ 지원.
-authenticator는 NOINHERIT이고 JWT/API 역할로 전환; 재무 서버 transport는
-서버 secret key를 apikey로 보내며 service_role 권한을 사용한다.
-실제 운영 key→role 매핑은 현재 DB/API 인증 세션이 없어 새로 검증하지 못함.
+RLS-enabled/no-policy internal tables remain intentionally closed to clients.
+The app remains Google-only; platform Email-provider disablement and actual
+login regression checks are separate operational work. Supabase Free remains.
 
-경고 후보 (실제 Advisor 전체 경고 목록과 구분):
-- 0002 auth_users_exposed: 해당 view의 auth.users 참조.
-- 0010 security_definer_view: 해당 owner 권한 view.
-- 0028/0029 API 역할 SECURITY DEFINER EXECUTE: rls_auto_enable().
-- 0008 rls_enabled_no_policy: finance 테이블 7개, 아래 의도된 차단 유지.
-- Leaked Password Protection: 당일 실제 Advisor 경고 원문 미확보.
+Rollback: security-rollback.sql restores the prior effective boundary and its
+warnings; execute only after separate approval and drift comparison. Restoring
+the insecure boundary is not a default production recovery strategy.
 
-SEC-02 PASS (격리 검증), 운영 UNVERIFIED
-
-src/ 및 vps-api/의 실행 코드에 해당 view 소비자가 없음.
-membership-provider는 finance_members/finance_member_watchlist와
-finance_read_watchlist/finance_stage_fundamentals RPC를 사용한다.
-재무 지표 조회는 기존 캐시/계산 경로이며 이 view를 사용하지 않는다.
-서버 인증은 /auth/v1/user + Google/이메일 확인/비익명 검사와 승인 회원 확인.
-새 금융 공개 endpoint 또는 DB 공개 정책을 추가하지 않는다.
-
-view를 내부 재무 projection으로 한정: auth.users, finance_members 및
-auth.jwt/uid 참조 제거. published 및 published_at 조건과 14개 컬럼 유지.
-security_barrier=true 및 security_invoker=true.
-PUBLIC/anon/authenticated/service_role의 테이블·컬럼 접근 권한 회수.
-예상 밖 상속 권한이 남으면 전체 migration 실패 및 rollback.
-기초 테이블의 권한을 추가하지 않으며 정책/관리자 메타데이터도 공개하지 않는다.
-기존 직접 view를 사용하던 알려지지 않은 외부 클라이언트는 접근이 중단될 수 있다.
-운영 승인 전에 최신 사용 현황/종속 view/API 배선을 재확인해야 한다.
-
-SEC-03 PASS (격리 검증)
-
-rls_auto_enable는 event 전용이며 사용자 직접 호출 요구가 없음.
-PUBLIC/anon/authenticated/service_role EXECUTE 회수. owner의 EXECUTE 유지.
-CREATE TABLE/CTAS/SELECT INTO 세 경우 모두 자동 RLS 활성화 PASS.
-생성된 테이블을 조회해 relrowsecurity=true 확인 후 fixture 전체 rollback.
-
-실효 권한 비교 (12/01 복원본 → 보안 migration 적용 복사본)
-
-역할             view SELECT       auth.users SELECT     auto RLS EXECUTE
-anon             false → false     false → false         true → false
-authenticated    true  → false     false → false         true → false
-service_role     false → false     false → false         true → false
-postgres         true  → true      true  → true          true → true
-
-view ACL 변경 후: postgres=arwdDxtm/postgres만 유지.
-function ACL 변경 후: postgres=X/postgres만 유지.
-원본 테이블 및 기존 stage/review/read_watchlist RPC 권한 유지.
-별도 JSON에 전후 정의/소유자/ACL/options/실효 권한 증빙 수록.
-
-SEC-04 PARTIAL — 인증 및 정책
-
-PASS: 프론트엔드는 Google signInWithOAuth만 사용하고 이메일·비밀번호 로그인
-호출이 없음. 서버는 Google 계정만 허용하며 이메일 provider 계정 차단 테스트 PASS.
-실제 공개 /auth/v1/settings GET HTTP 200:
-google=true, email=true, anonymous_users=false, phone=false,
-disable_signup=false, mailer_autoconfirm=false. 그 외 외부 OAuth provider=false.
-따라서 앱은 Google 전용이지만 플랫폼 Email provider는 아직 활성화돼 있음.
-Email provider 비활성화를 권고한다. 설정 변경/기존 email identity 영향 검토와
-Google 신규/기존 로그인 회귀 검증은 관리 콘솔 접근 및 별도 운영 승인 필요.
-이 작업에서 Auth 설정을 변경하거나 회원을 생성/수정하지 않았다.
-
-Supabase 공식 문서상 Leaked Password Protection은 Pro 이상에서 지원.
-Free 플랜 유지: 유료 업그레이드나 경고 제거 목적의 불필요한 설정 변경 없음.
-https://supabase.com/docs/guides/auth/password-security
-
-RLS Enabled No Policy 유지 대상 (전부 RLS=true, FORCE=false, policy=0):
-public.finance_members, public.finance_member_watchlist,
-public.finance_issuers, public.finance_instruments, public.finance_annual_filings,
-public.finance_annual_accounts, public.finance_fundamental_snapshots.
-직접 클라이언트 차단 및 서버 역할/RPC 경유 설계이므로 공개 정책을 추가하지 않음.
-회원 승인·관심종목의 사용자 격리는 서버가 담당하고 DB 클라이언트 정책은 deny-all.
-service_role는 신뢰 서버 역할로 RLS 우회 가능하며 그 자체가 회원별 격리 역할이 아님.
-
-SEC-05 PASS/PARTIAL — 검증 결과
-
-PASS: 합성 native PG17 및 원본 권한의 운영 복원본 COPY 각각 보안 DDL 적용.
-PASS: service_role 회원 승인 UPDATE와 관심종목 INSERT/읽기 RPC.
-PASS: service_role 기존 stage/review RPC, 게시, PER=10/PBR=2/ROE=20 합성 조회.
-PASS: pending/approved/rejected/suspended JWT claims 모두 직접 DB 우회 차단.
-PASS: anon/authenticated/service_role의 auth.users 직접 조회 차단.
-PASS: rls_auto_enable 직접 실행 권한 거부 및 기존 event 기능 유지.
-PASS: COMMIT 직전 실패 주입 → schema/data 지문 동일, 부분 적용 없음.
-PASS: 명시적 rollback SQL → 기존 view 정의/options/ACL 및 전체 schema/data 동일.
-PASS: 예상 밖 역할 상속 SELECT가 있으면 fail closed, 전체 DDL rollback.
-PASS: 합성 fixture rollback 후 auth/finance/migration 이력 전체 행 수/내용 지문 동일.
-PASS: 기존 API 오프라인 테스트의 pending/approved/rejected/suspended 접근,
-관리자 승인/비관리자 거부, 관심종목 사용자 격리, Google 외 로그인 거부.
-PASS: npm test, npm run typecheck, npm run build. 운영 배포 없는 로컬 실행.
-PASS: 현재 운영 GET https://winow.duckdns.org/health HTTP 200, body={"status":"ok"}.
-PARTIAL: 비로그인 금융 조회. 기존 서버의 금융 경로는 승인 회원 전용이며
-비로그인 401을 유지. /health만 비로그인 200 확인. 공개 금융 접근 정책을 신설하지 않음.
-PARTIAL: OPEN DART 수집 경로는 오프라인 fixture/기존 테스트로만 검증.
-실제 OpenDART 공급자 호출, 삼성전자 수집/저장 및 운영 캐시 쓰기 없음.
-UNVERIFIED: 실제 Supabase Auth/JWT/PostgREST/운영 서버를 연결한 전체 E2E,
-Google OAuth browser login 및 실제 승인 회원 화면. 모의 API 검증과 구분.
-
-기존 migration과 순서 — SEC-06 PARTIAL
-
-1. 202611210001_finance_members.sql
-2. 202611210002_finance_member_service_grants.sql
-3. 202611230001_finance_member_watchlist.sql
-4. 202611280001_finance_storage.sql
-위 네 개는 12/01 백업 history에 존재. 최신 운영 이력은 미확인.
-5. 202611300001_finance_filing_only.sql — 기존 미적용 Phase 18.
-6. 202612020001_finance_security_boundary.sql — 이번 보안 개선.
-
-표준 migration runner는 날짜순 5 → 6으로 처리한다. 그러나 5는 원본
-NOSUPERUSER postgres 조건에서 finance.filing_reconciliation SET 권한 오류로 FAIL.
-보안 변경은 4까지만 적용된 DB에서 독립 검증 PASS이며 5 오류 후에도 보존됨.
-원본 5 파일/권한을 수정하거나 로컬 진단 GRANT로 우회하지 않았다.
-따라서 표준 db push 또는 5 → 6 전체 적용은 BLOCKED.
-5의 해결 후 전체 순서 재검증이 우선이다. 긴급 4 → 6 → 5를 원하면
-별도 승인된 명시적 파일 적용/원자적 이력 등록 계획이 필요하며 db push를
-그대로 실행해서는 안 된다. 5 성공 후 6 조합은 아직 UNVERIFIED.
-5는 view/rls_auto_enable 정의를 수정하지 않아 정적 객체 충돌 없음.
-이 보안 migration은 데이터 backfill/INSERT/UPDATE/DELETE 또는 history DML 없음.
-
-운영 승인 전 체크
-
-- 최신 전체 Advisor 경고 원문과 catalog 확인, 보안 대상 외 경고 분류.
-- 실제 DB 이력 및 새 종속 view/컬럼 ACL/서버 소비자 드리프트 비교.
-- Phase 18 파라미터 권한 blocker의 별도 해결과 최종 적용 순서 승인.
-- 현재 백업/복구 조건 및 실제 OAuth/JWT/API 검증 증빙 확보.
-- 코드 리뷰/CI 결과 확인 후 별도 운영 DDL 승인. 자동 적용/자동 merge 없음.
-- Email provider 설정 변경은 별도 검토·승인 후 관리 콘솔에서 수행.
-
-변경 파일
-
-supabase/migrations/202612020001_finance_security_boundary.sql
-ops/supabase/security-rollback.sql
-ops/supabase/security-audit.sql
-ops/supabase/security-fixture.sql
-ops/supabase/test-security.py
-ops/supabase/security-catalog-evidence.json
-ops/supabase/security-restored-result.json
-ops/supabase/security-synthetic-result.json
-ops/supabase/SECURITY-20261202.txt
-vps-api/financial-storage.test.mjs (역사적 Phase 17/18 시험 범위 고정)
-.github/workflows/supabase-security.yml (비밀값/운영 연결 없는 native PG CI)
-
-운영 영향 영수증
-
-운영 DB INSERT/UPDATE/DELETE: 0건. 운영 DDL/migration 적용: 없음.
-운영 Auth 설정 쓰기/회원 생성: 0건. 금융 수집/배포/재시작/Pages 배포: 없음.
-FINANCE_STORAGE_SYNC 설정 변경: 없음. 기존 0 유지; 현재 프로세스 재조회는 미수행.
-Free 플랜/Oracle VPS/GitHub Pages 유지. CI는 PR 테스트만 실행하며 배포하지 않음.
-Phase 17-Final PENDING, 18-2 PARTIAL, 18-3 BLOCKED 상태 변경 없음.
-PR 번호·최종 Head SHA·원격 CI/리뷰 결과는 PR 메타데이터와 최종 작업 보고 참조.
-
-설계 근거
-https://www.postgresql.org/docs/17/sql-createview.html
-https://supabase.com/docs/guides/observability/advisors
+Phase 17/18 local work and phase statuses are preserved. No deployment,
+service restart, migration-history repair, automatic merge or production DDL.

@@ -103,9 +103,11 @@ def denied(stmt):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source-data', type=Path)
-    parser.add_argument('--database', default='finance_restore_scoped')
-    parser.add_argument('--admin', default='finance_restore_admin_07nsejuv')
+    parser.add_argument('--database')
+    parser.add_argument('--admin')
     args = parser.parse_args()
+    if args.source_data and not (args.database and args.admin):
+        parser.error('Restored-copy mode requires explicit --database and --admin')
     if os.geteuid() == 0:
         raise SystemExit('Run as a non-root development user')
     os.umask(0o077)
@@ -221,6 +223,22 @@ where c.relkind='r' and (n.nspname in ('auth','supabase_migrations') or (n.nspna
         sql('revoke sec_drift from authenticated; drop owned by sec_drift; drop role sec_drift;')
         assert schema() == baseline
         summary['inheritedAccessFailsClosed'] = 'PASS'
+        # Explicit column grants survive a table-only REVOKE. Exercise PUBLIC,
+        # anon, authenticated and service_role, including WITH GRANT OPTION.
+        sql('set role postgres; grant select(snapshot_id) on public.finance_published_fundamentals to public; grant select(metrics) on public.finance_published_fundamentals to anon,authenticated,service_role with grant option;')
+        sql('set role postgres;\n' + original)
+        for role in ['anon', 'authenticated', 'service_role']:
+            sql('set role ' + role + ';\n' + denied('select metrics from public.finance_published_fundamentals'))
+        sql('set role postgres;\n' + (HERE / 'security-rollback.sql').read_text())
+        assert schema() == baseline and fingerprint() == before_data
+        summary['explicitColumnGrantsAndGrantOptionsRemoved'] = 'PASS'
+        sql('create role sec_column_drift; grant select(metrics) on public.finance_published_fundamentals to sec_column_drift; grant sec_column_drift to authenticated;')
+        column_drift = schema()
+        sql('set role postgres;\n' + original, 'Unexpected inherited access for authenticated')
+        assert schema() == column_drift and fingerprint() == before_data
+        sql('revoke sec_column_drift from authenticated; drop owned by sec_column_drift; drop role sec_column_drift;')
+        assert schema() == baseline
+        summary['inheritedColumnAccessFailsClosed'] = 'PASS'
         summary['status'] = 'PASS'
     finally:
         if started or (data / 'postmaster.pid').exists():

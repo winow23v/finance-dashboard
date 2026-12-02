@@ -54,9 +54,6 @@ $$;
 
 ALTER FUNCTION public.rls_auto_enable() OWNER TO postgres;
 CREATE EVENT TRIGGER ensure_rls ON ddl_command_end WHEN TAG IN ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO') EXECUTE FUNCTION public.rls_auto_enable();
--- Local bootstrap only: stock PG requires a superuser for event ownership,
--- whereas Supabase provisions this managed owner. Restore production flags
--- before any migration or runtime check; never grant this during rehearsal.
-ALTER ROLE postgres SUPERUSER;
-ALTER EVENT TRIGGER ensure_rls OWNER TO postgres;
-ALTER ROLE postgres NOSUPERUSER;
+-- Stock PostgreSQL requires a superuser event owner. Keep the synthetic
+-- bootstrap owner instead of elevating postgres. The restored-copy mode uses
+-- the already-provisioned managed event owner and never changes role flags.
