@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Explicit recovery: close ONLY finance_store_annual_filing after an interrupted or failed Phase 18 stage.
+# Never applies, re-applies or repairs a migration and never touches history.
+# Usage: recover-phase18-rpc.sh [--apply --confirm-target '<TARGET>']   (without --apply: read-only status)
+# Exit: 0 closed/nothing to do | 1 status shows exposure (no --apply) | 2 guard abort | 3 CRITICAL | 4 drain pending | 5 uncertain
+set -uo pipefail
+SD=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); . "$SD/lib-guard.sh"
+parse_args "$@"; fin_guard; fin_confirm; fin_connect_check
+hist=$(Q -c "select string_agg(version,',' order by version) from supabase_migrations.schema_migrations") || exit 2
+case $hist in
+  "202611210001,202611210002,202611230001,202611280001") state=NOT_APPLIED ;;
+  "202611210001,202611210002,202611230001,202611280001,202611300001") state=PHASE18_APPLIED ;;
+  "202611210001,202611210002,202611230001,202611280001,202611300001,202612020001") state=ALL_APPLIED ;;
+  *) echo "ABORT: unexpected migration history; investigate manually (no repair)"; exit 2 ;;
+esac
+exists=$(Q -c "select (to_regprocedure('public.finance_store_annual_filing(jsonb)') is not null)::int") || exit 2
+new=$(new_rpc_exec_count) || exit 2; wr=$(write_rpc_exec_count) || exit 2
+echo "state=$state new_rpc_exists=$exists new_rpc_api_exec=$new stage_review_api_exec=$wr"
+if [ "$state" = NOT_APPLIED ] && [ "$exists" = 1 ]; then echo "ABORT: function exists but history lacks Phase 18; investigate (no repair)"; exit 2; fi
+if [ "$APPLY" != 1 ]; then [ "$new" = 0 ] && [ "$wr" = 0 ] && { echo "Status only: nothing exposed"; exit 0; }; echo "Status only: exposure present; re-run with --apply --confirm-target"; exit 1; fi
+close_new_rpc; c=$?
+if [ $c -ne 0 ]; then echo "CRITICAL: could not verify the new RPC is closed (code $c)"; exit $c; fi
+pending=$(drain_pending); echo "revoke_ts=$REVOKE_TS pending=$pending"
+[ "$(write_rpc_exec_count)" = 0 ] || { echo "CRITICAL: stage/review write gate is not closed"; exit 3; }
+[ "$pending" = "0" ] || { echo "WAIT: $pending pre-revoke transactions still open"; exit 4; }
+echo "RECOVERED: new RPC closed, stage/review closed, drained"
