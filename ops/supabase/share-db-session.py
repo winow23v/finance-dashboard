@@ -10,18 +10,49 @@ import struct
 import tempfile
 
 KEYS = {
-    'PGHOST', 'PGHOSTADDR', 'PGPORT', 'PGUSER', 'PGDATABASE', 'PGPASSWORD',
-    'PGPASSFILE', 'PGSERVICE', 'PGSERVICEFILE', 'PGSSLMODE', 'PGSSLROOTCERT',
+    'PGHOST', 'PGPORT', 'PGUSER', 'PGDATABASE', 'PGPASSWORD',
+    'PGPASSFILE', 'PGSSLMODE', 'PGSSLROOTCERT',
     'PGSSLCERT', 'PGSSLKEY', 'PGSSLCRL', 'PGSSLCRLDIR', 'PGCHANNELBINDING',
-    'PGCONNECT_TIMEOUT', 'PGOPTIONS', 'PGREQUIREAUTH',
+    'PGCONNECT_TIMEOUT', 'PGREQUIREAUTH',
 }
+# Settings that can silently redirect or weaken the connection (service files override PGSSLMODE; PGHOSTADDR
+# overrides the host; PGOPTIONS can change session behaviour). They are never handed off.
+FORBIDDEN = {'PGSERVICE', 'PGSERVICEFILE', 'PGHOSTADDR', 'PGOPTIONS', 'PGSYSCONFDIR'}
+TLS_MODES = ('require', 'verify-ca', 'verify-full')
+
+
+def validate_settings(settings):
+    """Return a validated copy (TLS defaulted) or raise RuntimeError with a setting NAME only (never a value)."""
+    if not isinstance(settings, dict):
+        raise RuntimeError('settings')
+    for name, value in settings.items():
+        if name in FORBIDDEN:
+            raise RuntimeError('forbidden-setting:' + name)
+        if name not in KEYS:
+            raise RuntimeError('unknown-setting:' + name)
+        if not isinstance(value, str) or '\n' in value or '\0' in value:
+            raise RuntimeError('invalid-value:' + name)
+    for name in ('PGHOST', 'PGUSER', 'PGDATABASE'):
+        if not settings.get(name):
+            raise RuntimeError('missing-setting:' + name)
+    checked = dict(settings)
+    if not checked['PGHOST'].startswith('/'):                      # TCP: TLS is mandatory
+        mode = checked.setdefault('PGSSLMODE', 'require')
+        if mode not in TLS_MODES:
+            raise RuntimeError('tls-required')
+    return checked
 
 
 def main():
     os.umask(0o077)
+    forbidden = sorted(k for k in FORBIDDEN if os.environ.get(k))
+    if forbidden:
+        raise SystemExit('Unsupported connection setting(s) present: ' + ', '.join(forbidden) + '. Unset them; service files and overrides are not accepted.')
     settings = {key: value for key, value in os.environ.items() if key in KEYS and value}
-    if not settings.get('PGSERVICE') and not all(settings.get(k) for k in ('PGHOST', 'PGUSER', 'PGDATABASE')):
-        raise SystemExit('Run this in the terminal where the Session pooler variables are already set.')
+    try:
+        settings = validate_settings(settings)
+    except RuntimeError as error:
+        raise SystemExit('Connection settings rejected (' + str(error) + '). Set PGHOST, PGUSER, PGDATABASE (and TLS for TCP).')
     passfile = Path(settings.get('PGPASSFILE', str(Path.home() / '.pgpass')))
     if 'PGPASSWORD' not in settings and not passfile.is_file() and not settings.get('PGSERVICE'):
         settings['PGPASSWORD'] = getpass.getpass('Database password (hidden, memory only): ')

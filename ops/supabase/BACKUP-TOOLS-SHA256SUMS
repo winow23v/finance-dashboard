@@ -1,0 +1,4 @@
+5ac7bb6f3ce1ab9c5a10223ccacbee10e6dc58089ad2cc07f38721fa8ddb8cea  capture-db-backup.py
+0f74e77965f2157878042737af3a3c2f16a08ccfed86ade937021f9a61019b61  share-db-session.py
+100437ca6ac8df3f3e96d39cc83acbc38c62326fbbc99ddb0fef20a54faefade  backup-data-manifest.sql
+5eebcd60d6649b2ed56ff805a21819c59f4e1264251f8a95aa6754d89c232da3  backup-inventory.sql

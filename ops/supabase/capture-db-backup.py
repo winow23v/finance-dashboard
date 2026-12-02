@@ -86,9 +86,8 @@ def receive_session(endpoint):
     module_spec = spec.spec_from_file_location('db_handoff', HERE / 'share-db-session.py')
     module = spec.module_from_spec(module_spec)
     module_spec.loader.exec_module(module)
-    if not isinstance(settings, dict) or any(k not in module.KEYS or not isinstance(v,str) for k,v in settings.items()):
-        raise RuntimeError('Invalid libpq settings')
-    return settings
+    # Same validation as the sender: no service files/host overrides, TLS mandatory for TCP.
+    return module.validate_settings(settings)
 
 
 def main():
@@ -97,7 +96,11 @@ def main():
     if problem:
         print('PREFLIGHT_FAILED stage=required-inputs reason=%s file=%s' % problem, file=sys.stderr)
         raise SystemExit(2)
-    settings = receive_session(sys.argv[1])
+    try:
+        settings = receive_session(sys.argv[1])
+    except RuntimeError as error:
+        print('PREFLIGHT_FAILED stage=session-settings reason=%s' % str(error).split(':')[0], file=sys.stderr)
+        raise SystemExit(2)
     root = Path.home() / 'finance-db-backups'
     original = {p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in root.iterdir() if p.is_file()}
     destination = Path(tempfile.mkdtemp(prefix='phase18-2-', dir=root))
@@ -105,9 +108,10 @@ def main():
     env = {k:v for k,v in os.environ.items() if not k.startswith('PG')}
     env.update(settings)
     settings.clear()
-    env.setdefault('PGSSLMODE','require')
-    if env['PGSSLMODE'] not in ('require','verify-ca','verify-full'):
-        raise RuntimeError('TLS required')
+    if not env['PGHOST'].startswith('/'):    # TCP only; a local Unix socket has no TLS to enforce
+        env.setdefault('PGSSLMODE','require')
+        if env['PGSSLMODE'] not in ('require','verify-ca','verify-full'):
+            raise RuntimeError('TLS required')
     env['PGAPPNAME'] = 'finance-phase18-backup'
     env['PGCONNECT_TIMEOUT'] = '15'
     env['PGOPTIONS'] = env.get('PGOPTIONS','') + ' -c default_transaction_read_only=on -c timezone=UTC'
