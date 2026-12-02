@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Native PG17 security rehearsal. Owns a new /tmp cluster; no remote connection.
+
+Default: synthetic CI fixture. --source-data: COPY a stopped, previously verified
+restore cluster (private local evidence); never start or modify the source.
+All SQL, including failure diagnostics, stays in the private trial directory.
+"""
+import argparse
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+MIGRATIONS = ROOT / 'supabase/migrations'
+SEC = MIGRATIONS / '202612020001_finance_security_boundary.sql'
+PHASE18 = MIGRATIONS / '202611300001_finance_filing_only.sql'
+
+
+def literal(value):
+    return "'" + value.replace("'", "''") + "'"
+
+
+def check(expr, label):
+    return "do $$ begin if not coalesce((" + expr + "),false) then raise exception " + literal(label) + "; end if; end $$;\n"
+
+
+def runtime_sql():
+    # All data is synthetic, even when testing a private copy of a real restore.
+    uid = '99999999-0000-4000-8000-000000000001'
+    report = dict(corp_code='99900001', business_year=2025, report_code='11011', scope='CFS',
+                  receipt_id='20260328000001', source_hash='a' * 64, source_version=1,
+                  collected_at='2026-11-26T00:00:00Z', fiscal_end='2025-12-31', filed_at='2026-03-28',
+                  provenance={}, accounts=[dict(account_key='netIncome', current_amount='100',
+                                                previous_amount='90', currency='KRW', unit='currency-unit', evidence={})])
+    ref = dict(year=2025, scope='CFS', receiptId=report['receipt_id'], sourceHash=report['source_hash'])
+    metrics = {key: dict(formulaVersion='sec-fixture', searchValue=value, reportRef=ref,
+                        receipt=dict(id=report['receipt_id'])) for key, value in [('per', '10'), ('pbr', '2'), ('roe', '20')]}
+    payload = dict(mode='observed', instrument=dict(market='KOSPI', symbol='999991', isin='KR7999991001',
+                   share_class='common', as_of='2026-11-26', corp_code='99900001'), reports=[report],
+                   snapshot=dict(snapshot_id='b' * 64, corp_code='99900001', issuer_name='SEC synthetic fixture',
+                   market='KOSPI', symbol='999991', issue_as_of='2026-11-26', evaluation_date='2026-11-26',
+                   source_observed_at='2026-11-26T00:00:00Z', calculated_at='2026-11-26T05:00:00Z',
+                   formula_version='sec-fixture', coverage='partial-coverage', sector='non-financial',
+                   issuer_market_cap='1000', metrics=metrics))
+    sql = 'begin; set local role postgres;\n'
+    sql += check("not (select rolsuper from pg_roles where rolname=current_user)", 'migration/runtime owner must not be superuser')
+    sql += f"insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data,is_anonymous) values ('{uid}','sec@example.test',now(),'{{\"provider\":\"google\"}}',false);\n"
+    sql += "set local role service_role;\n"
+    sql += f"insert into public.finance_members(user_id,email,status) values ('{uid}','sec@example.test','pending');\n"
+    sql += f"update public.finance_members set status='approved',reviewed_by='{uid}',reviewed_at=now() where user_id='{uid}';\n"
+    sql += check(f"(select status='approved' from public.finance_members where user_id='{uid}')", 'service admin approval')
+    sql += f"insert into public.finance_member_watchlist(user_id,market,exchange,symbol) values ('{uid}','KR','XKRX','999991');\n"
+    sql += check(f"jsonb_array_length(public.finance_read_watchlist('{uid}'))=1", 'service watchlist save/read')
+    sql += check("public.finance_stage_fundamentals(" + literal(json.dumps(payload)) + "::jsonb)->>'status'='staged'", 'legacy collection RPC')
+    sql += check("public.finance_review_fundamentals('" + 'b' * 64 + "','publish',null)='published'", 'legacy publication RPC')
+    sql += check("(select per=10 and pbr=2 and roe=20 from public.finance_fundamental_snapshots where snapshot_id='" + 'b' * 64 + "')", 'PER PBR ROE source access')
+    sql += 'reset role; set local role postgres;\n'
+    sql += check("(select metrics #>> '{per,searchValue}'='10' from public.finance_published_fundamentals where snapshot_id='" + 'b' * 64 + "')", 'owner internal financial projection')
+    # Every client identity must be denied the retired view, even approved users.
+    # Their normal API path remains covered by membership.test.mjs.
+    for status in ['pending', 'approved', 'rejected', 'suspended']:
+        sql += f"update public.finance_members set status='{status}' where user_id='{uid}';\n"
+        sql += 'set local role authenticated;\n'
+        claims = json.dumps(dict(sub=uid, role='authenticated', app_metadata=dict(provider='google')))
+        sql += "select set_config('request.jwt.claims'," + literal(claims) + ',true);\n'
+        for stmt in ['select * from public.finance_published_fundamentals', 'select * from public.finance_members',
+                     'select * from public.finance_member_watchlist', 'select * from auth.users',
+                     'select * from public.finance_fundamental_snapshots']:
+            sql += denied(stmt)
+        sql += 'reset role; set local role postgres;\n'
+    for role in ['anon', 'authenticated', 'service_role']:
+        sql += 'set local role ' + role + ';\n'
+        sql += check('not (select rolsuper from pg_roles where rolname=current_user)', 'non-superuser runtime')
+        sql += denied('select * from public.finance_published_fundamentals')
+        sql += denied('select * from auth.users')
+        sql += denied('select public.rls_auto_enable()')
+        if role != 'service_role':
+            sql += denied("select public.finance_stage_fundamentals('{}'::jsonb)")
+            sql += denied(f"select public.finance_read_watchlist('{uid}')")
+            sql += denied("insert into public.finance_member_watchlist(user_id,market,exchange,symbol) values ('" + uid + "','KR','XKRX','999992')")
+        sql += 'reset role;\n'
+    sql += 'set local role postgres;\n'
+    for stmt, name in [('create table public.sec_auto_rls(id int)', 'sec_auto_rls'),
+                       ('create table public.sec_auto_rls_as as select 1 id', 'sec_auto_rls_as'),
+                       ('select 1 id into public.sec_auto_rls_into', 'sec_auto_rls_into')]:
+        sql += stmt + ';\n'
+        sql += check("(select relrowsecurity from pg_class where oid='public." + name + "'::regclass)", 'event trigger ' + name)
+    sql += 'rollback;\n'
+    return sql
+
+
+def denied(stmt):
+    return "do $denied$ begin begin execute " + literal(stmt) + "; raise exception 'unexpected access'; exception when insufficient_privilege then null; end; end $denied$;\n"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source-data', type=Path)
+    parser.add_argument('--database', default='finance_restore_scoped')
+    parser.add_argument('--admin', default='finance_restore_admin_07nsejuv')
+    args = parser.parse_args()
+    if os.geteuid() == 0:
+        raise SystemExit('Run as a non-root development user')
+    os.umask(0o077)
+    pg = Path(subprocess.check_output(['pg_config', '--bindir'], text=True).strip())
+    trial = Path(tempfile.mkdtemp(prefix='finance-sec-', dir='/tmp'))
+    sock = trial / 'socket'
+    sock.mkdir(mode=0o700)
+    data = trial / 'data'
+    env = {k: v for k, v in os.environ.items() if not k.startswith('PG')}
+    env.update(PGHOST=str(sock), PGPORT='55443', PGDATABASE=args.database if args.source_data else 'postgres',
+               PGUSER=args.admin if args.source_data else 'sec_bootstrap', PGOPTIONS='-c timezone=UTC',
+               PGAPPNAME='finance-sec-local-only')
+    summary = dict(scope='RESTORED_COPY_EXCLUDING_VAULT' if args.source_data else 'SYNTHETIC_NATIVE_PG',
+                   testedAt=datetime.now(timezone.utc).isoformat(),
+                   productionWrites=0, productionMigrationApplied=False, status='FAIL', serverStopped=False,
+                   securityMigrationSha256=hashlib.sha256(SEC.read_bytes()).hexdigest())
+    print('PRIVATE_TRIAL=' + str(trial), flush=True)
+
+    def run(command, sql=None, expect=None):
+        r = subprocess.run(command, input=sql, text=True, env=env, capture_output=True, timeout=120)
+        with (trial / 'private.log').open('a') as log:
+            log.write(r.stdout + r.stderr)
+        if expect:
+            if r.returncode == 0 or expect not in r.stderr:
+                raise RuntimeError('Expected specific failure absent: ' + expect)
+        elif r.returncode:
+            raise RuntimeError('Local command failed; see private.log: ' + command[0])
+        return r.stdout
+
+    def sql(text, expect=None):
+        return run([str(pg / 'psql'), '-XqAtw', '-v', 'ON_ERROR_STOP=1'], text, expect)
+
+    def schema():
+        s = run([str(pg / 'pg_dump'), '-w', '--schema-only'])
+        return '\n'.join(x for x in s.splitlines() if not x.startswith(('\\restrict', '\\unrestrict', '--')))
+
+    def evidence():
+        return json.loads(sql("""select jsonb_build_object(
+ 'serverVersion',current_setting('server_version'),
+ 'roles',(select jsonb_agg(jsonb_build_object('name',rolname,'superuser',rolsuper,'bypassRls',rolbypassrls)) from pg_roles where rolname in ('postgres','anon','authenticated','service_role','authenticator')),
+ 'view',(select jsonb_build_object('name',c.oid::regclass::text,'owner',c.relowner::regrole::text,'acl',c.relacl,'options',c.reloptions,'definition',pg_get_viewdef(c.oid,true)) from pg_class c where c.oid='public.finance_published_fundamentals'::regclass),
+ 'eventFunction',(select jsonb_build_object('owner',proowner::regrole::text,'acl',proacl,'securityDefiner',prosecdef,'config',proconfig) from pg_proc where oid='public.rls_auto_enable()'::regprocedure),
+ 'eventTrigger',(select jsonb_build_object('name',evtname,'owner',evtowner::regrole::text,'enabled',evtenabled,'function',evtfoid::regprocedure::text) from pg_event_trigger where evtname='ensure_rls'),
+ 'effectiveAccess',(select jsonb_agg(jsonb_build_object('role',rolname,'viewSelect',has_table_privilege(oid,'public.finance_published_fundamentals','SELECT'),'viewAnyColumn',has_any_column_privilege(oid,'public.finance_published_fundamentals','SELECT'),'authUsersSelect',has_table_privilege(oid,'auth.users','SELECT'),'autoRlsExecute',has_function_privilege(oid,'public.rls_auto_enable()','EXECUTE'))) from pg_roles where rolname in ('postgres','anon','authenticated','service_role')),
+ 'financeRls',(select jsonb_agg(jsonb_build_object('table',c.relname,'enabled',c.relrowsecurity,'forced',c.relforcerowsecurity,'policyCount',(select count(*) from pg_policy p where p.polrelid=c.oid))) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname like 'finance_%' and c.relkind in ('r','p'))
+);"""))
+
+    def fingerprint():
+        # Retain hashes only, never user data in a repository artifact.
+        return sql("""select format($fmt$select %L,count(*),md5(coalesce(string_agg(md5(to_jsonb(t)::text),'' order by md5(to_jsonb(t)::text)),'')) from %I.%I t;$fmt$,n.nspname||'.'||c.relname,n.nspname,c.relname)
+from pg_class c join pg_namespace n on n.oid=c.relnamespace
+where c.relkind='r' and (n.nspname in ('auth','supabase_migrations') or (n.nspname='public' and c.relname like 'finance_%')) order by n.nspname,c.relname;
+\\gexec
+""")
+
+    started = False
+    try:
+        if args.source_data:
+            source = args.source_data.resolve()
+            if (source / 'postmaster.pid').exists() or (source / 'PG_VERSION').read_text().strip() != '17':
+                raise RuntimeError('Source must be a stopped verified PostgreSQL 17 restore')
+            shutil.copytree(source, data)
+        else:
+            run([str(pg / 'initdb'), '-D', str(data), '-U', 'sec_bootstrap', '--auth-local=trust', '--auth-host=reject', '--no-locale'])
+        run([str(pg / 'pg_ctl'), '-D', str(data), '-l', str(trial / 'server-private.log'), '-o',
+             "-c listen_addresses='' -c unix_socket_directories='" + str(sock) + "' -p 55443 -c shared_buffers=64MB -c max_connections=10 -c max_parallel_workers=0 -c shared_preload_libraries=pg_stat_statements", 'start'])
+        started = True
+        if not args.source_data:
+            sql((HERE / 'security-fixture.sql').read_text())
+            for name in ['202611210001_finance_members.sql', '202611210002_finance_member_service_grants.sql',
+                         '202611230001_finance_member_watchlist.sql', '202611280001_finance_storage.sql']:
+                sql('set role postgres;\n' + (MIGRATIONS / name).read_text())
+        # The managed source may have direct grants absent in the CI fixture.
+        audit = sql((HERE / 'security-audit.sql').read_text()) if args.source_data else ''
+        (trial / 'audit-before-private.txt').write_text(audit)
+        baseline, before_data = schema(), fingerprint()
+        before_evidence = evidence()
+        # EXECUTE ACL exposure does not mean an event-trigger function can be
+        # invoked as an ordinary SQL/RPC function, even before hardening.
+        sql("set role anon; select public.rls_auto_enable();", 'trigger functions can only be called as triggers')
+        summary['baselineDirectEventCallAlreadyProtocolBlocked'] = 'PASS'
+        original = SEC.read_text()
+        failure = re.sub(r'\ncommit;\s*$', '\nselect 1/0;\ncommit;\n', original)
+        sql('set role postgres;\n' + failure, 'division by zero')
+        assert schema() == baseline and fingerprint() == before_data
+        summary['injectedFailureRollback'] = 'PASS'
+        # Reproduce the already-known Phase 18 blocker without adding privileges.
+        sql('set role postgres;\n' + PHASE18.read_text(), 'permission denied to set parameter "finance.filing_reconciliation"')
+        assert schema() == baseline and fingerprint() == before_data
+        summary['phase18Original'] = 'BLOCKED_PARAMETER_SET_PRIVILEGE'
+        sql('set role postgres;\n' + original)
+        secured = schema()
+        assert fingerprint() == before_data
+        sql(runtime_sql())
+        assert schema() == secured and fingerprint() == before_data
+        summary['nativeRolesRpcMetricsWatchlistAuthDenialAutoRls'] = 'PASS'
+        summary['dataAndFixtureRollback'] = 'PASS'
+        sql('set role postgres;\n' + PHASE18.read_text(), 'permission denied to set parameter "finance.filing_reconciliation"')
+        assert schema() == secured and fingerprint() == before_data
+        summary['securityBeforePhase18FailurePreserved'] = 'PASS'
+        if args.source_data:
+            (trial / 'audit-after-private.txt').write_text(sql((HERE / 'security-audit.sql').read_text()))
+        (trial / 'catalog-evidence.json').write_text(json.dumps(dict(before=before_evidence, after=evidence()), indent=2) + '\n')
+        sql('set role postgres;\n' + (HERE / 'security-rollback.sql').read_text())
+        assert schema() == baseline and fingerprint() == before_data
+        summary['explicitRollbackDefinitionAclData'] = 'PASS'
+        # Unexpected inherited SELECT must abort the migration, without widening
+        # the change to unrelated roles. Test with the real role machinery.
+        sql('create role sec_drift; grant select on public.finance_published_fundamentals to sec_drift; grant sec_drift to authenticated;')
+        drift = schema()
+        sql('set role postgres;\n' + original, 'Unexpected inherited access for authenticated')
+        assert schema() == drift and fingerprint() == before_data
+        sql('revoke sec_drift from authenticated; drop owned by sec_drift; drop role sec_drift;')
+        assert schema() == baseline
+        summary['inheritedAccessFailsClosed'] = 'PASS'
+        summary['status'] = 'PASS'
+    finally:
+        if started or (data / 'postmaster.pid').exists():
+            run([str(pg / 'pg_ctl'), '-D', str(data), 'stop', '-m', 'fast'])
+        summary['serverStopped'] = not (data / 'postmaster.pid').exists()
+        (trial / 'result.json').write_text(json.dumps(summary, indent=2) + '\n')
+        print(json.dumps(summary, indent=2), flush=True)
+
+
+if __name__ == '__main__':
+    main()

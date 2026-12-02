@@ -42,7 +42,10 @@ async function fixtureDatabase(t, beforeMigration) {
     grant usage on schema auth to authenticated, anon;
   `)
   const migrations = new URL('../supabase/migrations/', import.meta.url)
-  for (const file of (await readdir(migrations)).filter(file => file.endsWith('.sql') && (!beforeMigration || file < beforeMigration)).sort()) {
+  // These historical storage tests exercise the Phase 17/18 contract. SEC's
+  // retired-view contract and managed event triggers require native non-superuser
+  // PostgreSQL; ops/supabase/test-security.py covers that migration separately.
+  for (const file of (await readdir(migrations)).filter(file => file.endsWith('.sql') && file < '202612020001' && (!beforeMigration || file < beforeMigration)).sort()) {
     await db.exec(await readFile(new URL(file, migrations), 'utf8'))
   }
   return db
