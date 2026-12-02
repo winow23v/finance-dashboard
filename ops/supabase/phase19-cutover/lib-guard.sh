@@ -33,7 +33,8 @@ fin_guard() {
   if [ $rc -ne 0 ]; then
     echo "ABORT: connection URL rejected ($(printf '%s' "$norm" | tr -dc 'A-Za-z0-9:_-' | cut -c1-40))"; exit 2   # reason code only, never the URL
   fi
-  IFS='|' read -r MODE FHOST FPORT FUSER FDB FSSL <<<"$norm"
+  IFS='|' read -r MODE FHOST FPORT FUSER FDB FSSL FROLE <<<"$norm"
+  [ -n "$FROLE" ] || { echo "ABORT: connection URL rejected (role)"; exit 2; }
   # The clients receive ONLY these values. Every other inherited PG* setting (PGHOSTADDR, PGSERVICE,
   # PGSERVICEFILE, PGSYSCONFDIR, PGOPTIONS, PGPASSFILE, ...) is dropped; PGPASSWORD is the only credential channel.
   local v keep_cert=
@@ -48,7 +49,7 @@ fin_guard() {
   if [ "$MODE" = production ]; then FIN_CLI_URL="postgresql://$FUSER@$FHOST:$FPORT/$FDB?sslmode=$FSSL"
   else FIN_CLI_URL="postgresql://$FUSER@localhost:$FPORT/$FDB?host=$FHOST&sslmode=disable"; fi
   TARGET="$FUSER@$FHOST:$FPORT/$FDB"
-  echo "MODE=$MODE TARGET=$TARGET"
+  echo "MODE=$MODE TARGET=$TARGET EXPECTED_DB_ROLE=$FROLE"
   [ "$FSSL" != require ] || echo "NOTE: sslmode=require encrypts but does not authenticate the server; prefer verify-full with the Supabase CA (see runbook)."
 }
 
@@ -60,9 +61,10 @@ fin_confirm() {
 # Prove the live connection matches the confirmed target (user, database, and TLS in use for TCP).
 fin_connect_check() {
   local r
-  r=$(Q -c "select current_user||'|'||current_database()||'|'||coalesce((select ssl::text from pg_stat_ssl where pid=pg_backend_pid()),'null')") \
+  r=$(Q -c "select current_user||'|'||session_user||'|'||current_database()||'|'||coalesce((select ssl::text from pg_stat_ssl where pid=pg_backend_pid()),'null')") \
     || { echo "ABORT: cannot connect to the target"; exit 2; }
-  [ "${r%|*}" = "$FUSER|$FDB" ] || { echo "ABORT: connected identity differs from the confirmed target"; exit 2; }
+  # The login user (pooler: postgres.<ref>) is not the database role; compare the role with the one fixed by the validated form.
+  [ "${r%|*}" = "$FROLE|$FROLE|$FDB" ] || { echo "ABORT: connected role/database differs from the confirmed target (expected role $FROLE)"; exit 2; }
   if [ "$MODE" = production ] && [ "${r##*|}" != true ]; then echo "ABORT: the connection is not using TLS"; exit 2; fi
 }
 

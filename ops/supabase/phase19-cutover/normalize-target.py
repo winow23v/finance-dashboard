@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Strict allowlist parser for the cutover connection URL (never prints the input).
 
-Output (one line): MODE|HOST|PORT|USER|DBNAME|SSLMODE   Exit 0.
+Output (one line): MODE|HOST|PORT|LOGIN_USER|DBNAME|SSLMODE|EXPECTED_DB_ROLE   Exit 0.
+LOGIN_USER is what the client authenticates as (pooler: postgres.<ref>); EXPECTED_DB_ROLE is the PostgreSQL role current_user/session_user
+must report. The role is fixed by the validated form, never derived by stripping text after a dot.
 Rejection: prints only `REJECT:<code>` to stderr, exit 3.
 
 Accepted forms (everything else fails closed):
@@ -76,7 +78,7 @@ def parse(url):
             reject('isolated-ssl')
         if port < 1024:
             reject('port')
-        return ('isolated', sock, port, user, db, 'disable')
+        return ('isolated', sock, port, user, db, 'disable', user)     # a socket has no pooler: login user == role
 
     if not host or not re.fullmatch(r'[a-z0-9-]+(\.[a-z0-9-]+)+', host) or re.fullmatch(r'[0-9.]+', host):
         reject('host')
@@ -84,12 +86,17 @@ def parse(url):
         reject('host-not-supabase')
     if port != 5432:
         reject('port')                                     # transaction pooler / other ports are not used
-    if not re.fullmatch(r'postgres(\.[a-z0-9]{20})?', user) or db != 'postgres':
+    if db != 'postgres':
         reject('identity')
+    if host.endswith('.pooler.supabase.com'):              # Supavisor: tenant-qualified login, backend role postgres
+        if not re.fullmatch(r'postgres\.[a-z0-9]{20}', user):
+            reject('pooler-user')
+    elif user != 'postgres':                               # direct connection: plain postgres
+        reject('direct-user')
     ssl = params.get('sslmode')
     if ssl not in ALLOWED_SSL_PROD:
         reject('tls')
-    return ('production', host, port, user, db, ssl)
+    return ('production', host, port, user, db, ssl, 'postgres')
 
 
 if __name__ == '__main__':

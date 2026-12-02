@@ -3,6 +3,7 @@
 import getpass
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import stat
@@ -21,6 +22,10 @@ FORBIDDEN = {'PGSERVICE', 'PGSERVICEFILE', 'PGHOSTADDR', 'PGOPTIONS', 'PGSYSCONF
 TLS_MODES = ('require', 'verify-ca', 'verify-full')
 
 
+def is_socket_host(host):
+    return host.startswith('/')          # safe only because validate_settings admits a single plain path or a single plain hostname
+
+
 def validate_settings(settings):
     """Return a validated copy (TLS defaulted) or raise RuntimeError with a setting NAME only (never a value)."""
     if not isinstance(settings, dict):
@@ -35,8 +40,20 @@ def validate_settings(settings):
     for name in ('PGHOST', 'PGUSER', 'PGDATABASE'):
         if not settings.get(name):
             raise RuntimeError('missing-setting:' + name)
+    for name, value in settings.items():
+        if name != 'PGPASSWORD' and any(ord(c) < 32 or ord(c) == 127 for c in value):
+            raise RuntimeError('invalid-value:' + name)
+    host = settings['PGHOST']
+    # libpq accepts comma-separated host lists (falling back from a socket to TCP), so exactly ONE host is allowed.
+    if not (re.fullmatch(r'/[A-Za-z0-9._/-]{1,200}', host) and '..' not in host.split('/')) and \
+            not re.fullmatch(r'[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?', host):
+        raise RuntimeError('invalid-host:PGHOST')
+    if 'PGPORT' in settings and not (re.fullmatch(r'[0-9]{1,5}', settings['PGPORT']) and 0 < int(settings['PGPORT']) < 65536):
+        raise RuntimeError('invalid-port:PGPORT')
+    if 'PGSSLMODE' in settings and settings['PGSSLMODE'] not in ('disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'):
+        raise RuntimeError('tls-required' if not is_socket_host(host) else 'invalid-value:PGSSLMODE')
     checked = dict(settings)
-    if not checked['PGHOST'].startswith('/'):                      # TCP: TLS is mandatory
+    if not is_socket_host(checked['PGHOST']):                      # TCP: TLS is mandatory
         mode = checked.setdefault('PGSSLMODE', 'require')
         if mode not in TLS_MODES:
             raise RuntimeError('tls-required')

@@ -161,6 +161,41 @@ class SessionSettings(unittest.TestCase):
                 self.assertNotIn('pw', r.stdout + r.stderr)
                 self.assertEqual([p.name for p in (self.home / 'finance-db-backups').iterdir() if p.name.startswith('phase18-2-')], [])
 
+    def test_ambiguous_host_lists_and_ports_are_rejected(self):
+        for host in ('/tmp/s,db.example.com', 'db.example.com,/tmp/s', '/tmp/a,/tmp/b', 'a.example.com,b.example.com',
+                     'a.example.com,', ',a.example.com', '/tmp/s,', 'a.example.com b.example.com', 'host=evil', 'a.example.com\tb',
+                     '/tmp/../etc', '', 'a.example.com:5432', '[::1]'):
+            with self.subTest(host=host):
+                with self.assertRaises(RuntimeError) as ctx:
+                    self.share.validate_settings(dict(self.good, PGHOST=host))
+                self.assertNotIn(host or 'x-none', str(ctx.exception))
+        for port in ('5432,5433', '5432,', '0', '70000', 'abc', '-1', '54 32'):
+            with self.subTest(port=port):
+                self.reject(dict(self.good, PGPORT=port), 'PGPORT')
+
+    def test_single_hosts_are_accepted_with_unchanged_tls_policy(self):
+        self.assertEqual(self.share.validate_settings(dict(self.good, PGHOST='/tmp/iso-sock', PGSSLMODE='disable'))['PGSSLMODE'], 'disable')
+        self.assertEqual(self.share.validate_settings(dict(self.good, PGSSLMODE='require'))['PGSSLMODE'], 'require')
+        self.assertEqual(self.share.validate_settings(dict(self.good, PGSSLMODE='verify-full'))['PGSSLMODE'], 'verify-full')
+        self.reject(dict(self.good, PGSSLMODE='disable'), 'tls-required')
+
+    def test_capture_refuses_mixed_host_list_without_backup_or_client(self):
+        calls = self.tmp / 'client-calls'
+        stubs = self.tmp / 'stubs'
+        stubs.mkdir()
+        for tool in ('psql', 'pg_dump'):
+            (stubs / tool).write_text('#!/bin/sh\necho called >>%s\nexit 1\n' % calls)
+            (stubs / tool).chmod(0o700)
+        os.environ['PATH'], old = '%s:%s' % (stubs, os.environ['PATH']), os.environ['PATH']
+        self.addCleanup(os.environ.__setitem__, 'PATH', old)
+        for host in ('/tmp/s,db.example.com', 'db.example.com,/tmp/s'):
+            r = self.handoff(dict(self.good, PGHOST=host, PGSSLMODE='disable'))
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertIn('PREFLIGHT_FAILED stage=session-settings', r.stderr)
+            self.assertNotIn('db.example.com', r.stdout + r.stderr)
+        self.assertFalse(calls.exists())
+        self.assertEqual([p.name for p in (self.home / 'finance-db-backups').iterdir() if p.name.startswith('phase18-2-')], [])
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

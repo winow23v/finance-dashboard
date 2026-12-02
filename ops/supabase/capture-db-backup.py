@@ -54,6 +54,14 @@ EXT_SQL = """select coalesce(jsonb_agg(jsonb_build_object('name',e.extname,'vers
  from pg_extension e join pg_namespace n on n.oid=e.extnamespace;"""
 
 
+def load_validator():
+    spec = __import__('importlib.util', fromlist=['spec_from_file_location'])
+    module_spec = spec.spec_from_file_location('db_handoff', HERE / 'share-db-session.py')
+    module = spec.module_from_spec(module_spec)
+    module_spec.loader.exec_module(module)
+    return module
+
+
 def receive_session(endpoint):
     endpoint = Path(endpoint).resolve()
     root = Path.home() / 'finance-db-backups'
@@ -82,12 +90,8 @@ def receive_session(endpoint):
         if not 0 < count <= 65536:
             raise RuntimeError('Invalid local session size')
         settings = json.loads(read_exact(count))
-    spec = __import__('importlib.util', fromlist=['spec_from_file_location'])
-    module_spec = spec.spec_from_file_location('db_handoff', HERE / 'share-db-session.py')
-    module = spec.module_from_spec(module_spec)
-    module_spec.loader.exec_module(module)
-    # Same validation as the sender: no service files/host overrides, TLS mandatory for TCP.
-    return module.validate_settings(settings)
+    # Same validation as the sender: no service files/host overrides, single host, TLS mandatory for TCP.
+    return load_validator().validate_settings(settings)
 
 
 def main():
@@ -108,7 +112,7 @@ def main():
     env = {k:v for k,v in os.environ.items() if not k.startswith('PG')}
     env.update(settings)
     settings.clear()
-    if not env['PGHOST'].startswith('/'):    # TCP only; a local Unix socket has no TLS to enforce
+    if not load_validator().is_socket_host(env['PGHOST']):    # settings were validated above (single host); TCP needs TLS
         env.setdefault('PGSSLMODE','require')
         if env['PGSSLMODE'] not in ('require','verify-ca','verify-full'):
             raise RuntimeError('TLS required')

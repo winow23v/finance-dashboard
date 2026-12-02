@@ -2,10 +2,16 @@ Phase 19 cutover runbook (PLAN ONLY — no step here is authorized by this file)
 Base: origin/main 25a30b20be20dab1faeb505402c0ac01482fafe1. Migrations: 202611300001 (Phase 18), 202612020001 (SEC).
 
 SECRETS AND TARGET
+  Backup tools accept exactly ONE PGHOST (a plain socket directory or a plain hostname; no comma lists, no mixed socket+TCP) and a single numeric PGPORT.
   Password only via hidden prompt into PGPASSWORD; never in arguments, files, chat or logs. Use `set +o history`.
   FIN_URL is validated by an allowlist parser (normalize-target.py) and is NEVER passed to a client as written:
     production  postgresql://postgres.<PROJECT_REF>@aws-1-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=require
-                host must end .pooler.supabase.com (or db.<ref>.supabase.co), port 5432, user postgres[.<ref>], database postgres
+                pooler host (*.pooler.supabase.com): login user MUST be postgres.<PROJECT_REF>; direct host db.<ref>.supabase.co: login user postgres;
+                port 5432, database postgres. The login user is kept in TARGET; it is never shortened.
+  LOGIN USER vs DATABASE ROLE: Supavisor authenticates postgres.<ref> but PostgreSQL reports role postgres. Each script prints
+  EXPECTED_DB_ROLE (fixed by the validated URL form: production => postgres; isolated socket => the login user) and, after connecting,
+  requires current_user = session_user = EXPECTED_DB_ROLE, current_database = postgres and (TCP) TLS in use, before any write.
+  Real Supavisor behaviour (session_user value) is UNVERIFIED; a mismatch aborts fail-closed, so report it instead of bypassing.
     isolated    postgresql://postgres@localhost:<port>/postgres?host=<your 0700 socket dir>&sslmode=disable   (rehearsal only)
   Only `sslmode` (and, for the isolated form, `host`) are accepted query parameters. Duplicate, percent-encoded or any other
   parameter (host, hostaddr, user, dbname, port, service, password, passfile, options, ...) is rejected; a password in the

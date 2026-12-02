@@ -274,6 +274,71 @@ class Offline(Base):
         self.assertIn('PGPASSWORD=<set>', self.calls())
         self.assertNotIn(SECRET, self.calls() + r.stdout + r.stderr)
 
+    # FIX-08: pooler login user != PostgreSQL role ----------------------------------------------------------
+    def ident_stub(self, ident):
+        write_exec(self.stubs / 'psql', '#!/usr/bin/env bash\n{ echo "psql $*"; env | grep "^PG" | grep -v PGPASSWORD | sort; } >>"$STUB_LOG"\ncase "$*" in *current_user*session_user*) echo "%s";; *) exit 1;; esac\n' % ident)
+
+    def run_apply_stage_a(self, url, target):
+        wd = self.tmp / 'wd'
+        if not wd.exists():
+            shutil.copytree(MIG.parent, wd / 'supabase')
+            for f in (wd / 'supabase/migrations').glob('202612020001*'):
+                f.unlink()
+        return self.guard(url, {'WD_P18': str(wd)}, 'stage-a-phase18.sh', ('--apply', '--confirm-target', target))
+
+    def test_pooler_login_user_with_backend_role_postgres_is_accepted(self):
+        self.ident_stub('postgres|postgres|postgres|true')
+        r = self.guard(GOOD_PROD)
+        self.assertNotIn('ABORT', r.stdout, r.stdout)
+        self.assertIn('EXPECTED_DB_ROLE=postgres', r.stdout)
+        self.assertIn('TARGET=postgres.%s@%s:5432/postgres' % (REF, POOLER), r.stdout)       # login user stays project-qualified
+        self.assertIn('PGUSER=postgres.' + REF, self.calls())
+
+    def test_wrong_backend_role_database_or_tls_abort_before_any_write(self):
+        target = 'postgres.%s@%s:5432/postgres' % (REF, POOLER)
+        for ident in ('postgres.%s|postgres.%s|postgres|true' % (REF, REF), 'postgres|admin|postgres|true', 'admin|postgres|postgres|true',
+                      'postgres|postgres|other|true', 'postgres|postgres|postgres|false', 'postgres|postgres|postgres|null', ''):
+            with self.subTest(ident=ident):
+                self.log.write_text('')
+                self.ident_stub(ident)
+                r = self.run_apply_stage_a(GOOD_PROD, target)
+                self.assertEqual(r.returncode, 2, r.stdout)
+                self.assertIn('ABORT', r.stdout)
+                self.assertNotIn('npx', self.calls())                                        # no migration run
+                self.assertEqual(self.calls().count('psql '), 1, self.calls())                # only the identity query
+
+    def test_invalid_pooler_and_direct_login_forms_are_rejected(self):
+        for url in ('postgresql://postgres@%s:5432/postgres?sslmode=require' % POOLER,                 # pooler user without project ref
+                    'postgresql://postgres.short@%s:5432/postgres?sslmode=require' % POOLER,
+                    'postgresql://postgres.%s.extra@%s:5432/postgres?sslmode=require' % (REF, POOLER),
+                    'postgresql://postgres.%s@db.%s.supabase.co:5432/postgres?sslmode=require' % (REF, REF),   # direct needs plain postgres
+                    'postgresql://admin.%s@%s:5432/postgres?sslmode=require' % (REF, POOLER),
+                    'postgresql://POSTGRES.%s@%s:5432/postgres?sslmode=require' % (REF, POOLER)):
+            with self.subTest(url=url):
+                self.assert_rejected(url)
+
+    def test_direct_connection_user_and_role(self):
+        self.ident_stub('postgres|postgres|postgres|true')
+        r = self.guard('postgresql://postgres@db.%s.supabase.co:5432/postgres?sslmode=require' % REF)
+        self.assertIn('EXPECTED_DB_ROLE=postgres', r.stdout)
+        self.assertNotIn('ABORT', r.stdout)
+
+    def test_isolated_socket_role_equals_login_user(self):
+        self.ident_stub('postgres|postgres|postgres|false')
+        r = self.guard(self.iso)
+        self.assertNotIn('ABORT', r.stdout, r.stdout)
+        self.log.write_text('')
+        self.ident_stub('other|other|postgres|false')
+        r = self.guard(self.iso)
+        self.assertIn('ABORT: connected role/database differs', r.stdout)
+
+    def test_confirmed_target_must_match_the_pooler_login_user_exactly(self):
+        self.ident_stub('postgres|postgres|postgres|true')
+        r = self.run_apply_stage_a(GOOD_PROD, 'postgres@%s:5432/postgres' % POOLER)                 # role name instead of login user
+        self.assertEqual(r.returncode, 2)
+        self.assertIn('--confirm-target', r.stdout)
+        self.assertEqual(self.calls(), '')
+
     # approvals / integrity (offline part of the nine earlier negative tests) --------------------------------
     def test_apply_requires_the_exact_confirmed_target(self):
         wd = self.tmp / 'wd'
