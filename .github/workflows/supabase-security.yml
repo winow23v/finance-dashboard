@@ -24,3 +24,17 @@ jobs:
         env:
           PATH: /usr/lib/postgresql/17/bin:/usr/local/bin:/usr/bin:/bin
         run: python3 ops/supabase/test-security.py
+      - name: Rehearse Phase 18 candidate and SEC in both orders
+        env:
+          PATH: /usr/lib/postgresql/17/bin:/usr/local/bin:/usr/bin:/bin
+        run: python3 ops/supabase/test-phase18-integration.py
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: vps-api/package-lock.json
+      - run: npm ci --prefix vps-api
+      - name: Run financial storage contract against the Phase 18 candidate
+        env:
+          FINANCE_PHASE18_CANDIDATE: '1'
+        run: node --test vps-api/financial-storage.test.mjs

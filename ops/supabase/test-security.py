@@ -31,9 +31,7 @@ def check(expr, label):
     return "do $$ begin if not coalesce((" + expr + "),false) then raise exception " + literal(label) + "; end if; end $$;\n"
 
 
-def runtime_sql():
-    # All data is synthetic, even when testing a private copy of a real restore.
-    uid = '99999999-0000-4000-8000-000000000001'
+def financial_payload():
     report = dict(corp_code='99900001', business_year=2025, report_code='11011', scope='CFS',
                   receipt_id='20260328000001', source_hash='a' * 64, source_version=1,
                   collected_at='2026-11-26T00:00:00Z', fiscal_end='2025-12-31', filed_at='2026-03-28',
@@ -49,6 +47,13 @@ def runtime_sql():
                    source_observed_at='2026-11-26T00:00:00Z', calculated_at='2026-11-26T05:00:00Z',
                    formula_version='sec-fixture', coverage='partial-coverage', sector='non-financial',
                    issuer_market_cap='1000', metrics=metrics))
+    return payload
+
+
+def runtime_sql():
+    # All data is synthetic, even when testing a private copy of a real restore.
+    uid = '99999999-0000-4000-8000-000000000001'
+    payload = financial_payload()
     sql = 'begin; set local role postgres;\n'
     sql += check("not (select rolsuper from pg_roles where rolname=current_user)", 'migration/runtime owner must not be superuser')
     sql += f"insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data,is_anonymous) values ('{uid}','sec@example.test',now(),'{{\"provider\":\"google\"}}',false);\n"
