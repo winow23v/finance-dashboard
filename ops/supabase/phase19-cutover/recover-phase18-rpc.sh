@@ -17,9 +17,11 @@ exists=$(Q -c "select (to_regprocedure('public.finance_store_annual_filing(jsonb
 new=$(new_rpc_exec_count) || exit 2; wr=$(write_rpc_exec_count) || exit 2
 echo "state=$state new_rpc_exists=$exists new_rpc_api_exec=$new stage_review_api_exec=$wr"
 if [ "$state" = NOT_APPLIED ] && [ "$exists" = 1 ]; then echo "ABORT: function exists but history lacks Phase 18; investigate (no repair)"; exit 2; fi
-if [ "$APPLY" != 1 ]; then [ "$new" = 0 ] && [ "$wr" = 0 ] && { echo "Status only: nothing exposed"; exit 0; }; echo "Status only: exposure present; re-run with --apply --confirm-target"; exit 1; fi
+if [ "$APPLY" != 1 ]; then [ "$new" = 0 ] && [ "$wr" = 0 ] && { echo "Status only: nothing exposed (state=$state). This does NOT prove that no migration process is still running: check ps and re-run until the state is stable"; exit 0; }; echo "Status only: exposure present; re-run with --apply --confirm-target"; exit 1; fi
 close_new_rpc; c=$?
-if [ $c -ne 0 ]; then echo "CRITICAL: could not verify the new RPC is closed (code $c)"; exit $c; fi
+echo "phase18_state=$PHASE18_STATE"
+if [ $c -ne 0 ]; then echo "CRITICAL: could not verify the new RPC is closed or the Phase 18 state is certain (code $c; 5 = lock/session still active or history and RPC disagree)"; exit $c; fi
+[ "$state" != NOT_APPLIED ] || echo "NOTE: Phase 18 is not applied; a migration process that is still alive could apply it later. Confirm none exists (ps) before any further step."
 pending=$(drain_pending); echo "revoke_ts=$REVOKE_TS pending=$pending"
 [ "$(write_rpc_exec_count)" = 0 ] || { echo "CRITICAL: stage/review write gate is not closed"; exit 3; }
 [ "$pending" = "0" ] || { echo "WAIT: $pending pre-revoke transactions still open"; exit 4; }

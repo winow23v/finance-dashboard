@@ -2,7 +2,7 @@
 # Approval B: apply ONLY 202611300001, then immediately close the new RPC. Interruption-safe.
 # Usage: stage-a-phase18.sh [--apply --confirm-target '<TARGET>']   Env: FIN_URL (no password; PGPASSWORD hidden prompt), WD_P18
 # Exit: 0 ok | 1 push failed | 2 guard abort (nothing changed) | 3 CRITICAL revoke failed | 4 drain pending
-#       | 5 commit state uncertain | 130/143/129 interrupted (recovery attempted; see output)
+#       | 5 commit state uncertain / migration process group not confirmed stopped | 130/143/129 interrupted (recovery attempted; see output)
 # If the process is killed with SIGKILL / power loss: run recover-phase18-rpc.sh --apply --confirm-target '<TARGET>' (see runbook).
 set -uo pipefail
 SD=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); . "$SD/lib-guard.sh"
@@ -21,15 +21,23 @@ python3 -I -c 'import json,sys; m=json.loads(sys.argv[1])["migrations"]; sys.exi
 echo "dry-run OK: exactly 202611300001 pending"
 [ "$APPLY" = 1 ] || { echo "Dry run only (add --apply --confirm-target to apply)"; exit 0; }
 
-CHILD=; DONE=0; OUT=$(mktemp); t0=$(date -u +%FT%TZ)
-finish_close() { # close + verify + drain; sets CLOSE_RC; prints a CRITICAL banner on failure
+CHILD=; GRC=0; GROUP_OK=1; DONE=0; OUT=$(mktemp); t0=$(date -u +%FT%TZ)
+finish_close() { # stop the migration group, then close + verify + drain; prints a CRITICAL banner on failure
   trap '' INT TERM HUP
+  if [ -n "$CHILD" ]; then stop_group "$CHILD"; GRC=$?; wait "$CHILD" 2>/dev/null; CHILD=; fi
+  [ "$GROUP_OK" = 1 ] || GRC=1
   close_new_rpc; CLOSE_RC=$?
   t1=$(date -u +%FT%TZ); echo "exposure_window_upper_bound: push_started=$t0 revoke_done=$t1 (not zero)"
+  echo "phase18_state=$PHASE18_STATE migration_group_stopped=$([ $GRC = 0 ] && echo yes || echo NOT-CONFIRMED)"
   if [ $CLOSE_RC -ne 0 ]; then
-    echo "CRITICAL: finance_store_annual_filing may be executable by service_role (code $CLOSE_RC)."
-    echo "Run NOW: ./recover-phase18-rpc.sh --apply --confirm-target '$TARGET'   then stop and report."
+    echo "CRITICAL: finance_store_annual_filing may be executable by service_role, or the Phase 18 state is unknown (code $CLOSE_RC)."
+    echo "Run NOW: ./recover-phase18-rpc.sh --apply --confirm-target '$TARGET'   then stop and report. Do NOT run Stage B."
     return $CLOSE_RC
+  fi
+  if [ $GRC -ne 0 ]; then
+    echo "CRITICAL: the migration process group could not be confirmed stopped; a late COMMIT cannot be excluded. Do NOT run Stage B."
+    echo "Check 'ps -e -o pid,pgid,stat,args', then ./recover-phase18-rpc.sh (status) until the state is stable."
+    return 5
   fi
   echo "--- drain (txns that started before the revoke; must reach 0)"; pending=$(drain_pending); echo "pending=$pending revoke_ts=$REVOKE_TS"
   [ "$pending" = "0" ] || { echo "WAIT: $pending pre-revoke transactions still open; re-run drain-after-revoke.sql until 0; do not cancel sessions without approval"; return 4; }
@@ -37,8 +45,8 @@ finish_close() { # close + verify + drain; sets CLOSE_RC; prints a CRITICAL bann
 }
 on_signal() {
   local sig=$1; trap '' INT TERM HUP
-  echo "SIGNAL $sig: stopping the CLI, then closing the new RPC"
-  if [ -n "$CHILD" ]; then kill -TERM "$CHILD" 2>/dev/null; wait "$CHILD" 2>/dev/null; fi
+  echo "SIGNAL $sig: stopping the migration process group, then closing the new RPC"
+  [ -n "$CHILD" ] || CHILD=$(jobs -p 2>/dev/null | head -1)       # signal landed between fork and assignment
   DONE=1; finish_close; local c=$?
   rm -f "$OUT"
   [ $c -ne 0 ] && exit $c
@@ -46,13 +54,23 @@ on_signal() {
 }
 on_exit() { # unexpected exit after the push started and no recovery ran yet
   local rc=$?
-  if [ "$DONE" = 0 ] && [ "$APPLY" = 1 ]; then DONE=1; echo "EXIT before completion: closing the new RPC"; finish_close; local c=$?; rm -f "$OUT"; [ $c -ne 0 ] && exit $c; fi
+  if [ "$DONE" = 0 ] && [ "$APPLY" = 1 ]; then DONE=1; echo "EXIT before completion: stopping the migration group and closing the new RPC"; finish_close; local c=$?; rm -f "$OUT"; [ $c -ne 0 ] && exit $c; fi
   exit $rc
 }
 trap 'on_signal INT' INT; trap 'on_signal TERM' TERM; trap 'on_signal HUP' HUP; trap on_exit EXIT
 
-$CLI db push --remote="$FIN_CLI_URL" --skip-vault --yes --workdir "$WD_P18" >"$OUT" 2>&1 &
-CHILD=$!; wait "$CHILD"; rc=$?; CHILD=
+SESS_BASE=$(session_snapshot) || { echo "ABORT: cannot snapshot sessions"; exit 2; }
+[[ $SESS_BASE =~ ^[0-9,]*$ ]] || { echo "ABORT: unexpected session snapshot"; exit 2; }
+set -m                                                            # the CLI becomes the leader of its own process group (race-free)
+PGAPPNAME=finance-phase19-migration $CLI db push --remote="$FIN_CLI_URL" --skip-vault --yes --workdir "$WD_P18" >"$OUT" 2>&1 &
+CHILD=$!; set +m
+mypg=$(ps -o pgid= -p $$ | tr -d ' '); cpg=$(ps -o pgid= -p "$CHILD" 2>/dev/null | tr -d ' ')
+if [ -n "$cpg" ] && { [ "$cpg" != "$CHILD" ] || [ "$cpg" = "$mypg" ]; }; then
+  GROUP_OK=0; echo "CRITICAL: could not isolate the migration into its own process group (pgid=$cpg)"; kill -TERM "$CHILD" 2>/dev/null
+  DONE=1; finish_close; exit 5
+fi
+wait "$CHILD"; rc=$?
+stop_group "$CHILD"; GRC=$?; CHILD=                               # a wrapper that exited early may leave the real CLI behind
 grep -E 'Applying|Error|Finished|DbPush' "$OUT" | cut -c1-240; rm -f "$OUT"
 DONE=1; finish_close; c=$?
 echo "push_exit=$rc close_exit=$c"
@@ -60,5 +78,6 @@ if [ $c -ne 0 ]; then
   [ $c -eq 4 ] && [ "$rc" != "0" ] && { echo "STOP: push failed (and other transactions are still open); keep the write gate closed"; exit 1; }
   exit $c
 fi
+if [ "$rc" = "0" ] && [ "$PHASE18_STATE" != applied ]; then echo "CRITICAL: push reported success but phase18_state=$PHASE18_STATE"; exit 5; fi
 Q -f "$SD/verify-after-phase18.sql"
-[ "$rc" = "0" ] || { echo "STOP: push failed; investigate; keep the write gate closed"; exit 1; }
+[ "$rc" = "0" ] || { echo "STOP: push failed; investigate; keep the write gate closed (phase18_state=$PHASE18_STATE)"; exit 1; }

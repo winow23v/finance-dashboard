@@ -55,11 +55,21 @@ APPROVAL A — write gate + final backup
 APPROVAL B — Phase 18 only
   ./stage-a-phase18.sh --apply --confirm-target '<TARGET>'    (dry run without --apply; needs closed gate, history = first four,
      dry-run exactly [202611300001])
-  The script is interruption-safe: SIGINT/SIGTERM/SIGHUP and any unexpected exit after the push started stop the CLI, wait until the
-  migration's table lock is gone (so COMMIT or rollback has happened), revoke service_role EXECUTE on finance_store_annual_filing
-  (5 attempts), verify that no API role can execute it (direct, PUBLIC or inherited), then run the drain check.
+  The script is interruption-safe. The CLI runs as the leader of its OWN process group (set -m), so npx/npm wrappers and the real
+  CLI share one PGID that is never the script's. On SIGINT/SIGTERM/SIGHUP, on an unexpected exit, and when the wrapper exits early,
+  the script: (1) validates the PGID (numeric, > 1, not its own/parent group, every member owned by this user), (2) sends SIGTERM to
+  that group only, waits FIN_KILL_WAIT s (default 10), then SIGKILL to that group only (never name-based kills), and reaps the leader;
+  (3) waits until the migration's table lock is gone AND no new session of the connected role still holds a transaction or statement
+  (the CLI being dead does not prove the server finished: a pipelined batch can still COMMIT); (4) revokes service_role EXECUTE on
+  finance_store_annual_filing (5 attempts), verifies that no API role can execute it (direct, PUBLIC or inherited);
+  (5) classifies phase18_state: applied (history row AND function) | absent (neither) | uncertain (anything else); (6) runs the drain check.
+  "Function absent" alone never counts as recovered: a lock wait that times out, a surviving session, a group that cannot be confirmed
+  stopped, or an uncertain state ends with exit 5 and "Do NOT run Stage B".
+  A process that leaves the group (setsid/daemonising) cannot be stopped by group signals; it is only detected through the lock/session
+  barrier. If that barrier times out the run is CRITICAL (exit 5), no success is printed, and ./recover-phase18-rpc.sh must be re-run
+  (status, then --apply) until phase18_state is stable. Timings: FIN_KILL_WAIT, FIN_LOCK_WAIT (60), FIN_SESSION_WAIT (60) seconds.
   The exposure window (push_started .. revoke_done) is printed and is never zero.
-  Exit: 0 ok | 1 push failed | 2 guard abort (nothing changed) | 3 CRITICAL revoke not verified | 4 drain pending | 5 commit state uncertain
+  Exit: 0 ok | 1 push failed | 2 guard abort (nothing changed) | 3 CRITICAL revoke not verified | 4 drain pending | 5 commit state uncertain / migration group not confirmed stopped
         | 130/143/129 interrupted after recovery ran (3/4/5 take precedence if recovery itself failed).
   SIGKILL / power loss / network loss cannot be trapped. Then, from a new terminal, with the same FIN_URL and PGPASSWORD:
      ./recover-phase18-rpc.sh                                   # read-only status (exit 1 if anything is exposed)

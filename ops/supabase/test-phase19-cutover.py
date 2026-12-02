@@ -30,17 +30,18 @@ GOOD_PROD = 'postgresql://postgres.%s@%s:5432/postgres?sslmode=require' % (REF, 
 SECRET = 'S3cr3tPW-never-print'
 
 NPX_STUB = r'''#!/usr/bin/env python3
+# Worker standing in for the real Supabase CLI binary. It is a GRANDCHILD of the supervised command (npm -> wrapper -> worker -> psql)
+# and installs NO signal forwarding: killing only the top process leaves it running, exactly like the npm wrapper chain.
 import json, os, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 a = sys.argv[1:]
 log = os.environ.get('STUB_LOG')
 if log:
-    with open(log, 'a') as f: f.write('npx ' + ' '.join(a) + '\n')
-get = lambda p: next((x.split('=', 1)[1] for x in a if x.startswith(p + '=')), None)
+    with open(log, 'a') as f: f.write('cli ' + ' '.join(a) + '\n')
 wd = Path(a[a.index('--workdir') + 1])
 dry = '--dry-run' in a
-def psql(*args, inp=None):
-    return subprocess.run(['psql', '-X', '-qAt', '-w', '-v', 'ON_ERROR_STOP=1', *args], input=inp, text=True, capture_output=True)
+def psql(*args):
+    return subprocess.run(['psql', '-X', '-qAt', '-w', '-v', 'ON_ERROR_STOP=1', *args], text=True, capture_output=True)
 r = psql('-c', 'select version from supabase_migrations.schema_migrations order by 1')
 if r.returncode: print('{"_tag":"Error","error":{"code":"DbConnectError"}}'); sys.exit(1)
 remote = r.stdout.split()
@@ -50,32 +51,48 @@ if any(v not in [n.split('_')[0] for n in local] for v in remote):
 pending = [n for n in local if n.split('_')[0] not in remote]
 if dry:
     print('DRY RUN'); print(json.dumps({'upToDate': not pending, 'dryRun': True, 'migrations': pending})); sys.exit(0)
-child = None
-def term(*_):
-    if child: child.terminate()
-    sys.exit(143)
-signal.signal(signal.SIGTERM, term); signal.signal(signal.SIGHUP, term); signal.signal(signal.SIGINT, term)
 marks = Path(os.environ['STUB_MARKS']) if os.environ.get('STUB_MARKS') else None
+if os.environ.get('STUB_IGNORE_TERM'):
+    for sg in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP): signal.signal(sg, signal.SIG_IGN)
+if os.environ.get('STUB_ESCAPE'): os.setsid()                     # leaves the supervised process group
+if marks: (marks / 'spawned').write_text(str(os.getpid()))
+if os.environ.get('STUB_SLEEP_BEFORE_LOCK'): time.sleep(float(os.environ['STUB_SLEEP_BEFORE_LOCK']))
 for name in pending:
     print('Applying migration %s...' % name, flush=True)
     if os.environ.get('STUB_FAIL_BEFORE_COMMIT'):
         print('{"_tag":"Error","error":{"code":"DbPushApplyError"}}'); sys.exit(1)
     text = (wd / 'supabase/migrations' / name).read_text()
+    ver, nm = name[:-4].split('_', 1)
+    i = text.rindex('commit;')
     sleep = os.environ.get('STUB_SLEEP_BEFORE_COMMIT')
-    if sleep:
-        i = text.rindex('commit;'); text = text[:i] + 'select pg_sleep(%s);\n' % sleep + text[i:]
-    if marks: (marks / 'started').write_text('1')
+    # like the real CLI, the history row is written in the SAME transaction as the migration
+    text = text[:i] + ('select pg_sleep(%s);\n' % sleep if sleep else '') + "insert into supabase_migrations.schema_migrations(version,name) values ('%s','%s');\n" % (ver, nm) + text[i:]
     with tempfile.NamedTemporaryFile('w', suffix='.sql', delete=False) as f: f.write(text)
-    child = subprocess.Popen(['psql', '-X', '-qAt', '-w', '-v', 'ON_ERROR_STOP=1', '-f', f.name], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-    err = child.communicate()[1]; child = None
-    if err and 'ERROR' in err:
-        print('{"_tag":"Error","error":{"code":"DbPushApplyError","message":"%s"}}' % err.strip().splitlines()[0][:120]); sys.exit(1)
-    r = psql('-c', "insert into supabase_migrations.schema_migrations(version,name) values ('%s','%s')" % tuple(name[:-4].split('_', 1)))
-    if r.returncode: sys.exit(1)
+    if marks: (marks / 'started').write_text('1')
+    p = subprocess.run(['psql', '-X', '-qAt', '-w', '-v', 'ON_ERROR_STOP=1', '-f', f.name], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    if p.returncode or 'ERROR' in p.stderr:
+        print('{"_tag":"Error","error":{"code":"DbPushApplyError","message":"%s"}}' % (p.stderr.strip().splitlines() or ['psql failed'])[0][:120]); sys.exit(1)
     if marks: (marks / 'committed').write_text('1')
-    after = os.environ.get('STUB_SLEEP_AFTER_COMMIT')
-    if after: time.sleep(float(after))
+    if os.environ.get('STUB_SLEEP_AFTER_COMMIT'): time.sleep(float(os.environ['STUB_SLEEP_AFTER_COMMIT']))
 print(json.dumps({'upToDate': False, 'dryRun': False, 'migrations': pending, 'message': 'Finished supabase db push.'}))
+'''
+WRAPPER_BIN = r'''#!/usr/bin/env python3
+# Stand-in for the node wrapper that npm runs: spawns the real worker as a child and does NOT forward signals.
+import os, subprocess, sys, time
+from pathlib import Path
+marks = os.environ.get('STUB_MARKS')
+push = 'db' in sys.argv and 'push' in sys.argv and '--dry-run' not in sys.argv
+if push and marks: (Path(marks) / 'wrapper').write_text(str(os.getpid()))
+if push and os.environ.get('STUB_WRAPPER_DELAY'): time.sleep(float(os.environ['STUB_WRAPPER_DELAY']))
+child = subprocess.Popen([sys.executable, os.environ['STUB_WORKER'], *sys.argv[1:]])
+if push and os.environ.get('STUB_WRAPPER_EXIT_EARLY'): time.sleep(1.0); sys.exit(1)      # wrapper dies, worker keeps running
+sys.exit(child.wait())
+'''
+NPX_SHIM = r'''#!/usr/bin/env bash
+# emulates: npx --yes supabase@3.5.0 <args>   (real npm exec on a local synthetic package when npm exists)
+shift 2
+if [ -n "${STUB_NPM:-}" ]; then exec "$STUB_NPM" exec --offline --yes --package="$STUB_PKG" -- supabase "$@"; fi
+exec python3 "$STUB_PKG/bin/supabase" "$@"
 '''
 PSQL_WRAP = r'''#!/usr/bin/env bash
 case " $* " in *gate-close-after-phase18-safe.sql*)
@@ -108,7 +125,7 @@ class Base(unittest.TestCase):
         self.log.write_text('')
 
     def run_script(self, name, args=(), env=None, cut=CUT, timeout=120, stubs=None):
-        e = {'PATH': '%s:%s:/usr/bin:/bin' % (stubs or self.stubs, PG_BIN), 'HOME': str(self.home), 'STUB_LOG': str(self.log),
+        e = {'PATH': ':'.join(x for x in (str(stubs or self.stubs), str(PG_BIN), '/usr/bin', '/bin', getattr(self, 'node_path', '')) if x), 'HOME': str(self.home), 'STUB_LOG': str(self.log),
              'PGPASSWORD': SECRET}
         e.update(env or {})
         return subprocess.run([str(cut / name), *args], env=e, capture_output=True, text=True, timeout=timeout)
@@ -339,6 +356,40 @@ class Offline(Base):
         self.assertIn('--confirm-target', r.stdout)
         self.assertEqual(self.calls(), '')
 
+    # FIX-09: process-group safety of the supervisor ---------------------------------------------------------
+    def sg(self, script):
+        """Run bash with lib-guard's group helpers; returns CompletedProcess (stdout carries markers)."""
+        return subprocess.run(['bash', '-c', '. "$CUT/lib-guard.sh"; ' + script], capture_output=True, text=True, timeout=60,
+                              env={'PATH': '/usr/bin:/bin', 'CUT': str(CUT), 'SD': str(CUT), 'FIN_KILL_WAIT': '1'})
+
+    def test_stop_group_refuses_invalid_and_own_groups(self):
+        for g in ('', '0', '1', '-5', 'abc', '12;ls', '1 2'):
+            with self.subTest(group=g):
+                r = self.sg('stop_group "%s"; echo rc=$?' % g)
+                self.assertIn('rc=1', r.stdout)
+        r = self.sg('stop_group "$(ps -o pgid= -p $$ | tr -d " ")"; echo rc=$?')                # this script's own group
+        self.assertIn('rc=1', r.stdout)
+        self.assertIn('REFUSED', r.stdout)
+        r = self.sg('sleep 30 & stop_group "$(ps -o pgid= -p $PPID | tr -d " ")"; echo rc=$?; kill %1')   # the parent's group
+        self.assertIn('rc=1', r.stdout)
+
+    def test_stop_group_kills_only_the_given_group(self):
+        r = self.sg('set -m; sleep 60 & G=$!; sleep 61 & H=$!; set +m; stop_group $G; echo rc=$?; '
+                    'group_alive $G && echo G-alive || echo G-dead; group_alive $H && echo H-alive || echo H-dead; kill $H')
+        self.assertIn('rc=0', r.stdout)
+        self.assertIn('G-dead', r.stdout)
+        self.assertIn('H-alive', r.stdout)
+
+    def test_stop_group_on_an_empty_group_is_a_noop(self):
+        r = self.sg('stop_group 4194000; echo rc=$?')
+        self.assertIn('rc=0', r.stdout)
+
+    def test_stage_a_uses_a_dedicated_process_group_and_no_broad_kill(self):
+        text = (CUT / 'stage-a-phase18.sh').read_text() + (CUT / 'lib-guard.sh').read_text()
+        self.assertIn('set -m', text)
+        for banned in ('pkill', 'killall'):
+            self.assertNotIn(banned, text)
+
     # approvals / integrity (offline part of the nine earlier negative tests) --------------------------------
     def test_apply_requires_the_exact_confirmed_target(self):
         wd = self.tmp / 'wd'
@@ -399,6 +450,21 @@ class Database(Base):
     @classmethod
     def setUpClass(cls):
         cls.tdir = Path(tempfile.mkdtemp(prefix='p19t-', dir='/tmp'))
+        (cls.tdir / 'npmcache').mkdir()
+        cls.npm_ok = False                                      # probe: can this npm run a local package offline?
+        npm = shutil.which('npm')
+        if npm and os.environ.get('P19_NO_NPM') is None:
+            probe = cls.tdir / 'probe'
+            (probe / 'bin').mkdir(parents=True)
+            (probe / 'package.json').write_text('{"name":"probe-cli","version":"1.0.0","bin":{"supabase":"bin/supabase"}}')
+            write_exec(probe / 'bin/supabase', '#!/bin/sh\necho probe-ok\n')
+            try:
+                r = subprocess.run([npm, 'exec', '--offline', '--yes', '--package=' + str(probe), '--', 'supabase'], capture_output=True, text=True, timeout=120,
+                                   env={'PATH': '%s:/usr/bin:/bin' % Path(npm).parent, 'HOME': str(cls.tdir), 'npm_config_cache': str(cls.tdir / 'npmcache'),
+                                        'npm_config_update_notifier': 'false'})
+                cls.npm_ok = 'probe-ok' in r.stdout
+            except Exception:
+                pass
         tsock = Path(tempfile.mkdtemp(prefix='pc', dir='/tmp'))
         env = {'PATH': '%s:/usr/bin:/bin' % PG_BIN, 'PGHOST': str(tsock), 'PGPORT': str(PORT), 'PGUSER': 'sec_bootstrap', 'PGDATABASE': 'postgres'}
         run = lambda *a, **k: subprocess.run(list(a), env=env, check=True, capture_output=True, text=True, **k)
@@ -430,8 +496,17 @@ class Database(Base):
         self.addCleanup(lambda: subprocess.run([str(PG_BIN / 'pg_ctl'), '-D', str(self.data), '-m', 'immediate', 'stop'], capture_output=True))
         self.stubs = self.tmp / 'stubs'
         self.stubs.mkdir()
-        write_exec(self.stubs / 'npx', NPX_STUB)
+        write_exec(self.stubs / 'npx', NPX_SHIM)
         write_exec(self.stubs / 'psql', PSQL_WRAP)
+        self.pkg = self.tmp / 'fakecli'
+        (self.pkg / 'bin').mkdir(parents=True)
+        (self.pkg / 'package.json').write_text('{"name":"fake-supabase","version":"3.5.0","bin":{"supabase":"bin/supabase"}}')
+        write_exec(self.pkg / 'bin/supabase', WRAPPER_BIN)
+        write_exec(self.tmp / 'worker.py', NPX_STUB)
+        npm = shutil.which('npm')
+        self.use_npm = bool(npm) and self.npm_ok
+        self.node_path = ''
+        self.addCleanup(self.reap_stragglers)
         self.state = self.tmp / 'state'
         self.state.mkdir()
         self.marks = self.tmp / 'marks'
@@ -444,7 +519,12 @@ class Database(Base):
             for f in sorted(MIG.glob('*.sql'))[:n]:
                 shutil.copy(f, wd / 'supabase/migrations' / f.name)
         self.env = dict(FIN_URL=self.url, WD_P18=str(self.wd18), WD_FULL=str(self.wdfull), STUB_STATE=str(self.state), STUB_MARKS=str(self.marks),
-                        REAL_PSQL=str(PG_BIN / 'psql'))
+                        REAL_PSQL=str(PG_BIN / 'psql'), STUB_PKG=str(self.pkg), STUB_WORKER=str(self.tmp / 'worker.py'),
+                        FIN_KILL_WAIT='3', FIN_LOCK_WAIT='20', FIN_SESSION_WAIT='20')
+        if self.use_npm:
+            self.env.update(STUB_NPM=npm, npm_config_cache=str(self.tdir / 'npmcache'), npm_config_update_notifier='false',
+                            npm_config_audit='false', npm_config_fund='false', npm_config_loglevel='silent')
+            self.node_path = str(Path(npm).parent)
 
     # helpers
     def sql(self, text, user='postgres'):
@@ -470,10 +550,57 @@ class Database(Base):
         return self.sql("select coalesce((select has_function_privilege('service_role',oid,'EXECUTE')::text from pg_proc where proname='finance_store_annual_filing'),'absent')")
 
     def popen(self, name, *args, env=None):
-        e = {'PATH': '%s:%s:/usr/bin:/bin' % (self.stubs, PG_BIN), 'HOME': str(self.home), 'STUB_LOG': str(self.log), 'PGPASSWORD': SECRET}
+        e = {'PATH': ':'.join(x for x in (str(self.stubs), str(PG_BIN), '/usr/bin', '/bin', self.node_path) if x), 'HOME': str(self.home), 'STUB_LOG': str(self.log), 'PGPASSWORD': SECRET}
         e.update(self.env)
         e.update(env or {})
         return subprocess.Popen([str(CUT / name), *args], env=e, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+
+    def reap_stragglers(self):
+        """Test hygiene: kill any process still running from this test's temporary tree."""
+        me = os.getpid()
+        for d in Path('/proc').iterdir():
+            if d.name.isdigit() and int(d.name) != me:
+                try:
+                    if str(self.tmp) in (d / 'cmdline').read_bytes().decode(errors='ignore'):
+                        os.kill(int(d.name), signal.SIGKILL)
+                except (OSError, ValueError):
+                    pass
+
+    def alive(self, pid):
+        try:
+            return Path('/proc/%d/stat' % pid).read_text().rsplit(')', 1)[1].split()[0] != 'Z'
+        except OSError:
+            return False
+
+    def mark_pid(self, name):
+        return int((self.marks / name).read_text())
+
+    def wait_lock(self, timeout=60):
+        end = time.time() + timeout
+        while time.time() < end:
+            if self.sql("select count(*) from pg_locks where locktype='relation' and relation='public.finance_fundamental_snapshots'::regclass and mode='AccessExclusiveLock' and granted") != '0':
+                return
+            time.sleep(0.1)
+        self.fail('migration never took its lock')
+
+    def stage_a_run(self, sig, ready, env=None, after=None):
+        """Start Stage A with --apply, wait for `ready`, send `sig` to the script only (like a terminal would), return (rc, output)."""
+        self.close_gate()
+        p = self.popen('stage-a-phase18.sh', '--apply', '--confirm-target', self.target, env=env)
+        ready()
+        if after:
+            time.sleep(after)
+        os.kill(p.pid, sig)
+        out = p.communicate(timeout=180)[0]
+        return p.returncode, out
+
+    def no_late_commit(self, pid=None, wait=8):
+        """The delayed-commit window: the worker/psql chain must be gone and history must stay unchanged."""
+        before = self.history()
+        time.sleep(wait)
+        self.assertEqual(self.history(), before, 'a migration committed after the interruption was handled')
+        if pid:
+            self.assertFalse(self.alive(pid), 'worker still running')
 
     def wait_for(self, path, timeout=60):
         end = time.time() + timeout
@@ -546,11 +673,147 @@ class Database(Base):
         out = p.communicate(timeout=120)[0]
         return p.returncode, out
 
-    def test_sigterm_before_commit_rolls_back_and_exposes_nothing(self):
-        rc, out = self.interrupted(signal.SIGTERM, 'before')
-        self.assertEqual(rc, 143, out)
+    def test_fixture_reproduces_wrapper_only_kill_defect(self):
+        """Pre-fix behaviour: signalling only the top process leaves the real worker alive and it COMMITS later."""
+        e = {'PATH': ':'.join(x for x in (str(self.stubs), str(PG_BIN), '/usr/bin', '/bin', self.node_path) if x), 'HOME': str(self.home),
+             'PGHOST': str(self.sock), 'PGPORT': str(PORT), 'PGUSER': 'postgres', 'PGDATABASE': 'postgres', 'STUB_SLEEP_BEFORE_COMMIT': '5'}
+        e.update(self.env)
+        p = subprocess.Popen(['npx', '--yes', 'supabase@3.5.0', 'db', 'push', '--skip-vault', '--yes', '--workdir', str(self.wd18)], env=e,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        self.wait_for(self.marks / 'started')
+        self.wait_lock()
+        worker = self.mark_pid('spawned')
+        os.kill(p.pid, signal.SIGTERM)                              # the old supervisor stopped only this pid
+        p.wait(timeout=30)
+        self.assertTrue(self.alive(worker), 'the worker must survive a top-process-only kill (this is the defect)')
         self.assertEqual(len(self.history()), 4)
+        time.sleep(8)
+        self.assertEqual(len(self.history()), 5, 'late COMMIT after the supervisor believed the CLI was stopped')
+        self.assertEqual(self.new_rpc(), 'true')
+
+    def test_sigterm_before_worker_exists(self):
+        rc, out = self.stage_a_run(signal.SIGTERM, lambda: self.wait_for(self.marks / 'wrapper'), env={'STUB_WRAPPER_DELAY': '15'})
+        self.assertEqual(rc, 143, out)
+        self.assertIn('phase18_state=absent migration_group_stopped=yes', out)
+        self.assertFalse((self.marks / 'spawned').exists())
+        self.no_late_commit()
         self.assertEqual(self.new_rpc(), 'absent')
+
+    def test_sigterm_after_worker_spawn_before_lock(self):
+        rc, out = self.stage_a_run(signal.SIGTERM, lambda: self.wait_for(self.marks / 'spawned'), env={'STUB_SLEEP_BEFORE_LOCK': '20'})
+        self.assertEqual(rc, 143, out)
+        self.assertIn('phase18_state=absent migration_group_stopped=yes', out)
+        self.assertFalse(self.alive(self.mark_pid('spawned')))
+        self.no_late_commit(wait=6)
+        self.assertEqual(self.new_rpc(), 'absent')
+
+    def test_sigterm_while_lock_held_before_commit_rolls_back(self):
+        rc, out = self.stage_a_run(signal.SIGTERM, lambda: (self.wait_for(self.marks / 'started'), self.wait_lock()), env={'STUB_SLEEP_BEFORE_COMMIT': '6'})
+        self.assertEqual(rc, 143, out)
+        self.assertEqual(len(self.history()), 4, out)
+        self.assertIn('phase18_state=absent', out)
+        self.assertFalse(self.alive(self.mark_pid('spawned')))
+        self.no_late_commit(wait=4)
+        self.assertEqual(self.new_rpc(), 'absent')
+
+    def before_commit_signal(self, sig, code):
+        rc, out = self.stage_a_run(sig, lambda: (self.wait_for(self.marks / 'started'), self.wait_lock()), env={'STUB_SLEEP_BEFORE_COMMIT': '4'})
+        self.assertEqual(rc, code, out)
+        self.assertEqual(len(self.history()), 4, out)
+        self.assertFalse(self.alive(self.mark_pid('spawned')))
+        self.no_late_commit(wait=4)
+
+    def test_sigint_before_commit(self):
+        self.before_commit_signal(signal.SIGINT, 130)
+
+    def test_sighup_before_commit(self):
+        self.before_commit_signal(signal.SIGHUP, 129)
+
+    def test_wrapper_exits_first_and_worker_is_stopped(self):
+        self.close_gate()
+        p = self.popen('stage-a-phase18.sh', '--apply', '--confirm-target', self.target, env={'STUB_WRAPPER_EXIT_EARLY': '1', 'STUB_SLEEP_BEFORE_COMMIT': '12'})
+        out = p.communicate(timeout=180)[0]
+        self.assertEqual(p.returncode, 1, out)                       # push reported failure; nothing may have been applied
+        self.assertIn('phase18_state=absent migration_group_stopped=yes', out)
+        self.assertFalse(self.alive(self.mark_pid('spawned')))
+        self.no_late_commit(wait=12)
+        self.assertEqual(self.new_rpc(), 'absent')
+
+    def test_worker_ignoring_sigterm_is_killed_with_the_group_only(self):
+        bystander = subprocess.Popen(['sleep', '120'])                # same user, outside the migration group: must survive
+        self.addCleanup(bystander.kill)
+        rc, out = self.stage_a_run(signal.SIGTERM, lambda: (self.wait_for(self.marks / 'started'), self.wait_lock()),
+                                   env={'STUB_IGNORE_TERM': '1', 'STUB_SLEEP_BEFORE_COMMIT': '8', 'FIN_KILL_WAIT': '2'})
+        self.assertEqual(rc, 143, out)
+        self.assertIn('SIGKILL to that group only', out)
+        self.assertFalse(self.alive(self.mark_pid('spawned')))
+        self.assertIsNone(bystander.poll())
+        self.no_late_commit(wait=4)
+
+    def test_group_escape_is_not_reported_as_success(self):
+        """Process leaving the group (setsid) while holding the lock: lock barrier times out -> exit 5, never a success claim."""
+        rc, out = self.stage_a_run(signal.SIGTERM, lambda: (self.wait_for(self.marks / 'started'), self.wait_lock()),
+                                   env={'STUB_ESCAPE': '1', 'STUB_SLEEP_BEFORE_COMMIT': '10', 'FIN_LOCK_WAIT': '2', 'FIN_SESSION_WAIT': '2'})
+        self.assertEqual(rc, 5, out)
+        self.assertIn('CRITICAL', out)
+        self.assertIn('Do NOT run Stage B', out)
+        self.assertNotIn('RECOVERED', out)
+        self.assertEqual(self.apply('stage-b-sec.sh', '--p18-verified').returncode, 2)
+        self.wait_for(self.marks / 'committed', 60)                      # the escaped worker commits late: the documented residual risk
+        time.sleep(1)
+        status = self.script('recover-phase18-rpc.sh')
+        self.assertEqual(status.returncode, 1, status.stdout)           # exposure is visible to status mode
+        r = self.apply('recover-phase18-rpc.sh')
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn('phase18_state=applied', r.stdout)
+        self.assertEqual(self.new_rpc(), 'false')
+
+    def test_history_and_rpc_disagreement_is_uncertain(self):
+        self.close_gate()
+        self.sql("create function public.finance_store_annual_filing(jsonb) returns void language sql as 'select 1'")
+        r = self.apply('recover-phase18-rpc.sh')
+        self.assertEqual(r.returncode, 2, r.stdout)                      # history lacks Phase 18 but the function exists
+        self.assertIn('no repair', r.stdout)
+
+    def test_signal_with_revoke_failure_is_critical_then_recoverable(self):
+        rc, out = self.stage_a_run(signal.SIGTERM, lambda: self.wait_for(self.marks / 'committed'),
+                                   env={'STUB_SLEEP_AFTER_COMMIT': '60', 'STUB_REVOKE_FAILS': '100'})
+        self.assertEqual(rc, 3, out)
+        self.assertIn('CRITICAL', out)
+        self.assertIn('Do NOT run Stage B', out)
+        self.assertEqual(self.new_rpc(), 'true')
+        self.assertEqual(self.apply('stage-b-sec.sh', '--p18-verified').returncode, 2)
+        self.assertEqual(self.apply('recover-phase18-rpc.sh').returncode, 0)
+        self.assertEqual(self.new_rpc(), 'false')
+
+    def test_sigkill_before_commit_then_late_commit_then_recovery(self):
+        self.close_gate()
+        p = self.popen('stage-a-phase18.sh', '--apply', '--confirm-target', self.target, env={'STUB_SLEEP_BEFORE_COMMIT': '5'})
+        self.wait_for(self.marks / 'started')
+        self.wait_lock()
+        os.killpg(p.pid, signal.SIGKILL)                               # supervisor gone, nothing can run the revoke
+        p.communicate()
+        status = self.script('recover-phase18-rpc.sh')
+        self.assertEqual(status.returncode, 0, status.stdout)           # state is still NOT_APPLIED ...
+        self.assertIn('does NOT prove', status.stdout)                  # ... and the tooling says that proves nothing
+        self.wait_for(self.marks / 'committed', 60)                     # the surviving CLI group commits late
+        time.sleep(1)
+        self.assertEqual(self.new_rpc(), 'true')
+        r = self.apply('recover-phase18-rpc.sh')
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(self.new_rpc(), 'false')
+
+    def test_recover_waits_for_lock_and_reports_applied(self):
+        self.close_gate()
+        p = self.popen('stage-a-phase18.sh', '--apply', '--confirm-target', self.target, env={'STUB_SLEEP_BEFORE_COMMIT': '8'})
+        self.wait_for(self.marks / 'started')
+        self.wait_lock()
+        os.killpg(p.pid, signal.SIGKILL)
+        p.communicate()
+        r = self.apply('recover-phase18-rpc.sh')                         # runs while the migration still holds its lock
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn('phase18_state=applied', r.stdout)                 # waited for the lock, then saw the commit
+        self.assertEqual(self.new_rpc(), 'false')
 
     def after_commit(self, sig, code):
         rc, out = self.interrupted(sig, 'after')

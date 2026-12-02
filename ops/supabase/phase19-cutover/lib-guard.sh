@@ -93,18 +93,63 @@ wait_migration_lock_release() { # Phase 18 holds ACCESS EXCLUSIVE on the snapsho
   done
   return 1
 }
-# Returns 0 closed+verified | 3 could not revoke/verify | 5 commit state uncertain (lock still held)
+# ---- migration process-group supervision -------------------------------------------------------------------
+# The CLI is started as the leader of its OWN process group (set -m), so npx/npm wrappers and the real CLI share one PGID that
+# is never ours. A group has live members if any non-zombie process carries that PGID.
+group_alive() { ps -e -o pgid=,stat= 2>/dev/null | awk -v g="$1" '$1==g && $2 !~ /^Z/ {f=1} END{exit !f}'; }
+# stop_group PGID: TERM, wait, KILL, wait. Refuses (rc 1) unless the id is numeric, > 1, not our own/parent group and every member
+# is owned by this user. Never kills by name. rc 0 = no live member remains; rc 1 = could not be confirmed.
+stop_group() {
+  local g=${1:-} i own par
+  case $g in ''|*[!0-9]*) return 1 ;; esac
+  [ "$g" -gt 1 ] || return 1
+  own=$(ps -o pgid= -p $$ 2>/dev/null | tr -d ' '); par=$(ps -o pgid= -p "$PPID" 2>/dev/null | tr -d ' ')
+  [ "$g" != "$own" ] && [ "$g" != "$par" ] || { echo "REFUSED: the migration group equals this script's own group"; return 1; }
+  ps -e -o pgid=,uid= | awk -v g="$g" -v u="$(id -u)" '$1==g && $2!=u {bad=1} END{exit bad}' || { echo "REFUSED: group has a member of another user"; return 1; }
+  group_alive "$g" || return 0
+  kill -TERM -- "-$g" 2>/dev/null
+  for i in $(seq 1 $(( ${FIN_KILL_WAIT:-10} * 5 ))); do group_alive "$g" || return 0; sleep 0.2; done
+  echo "group $g ignored SIGTERM; sending SIGKILL to that group only"
+  kill -KILL -- "-$g" 2>/dev/null
+  for i in $(seq 1 25); do group_alive "$g" || return 0; sleep 0.2; done
+  return 1
+}
+# Sessions of the connected role that hold an open transaction/statement (used as a baseline before the push).
+session_snapshot() {
+  Q -c "select coalesce(string_agg(pid::text,',' order by pid),'') from pg_stat_activity where datname=current_database() and usename=current_user and pid<>pg_backend_pid() and (backend_xid is not null or state='active' or state like 'idle in transaction%')"
+}
+# A dead CLI does not prove the server finished: wait until no session that is NOT in the baseline still has a transaction/statement.
+wait_new_sessions_gone() {
+  local i n
+  [[ ${SESS_BASE+x} ]] || return 0                      # no baseline (recovery run): lock barrier + state check only
+  [[ $SESS_BASE =~ ^[0-9,]*$ ]] || return 1
+  for i in $(seq 1 "${FIN_SESSION_WAIT:-60}"); do
+    n=$(Q -c "select count(*) from pg_stat_activity where datname=current_database() and usename=current_user and pid<>pg_backend_pid() and (backend_xid is not null or state='active' or state like 'idle in transaction%') and pid <> all('{$SESS_BASE}'::int[])") || n=x
+    [ "$n" = 0 ] && return 0
+    sleep 1
+  done
+  return 1
+}
+# applied = history has Phase 18 AND the RPC exists | absent = neither | uncertain = anything else or an error
+phase18_state() {
+  local r
+  r=$(Q -c "select (exists(select 1 from supabase_migrations.schema_migrations where version='202611300001'))::int::text||(exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='finance_store_annual_filing'))::int::text") || { echo uncertain; return; }
+  case $r in 11) echo applied ;; 00) echo absent ;; *) echo uncertain ;; esac
+}
+# Returns 0 closed+verified | 3 could not revoke/verify | 5 commit state uncertain (lock/session still active, or history and RPC disagree)
 close_new_rpc() {
   local barrier=ok rv=1 out i
-  REVOKE_TS=
+  REVOKE_TS=; PHASE18_STATE=uncertain
   wait_migration_lock_release || barrier=timeout
+  wait_new_sessions_gone || barrier=timeout
   for i in 1 2 3 4 5; do
     if out=$(Q -f "$SD/gate-close-after-phase18-safe.sql" 2>&1); then rv=0; REVOKE_TS=$(printf '%s\n' "$out" | tail -1); break; fi
     sleep 1
   done
   [ $rv = 0 ] || return 3
   [ "$(new_rpc_exec_count 2>/dev/null || echo x)" = 0 ] || return 3
-  [ "$barrier" = ok ] || return 5
+  PHASE18_STATE=$(phase18_state)
+  [ "$barrier" = ok ] && [ "$PHASE18_STATE" != uncertain ] || return 5
   return 0
 }
 drain_pending() { Q -v revoke_ts="'$REVOKE_TS'" -f "$SD/drain-after-revoke.sql" | tail -1; }
