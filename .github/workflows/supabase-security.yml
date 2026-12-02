@@ -1,0 +1,30 @@
+name: Supabase security rehearsal
+on:
+  pull_request:
+    paths:
+      - 'supabase/**'
+      - 'ops/supabase/**'
+      - '.github/workflows/supabase-security.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install native PostgreSQL 17
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-17 postgresql-client-17
+      - name: Rehearse with non-superuser production roles
+        env:
+          PATH: /usr/lib/postgresql/17/bin:/usr/local/bin:/usr/bin:/bin
+        run: python3 ops/supabase/test-security.py
+      - name: Rehearse actual Phase 18 and SEC migrations in both orders
+        env:
+          PATH: /usr/lib/postgresql/17/bin:/usr/local/bin:/usr/bin:/bin
+        run: python3 ops/supabase/test-phase18-integration.py

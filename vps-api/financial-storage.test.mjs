@@ -25,6 +25,7 @@ const financials = () => ({
   }],
 })
 const market = { currency: 'KRW', coverage: { status: 'unverified' }, issues: [] }
+const migrationSql = file => readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8')
 
 async function fixtureDatabase(t, beforeMigration) {
   const db = new PGlite()
@@ -42,8 +43,11 @@ async function fixtureDatabase(t, beforeMigration) {
     grant usage on schema auth to authenticated, anon;
   `)
   const migrations = new URL('../supabase/migrations/', import.meta.url)
-  for (const file of (await readdir(migrations)).filter(file => file.endsWith('.sql') && (!beforeMigration || file < beforeMigration)).sort()) {
-    await db.exec(await readFile(new URL(file, migrations), 'utf8'))
+  // These historical storage tests exercise the Phase 17/18 contract. SEC's
+  // retired-view contract and managed event triggers require native non-superuser
+  // PostgreSQL; ops/supabase/test-security.py covers that migration separately.
+  for (const file of (await readdir(migrations)).filter(file => file.endsWith('.sql') && file < '202612020001' && (!beforeMigration || file < beforeMigration)).sort()) {
+    await db.exec(await migrationSql(file))
   }
   return db
 }
@@ -300,7 +304,7 @@ test('filing-only RPC preserves point-in-time history and shares transactional f
     from pg_proc p join pg_namespace n on n.oid=p.pronamespace
     where n.nspname='public' and p.proname='finance_store_annual_filing'`)).rows[0]
   assert.deepEqual(permissions, { prosecdef: true,
-    proconfig: ['search_path=""', 'finance.filing_reconciliation=synchronous'], service: true, member: false })
+    proconfig: ['search_path=""'], service: true, member: false })
   await assert.rejects(asRole(db, 'service_role', tx =>
     tx.query('select public.finance_invalidate_evaluations($1)', [corpCode])), { code: '42501' })
 
@@ -368,7 +372,7 @@ test('migration reconciles pre-existing stale publications and keeps earlier eva
   const states = async () => (await db.query(`select publication_state
     from public.finance_fundamental_snapshots order by evaluation_date`)).rows.map(row => row.publication_state)
   assert.deepEqual(await states(), ['staged', 'published'])
-  await db.exec(await readFile(new URL('../supabase/migrations/' + migration, import.meta.url), 'utf8'))
+  await db.exec(await migrationSql(migration))
   assert.deepEqual(await states(), ['staged', 'invalidated'])
   await assert.rejects(review(db, latest.snapshot.snapshot_id, 'restore-historical'), { code: '22023' })
   await review(db, payload.snapshot.snapshot_id, 'invalidate', 'operator override')
@@ -540,7 +544,7 @@ test('migration keeps a published snapshot when legacy observations tie', async 
   await db.query(`insert into public.finance_annual_filings
     select corp_code,business_year,report_code,scope,receipt_id,$1,source_version,collected_at,fiscal_end,filed_at,provenance
     from public.finance_annual_filings`, ['f'.repeat(64)])
-  await db.exec(await readFile(new URL('../supabase/migrations/' + migration, import.meta.url), 'utf8'))
+  await db.exec(await migrationSql(migration))
   const state = (await db.query('select publication_state from public.finance_fundamental_snapshots')).rows[0].publication_state
   assert.equal(state, 'published')
   assert.equal((await stageReport(db, payload)).status, 'unchanged')

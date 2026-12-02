@@ -35,3 +35,9 @@ __pycache__/
 *.bak.*
 *.backup
 *.backup.*
+
+# Private database/security evidence; keep implementation and synthetic tests tracked.
+/ops/supabase/security-catalog-evidence.json
+/ops/supabase/security-restored-result.json
+/ops/supabase/security-synthetic-result.json
+/ops/supabase/*-private.json
