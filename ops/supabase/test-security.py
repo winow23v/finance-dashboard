@@ -199,10 +199,6 @@ where c.relkind='r' and (n.nspname in ('auth','supabase_migrations') or (n.nspna
         sql('set role postgres;\n' + failure, 'division by zero')
         assert schema() == baseline and fingerprint() == before_data
         summary['injectedFailureRollback'] = 'PASS'
-        # Reproduce the already-known Phase 18 blocker without adding privileges.
-        sql('set role postgres;\n' + PHASE18.read_text(), 'permission denied to set parameter "finance.filing_reconciliation"')
-        assert schema() == baseline and fingerprint() == before_data
-        summary['phase18Original'] = 'BLOCKED_PARAMETER_SET_PRIVILEGE'
         sql('set role postgres;\n' + original)
         secured = schema()
         assert fingerprint() == before_data
@@ -210,9 +206,6 @@ where c.relkind='r' and (n.nspname in ('auth','supabase_migrations') or (n.nspna
         assert schema() == secured and fingerprint() == before_data
         summary['nativeRolesRpcMetricsWatchlistAuthDenialAutoRls'] = 'PASS'
         summary['dataAndFixtureRollback'] = 'PASS'
-        sql('set role postgres;\n' + PHASE18.read_text(), 'permission denied to set parameter "finance.filing_reconciliation"')
-        assert schema() == secured and fingerprint() == before_data
-        summary['securityBeforePhase18FailurePreserved'] = 'PASS'
         if args.source_data:
             (trial / 'audit-after-private.txt').write_text(sql((HERE / 'security-audit.sql').read_text()))
         (trial / 'catalog-evidence.json').write_text(json.dumps(dict(before=before_evidence, after=evidence()), indent=2) + '\n')

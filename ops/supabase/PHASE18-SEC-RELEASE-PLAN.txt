@@ -8,51 +8,46 @@ until the user approves the final integration and decides its disposition.
 Evidence and merge readiness
 
 PASS: user-provided Production SQL confirms the first four migrations only,
-Phase 18/SEC absent from history, the observation table and filing flag absent,
-and the expected PostgreSQL owner-role attributes. The supplied View ACL still
-permits authenticated SELECT. Raw receipts stay private and untracked.
-This does not establish the entire catalog, View definition/options, absence
-of every partial Phase 18 function/trigger, or another permanent DB's history.
+Phase 18/SEC unapplied, all eight new functions absent, no new observation
+relation/filing column/triggers/related objects, and no Phase 18 column/helper
+references in the existing stage/review RPCs. ensure_rls retains its expected
+owner/function and enabled state. No partial Phase 18 indication was found in
+those checks. PostgreSQL owner-role attributes match the isolated verification.
 
-PASS: source configuration and its Git history show the existing production
-deployment path, with no configured alternate Supabase migration environment
-found. PR #37 contains PR #36's latest security commit. No merge conflict with
-the checked main was found. The public GitHub environment/deployment inventory was also inspected and
-showed only the existing Pages/Oracle deployment environments. No extra DB
-environment was found there, but this is not a complete Supabase project/branch
-inventory. Operator confirmation is still required for other permanent DBs.
+PASS: both full Production RPC definition SHA256 values exactly match the
+verified December 1 restored backup, using the same empty search_path and
+pg_get_functiondef output conditions. Full values and operational receipts
+remain private and untracked. Supplied checks do not establish the entire
+catalog or View definition/options; compare those before production application.
 
-BLOCKED: before replacing the historical Phase 18 migration, establish that
-ALL permanent environments are unapplied and that none is partially applied.
-Use phase18-readonly-preflight.sql's final block and identify every permanent
-project/branch. All eight new functions must be absent, no new triggers or
-observation relation/indexes may exist, and stage/review definitions/ACLs must
-match the known four-migration baseline. Unexpected results require analysis,
-not cleanup or an applied/reverted marker. If any environment is applied,
-preserve the historical migration and design a versioned repair/bootstrap path.
+PASS: the user's Dashboard inventory contains one project in the current
+organization and no separate development/test project. Source configuration,
+Git history and the inspected deployment inventory show only the existing
+production path. Combined evidence satisfies the promotion gate within the
+identified finance-dashboard environment scope. No contrary permanent DB
+application history was found; no claim is made about unrelated organizations.
 
-Until these gates are satisfied, the PR's original migration and candidate stay
-separate. A private preparation checkout can validate the exact proposed
-promotion patch, but does not prove promotion or PR readiness. After promotion,
-tests and CI must read supabase/migrations directly; remove candidate selection,
-duplicate SQL and superseded reports. Do not count a prepared patch as merged.
+PASS: the verified correction is now in the actual
+supabase/migrations/202611300001_finance_filing_only.sql file. It removes the
+function GUC SET clauses and deferred trigger WHEN skip predicate, retains
+synchronous RPC invalidation and always queues deferred integrity checks.
+Signatures, ownership and privilege boundaries are preserved without new grants.
+The duplicate candidate and its test selector are removed. Native integration,
+financial contract tests and CI now use the real migration files.
 
-Fix rationale and prepared regression results
+PR #37 is the final integration PR and includes PR #36's latest security commit.
+Retain both Draft PRs until the user approves; do not merge/close either. Confirm
+latest main conflict checks, full npm tests, typecheck/build, both CIs and latest
+Head Code Review before requesting merge approval. Record separate Security
+Review as UNVERIFIED if no distinct result is generated. Current check/review
+results and exact Head belong in PR metadata and the final work receipt.
 
-The earlier failure was SQLSTATE 42501 on a persisted CREATE FUNCTION SET for
-an unregistered custom parameter. Runtime SET is caller-controlled and has a
-different privilege check. The prepared promotion removes the two function SET
-clauses and the trigger WHEN skip predicate, keeps synchronous RPC invalidation,
-and always queues the deferred safety check. It adds no grant or role elevation.
-
-The private prepared checkout uses the actual migration filenames, with no
-candidate selector or duplicated SQL. Restored-copy native checks, SEC tests,
-full npm tests, typecheck and build passed there. Coverage includes temporal
-metrics/amendments, duplicates/concurrency/locks, RPCs, auth/View boundaries,
-explicit security_invoker, unchanged ensure_rls, automatic RLS and rollback.
-These preparation results are distinct from the still-gated PR migration.
-Once the gates pass, transfer the exact patch, run CI and reviews on its new
-Head, and delete this preparation caveat. Do not bypass the gates to get CI green.
+The earlier SQLSTATE 42501 is retained only as a minimal synthetic legacy
+parameter-definition regression probe. Success of the real migration is tested
+separately under the non-superuser owner without parameter grants. Native tests
+cover temporal metrics/amendments, duplicates/concurrency/locks, RPCs, auth/View
+boundaries, explicit security_invoker, unchanged ensure_rls, automatic RLS and
+rollback. Source and restored-copy roles/ACLs are not elevated or broadened.
 
 Pre-application plan (requires separate operational approval)
 

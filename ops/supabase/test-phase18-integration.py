@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rehearse the Phase 18 candidate and SEC on new private local PG17 copies.
+"""Rehearse the actual Phase 18 and SEC migration files on new private local PG17 copies.
 
 No remote connections, history DML, GUC grants or role-flag changes. Detailed
 diagnostics and generated cutover-only rollback SQL remain in private /tmp.
@@ -23,7 +23,6 @@ ROOT = HERE.parent.parent
 spec = importlib.util.spec_from_file_location('sec', HERE / 'test-security.py')
 sec = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sec)
-CANDIDATE = HERE / 'phase18-fixed-candidate.sql'
 
 
 def fixture(corp='99900001', symbol='999991', sid='b', day='2026-11-26'):
@@ -60,8 +59,7 @@ def main():
     result = dict(status='FAIL', scope='RESTORED_COPY_EXCLUDING_VAULT' if a.source_data else 'SYNTHETIC_NATIVE_PG',
                   testedAt=datetime.now(timezone.utc).isoformat(), productionWrites=0,
                   migrationHistoryWrites=0, roleFlagsChanged=False, parameterGrantsAdded=False,
-                  originalSha256=hashlib.sha256(sec.PHASE18.read_bytes()).hexdigest(),
-                  candidateSha256=hashlib.sha256(CANDIDATE.read_bytes()).hexdigest())
+                  phase18MigrationSha256=hashlib.sha256(sec.PHASE18.read_bytes()).hexdigest())
     print('PRIVATE_TRIAL=' + str(trial), flush=True)
 
     def command(argv, text=None, expect_state=None):
@@ -139,8 +137,8 @@ drop table public.finance_annual_filing_observations;
         proc.stdin.close()
         return proc, stream
 
-    original = sec.PHASE18.read_text()
-    candidate = CANDIDATE.read_text()
+    phase18 = sec.PHASE18.read_text()
+    legacy_probe = "create function public.phase18_legacy_parameter_probe() returns int language sql set finance.filing_reconciliation='synchronous' as $$ select 1 $$;"
     security = sec.SEC.read_text()
     started = False
     try:
@@ -161,6 +159,11 @@ drop table public.finance_annual_filing_observations;
                 apply((sec.MIGRATIONS / name).read_text())
         source_db = env['PGDATABASE']
         original_data, original_roles = fingerprint(), roles()
+        if a.source_data:
+            # Validate the operator's read-only SQL on the restored copy too.
+            preflight = HERE / 'phase18-readonly-preflight.sql'
+            (trial / 'restored-preflight-private.txt').write_text(sql(preflight.read_text()))
+        event_before = sql("select evtname,evtowner,evtenabled,evtfoid,evttags from pg_event_trigger where evtname='ensure_rls';")
         # Snapshot-level pre-cutover rows exercise initial backfill/invalidation.
         old = fixture('99900011', '999981', '1')
         newer = fixture('99900011', '999981', '2', '2026-11-28')
@@ -183,23 +186,24 @@ select jsonb_build_object('registered',(select count(*) from pg_settings where n
  'setConfigExecute',has_function_privilege(current_user,'pg_catalog.set_config(text,text,boolean)','EXECUTE'));
 """
         (trial / 'parameter-catalog-private.json').write_text(sql(probe))
-        sql('set role postgres;\n' + original, '42501')
+        sql('set role postgres;\n' + legacy_probe, '42501')
         assert schema() == baseline and fingerprint() == before_data
-        (trial / 'original-failing-statement-private.sql').write_text(re.search(r'create function public.finance_store_annual_filing\(payload jsonb\).*?\n\$\$;', original, re.S).group())
         for role in ['postgres', 'anon', 'authenticated', 'service_role']:
             sql('begin; set local role ' + role + "; set local finance.filing_reconciliation='synchronous';" +
                 sec.check("current_setting('finance.filing_reconciliation')='synchronous'", 'runtime placeholder SET') + 'rollback;')
-        result['originalFailure'] = '42501_CREATE_FUNCTION_SET_PLACEHOLDER'
+        result['legacyParameterDefinitionRegression'] = 'PASS_EXPECTED_42501'
         result['runtimeSetIsCallerControlled'] = 'PASS'
-        apply(candidate, fail=True)
+        apply(phase18, fail=True)
         assert schema() == baseline and fingerprint() == before_data
-        result['candidateAtomicFailureRollback'] = 'PASS'
+        result['migrationAtomicFailureRollback'] = 'PASS'
 
-        # Standard order: first four -> fixed Phase 18 -> SEC.
-        apply(candidate)
+        # Standard order: first four -> Phase 18 -> SEC.
+        apply(phase18)
         sql(sec.check("(select publication_state='staged' from public.finance_fundamental_snapshots where snapshot_id='" + '1' * 64 + "')", 'historical as-of preserved') +
             sec.check("(select publication_state='invalidated' and filing_invalidated from public.finance_fundamental_snapshots where snapshot_id='" + '2' * 64 + "')", 'stale preexisting publication reconciled'))
         apply(security)
+        sql(sec.check("(select 'security_invoker=true'=any(reloptions) from pg_class where oid='public.finance_published_fundamentals'::regclass)", 'actual SEC view is invoker'))
+        assert sql("select evtname,evtowner,evtenabled,evtfoid,evttags from pg_event_trigger where evtname='ensure_rls';") == event_before
         integrated = schema()
         after_data = fingerprint()
         after_sources = fingerprint(exclude_snapshots=True)
@@ -209,6 +213,7 @@ select jsonb_build_object('registered',(select count(*) from pg_settings where n
         assert schema() == integrated and fingerprint() == after_data
         assert roles() == original_roles
         result['standardOrderAndRuntime'] = 'PASS'
+        result['actualMigrationNo42501'] = 'PASS'
         result['originalRoleFlagsMembershipsAndParameterAcl'] = 'PASS'
         sql(sec.check("""(with recursive deps(oid,path) as (
  select 'public.finance_published_fundamentals'::regclass::oid,array['public.finance_published_fundamentals'::regclass::oid]
@@ -284,7 +289,7 @@ select jsonb_build_object('registered',(select count(*) from pg_settings where n
         result['rpcFailureAtomicRollback'] = 'PASS'
         # Explicit SQL rollback at cutover, with no admitted post-migration writes.
         clone('phase18_rollback', 'phase18_baseline')
-        apply(candidate)
+        apply(phase18)
         apply(security)
         apply(rollback)
         secured_baseline = schema()
@@ -298,13 +303,13 @@ select jsonb_build_object('registered',(select count(*) from pg_settings where n
         assert schema() == secured_baseline and fingerprint() == before_data
         result['rollbackCanRetainSecBoundary'] = 'PASS'
 
-        # Emergency order: SEC -> failing original Phase 18 -> candidate.
+        # Emergency order: SEC -> failing legacy parameter probe -> actual Phase 18.
         secured_before = schema()
-        sql('set role postgres;\n' + original, '42501')
+        sql('set role postgres;\n' + legacy_probe, '42501')
         assert schema() == secured_before and fingerprint() == before_data
-        apply(candidate, fail=True)
+        apply(phase18, fail=True)
         assert schema() == secured_before and fingerprint() == before_data
-        apply(candidate)
+        apply(phase18)
         assert schema() == integrated and fingerprint(exclude_snapshots=True) == after_sources
         # Each migration records its own wall-clock invalidation timestamp.
         assert sql(snapshot_content_sql) == after_snapshot_content
@@ -317,7 +322,7 @@ select jsonb_build_object('registered',(select count(*) from pg_settings where n
         clone('phase18_lock_trial', 'phase18_baseline')
         proc, log = background("set application_name='phase18-cutover-holder'; begin; lock table public.finance_fundamental_snapshots in access share mode; select pg_sleep(2); rollback;", 'cutover-holder')
         wait_lock('phase18-cutover-holder')
-        sql('set role postgres;\n' + candidate, '55P03')
+        sql('set role postgres;\n' + phase18, '55P03')
         assert schema() == baseline and fingerprint() == before_data
         assert proc.wait(timeout=10) == 0
         log.close()
