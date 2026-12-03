@@ -1,17 +1,25 @@
 #!/usr/bin/env bash
-# Explicit recovery after an interrupted or failed Phase 18 stage: verify that finance_store_annual_filing is closed; revoke ONLY it
-# if it is unexpectedly executable. After SEC is recorded it writes nothing unless a valid unresolved run record exists for this
+# Explicit recovery after an interrupted or failed Phase 18 stage: verify that finance_store_annual_filing is closed.
+# --apply alone NEVER writes to the database (every session is read only); it only verifies and releases a local run record.
+# Revoking an unexpected grant needs a separate approval: --revoke-exposed --confirm-revoke '<function>@<TARGET>'; only that
+# function is revoked. After SEC is recorded it writes nothing unless a valid unresolved run record exists for this
 # target; a damaged record after SEC refuses everything. Later ACL problems belong to a separately approved maintenance procedure.
 # Never applies, re-applies or repairs a migration and never touches history.
-# Usage: recover-phase18-rpc.sh [--apply --confirm-target '<TARGET>']   (without --apply: read-only status)
+# Usage: recover-phase18-rpc.sh [--apply --confirm-target '<TARGET>' [--revoke-exposed --confirm-revoke 'public.finance_store_annual_filing(jsonb)@<TARGET>']]
+#        (without --apply: read-only status)
 # recovery_state: ABSENT | APPLIED | UNCERTAIN (end not proven, query failed, sessions unobservable or busy) | INCONSISTENT
 #                 | POST_SEC (SEC recorded, no unresolved run: recovery does not apply)
 # Exit: 0 closed/nothing to do | 1 status shows exposure (no --apply) | 2 guard abort or INCONSISTENT | 3 CRITICAL (incl. recorded ACL anomaly) | 4 drain pending | 5 UNCERTAIN
 set -uo pipefail
 SD=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); . "$SD/lib-guard.sh"
-parse_args "$@"; fin_guard; fin_confirm
+ALLOW_REVOKE=1; parse_args "$@"; fin_guard; fin_confirm
+if [ "$REVOKE" = 1 ] || [ -n "$CONFIRM_REVOKE" ]; then
+  [ "$REVOKE" = 1 ] && [ "$APPLY" = 1 ] && [ "$CONFIRM_REVOKE" = "$RPC_SIG@$TARGET" ] \
+    || { echo "ABORT: revoking needs --apply, --revoke-exposed and --confirm-revoke '$RPC_SIG@$TARGET'; nothing was changed"; exit 2; }
+  REVOKE_APPROVED=1; echo "REVOKE APPROVED for $RPC_SIG on $TARGET (only if it is unexpectedly executable)"
+fi
 fin_connect_check
-[ "$APPLY" = 1 ] || export PGOPTIONS='-c default_transaction_read_only=on'     # status mode: every later session is read-only
+[ "$REVOKE_APPROVED" = 1 ] || export PGOPTIONS='-c default_transaction_read_only=on'     # every later session is read-only
 [ "$APPLY" != 1 ] || target_lock                      # the record is read, changed and released under the lock
 
 unresolved=0; damaged=0; run=; path=pooler
@@ -32,7 +40,9 @@ uncertain() { echo "recovery_state=UNCERTAIN"; echo "CRITICAL: UNCERTAIN - $1 Do
 inconsistent() {
   echo "recovery_state=INCONSISTENT"
   echo "history_has_phase18_and_rpc_disagree: new_rpc_exists=$RPC_EXISTS new_rpc_api_exec=$API_EXEC history=$HISTORY"
-  echo "ABORT: investigate manually (no repair, no re-apply; nothing was changed by this run)"; exit 2
+  echo "ABORT: investigate manually (no repair, no re-apply; nothing was changed by this run)"
+  if [ "$API_EXEC" != 0 ]; then record_state exposure-inconsistent; emergency_exposure; fi
+  exit 2
 }
 check_history() { known_history || { echo "ABORT: unexpected migration history; investigate manually (no repair)"; exit 2; }; }
 
@@ -70,7 +80,12 @@ if [ "$APPLY" != 1 ]; then                                          # read-only:
   echo "recovery_state=$st"
   echo "phase18_state=$PHASE18_STATE barrier=$BARRIER new_rpc_exists=$RPC_EXISTS new_rpc_api_exec=$API_EXEC stage_review_api_exec=$wr"
   ! anomaly_recorded || echo "acl_anomaly=recorded (Phase 18 is not accepted)"
-  if [ "$API_EXEC" != 0 ] || [ "$wr" != 0 ]; then echo "Status only: exposure present; re-run with --apply --confirm-target"; exit 1; fi
+  if [ "$API_EXEC" != 0 ] || [ "$wr" != 0 ]; then
+    echo "Status only: exposure present; nothing was changed"
+    [ "$API_EXEC" = 0 ] || emergency_exposure
+    [ "$wr" = 0 ] || echo "CRITICAL: stage/review write gate is not closed; this tool does not change it. Report."
+    exit 1
+  fi
   ! anomaly_recorded || { echo "Status only: closed now, but an unexpected exposure was recorded; stop and report"; exit 3; }
   [ "$damaged" = 0 ] || { echo "Status only: nothing exposed right now, but the run record is damaged; stop and report"; exit 5; }
   case $st in
@@ -93,6 +108,9 @@ for pass in 1 2 3; do
   [ $c -ne 6 ] || stage_changed
   echo "phase18_state=$PHASE18_STATE"
   [ "$PHASE18_STATE" != inconsistent ] || inconsistent
+  if [ $c -eq 3 ] && [ "$REVOKE_APPROVED" != 1 ] && [[ $API_EXEC =~ ^[1-9] ]]; then
+    echo "recovery_state=EXPOSED_NOT_REVOKED"; record_state exposure; emergency_exposure; exit 3
+  fi
   [ $c -eq 0 ] || { [ $c -eq 3 ] && anomaly_recorded && [ "$API_EXEC" = 0 ] && [ -n "$CHECK_TS" ]; } || uncertain "could not verify the new RPC is closed or the Phase 18 state is certain (code $c; 5 = lock/session still active or history and RPC disagree)." $c
   closed_state=$PHASE18_STATE
   pending=$(drain_pending) || uncertain "the drain query failed."
@@ -102,7 +120,7 @@ for pass in 1 2 3; do
   check_history
   stage_unchanged || stage_changed
   [ "$PHASE18_STATE" = "$closed_state" ] && [ "$API_EXEC" = 0 ] && break
-  echo "state changed during recovery ($closed_state -> $PHASE18_STATE); closing again"
+  echo "state changed during recovery ($closed_state -> $PHASE18_STATE); checking again"
   [ "$pass" != 3 ] || uncertain "the state keeps changing."
 done
 if [ "$PHASE18_STATE" = applied ]; then echo "recovery_state=APPLIED"

@@ -9,13 +9,16 @@ ed54351f8f04a6df33040c95bec9030337c3c7049e6106334cf29ab49f1c78c8  202611210002_f
 09d41caa5ea3907c25d991880277f6101983dfcd3f804c952f303711c36b5c96  202612020001_finance_security_boundary.sql'
 
 parse_args() {
-  APPLY=0; CONFIRM=; P18=0; PREIMAGE=
+  APPLY=0; CONFIRM=; P18=0; PREIMAGE=; REVOKE=0; CONFIRM_REVOKE=
   while [ $# -gt 0 ]; do
     case $1 in
       --apply) APPLY=1 ;;
       --confirm-target) CONFIRM=${2:-}; shift ;;
       --p18-verified) P18=1 ;;
       --preimage) PREIMAGE=${2:-}; shift ;;
+      --revoke-exposed|--confirm-revoke)                          # only the recovery script may be told to revoke
+        [ "${ALLOW_REVOKE:-0}" = 1 ] || { echo "ABORT: unknown argument"; exit 2; }
+        if [ "$1" = --revoke-exposed ]; then REVOKE=1; else CONFIRM_REVOKE=${2:-}; shift; fi ;;
       *) echo "ABORT: unknown argument"; exit 2 ;;
     esac; shift
   done
@@ -89,7 +92,7 @@ state_paths() {
     id=$ref                                                       # pooler and direct URLs of one project share the record
   fi
   local key; key=$(printf '%s' "$MODE:$id" | sha256sum | cut -c1-32)
-  STATE_DIR=$HOME/.finance-phase19-state; STATE_KEY=$key; MARKER=$STATE_DIR/$key.unresolved; LOCK=$STATE_DIR/$key.lock
+  STATE_DIR=$HOME/.finance-phase19-state; STATE_KEY=$key; MARKER=$STATE_DIR/$key.unresolved; LOCK=$STATE_DIR/$key.lock; VFAIL=$STATE_DIR/$key.verify-failed
   RUN_ID=; PROOF=; SUPLOG=                       # set only for a run this process created (marker_create) or recovers (use_run)
 }
 # Evidence is per run, so creating, supervising or releasing one run can never touch another run's files.
@@ -135,6 +138,11 @@ marker_clear() { # run id
   rm -f "$MARKER" "$PROOF" "$PROOF.tmp" "$SUPLOG" && sync "$STATE_DIR"
 }
 require_resolved() {
+  if [ -e "$VFAIL" ] || [ -L "$VFAIL" ]; then
+    echo "ABORT: a post-stage verification failed or did not finish ($VFAIL). Nothing was changed."
+    echo "Keep the write gate closed. Do NOT re-run a stage or reopen writes; report. Tooling never clears this record."
+    exit 2
+  fi
   marker_present || return 0
   echo "ABORT: an unresolved Phase 18 migration run is recorded on this machine ($MARKER)."
   ! anomaly_recorded || echo "The record holds an unexpected-ACL finding: Phase 18 is not accepted; report it."
@@ -145,6 +153,10 @@ require_resolved() {
 # revoking afterwards does not make that migration run acceptable.
 # ACL_ANOMALY keeps the finding for THIS run even if the file cannot be written (an inherited environment value is overwritten).
 ACL_ANOMALY=0
+# Revoking is a separately approved action. Only recover-phase18-rpc.sh sets this, after checking its own two flags; an
+# inherited environment value is overwritten here.
+REVOKE_APPROVED=0
+RPC_SIG='public.finance_store_annual_filing(jsonb)'
 anomaly_recorded() { [ "$ACL_ANOMALY" = 1 ] || [ "$(marker_get acl_anomaly)" = 1 ]; }
 record_anomaly() {
   ACL_ANOMALY=1
@@ -154,6 +166,45 @@ record_anomaly() {
   [ "$(marker_get acl_anomaly)" != 1 ] || return 0
   printf 'acl_anomaly=1\n' >>"$MARKER" && sync "$MARKER" "$STATE_DIR"
 }
+# --- Local state reports (private files, no credentials; the database is only read) ---------------------------
+record_state() { # kind -> history and the effective write-RPC ACLs (the write gate) as seen now
+  local f=$STATE_DIR/$STATE_KEY.$1.$(date -u +%Y%m%dT%H%M%SZ)-$$-$RANDOM.state
+  if (umask 077; mkdir -p "$STATE_DIR" && {
+        echo "kind=$1"; echo "recorded=$(date -u +%FT%TZ)"; echo "target=$TARGET"
+        echo "history=$(Q -c "select string_agg(version,',' order by version) from supabase_migrations.schema_migrations" || echo UNREADABLE)"
+        echo "write_rpc_acl: function|proacl|service_role|anon|authenticated"; Q -f "$SD/gate-status.sql" || echo UNREADABLE
+      } >"$f") 2>/dev/null; then
+    echo "--- state record: $f"; cat "$f"
+  else echo "WARNING: the state could not be recorded; keep this output"; fi
+}
+emergency_exposure() { # prints only; never changes anything
+  echo "EMERGENCY: $RPC_SIG is EXECUTABLE by an API role. NOTHING WAS REVOKED and the database was not changed."
+  echo "Keep the write gate closed. Do NOT run Stage B, re-apply or reopen writes. Report this now."
+  echo "Manual revoke, ONLY after the owner's separate approval for this target:"
+  echo "  $SD/recover-phase18-rpc.sh --apply --confirm-target '$TARGET' --revoke-exposed --confirm-revoke '$RPC_SIG@$TARGET'"
+  echo "If recovery reports INCONSISTENT it will not revoke. Then, with the same approval, as role postgres:"
+  echo "  psql -X -v ON_ERROR_STOP=1 -v sec_expected=0 -f $SD/gate-close-after-phase18-safe.sql"
+}
+# --- Post-stage verification -----------------------------------------------------------------------------------
+# A record exists from just before the verification until it PASSES. It survives a failed or killed verification, blocks
+# Stage A, Stage B and gate reopening on this machine, and is never cleared or retried by tooling.
+post_verify() { # label, sql file, PASS sentinel, extra psql arguments...
+  local label=$1 file=$2 sentinel=$3 out rc kind; shift 3
+  (umask 077; mkdir -p "$STATE_DIR" && printf 'stage=%s\nstarted=%s\nstatus=pending\n' "$label" "$(date -u +%FT%TZ)" >>"$VFAIL") 2>/dev/null \
+    || echo "WARNING: the verification record could not be written"
+  out=$(Q "$@" -f "$SD/$file" 2>&1); rc=$?
+  printf '%s\n' "$out"
+  if [ $rc -eq 0 ] && printf '%s\n' "$out" | grep -qx "$sentinel"; then
+    rm -f "$VFAIL" || { echo "CRITICAL: the verification record could not be removed"; return 1; }
+    echo "verify=PASS"; return 0
+  fi
+  kind=query-failed; case $out in *'VERIFY MISMATCH'*) kind=mismatch ;; esac
+  printf 'status=failed\nreason=%s\npsql_exit=%s\n' "$kind" "$rc" >>"$VFAIL" 2>/dev/null
+  echo "verify=FAIL reason=$kind psql_exit=$rc"
+  record_state "verify-failed-$label"
+  return 1
+}
+
 # --- Cutover stage --------------------------------------------------------------------------------------------
 # Phase 18 recovery belongs to the stage BEFORE SEC. After SEC, Approval D may legitimately grant the new RPC, so an ACL alone
 # no longer says whether it is an anomaly. SEC is read from HISTORY, which phase18_snapshot reads with the rest of the state.
@@ -267,10 +318,10 @@ migration_barrier() { # table lock released AND no open transaction beyond the b
   wait_migration_lock_release || BARRIER=timeout
   wait_new_sessions_gone || BARRIER=timeout
 }
-# Phase 18 creates the new RPC closed inside its own transaction, so the normal path only VERIFIES that (no ACL write).
-# Any exposure is unexpected: record it, revoke defensively, re-read, and never report the run as accepted.
-# CHECK_TS is the database time of the passed check (drain cutoff).
-# Returns 0 closed, never seen open | 3 exposure seen (revoked or not) or unverifiable | 5 commit state uncertain
+# Phase 18 creates the new RPC closed inside its own transaction, so this only VERIFIES that. Any exposure is unexpected: it is
+# recorded and reported, and NOTHING is written to the database unless REVOKE_APPROVED=1 (recovery with its separate approval).
+# A run in which an exposure was seen is never accepted. CHECK_TS is the database time of the passed check (drain cutoff).
+# Returns 0 closed, never seen open | 3 exposure seen (still open unless revoked) or unverifiable | 5 commit state uncertain
 #       | 6 the cutover stage is no longer SEC_EXPECTED (stops without a further write)
 verify_new_rpc_closed() {
   local rv i pass
@@ -282,10 +333,14 @@ verify_new_rpc_closed() {
     [ "$API_EXEC" = 0 ] && break
     [ $pass != 4 ] || return 3
     # EXECUTE comes from the catalog cache and can be newer than the history of the same statement. Approval D requires SEC to be
-    # committed first, so a statement that starts after the grant was seen must also see SEC. Read again before writing.
+    # committed first, so a statement that starts after the grant was seen must also see SEC. Read again before deciding.
     phase18_snapshot || return 3
     stage_unchanged || return 6
     record_anomaly || echo "CRITICAL: the unexpected ACL could not be recorded in $MARKER. Phase 18 is NOT accepted: report this output; do not run recovery or Stage B."
+    if [ "$REVOKE_APPROVED" != 1 ]; then
+      [ "$API_EXEC" = 0 ] && continue
+      return 3
+    fi
     rv=1
     for i in 1 2 3 4 5; do
       if Q -v sec_expected="$SEC_EXPECTED" -f "$SD/gate-close-after-phase18-safe.sql" >/dev/null 2>&1; then rv=0; break; fi

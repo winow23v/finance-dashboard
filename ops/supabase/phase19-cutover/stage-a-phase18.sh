@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Approval B: apply ONLY 202611300001, then verify that the new RPC it creates is closed. Interruption-safe.
 # Usage: stage-a-phase18.sh [--apply --confirm-target '<TARGET>']   Env: FIN_URL (no password; PGPASSWORD hidden prompt), WD_P18
+# Never revokes or grants anything itself: an unexpected exposure is recorded, reported and left for a separately approved revoke.
 # Exit: 0 ok | 1 push failed | 2 guard abort (nothing changed) | 3 CRITICAL new RPC was executable or cannot be verified | 4 drain pending
+#       | 6 Phase 18 IS applied but the post-stage verification failed (no retry, next steps blocked)
 #       | 5 commit state uncertain / migration process group not confirmed stopped | 130/143/129 interrupted (check ran; see output)
 # If the process is killed with SIGKILL / power loss: run recover-phase18-rpc.sh --apply --confirm-target '<TARGET>' (see runbook).
 set -uo pipefail
@@ -45,13 +47,16 @@ finish_close() { # stop the migration process tree, then verify closure + drain;
   t1=$(date -u +%FT%TZ); echo "new_rpc_check: push_started=$t0 checked=$t1 new_rpc_api_exec=$API_EXEC"
   echo "phase18_state=$PHASE18_STATE migration_group_stopped=$([ $GRC = 0 ] && echo yes || echo NOT-CONFIRMED)"
   if anomaly_recorded; then
-    echo "CRITICAL: finance_store_annual_filing was executable by an API role although Phase 18 closes it. Phase 18 is NOT accepted, even if revoked now (new_rpc_api_exec=$API_EXEC)."
-    echo "Do NOT run Stage B. The run stays recorded. If still executable run NOW: ./recover-phase18-rpc.sh --apply --confirm-target '$TARGET'; then stop and report."
+    echo "CRITICAL: finance_store_annual_filing was executable by an API role although Phase 18 closes it. Phase 18 is NOT accepted (new_rpc_api_exec=$API_EXEC)."
+    echo "Do NOT run Stage B. The run stays recorded."
+    record_state exposure
+    [ "$API_EXEC" = 0 ] || emergency_exposure
     return 3
   fi
   if [ $CLOSE_RC -ne 0 ]; then
     echo "CRITICAL: finance_store_annual_filing may be executable by service_role, or the Phase 18 state is unknown (code $CLOSE_RC)."
-    echo "Run NOW: ./recover-phase18-rpc.sh --apply --confirm-target '$TARGET'   then stop and report. Do NOT run Stage B."
+    echo "Check with ./recover-phase18-rpc.sh (status, writes nothing), then stop and report. Do NOT run Stage B."
+    record_state unverified
     return $CLOSE_RC
   fi
   if [ $GRC -ne 0 ]; then
@@ -106,5 +111,9 @@ if [ $c -ne 0 ]; then
   exit $c
 fi
 if [ "$rc" = "0" ] && [ "$PHASE18_STATE" != applied ]; then echo "CRITICAL: push reported success but phase18_state=$PHASE18_STATE"; exit 5; fi
-Q -f "$SD/verify-after-phase18.sql"
+if [ "$PHASE18_STATE" = applied ]; then
+  post_verify phase18 verify-after-phase18.sql 'VERIFY_PHASE18|PASS' || {
+    echo "STOP: migration_applied=yes (Phase 18 is committed and recorded) verification=FAILED. Keep the write gate closed; do not re-run; do NOT run Stage B."
+    exit 6; }
+else echo "migration_applied=no (phase18_state=$PHASE18_STATE)"; fi
 [ "$rc" = "0" ] || { echo "STOP: push failed; investigate; keep the write gate closed (phase18_state=$PHASE18_STATE)"; exit 1; }

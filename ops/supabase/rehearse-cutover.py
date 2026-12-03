@@ -164,6 +164,13 @@ class Trial:
     def check(self, label, condition, observed=None):
         self.result['checks'].append({'check': label, 'result': 'PASS' if condition else 'FAIL', **({} if observed is None else {'observed': observed})})
 
+    def revoke(self, label):
+        """Recovery WITH the separate revoke approval."""
+        return self.run(label, 'recover-phase18-rpc.sh', '--revoke-exposed', '--confirm-revoke', '%s@%s' % (RPC, self.target), apply=True)
+
+    def verify_records(self):
+        return len(list((self.home / '.finance-phase19-state').glob('*.verify-failed')))
+
     # shared steps
     def close_gate_and_check(self):
         code, out = self.run('preimage', 'approval-a-preimage.sh')
@@ -183,8 +190,9 @@ def standard(t):
     t.close_gate_and_check()
     code, _ = t.run('stage-a dry run', 'stage-a-phase18.sh')
     t.check('stage A dry run changes nothing', code == 0 and t.history() == BASE and t.rpc_acl() is None, code)
-    code, _ = t.run('stage-a apply', 'stage-a-phase18.sh', apply=True)
+    code, out = t.run('stage-a apply', 'stage-a-phase18.sh', apply=True)
     t.check('stage A applies Phase 18', code == 0 and t.history() == BASE + ',' + P18, code)
+    t.check('stage A post-verification passes on the restored data', 'VERIFY_PHASE18|PASS' in out and 'verify=PASS' in out and not t.verify_records())
     t.check('new RPC closed after stage A', t.rpc_acl() == CLOSED, t.rpc_acl())
     code, _ = t.run('stage-a again', 'stage-a-phase18.sh', apply=True)
     t.check('stage A re-run refused', code == 2, code)
@@ -192,8 +200,9 @@ def standard(t):
     t.check('recovery status after stage A: nothing exposed', code == 0, code)
     code, _ = t.run('open-after-phase18 before SEC', 'gate-ctl.sh', 'open-after-phase18', apply=True)
     t.check('Approval D refused before SEC', code != 0 and t.write_gate() == '0' and t.rpc_acl() == CLOSED, code)
-    code, _ = t.run('stage-b apply', 'stage-b-sec.sh', '--p18-verified', apply=True)
+    code, out = t.run('stage-b apply', 'stage-b-sec.sh', '--p18-verified', apply=True)
     t.check('stage B applies SEC', code == 0 and t.history() == ','.join([BASE, P18, SEC]) and t.schema_marks() == '1|1', code)
+    t.check('stage B post-verification passes on the restored data', 'VERIFY_SEC|PASS' in out and 'verify=PASS' in out and not t.verify_records())
     t.check('new RPC still closed after SEC', t.rpc_acl() == CLOSED and t.write_gate() == '0', t.rpc_acl())
     code, _ = t.run('stage-b again', 'stage-b-sec.sh', '--p18-verified', apply=True)
     t.check('stage B re-run refused', code == 2, code)
@@ -312,8 +321,12 @@ def main_version_first(t):
     t.check('stage B refuses while exposed', code == 2 and t.history() == BASE + ',' + P18, code)
     code, _ = t.run('recover status', 'recover-phase18-rpc.sh')
     t.check('status reports the exposure', code == 1, code)
-    code, _ = t.run('recover apply', 'recover-phase18-rpc.sh', apply=True)
-    t.check('recovery revokes and does not accept the run', code == 3 and t.rpc_acl() == CLOSED, code)
+    exposed = dict(CLOSED, service_role=True)
+    code, out = t.run('recover apply without revoke approval', 'recover-phase18-rpc.sh', apply=True)
+    t.check('recovery without revoke approval changes nothing', code == 3 and 'EXPOSED_NOT_REVOKED' in out and t.rpc_acl() == exposed
+            and t.write_gate() == '0', code)
+    code, _ = t.revoke('recover apply with revoke approval')
+    t.check('approved revoke closes it and does not accept the run', code == 3 and t.rpc_acl() == CLOSED, code)
     code, _ = t.run('stage-b after revoke', 'stage-b-sec.sh', '--p18-verified', apply=True)
     t.check('stage B stays blocked by the recorded finding', code == 2, code)
 
@@ -330,13 +343,67 @@ def main_version_history_lost(t):
     t.check('exposure remains with no history row', push.returncode != 0 and t.history() == BASE and t.rpc_acl() == exposed, t.rpc_acl())
     code, _ = t.run('recover apply', 'recover-phase18-rpc.sh', apply=True)
     t.check('recovery tool refuses and the exposure stays', code == 2 and t.rpc_acl() == exposed, code)
+    code, out = t.revoke('recover apply with revoke approval')
+    t.check('inconsistent state is not revoked even with approval', code == 2 and 'EMERGENCY' in out and t.rpc_acl() == exposed, code)
     env = dict(t.env, PGHOST=str(t.sock), PGPORT=str(PORT), PGUSER='postgres', PGDATABASE='postgres')
     r = subprocess.run([str(PG / 'psql'), '-X', '-v', 'ON_ERROR_STOP=1', '-v', 'sec_expected=0', '-f', str(CUT / 'gate-close-after-phase18-safe.sql')],
                        env=env, capture_output=True, text=True, timeout=60)
     t.check('manual revoke file as role postgres closes it', r.returncode == 0 and t.rpc_acl() == CLOSED and t.history() == BASE, r.returncode)
 
 
-SCENARIOS = (standard, failure_inside_phase18, history_lost_after_phase18, history_lost_after_sec, interrupt_before_history, main_version_first,
+def while_history_waits(t, script, extra, statement):
+    """Run a stage, and between its file COMMIT and the history write execute one statement as the admin role."""
+    lock = t.hold(HISTORY_LOCK)
+    p = t.popen(script, *extra, '--apply', '--confirm-target', t.target)
+    t.wait_blocked()
+    t.sql(statement)
+    t.release(lock)
+    return t.finish('%s, with an injected change' % script, p)
+
+
+def refused_afterwards(t):
+    history, acl, gate = t.history(), t.rpc_acl(), t.write_gate()
+    codes = [t.run(label, script, *extra, apply=True)[0] for label, script, extra in (
+        ('stage-a again', 'stage-a-phase18.sh', []), ('stage-b', 'stage-b-sec.sh', ['--p18-verified']),
+        ('approval D', 'gate-ctl.sh', ['open-after-phase18']), ('open before phase18', 'gate-ctl.sh', ['open-before-phase18']))]
+    t.check('every next step is refused and changes nothing', codes == [2, 2, 2, 2] and (t.history(), t.rpc_acl(), t.write_gate()) == (history, acl, gate), codes)
+
+
+def unexpected_grant_during_stage_a(t):
+    t.close_gate_and_check()
+    code, out = while_history_waits(t, 'stage-a-phase18.sh', [], 'grant execute on function %s to service_role' % RPC)
+    exposed = dict(CLOSED, service_role=True)
+    t.check('stage A reports the exposure and does not revoke', code == 3 and 'NOTHING WAS REVOKED' in out and t.rpc_acl() == exposed, t.rpc_acl())
+    t.check('write gate stays closed', t.write_gate() == '0')
+    refused_afterwards(t)
+    code, _ = t.run('recover apply without revoke approval', 'recover-phase18-rpc.sh', apply=True)
+    t.check('recovery without revoke approval changes nothing', code == 3 and t.rpc_acl() == exposed, code)
+    code, _ = t.revoke('recover apply with revoke approval')
+    t.check('approved revoke closes only the new RPC; the run stays unaccepted', code == 3 and t.rpc_acl() == CLOSED and t.write_gate() == '0', code)
+    refused_afterwards(t)
+
+
+def verification_mismatch_phase18(t):
+    t.close_gate_and_check()
+    t.sql('alter event trigger ensure_rls disable')
+    code, out = t.run('stage-a apply with ensure_rls disabled', 'stage-a-phase18.sh', apply=True)
+    t.check('applied, verification failed, exit 6', code == 6 and t.history() == BASE + ',' + P18 and 'VERIFY MISMATCH: ensure-rls' in out, code)
+    t.check('failure record kept; RPC and write gate closed', t.verify_records() == 1 and t.rpc_acl() == CLOSED and t.write_gate() == '0')
+    t.sql('alter event trigger ensure_rls enable')
+    refused_afterwards(t)                                    # fixing the cause does not clear the record
+
+
+def verification_mismatch_sec(t):
+    t.close_gate_and_check()
+    code, _ = t.run('stage-a apply', 'stage-a-phase18.sh', apply=True)
+    t.check('stage A applies Phase 18', code == 0, code)
+    code, out = while_history_waits(t, 'stage-b-sec.sh', ['--p18-verified'], 'alter event trigger ensure_rls disable')
+    t.check('applied, verification failed, exit 6', code == 6 and t.history() == ','.join([BASE, P18, SEC]) and 'VERIFY MISMATCH: ensure-rls' in out, code)
+    t.check('failure record kept; RPC and write gate closed', t.verify_records() == 1 and t.rpc_acl() == CLOSED and t.write_gate() == '0')
+    refused_afterwards(t)
+
+
+SCENARIOS = (unexpected_grant_during_stage_a, verification_mismatch_phase18, verification_mismatch_sec, standard, failure_inside_phase18, history_lost_after_phase18, history_lost_after_sec, interrupt_before_history, main_version_first,
              main_version_history_lost)
 
 
@@ -358,7 +425,10 @@ def main():
     args.source_data = source
     args.log = (args.out or tempfile.mkstemp(prefix='fr-', suffix='.json')[1]) + '.log'
     Path(args.log).write_text('')
-    report = {'testedAt': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'cli': 'supabase@3.5.0 (real, offline npm cache)',
+    git = lambda *a: subprocess.run(['git', '-C', str(HERE), *a], capture_output=True, text=True).stdout.strip()
+    report = {'gitHead': git('rev-parse', 'HEAD'), 'trackedFilesClean': git('status', '--porcelain', '--untracked-files=no') == '',
+              'rehearsalScriptSha256': sha256(__file__),
+              'testedAt': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), 'cli': 'supabase@3.5.0 (real, offline npm cache)',
               'migrationSha256': {n: sha256(MIGRATIONS / n) for n in NAMES},
               'cutoverManifestSha256': sha256(CUT / 'CUTOVER-SHA256SUMS'), 'productionWrites': 0, 'scenarios': {}}
     for scenario in SCENARIOS:

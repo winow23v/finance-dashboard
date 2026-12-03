@@ -53,6 +53,15 @@ INTEGRITY
   cd ops/supabase && sha256sum -c BACKUP-TOOLS-SHA256SUMS      (backup tools; run before any backup)
   CI re-checks both, runs the offline and PostgreSQL-backed regression tests, and never needs production credentials.
 
+APPLY SOURCE (CR-01)
+  Until this tooling and the changed 202611300001 are merged, main still holds the OLD file that grants the new RPC on apply.
+  NEVER run `supabase db push` (or any migration command) from main, another branch or a hand-made directory. Apply only with
+  stage-a-phase18.sh / stage-b-sec.sh, from work directories built with `git archive <approved commit>`.
+  Before building them:  ./check-apply-files.sh <approved commit>   must print result=IDENTICAL (offline; reads git only).
+  AFTER THE MERGE run it again on the merge commit and record commit + output. CR-01 is closed only when the files actually used
+  for execution are shown to have the verified SHA256. The stage scripts re-check the work directories, but they cannot stop a
+  CLI that is run directly. Already applied migration files are never edited.
+
 PRE-CHECKS (read-only, before Approval A)
   1 status.supabase.com + project health: no active DB/Auth/API incident.
   2 Oracle: `systemctl show -p InvocationID --value finance-dashboard-api.service` equals the first field of deploy-stamp.
@@ -72,7 +81,7 @@ APPROVAL A — write gate + final backup
 APPROVAL B — Phase 18 only (creates the new RPC closed; Stage A verifies that and normally writes no ACL)
   ./stage-a-phase18.sh --apply --confirm-target '<TARGET>'    (dry run without --apply; needs closed gate, history = first four,
      dry-run exactly [202611300001])
-  The script is interruption-safe. The CLI runs under supervise-migration.py, a Linux child subreaper (python3 stdlib, no root),
+  Stage A never grants or revokes. The script is interruption-safe. The CLI runs under supervise-migration.py, a Linux child subreaper (python3 stdlib, no root),
   as the leader of its OWN process group. A descendant that leaves the group (setsid/daemonising) stays a descendant, is stopped,
   and "all descendants exited" is proven by the kernel (waitpid: no child left). Only descendants are signalled, never by name.
   If tracking is unavailable the run aborts with exit 2 BEFORE the push; if it is lost during the run, or a descendant survives, exit 5.
@@ -82,12 +91,33 @@ APPROVAL B — Phase 18 only (creates the new RPC closed; Stage A verifies that 
   lock is gone AND no transaction of the connected role other than the exact ones open at baseline (pid/backend_start/xact_start,
   never PID alone) remains; sessions whose state cannot be observed count as open; (3) reads history, RPC existence and
   effective EXECUTE of finance_store_annual_filing in ONE statement (history and pg_proc share its snapshot; the ACL comes from the
-  catalog cache, so state is re-read before any verdict). Normally nothing is executable and no ACL is written; (4) classifies applied | absent | inconsistent | uncertain; (5) runs the drain check.
+  catalog cache, so state is re-read before any verdict). No ACL is ever written; (4) classifies applied | absent | inconsistent | uncertain; (5) runs the drain check.
 
-  UNEXPECTED EXPOSURE
-  If any API role CAN execute the new RPC, that is an anomaly: it is recorded first (acl_anomaly=1 in the run record), then revoked.
-  Exit 3. Revoking does not make the run acceptable: Stage B, a re-run, gate reopening and release of the record stay blocked,
-  including after a successful recovery. Stop and report; there is no command-line override.
+  UNEXPECTED EXPOSURE (fail closed: record, stop, change nothing)
+  If any API role CAN execute the new RPC, that is an anomaly: acl_anomaly=1 is written to the local run record, a private state
+  report (history, effective ACL, write gate) is saved, an EMERGENCY message is printed and the script exits 3.
+  NOTHING IS REVOKED automatically. The write gate is not touched. Stage B, a re-run, gate reopening and release of the record
+  stay blocked, including after a later approved revoke. Stop and report.
+
+  EMERGENCY MANUAL REVOKE (emergency procedure only; each use needs the owner's separate approval for that target)
+  Approval A-D does not include it. Revokes only finance_store_annual_filing and never edits history.
+    ./recover-phase18-rpc.sh --apply --confirm-target '<TARGET>' --revoke-exposed \
+        --confirm-revoke 'public.finance_store_annual_filing(jsonb)@<TARGET>'
+  Recovery does not revoke when INCONSISTENT or after SEC. INCONSISTENT with exposure, with the same approval, as role postgres:
+    psql -X -v ON_ERROR_STOP=1 -v sec_expected=0 -f gate-close-after-phase18-safe.sql
+  It was exercised on an isolated restore copy only; the role's right to take the history lock on the real project is UNVERIFIED.
+
+POST-STAGE VERIFICATION (Stage A and Stage B)
+  verify-after-phase18.sql / verify-after-sec.sql print a report and then ASSERT history, effective EXECUTE of the write RPCs,
+  internal functions, table/view access, view options and ensure_rls; the last line is a PASS sentinel. A psql error, a missing
+  sentinel or 'VERIFY MISMATCH: <checks>' is a failure: exit 6 = the migration IS applied and recorded, verification FAILED.
+  (Exit 1 = push failed; 5 = state uncertain.) A passing script does not replace the Security Advisor and login checks.
+  On failure the state (history, effective ACL, write gate) is saved and ~/.finance-phase19-state/<hash>.verify-failed stays.
+  The record is created before the verification, so a killed verification also leaves it (status=pending). While it exists Stage A,
+  Stage B and gate reopening abort. Nothing is retried and no tool removes it; removing it is a risk acceptance that needs
+  explicit owner approval after the cause is understood. It is local to this machine and OS user; therefore Stage B also re-runs
+  the Phase 18 verification, and Approval D the SEC verification, against the database before doing anything.
+  Counts of existing rows are printed but not asserted (they depend on the data): compare them with the pre-apply values.
 
   ONE WRITER PER TARGET  (~/.finance-phase19-state/<hash>.lock, flock)
   Stage A and Stage B --apply, recovery --apply and gate reopening hold this lock until they exit; a second one aborts with exit 2
@@ -107,15 +137,16 @@ APPROVAL B — Phase 18 only (creates the new RPC closed; Stage A verifies that 
 
   The new RPC is never executable between COMMIT and the check, so no separate revoke is needed for it.
   Exit: 0 ok | 1 push failed | 2 guard abort (nothing changed) | 3 CRITICAL new RPC executable or not verifiable | 4 drain pending (record kept) | 5 commit state uncertain / process tree not proven exited
-        | 130/143/129 interrupted after recovery ran (3/4/5 take precedence if recovery itself failed).
+        | 6 Phase 18 applied but verification failed | 130/143/129 interrupted after the check ran (3/4/5 take precedence).
   Timings: FIN_KILL_WAIT, FIN_LOCK_WAIT (60), FIN_SESSION_WAIT (60) seconds.
   SIGKILL / power loss / network loss cannot be trapped; the new RPC is still closed by the migration itself, but the run stays
   recorded until recovery verifies it. From a new terminal, with the same FIN_URL and PGPASSWORD:
      ./recover-phase18-rpc.sh                                   # read-only status: ABSENT | APPLIED | UNCERTAIN | INCONSISTENT
-     ./recover-phase18-rpc.sh --apply --confirm-target '<TARGET>'
+     ./recover-phase18-rpc.sh --apply --confirm-target '<TARGET>'   # database sessions stay READ ONLY; releases a local record
   Status exit: 0 nothing exposed | 1 exposed | 2 INCONSISTENT/guard | 3 recorded anomaly | 5 UNCERTAIN. Status mode writes nothing.
   Recovery never applies or repairs a migration and never edits history. It accepts only history = 4, 5 or 6 known versions,
-  verifies the new RPC is closed (revokes ONLY it, and only if executable), verifies stage/review are closed (CRITICAL if not) and drains. It is idempotent.
+  verifies the new RPC is closed (if it is executable: EXPOSED_NOT_REVOKED, exit 3, unless the separate revoke approval above was
+  given), verifies stage/review are closed (CRITICAL if not) and drains. It is idempotent.
   INCONSISTENT (history and RPC disagree within one snapshot) is reported without any write: investigate manually.
 
   RECOVERY IS FOR THE STAGE BEFORE SEC
@@ -125,8 +156,8 @@ APPROVAL B — Phase 18 only (creates the new RPC closed; Stage A verifies that 
   gate-ctl close, which still revokes stage/review only. A damaged record after SEC refuses everything (exit 2).
   A real privilege problem after SEC is NOT handled by this cutover tool: report it and use a separately approved operations
   maintenance procedure. With a valid unresolved record, recovery works as before.
-  A record is damaged if it is not a private regular file of this user with exactly the expected fields. Before SEC, recovery may
-  still revoke an exposed new RPC with a damaged record, but never edits or releases it (exit 5, or 3 on exposure).
+  A record is damaged if it is not a private regular file of this user with exactly the expected fields. Before SEC, recovery with
+  the separate revoke approval may still close an exposed new RPC with a damaged record, but never edits or releases it (exit 5, or 3).
   The revoke re-checks the stage inside its own transaction (SHARE lock on supabase_migrations.schema_migrations, so a SEC history
   row cannot be committed in between). If SEC appears during a recovery it stops without further writes. If the lock cannot be
   taken nothing is revoked (exit 3). The postgres role's right to take that lock on the real project is UNVERIFIED.
@@ -136,7 +167,7 @@ APPROVAL B — Phase 18 only (creates the new RPC closed; Stage A verifies that 
   ensure_rls enabled. Additionally review Dashboard API Gateway logs for rpc/finance_store_annual_filing during the window.
 
 APPROVAL C — SEC only
-  ./stage-b-sec.sh --p18-verified --apply --confirm-target '<TARGET>'   (checks state itself: observation table present, stage/review
+  ./stage-b-sec.sh --p18-verified --apply --confirm-target '<TARGET>'   (re-runs the Phase 18 verification and checks state itself: observation table present, stage/review
      AND the new RPC closed, SEC absent, history = five versions, dry-run exactly [202612020001])
   Require: history 6; view {security_barrier=true,security_invoker=true}, no API-role access; rls_auto_enable EXECUTE false for all
   three; ensure_rls enabled; view_refs_auth_users 0. Then Security Advisor (both Critical findings gone) and real OAuth/JWT checks.
@@ -146,6 +177,7 @@ APPROVAL C — SEC only
 
 APPROVAL D — reopen writes and grant the new RPC
   Only after B and C verification:  ./gate-ctl.sh open-after-phase18 --apply --confirm-target '<TARGET>'  (status: ./gate-ctl.sh status)
+  First re-runs the SEC verification read only (anon/authenticated may not execute a write RPC); a failure changes nothing.
   One transaction: requires 202611300001 and 202612020001 in history and the SEC view boundary; (A) restores the pre-gate ACL of
   stage/review; (B) grants the new RPC to service_role (not part of the preimage); (C) requires service_role only, no PUBLIC/anon/
   authenticated/other grantee and no grant option. Any failure rolls back all grants. Refused while a run record exists.
@@ -165,6 +197,6 @@ HISTORY IS NOT ATOMIC WITH THE MIGRATION (supabase CLI 3.5.0, observed in an iso
   In both cases: keep the write gate closed, apply nothing again and STOP. Correcting history is not part of this cutover and
   needs a separately approved procedure.
   If recovery reports INCONSISTENT and the new RPC is executable by an API role (it cannot come from the pinned file), recovery
-  does not revoke it: stop and report at once; a manual revoke needs its own approval.
+  does not revoke it, even with the revoke flags: stop and report at once (see EMERGENCY MANUAL REVOKE).
 
 Never: migration repair, history INSERT/UPDATE/DELETE, --include-all/--include-roles/--include-seed, --password argument, Vault changes.
