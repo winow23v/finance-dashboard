@@ -69,6 +69,7 @@ test('rejects mock values, incompatible units, mixed identities, incomplete metr
     data => { data.metrics[0].receipt.filedAt = '2099-01-01' },
     data => { data.metrics[0].sources.financial.url = 'javascript:alert(1)' },
     data => { data.metrics[0].fiscalEnd = '2025-02-31' },
+    data => { data.mapping = null }, data => { data.metrics[0].marketDate = '2026-11-26' },
   ]) {
     const data = payload()
     mutate(data)
@@ -93,6 +94,7 @@ test('only performs authenticated read-only GET and reports admin, sample and di
   const apiBase = 'https://fundamentals.example.invalid'
   // Dev mode resolves relative paths; assert the path without depending on any production environment.
   transport.setMemberSession('synthetic.token.only', 'synthetic-user')
+  t.after(() => transport.setMemberSession())
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(payload()))
   const parsed = await service.getFundamentals('005930', new AbortController().signal)
   const [path, options] = fetch.mock.calls[0].arguments
@@ -109,4 +111,47 @@ test('only performs authenticated read-only GET and reports admin, sample and di
     await assert.rejects(service.getFundamentals('005930', new AbortController().signal), error => service.fundamentalsErrorMessage(error).includes(expected))
   }
   transport.setMemberSession()
+})
+
+test('valuation uses the confirmed trading session on weekends and rejects a conflicting response date', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(payload()))
+  const parsed = await service.getFundamentals('005930', new AbortController().signal, '2026-11-27')
+  assert.equal(new URL(fetch.mock.calls[0].arguments[0], 'https://example.invalid').searchParams.get('asOf'), '2026-11-27')
+  assert.equal(parsed.evaluationDate, '2026-11-27')
+  await assert.rejects(service.getFundamentals('005930', new AbortController().signal, '2026-11-28'), /evaluation date mismatch/)
+  await assert.rejects(service.getFundamentals('005930', new AbortController().signal, '1'), /Invalid fundamental evaluation date/)
+})
+
+test('expired market values without a historical number do not claim to display previous data', () => {
+  const data = payload()
+  data.metrics[0].status = 'stale'
+  data.metrics[0].value = null
+  data.metrics[0].reason = 'market-date-mismatch'
+  const html = renderToStaticMarkup(createElement(component.FundamentalMetrics, { data: service.parseFundamentals(data, '005930') }))
+  assert.ok(html.includes('시세와 평가 기준일 불일치'))
+  assert.ok(!html.includes('갱신 지연 · 이전 자료'))
+  assert.equal(service.formatFundamentalValue({ ...data.metrics[2], value: '-0.001' }), '-0.001%')
+})
+
+test('detail loading uses the cached price session for asOf rather than the calendar date', async t => {
+  const cache = await server.ssrLoadModule('/src/services/stockHistoryCache.ts')
+  cache.invalidateStockHistory('KR', '005930')
+  t.after(() => cache.invalidateStockHistory('KR', '005930'))
+  const bar = { tradingDate: '2026-11-27', open: 100, high: 101, low: 99, close: 100, volume: 100 }
+  const history = { symbol: '005930', name: 'Synthetic only', market: 'KOSPI', source: 'KRX OPEN API', reason: null,
+    latestDate: bar.tradingDate, collectedAt: null, stoppedAt: null, stoppedReason: null,
+    quote: { price: 100, volume: 100, change: 1, changePercent: 1, tradingDate: bar.tradingDate },
+    history: { currency: 'KRW', timeZone: 'Asia/Seoul', adjustment: 'unadjusted', completeness: 'complete', bars: [bar] } }
+  const fetch = t.mock.method(globalThis, 'fetch', async path => Response.json(String(path).includes('/history') ? history : payload()))
+  const result = await service.getStockFundamentals('005930', new AbortController().signal)
+  assert.equal(result.evaluationDate, bar.tradingDate)
+  assert.equal(fetch.mock.callCount(), 2)
+  assert.ok(String(fetch.mock.calls[1].arguments[0]).endsWith('/fundamentals?asOf=2026-11-27'))
+  await service.getStockFundamentals('005930', new AbortController().signal)
+  assert.equal(fetch.mock.callCount(), 3, 'history uses the existing shared cache')
+  cache.invalidateStockHistory('KR', '005930')
+  history.quote = null
+  await assert.rejects(service.getStockFundamentals('005930', new AbortController().signal), error =>
+    service.fundamentalsErrorMessage(error).includes('확정 시세 기준일'))
+  assert.equal(fetch.mock.callCount(), 4, 'no valuation request without a confirmed market date')
 })

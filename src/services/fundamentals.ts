@@ -1,4 +1,5 @@
 import { fetchMemberApi } from './memberTransport'
+import { readKrxStockHistory } from './stockHistoryCache'
 
 export const fundamentalDefinitions = {
   per: { label: 'PER', unit: 'multiple', calculation: '발행사 전체 시가총액 ÷ 연간 순이익' },
@@ -39,6 +40,8 @@ export function parseFundamentals(value: unknown, symbol: string): Fundamentals 
   if (!record(value) || value.version !== '1' || value.mode !== 'observed' || !date(value.evaluationDate)
     || !timestamp(value.calculatedAt) || !Array.isArray(value.metrics) || value.metrics.length !== 8) return fail()
   if (value.mapping !== null && (!record(value.mapping) || !record(value.mapping.issue) || value.mapping.issue.symbol !== symbol)) return fail()
+  const verifiedIssuer = record(value.mapping) && value.mapping.status === 'exact-code' && record(value.mapping.issuer)
+    && typeof value.mapping.issuer.corpCode === 'string' && /^\d{8}$/.test(value.mapping.issuer.corpCode)
   const seen = new Set<string>()
   for (const metric of value.metrics) {
     if (!record(metric) || typeof metric.id !== 'string' || !Object.hasOwn(fundamentalDefinitions, metric.id) || seen.has(metric.id)) return fail()
@@ -56,8 +59,10 @@ export function parseFundamentals(value: unknown, symbol: string): Fundamentals 
       || !(metric.receipt === null || record(metric.receipt) && typeof metric.receipt.id === 'string' && /^\d{14}$/.test(metric.receipt.id)
         && date(metric.receipt.filedAt) && metric.receipt.filedAt <= value.evaluationDate)) return fail()
     if ((metric.status === 'success' || metric.status === 'stale') && metric.value !== null
-      && (!date(metric.fiscalEnd) || !['CFS', 'OFS'].includes(String(metric.scope))
-        || !record(metric.receipt) || !record(metric.sources.financial) || !timestamp(metric.sources.financialCollectedAt)
+      && (!verifiedIssuer || !date(metric.fiscalEnd) || !['CFS', 'OFS'].includes(String(metric.scope))
+        || !record(metric.receipt) || !date(metric.receipt.filedAt) || !record(metric.sources.financial) || !timestamp(metric.sources.financialCollectedAt)
+        || metric.fiscalEnd > metric.receipt.filedAt
+        || ['per', 'pbr'].includes(id) && metric.marketDate !== value.evaluationDate
         || metric.unit === 'currency' && metric.currency === null)) return fail()
   }
   // Trend arrays can mix CFS/OFS. They are deliberately not presented as a comparable time series.
@@ -68,26 +73,40 @@ export function parseFundamentals(value: unknown, symbol: string): Fundamentals 
 export class FundamentalsApiError extends Error {
   constructor(readonly status: number, readonly code?: string) { super('Fundamentals request failed') }
 }
-export async function getFundamentals(symbol: string, signal: AbortSignal): Promise<Fundamentals> {
+export async function getStockFundamentals(symbol: string, signal: AbortSignal) {
+  const history = await readKrxStockHistory(symbol)
+  const asOf = history.quote?.tradingDate
+  if (!asOf || asOf !== history.history.bars.at(-1)?.tradingDate) throw new FundamentalsApiError(422, 'CONFIRMED_MARKET_DATE_UNAVAILABLE')
+  signal.throwIfAborted()
+  return getFundamentals(symbol, signal, asOf)
+}
+export async function getFundamentals(symbol: string, signal: AbortSignal, asOf?: string): Promise<Fundamentals> {
   if (!/^[0-9A-Z]{6}$/.test(symbol)) throw new Error('Invalid KR symbol')
-  const response = await fetchMemberApi('/api/v1/financials/kr/' + encodeURIComponent(symbol) + '/fundamentals', {
+  if (asOf !== undefined && !date(asOf)) throw new Error('Invalid fundamental evaluation date')
+  const response = await fetchMemberApi('/api/v1/financials/kr/' + encodeURIComponent(symbol) + '/fundamentals'
+    + (asOf ? '?' + new URLSearchParams({ asOf }) : ''), {
     signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
   })
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null)
     throw new FundamentalsApiError(response.status, record(body) && typeof body.code === 'string' ? body.code : undefined)
   }
-  return parseFundamentals(await response.json(), symbol)
+  const data = parseFundamentals(await response.json(), symbol)
+  if (asOf && data.evaluationDate !== asOf) throw new Error('Fundamental evaluation date mismatch')
+  return data
 }
 
 export function fundamentalsErrorMessage(error: unknown) {
   if (!(error instanceof FundamentalsApiError)) return '재무비율의 응답 또는 연결을 확인하지 못했습니다.'
+  if (error.code === 'CONFIRMED_MARKET_DATE_UNAVAILABLE') return '최근 확정 시세 기준일을 확인하지 못해 재무비율을 평가할 수 없습니다.'
   if (error.code === 'DART_FINANCIAL_SAMPLE_NOT_FOUND') return '이 종목은 현재 재무비율 제공 대상에 포함되지 않습니다. 샘플 종목만 지원합니다.'
   if (error.status === 401) return '로그인이 필요합니다. 로그인 상태를 다시 확인해 주세요.'
   if (error.code === 'MEMBER_NOT_APPROVED') return '승인된 회원 계정이 필요합니다.'
   if (error.status === 403) return '현재 재무비율은 관리자에게만 제공됩니다.'
   if (error.status === 404) return '재무비율 API가 활성화되어 있지 않거나 이 경로를 제공하지 않습니다.'
   if (error.status === 429) return '조회 요청 한도에 도달했습니다. 잠시 후 다시 확인해 주세요.'
+  if (error.code === 'FUNDAMENTAL_EVALUATION_BUSY') return '재무비율 계산 요청이 많습니다. 잠시 후 다시 확인해 주세요.'
+  if (error.code === 'DART_FINANCIAL_CACHE_UNAVAILABLE') return '저장된 재무자료를 읽을 수 없습니다. 서버의 재무 캐시 상태를 확인해야 합니다.'
   return '재무비율 자료를 읽지 못했습니다. 기존 재무·시세 캐시가 필요합니다.'
 }
 
@@ -103,6 +122,11 @@ const reasons: Record<string, string> = {
   'financial-snapshot-expired': '재무자료 갱신 지연', 'comparative-fiscal-period-unverified': '전년과 비교 가능한 연간 기간 미확인',
   'annual-income-period-unverified': '연간 손익 기간 미확인', 'opening-equity-date-mismatch': '기초 자본 기준일 불일치',
   'account-scope-or-statement-mismatch': '연결·별도 또는 재무제표 종류 불일치', 'currency-mismatch': '계산 계정의 통화 불일치',
+  'annual-report-not-verified-as-of': '평가 기준일까지 확인된 연간 공시 미확보',
+  'annual-report-filing-date-unverified': '공시 발표일 미확인', 'annual-report-receipt-unverified': '공시 접수번호 미확인',
+  'conflicting-annual-report': '동일 연도 공시 내용 충돌', 'duplicate-capex-source': '유형·무형자산 취득 원계정 중복',
+  'duplicate-account': '원계정 중복', 'account-period-incompatible': '계정의 연간·시점 기간 불일치',
+  'market-source-unverified': '시세 출처 미검증', 'verified-market-cap-inputs-unavailable': '시가총액 계산 근거 미확보',
 }
 export function fundamentalReason(metric: FundamentalMetric) {
   return metric.reason ? reasons[metric.reason] ?? '계산 근거 검증 미완료' : metric.status === 'success' ? null : '자료 또는 계산 근거 미확보'
@@ -111,7 +135,8 @@ export function fundamentalReason(metric: FundamentalMetric) {
 export function formatFundamentalValue(metric: FundamentalMetric) {
   if (!['success', 'stale'].includes(metric.status) || metric.value === null) return 'N/A'
   const [integer, fraction] = metric.value.split('.')
-  const formatted = new Intl.NumberFormat('ko-KR').format(BigInt(integer)) + (fraction ? '.' + fraction.slice(0, 2).padEnd(2, '0') : '')
+  const digits = fraction && /^00/.test(fraction) && /[1-9]/.test(fraction) ? fraction.search(/[1-9]/) + 2 : 2
+  const formatted = new Intl.NumberFormat('ko-KR').format(BigInt(integer)) + (fraction ? '.' + fraction.slice(0, digits).padEnd(2, '0') : '')
   const sign = integer === '-0' ? '-' : ''
   return sign + formatted + (metric.unit === 'multiple' ? '배' : metric.unit === 'percent' ? '%' : ' ' + (metric.currency === 'KRW' ? '원' : metric.currency))
 }

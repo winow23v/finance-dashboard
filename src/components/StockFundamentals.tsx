@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { fundamentalDefinitions, fundamentalReason, formatFundamentalValue, fundamentalsErrorMessage,
-  getFundamentals, type FundamentalAccess, type Fundamentals } from '../services/fundamentals'
+  getStockFundamentals, type FundamentalAccess, type Fundamentals } from '../services/fundamentals'
 import { memberDataEpoch } from '../services/memberTransport'
 
 export function FundamentalMetrics({ data }: { data: Fundamentals }) {
@@ -13,7 +13,7 @@ export function FundamentalMetrics({ data }: { data: Fundamentals }) {
         <dt>{definition.label}</dt>
         <dd>
           <strong title={metric.value ?? undefined}>{formatFundamentalValue(metric)}</strong>
-          {metric.status === 'stale' && <span className="detail-attention">갱신 지연 · 이전 자료</span>}
+          {metric.status === 'stale' && metric.value !== null && <span className="detail-attention">갱신 지연 · 이전 자료</span>}
           {reason && <small>{reason}</small>}
           <small>{metric.fiscalEnd ? <>결산일 <time dateTime={metric.fiscalEnd}>{metric.fiscalEnd}</time> · 연간</> : '결산 기준일 미확인'}
             {' · '}{metric.scope === 'CFS' ? '연결' : metric.scope === 'OFS' ? '별도' : '연결·별도 미확인'}</small>
@@ -44,7 +44,9 @@ export function StockFundamentals({ symbol, market, access, revision = 0 }: {
   useEffect(() => {
     if (!shown || market !== 'KR' || access !== 'admin') return
     const controller = new AbortController()
-    void getFundamentals(symbol, controller.signal).then(data => {
+    // Match valuation to the latest confirmed stock session, including weekends/holidays.
+    // This uses the same read-only request cache as the price detail.
+    void getStockFundamentals(symbol, controller.signal).then(data => {
       if (!controller.signal.aborted) setResult({ identity, data })
     }, error => {
       if (!controller.signal.aborted) setResult({ identity, error: fundamentalsErrorMessage(error) })
