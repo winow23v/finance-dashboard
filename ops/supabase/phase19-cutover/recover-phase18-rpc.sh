@@ -22,7 +22,7 @@ if [ "$unresolved" = 1 ]; then
   echo "unresolved_run=yes ($MARKER)"
   run=$(marker_get run); path=$(marker_get path); base=$(marker_get baseline)
   [ "$path" = direct ] || path=pooler                              # an unreadable record is treated as the stricter case
-  [[ $base =~ ^[0-9,]*$ ]] && SESS_BASE=$base
+  valid_baseline "$base" && SESS_BASE=$base                       # otherwise: no baseline, every open transaction counts
 fi
 if [ "$APPLY" != 1 ]; then
   [ "$new" = 0 ] && [ "$wr" = 0 ] && [ "$unresolved" = 1 ] && [ "$state" = NOT_APPLIED ] && { echo "Status only: UNCERTAIN - a recorded run has no committed result; nothing exposed now, a later COMMIT is not ruled out"; exit 5; }

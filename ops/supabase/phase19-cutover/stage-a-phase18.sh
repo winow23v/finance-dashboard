@@ -72,8 +72,7 @@ on_exit() { # unexpected exit after the push started and no recovery ran yet
 }
 trap 'on_signal INT' INT; trap 'on_signal TERM' TERM; trap 'on_signal HUP' HUP; trap on_exit EXIT
 
-SESS_BASE=$(session_snapshot) || { echo "ABORT: cannot snapshot sessions"; exit 2; }
-[[ $SESS_BASE =~ ^[0-9,]*$ ]] || { echo "ABORT: unexpected session snapshot"; exit 2; }
+SESS_BASE=$(session_snapshot) || { echo "ABORT: cannot observe the sessions of this role (query failed or state hidden)"; DONE=1; rm -f "$OUT"; exit 2; }
 marker_create "$SESS_BASE" || { echo "ABORT: cannot record the run before the push (or a record already exists); nothing was started"; DONE=1; rm -f "$OUT"; exit 2; }
 set -m                                                            # the supervisor gets its own group: terminal signals reach only this script
 PGAPPNAME=finance-phase19-migration python3 -I "$SD/supervise-migration.py" --proof "$PROOF" --run "$RUN_ID" --log "$SUPLOG" \

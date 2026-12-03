@@ -1062,5 +1062,98 @@ class Database(Base):
             with self.subTest(case=case):
                 self.assertFalse(excluded(*case))
 
+    # --- FIX-11: transaction identity under backend reuse ----------------------------------------------------
+    def open_session(self):
+        """One long-lived connection (one backend PID), like a pooler server connection that is reused."""
+        p = subprocess.Popen([str(PG_BIN / 'psql'), '-XqAt', '-h', str(self.sock), '-p', str(PORT), '-U', 'postgres', '-d', 'postgres'],
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(p.communicate)
+        self.addCleanup(p.kill)
+        return p
+
+    def send(self, session, text):
+        session.stdin.write(text + "\nselect 'ack';\n")
+        session.stdin.flush()
+        while True:
+            line = session.stdout.readline()
+            self.assertTrue(line, 'session ended')
+            if line.strip() == 'ack':
+                return
+
+    def guard(self, body, env=None):
+        """Run lib-guard helpers against the synthetic cluster; returns the CompletedProcess."""
+        e = {'PATH': '%s:/usr/bin:/bin' % PG_BIN, 'PGHOST': str(self.sock), 'PGPORT': str(PORT), 'PGUSER': 'postgres', 'PGDATABASE': 'postgres',
+             'CUT': str(CUT), 'SD': str(CUT), 'FIN_SESSION_WAIT': '2'}
+        e.update(env or {})
+        return subprocess.run(['bash', '-c', 'set -u; . "$CUT/lib-guard.sh"; ' + body], env=e, capture_output=True, text=True, timeout=60)
+
+    def baseline(self):
+        r = self.guard('session_snapshot')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip()
+
+    def sessions_gone(self, base, env=None):
+        r = self.guard("SESS_BASE='%s'; wait_new_sessions_gone; echo rc=$?" % base, env)
+        self.assertIn('rc=', r.stdout, r.stderr)
+        return 'rc=0' in r.stdout
+
+    def test_baseline_transaction_that_is_unchanged_is_ignored(self):
+        s = self.open_session()
+        self.send(s, 'begin; select 1;')
+        self.assertTrue(self.sessions_gone(self.baseline()))
+
+    def test_same_backend_new_transaction_is_tracked(self):
+        s = self.open_session()
+        self.send(s, 'begin; select pg_backend_pid();')               # transaction A
+        base = self.baseline()
+        self.send(s, 'commit;')
+        self.send(s, 'begin; select 1;')                              # transaction B on the same backend
+        self.assertFalse(self.sessions_gone(base), 'a new transaction on a baseline backend PID was ignored')
+        self.send(s, 'rollback;')
+        self.assertTrue(self.sessions_gone(base))
+
+    def test_idle_backend_that_becomes_active_is_tracked(self):
+        s = self.open_session()
+        self.send(s, 'select 1;')                                     # connected and idle at baseline time
+        base = self.baseline()
+        self.assertTrue(self.sessions_gone(base))
+        self.send(s, 'begin; select 1;')
+        self.assertFalse(self.sessions_gone(base))
+
+    def test_new_backend_and_reused_pid_are_tracked(self):
+        s = self.open_session()
+        self.send(s, 'begin; select 1;')
+        pid, started, xact = self.baseline().split('/')
+        self.assertFalse(self.sessions_gone(''))                      # a backend that is not in the baseline at all
+        # PID reuse cannot be forced on a real server: give the baseline entry the same PID but an older backend/transaction.
+        self.assertFalse(self.sessions_gone('%s/%s/%s' % (pid, float(started) - 60, float(xact) - 60)))
+        self.assertFalse(self.sessions_gone('%s/%s/%s' % (pid, float(started) - 60, xact)))
+
+    def test_server_side_transaction_before_any_lock_is_waited_for_after_the_client_died(self):
+        base = self.baseline()
+        p = subprocess.Popen([str(PG_BIN / 'psql'), '-XqAt', '-h', str(self.sock), '-p', str(PORT), '-U', 'postgres', '-d', 'postgres', '-c',
+                              'begin; select pg_sleep(6); create table public.late_commit_probe(x int); commit;'],     # one message
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(1.5)
+        p.kill()
+        p.wait()
+        self.assertFalse(self.sessions_gone(base))
+        self.assertTrue(self.sessions_gone(base, {'FIN_SESSION_WAIT': '20'}))
+        self.assertEqual(self.sql("select to_regclass('public.late_commit_probe') is not null"), 't')   # it did COMMIT late
+
+    def test_unobservable_session_or_failed_query_is_not_treated_as_finished(self):
+        s = self.open_session()
+        self.send(s, 'select 1;')
+        base = self.baseline()
+        self.sql('alter role postgres set track_activities = off', user='sec_bootstrap')
+        blind = self.open_session()
+        self.send(blind, 'select 1;')
+        self.assertFalse(self.sessions_gone(base), 'a session with unobservable state was treated as finished')
+        self.assertNotEqual(self.guard('session_snapshot').returncode, 0)
+        self.assertFalse(self.sessions_gone(base, {'PGHOST': str(self.tmp / 'nowhere')}))
+        self.assertFalse(self.sessions_gone('not-a-baseline'))
+        self.assertFalse(self.sessions_gone('123,456'))               # the old PID-only format is rejected
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

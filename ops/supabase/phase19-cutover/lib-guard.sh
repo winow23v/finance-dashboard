@@ -157,17 +157,28 @@ stop_group() {
   for i in $(seq 1 25); do group_alive "$g" || return 0; sleep 0.2; done
   return 1
 }
-# Sessions of the connected role that hold an open transaction/statement (used as a baseline before the push).
-session_snapshot() {
-  Q -c "select coalesce(string_agg(pid::text,',' order by pid),'') from pg_stat_activity where datname=current_database() and usename=current_user and pid<>pg_backend_pid() and (backend_xid is not null or state='active' or state like 'idle in transaction%')"
+# --- server-side transactions of the connected role --------------------------------------------------------
+# A transaction is identified by pid/backend_start/xact_start, never by PID alone: a pooler (or any long-lived connection)
+# reuses one backend for many transactions, and the OS reuses PIDs. Only the exact transactions open at baseline are ignored.
+SESS_FROM="from pg_stat_activity where datname=current_database() and usename=current_user and pid<>pg_backend_pid()"
+SESS_BLIND="(state is null or state='disabled' or backend_start is null)"          # state cannot be observed
+SESS_BUSY="(xact_start is not null or backend_xid is not null or state in ('active','fastpath function call') or state like 'idle in transaction%')"
+SESS_KEY="coalesce(pid::text||'/'||extract(epoch from backend_start)::text||'/'||extract(epoch from xact_start)::text,'?')"   # '?' is never in a baseline
+valid_baseline() { local t='[0-9]+/[0-9]+(\.[0-9]+)?/[0-9]+(\.[0-9]+)?'; [[ -z $1 || $1 =~ ^$t(,$t)*$ ]]; }
+session_snapshot() { # prints the baseline; fails if the query fails or any session cannot be observed
+  local r
+  r=$(Q -c "select case when count(*) filter (where $SESS_BLIND)>0 then 'INDETERMINATE' else coalesce(string_agg($SESS_KEY, ',' order by pid) filter (where $SESS_BUSY and xact_start is not null),'') end $SESS_FROM") || return 1
+  valid_baseline "$r" || return 1
+  printf '%s\n' "$r"
 }
-# A dead CLI does not prove the server finished: wait until no session that is NOT in the baseline still has a transaction/statement.
+# A dead CLI does not prove the server finished: wait until no open transaction/statement outside the baseline remains.
+# Without a baseline every one counts (unrelated work then stops the run conservatively; nothing is ever cancelled).
+# Each probe is its own connection and statement, so the statistics snapshot is fresh.
 wait_new_sessions_gone() {
-  local i n
-  [[ ${SESS_BASE+x} ]] || return 0                      # no baseline (recovery run): lock barrier + state check only
-  [[ $SESS_BASE =~ ^[0-9,]*$ ]] || return 1
+  local i n base=${SESS_BASE-}
+  valid_baseline "$base" || return 1
   for i in $(seq 1 "${FIN_SESSION_WAIT:-60}"); do
-    n=$(Q -c "select count(*) from pg_stat_activity where datname=current_database() and usename=current_user and pid<>pg_backend_pid() and (backend_xid is not null or state='active' or state like 'idle in transaction%') and pid <> all('{$SESS_BASE}'::int[])") || n=x
+    n=$(Q -c "select count(*) $SESS_FROM and ($SESS_BLIND or ($SESS_BUSY and $SESS_KEY <> all(string_to_array('$base',','))))") || n=x
     [ "$n" = 0 ] && return 0
     sleep 1
   done
