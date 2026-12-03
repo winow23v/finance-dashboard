@@ -131,3 +131,127 @@ DB 연결/검증 SQL 실패가 exit 0으로 보고되면 다음 승인 판단을
 3. CR-02: 공식 기업행위·거래량 조정 근거와 지표별 오염 구간 정책 확보. CR-03: 실제 캐시·주식 coverage·이용 승인 확인, 브라우저/모바일 검증, 일반 회원 제공은 별도 승인.
 4. 8단계 추가 기능은 데이터 확보와 기간/귀속/업종 계약을 먼저 확정하는 후속 PR로 진행. 현재 계산 엔진 또는 이 표를 기능 완료로 취급하지 않는다.
 5. #40/#41과 문서 Draft는 사용자 검토 대기다. main 병합·운영 DB Migration·재시작·배포는 승인 전 금지한다.
+
+## 후속 검토 반영 및 통합 검증 — 2026-12-03
+
+이 절이 현재 상태다. 위 최초 검토의 SHA·테스트·제약은 당시 이력으로 보존하며, `6899b61`의 C0/H0/M0과 전체 이력 N/A 정책을 최신 판정으로 사용하지 않는다.
+
+사용자가 제공한 Claude 전체 보고서 `/home/deck/projects/claude-followup-20261203/REPORT.md`를 먼저 읽고 재현 조건과 코드 위치를 확인했다(SHA256 `08eddadf901496a42d44c4b2fc8131482d54f93149fc666639733f59609f5874`). PR38 본문 초안 `/home/deck/projects/claude-followup-20261203/PR38-BODY-DRAFT.md`도 참조했다(SHA256 `3e1e473f80c1dcff396619e406f018664ad40f84a6f1372dd7cff078b1f56b6a`). 두 Claude 소유 파일은 수정하지 않았다.
+
+### PR #40 Medium 수정
+
+검토 기준 `6899b61cca39bb8c43943607ac9353e7130decad` → 수정 Head **`32bc1b67f1224e0a8c72d0ce5a86738e05c3b784`**. Base는 위와 같은 `25a30b20be20dab1faeb505402c0ac01482fafe1`이다.
+
+| 지적 | 재현 및 원인 | 수정과 남은 경계 |
+|---|---|---|
+| M1 작은 기업행위 경고 누락 | 1.1배 주식수와 역비율 가격 변동에서 기존 주식수 경고가 새 20% 역비율 조건에 가려져 사라짐. 작은 분할도 동일 경로 | `technicalIndicators.ts:ohlcvQuality`에서 주식수 변경은 모두 날짜와 함께 보존한다. 반대 방향 가격·주식수의 역비율 일치도는 규모에 비례해 검사하며 기업행위 **의심** 경계로만 사용한다. 주식수 단독 변경은 정보 경고이고 가격 분석을 차단하지 않는다. 공식 정보 없이 이벤트 확정·가격 보정 없음 |
+| M2 실제 급락의 전체 이력 차단 | 공급자 표기 조정 가격의 미국 -35% 갭이 하나만 있어도 전체 지표와 모든 기간수익률이 N/A | 검증된 조정 데이터 또는 해당 세션을 포괄하는 공식 무행위 근거가 있으면 정상 가격 분석을 유지한다. 원인 미확인은 경고를 유지하고 마지막 경계 이후 연속 구간에서 모든 재귀 seed를 재시작한다. EMA/SMA/RSI/MACD/ATR 등은 각 warmup을 적용하고 경계를 넘는 기간수익률만 N/A. 과거 원인을 실제 급락으로 임의 확정하지 않는다 |
+| M3 거래량 N/A 파급 | 거래량 검증 부족 자체를 위험 신호로 집계하고 가격 돌파도 항상 미성립처럼 표시 | 원본 거래량 `volume.reported`, 검증된 비교 거래량, 가격 돌파 `priceBreakout`, `volumeConfirmation`의 미확보/확인/기준 미달을 분리한다. `breakoutPassed`는 기존처럼 가격+검증된 거래량 동반일 때만 true. 부족 근거는 incomplete 설명이며 가격 위험 신호로 세지 않는다 |
+
+M2는 단순 갭 임계값 완화가 아니다. `technicalInputHistory`가 공통 입력 구간을 정하고 상세·관심종목·지지/저항·추세·위험·시나리오·다이버전스가 이를 사용한다. 차트도 경계마다 seed를 재시작하며 경계를 포함하는 주봉은 제외한다. 원본 일봉과 거래량은 바꾸지 않는다. 전체 이력 `signalsAllowed=false`와 제한된 연속 구간 `analysisUsable=true`를 구분하고 화면에 사용 시작일·봉 수를 표시한다. 예: 5:1 분할 뒤 20봉에서는 왜곡된 RSI 4를 사용하지 않으며, 연속 구간 RSI/EMA20만 계산 가능하고 EMA200·장기 추세는 N/A다. SMA365와 EMA200의 warmup은 별개다.
+
+최신 변경 11개 파일: `src/services/{technicalIndicators,technicalAnalysis,watchlistAnalysis,technicalRisk,technicalScenarios}.ts`, `src/components/{TechnicalSummary,TechnicalScenarios}.tsx`, `src/services/{corporateActions,technicalIndicators,watchlistAnalysis}.test.mjs`, `src/services/test-fixtures/corporateActions.mjs`. #41과 공급자/API 접근 정책, 운영 코드는 수정하지 않았다.
+
+검증 결과:
+
+- 고정 `6899b61` 모듈과 수정 모듈의 격리 비교: 1.1배 사례 경고 0/RSI 49.0400 → 경고 1/이후 20봉 RSI 94.9951. 미확인 -35% 사례는 기존 모든 수익률/RSI null → 경계 이후 300봉 RSI 및 경계를 넘지 않는 1/3/6개월 수익률 복원. 일정한 가격의 거래량 부족은 기존 위험 신호 1 → 0. 출력 `/tmp/finance-medium-baseline-20261203/reproduction.json` 보존.
+- 기술 지표 37개 + 기업행위 24개 = **61개 PASS**. 10% 무상증자형/소규모 분할, 기존 2:1·5:1·병합·배당, 실제 -35%/+45%, 공식 근거/미확인 원인, 이전 구간 가격을 바꿔도 재시작 지표 불변, 기간별 수익률·개별 warmup, 가격 돌파/거래량 부족/검증된 조정 거래량/기준 미달, 일봉·주봉 포함.
+- 관심종목/API 계약·상세 React SSR **7개 PASS**. 작은 기업행위 및 오래된 미국 급락에서 동일 품질 경고와 연속 입력 구간을 확인했다. SSR은 실제 브라우저나 effect 검증이 아니다.
+- 단독 #40 전체 테스트/typecheck/build 및 빌드 정적 감사 PASS. 최신 Head [GitHub Pages CI success](https://github.com/winow23v/finance-dashboard/actions/runs/47104529115). CI 이름은 Pages이지만 배포는 실행하지 않았다.
+- Claude 보고서의 Low 1(차단 원인 대신 일반 이력 부족 문구가 중복됨)도 실제 입력 구간/제한 사유 표시로 보완했다. Low 2(package.json)는 아래 임시 통합에서만 해결했다.
+- **Claude 독립 재검토 요청:** `6899b61..32bc1b6`의 M1~M3 및 관련 회귀를 검토해 달라. 구현·개발자 테스트는 완료했으나 새 Head의 독립 승인·운영 정합성·실제 브라우저는 미완료다. 공식 기업행위 정보가 없고 주식수도 제공되지 않는 작은 불연속을 모두 탐지할 수는 없다.
+
+### PR #39/#42/#40/#41 의존성과 임시 통합
+
+네 PR의 변경 파일을 쌍별 비교한 결과 중복은 **#40 ↔ #41의 package.json 하나**였다. #39는 협업 정본·백업 근거 검증, #42는 이 Codex 기록, #40/#41은 서로 다른 기능 파일이다. #40과 #41 모두 기존 main의 엔진/캐시를 이용하며 #38 운영 Migration을 선행 조건으로 요구하지 않는다. #42는 결과를 설명하는 문서 의존성만 갖는다. #39 병합 전 정본 7개 문서를 고치거나 중복 생성하지 않았다.
+
+별도 `/tmp/finance-integration-provider-20261203`, `audit/integration-provider-20261203`에서 Base → #39(`e346801`) → #42 기존(`4998dd3`) → #40 기존(`6899b61`) → #41(`bf40634`) 순으로 실제 충돌을 재현했다. 해결 커밋 `260715fbb5c21c0040eea0cb9938611ca356563b`는 기술 지표·기업행위·관심종목/API·재무비율 UI 테스트 명령 및 기존 전체 테스트를 모두 보존한다. 이어 #40 수정(`32bc1b6`)을 충돌 없이 반영했다.
+
+**실행 검증 통합 Head: `0a774a15eb47ee0a46accb0f6cb0fe72f6e669a0`**. 이 임시 브랜치는 원격에 push하거나 main에 병합하지 않았다. 개별 PR의 package.json에는 아직 상대 테스트 명령이 없으므로 향후 실제 통합 때 이 union을 그대로 보존해야 한다. 파일 중복 없음이 운영 적용 승인이나 완전한 의미적 독립을 뜻하지는 않는다.
+
+| 실행 검증 | 결과 |
+|---|---|
+| `npm test` | PASS: Oracle release 격리 stub 회귀, 기존 프런트 9개 파일(61개 기술 지표 포함), 관심종목/API/SSR 7개, 재무비율 연결 9개, API 14개 파일 |
+| `npm run typecheck` / `git diff --check` | PASS |
+| 기본 `npm run build` / API 모드 build | 모두 PASS. API 모드는 VITE_DATA_MODE=api와 기존 API base URL을 빌드 설정으로만 사용했으며 실서버 호출 검사 없음 |
+| `pages-audit.py --dist` | 두 산출물 각 14 files / 0 findings. 브라우저 검증 아님 |
+| #39 offline 백업 근거 검증 | 17 PASS. 실제 백업·운영 DB 접근 없음 |
+| 기존 OCI monitor unittest | 20 PASS. 운영 서비스 재시작 없음 |
+
+로그는 `/tmp/finance-integration-medium-{tests,typecheck,build,audit,api-build,api-audit,backup-evidence,oci}-20261203.log`에 보존했다. Oracle 테스트 로그의 deployed/rollback 문구는 격리 stub 시나리오의 출력이며 실제 배포 실행 결과가 아니다.
+
+### PR #41 Low 판단 및 GATE ERROR
+
+Head **`bf406341cafeab7f3bfc33d88afc485595d92844`를 유지**했다. Claude 최신 판정은 C0/H0/M0/L2다. Low 1의 9.999 → 9.99는 기존 버림 표시 정책과 동일하고 raw 값은 title에 보존된다. 계산값·저장값을 변경하지 않아 표시 동작을 유지했다. Low 2는 위 package.json 통합에서 재현·해결했으며 #41 브랜치는 변경하지 않았다. 관리자 전용 GET/샘플 제한/일반회원 403/비로그인 401/운영 미활성화 정책을 유지한다.
+
+기존 `.taste-skill/gate.json`과 kit 소스를 정적으로 확인했다. consistency/layout은 exit 2이며 실제 child stderr와 완성 보고서가 남지 않아 당시 예외 원인은 확정할 수 없다. 현재 환경의 CHROME_PATH 미설정과 일반 Chrome/Chromium 실행 파일 부재는 브라우저 기동 실패와 부합한다. `consistency.mjs:findChrome`/`launchChrome`, `assets/layout/check.mjs`에는 해당 실패 경로가 있다. Vite `dist/index.html`은 root만 있는 정상 React shell이며 렌더 결과를 못 얻은 copy 단계가 이 shell을 검사해 main/section/h1 미확인을 기록할 수 있다. 이는 화면 구현 자체가 없다는 증거가 아니다.
+
+[적용 skill](/home/deck/projects/finance-dashboard/.agents/skills/design-taste-frontend/SKILL.md)의 GATE ERROR 지침은 **"put the line in the report and finish; do not rerun"**이다. GATE: ERROR를 유지하고 gate/consistency/layout/shoot 재실행, 브라우저 설치·환경 변경 후 재시도, Playwright/CDP 대체 실행, kit 수정·상태 초기화·waiver는 하지 않았다. typecheck/build/격리 단위·API/React SSR/`--dist` 정적 검사만 수행했다. 이 결과는 실제 브라우저·모바일·effect 확인을 대체하지 않는다.
+
+허용된 수동 검증 절차(작성만 했으며 **실행 미확인**):
+
+1. 사람이 승인된 격리 개발/preview 환경에서 테스트 전용 fixture를 사용한다. fixture를 운영에 게시하거나 실제 관리자 인증정보를 기록하지 않는다. 현재 소스 SHA·브라우저 버전·장치·시각·viewport를 기록한다.
+2. 사람의 실제 브라우저에서 320/390/768/1440px, 모바일 가로 화면, 밝은/어두운 테마, 확대·키보드 이동·focus·펼치기/접기·줄바꿈·가로 overflow를 확인하고 화면 근거를 보존한다. 에이전트가 금지된 자동 검사를 대체 실행하는 절차가 아니다.
+3. 관리자/일반회원/비로그인/미국 종목별 제한 문구 및 네트워크 GET 여부를 확인한다. 관리자도 열기 전 요청이 없어야 하며 권한 없는 경우 재무비율 GET이 없어야 한다. 401/403/미등록/샘플 제외/오류 상태를 구분한다.
+4. 8지표의 실제0/음수/작은 음수/N/A/stale, 결산·평가·수집 시각, CFS/OFS·연간 기준·출처 링크를 확인한다. 휴장일 확정 세션과 재무 평가일 일치를 확인한다. 새로운 운영 API 활성화나 권한 확대는 하지 않는다.
+5. 수동 결과는 담당자·범위·증거와 별도로 기록한다. kit GATE PASS로 승격하지 않는다. 금지된 kit 재실행은 별도의 명시적 범위/지침 변경 없이는 수행하지 않는다.
+
+### PR #38 후속 검토 대기
+
+이번 후속 작업에서 원격 #38을 다시 확인했으나 Head는 **`96a979fba4dd6e7a70f5aae7b35e5c57bdc7f9d1`**로 그대로다. Claude의 신규 보고서는 자동 REVOKE의 미승인 권한 변경 위험과 CODEX-PR38-01을 아직 해결 대상으로 둔다. 최초 독립 검증은 반복하지 않았고 Claude 브랜치/스크립트/PR 본문을 수정하지 않았다.
+
+Claude가 새 Head를 제공한 뒤 변경 delta 중심으로 (1) Stage A/recover의 자동 권한 변경 및 별도 승인 강제, (2) 불일치 상태 fail-closed와 API 역할 노출 방지, (3) Stage A/B 사후 검증 실패 non-zero, (4) 실제 적용/검증 Migration 파일과 SHA256 핀 일치, (5) 격리 합성 복원·실패 회귀, (6) 기존 스레드 13개 각각의 해결 근거·새 SHA 연결을 확인한다. 현재 13개를 임의 resolve하지 않았고 권한/복원 문제가 해결되었다고 판정하지 않는다. 운영 DB에서 실행하지 않는다.
+
+### FD-19-001 공급자 계약 조사 — 후속 구현 전 근거
+
+현재 오류 수정과 통합 검증을 우선 완료했으며 아래는 **자료 조사·계획**이다. 신규 공급자 연결·키 발급·실데이터 확보·운영 활성화를 했다는 뜻이 아니다. 기존 `MarketDailyHistory`/`MarketDataApproval`과 각 provider의 캐시·수집기를 확장하고 별도 중복 계약/캐시 엔진을 만들지 않는다.
+
+| 현재 경로 | 확인된 수집·캐시 특성 | 계약에 남길 검증점 |
+|---|---|---|
+| KRX | 일봉 500개; 예정 수집 16:30/17:30/19:00 KST와 다음날 복구; 로컬 300회/24h budget | 거래일 달력·폐장 확정·무거래/결측 구분, 가격·거래량·주식수 세션 일치, 연속 coverage와 요청기간 전체 충족 구분 |
+| 미국 가격 | 원본/조정 동일 세션과 거래량 비교, 이력 550봉, 다음 세션 마감+20분 freshness, 최근 10세션 재조회 | raw/adjusted의 upstream 근거, 배당/분할 적용 범위, 거래량 조정 기준은 별도. 두 가격 응답의 거래량 같음만으로 조정 여부를 인증하지 않음 |
+| 프런트/서버 | 이력 캐시 20개/60초·회원 epoch+symbol 키; 서버 snapshot 30초/history 5분 | TTL과 시장 freshness를 구분하고 정정 시 digest/공식 버전/조정 근거를 함께 무효화. 무기한 stale fallback 금지 |
+| DART | 기존 요청 간격 1초·로컬 일일 budget 2000, 재무 샘플 TTL 24h, 수집 budget 100/24h | 접수번호·원문 hash·정정공시·회계 범위·계정 정의·연간/분기/YTD 구분. 로컬 budget을 공식 일률 한도로 오인하지 않음 |
+| ECOS/FRED | 기존 캐시/큐/timeout/budget 재사용; 통계 관측일과 발표일은 별개 | ECOS 발표일 미확보는 null 유지; FRED 최신 수정치와 과거 알려진 vintage를 구분. [FRED 실시간 구간/vintage 계약](https://fred.stlouisfed.org/docs/api/fred/series_observations.html) 활용 가능성 확인 |
+
+추가 계약 항목은 기존 envelope 안에 종목/거래소/MIC/주식종류·통화·단위·시간대, 관측/거래/발표/수집/검증 시각, 달력·완결·revision, quote와 adjusted bar의 기준, 기업행위 event ID·종류·효력일·변경/취소·coverage·근거를 구분하는 방식으로 설계한다. 기업행위 목록 미확보를 "해당 기간 기업행위 없음"으로 치환하지 않는다. 재배포/publicDisplay/publicDerivedIndicators/cache 승인은 공급자·상품·용도마다 근거와 유효기간이 필요하며 응답 bool이나 오픈소스 라이선스만으로 검증 완료 처리하지 않는다.
+
+계약 회귀 후보: 같은 timestamp의 가격/공시 정정, 휴장/DST/단축장·미완결 세션, 분할·배당·거래량 기준 혼재, 발표 이후 수정 재무의 과거 as-of, 부재/제한/장애/만료 사유, timeout·429·retry 상한·동시 요청 합치기, 권한·상품별 사용 범위. 누락을 0이나 운영 fixture로 채우지 않는다.
+
+### 공식 기업행위 및 가격·거래량 조정 근거 확보 가능성
+
+| 공식 자료 | 확보 가능한 근거 | 미확보·주의 사항 |
+|---|---|---|
+| [KRX OPEN API 서비스 목록](https://openapi.krx.co.kr/contents/OPP/INFO/service/OPPINFO004.cmd) | 일별 거래/종목 기본 자료와 기존 피드 계약 점검 출발점 | 공개 목록에서 완전한 기업행위·조정계수 원장은 확인하지 못함. [데이터 수신 안내](https://openapi.krx.co.kr/contents/OPP/DATA/OPPDATA003.jsp)에 따른 재분배·개발/영리 용도 계약 확인 필요 |
+| [금융위원회·예탁결제원 주식권리일정](https://www.data.go.kr/data/15059609/openapi.do) | 증자·배당·주식 권리 일정. 공식 service base `https://apis.data.go.kr/1160100/GetStocRighScheService_V2` | 일배치/다음 영업일 13시 이후 반영 안내. 신규 승인 키와 종목 식별·취소/정정·분할/병합 coverage 검증 필요. 공공누리 제2유형/상업 이용 시 예탁결제원 별도 계약 조건을 확인해야 함. 일정만으로 확정 효력일·가격/거래량 조정계수 인증 불가 |
+| [OpenDART 주요사항 보고서](https://opendart.fss.or.kr/guide/main.do?apiGrpCd=DS005), [증자 결정 상세](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS005&apiId=2020025) | 유·무상증자/감자/합병 등 결정 공시의 주식수·일정·공시 근거. 전자 원문과 정정 이력 대조 가능 | 발표·예정일과 실제 권리락/시행일은 다름. 회사분할은 주식 액면분할과 다름. 범용 분할/병합 일별 producer는 아직 없음. [정기보고서 주식/배당 정보](https://opendart.fss.or.kr/guide/main.do?apiGrpCd=DS002)는 시점 스냅샷이며 완전한 이벤트 원장이 아님 |
+| [Nasdaq Daily List](https://classic.nasdaqtrader.com/Trader.aspx?id=DailyListPD), [공식 파일 명세](https://www.nasdaqtrader.com/content/technicalsupport/specifications/dataproducts/dlcompletespec.pdf) | Nasdaq 상장 종목의 분할/현금·주식 배당·효력일·정정 정보, 유료 구독/역사 자료 | NYSE 전체를 포괄하지 않음. 계약/전송 승인·식별자 라이선스 필요. 구독·구매하지 않았고 상업적 재배포 권리 미확보 |
+| [NYSE Corporate Actions](https://www.nyse.com/market-data/corporate-actions), [공식 명세](https://www.nyse.com/publicdocs/NYSE_Group_Corporate_Actions_Client_Specification.pdf) | NYSE 계열 기업행위 원장 후보 | 별도 상품/계약·coverage·correction 처리 검증 필요. 신규 연결 없음 |
+| [yfinance auto_adjust 공식 코드](https://github.com/ranaroussi/yfinance/blob/main/yfinance/utils.py), [프로젝트 데이터 이용 안내](https://github.com/ranaroussi/yfinance/blob/main/README.md) | Adj Close/Close 비율로 O/H/L을 조정하는 구현과 함수가 volume을 별도 조정하지 않는 점 | upstream Yahoo 거래량이 원시/분할 조정인지 증명하지 않음. library 라이선스는 데이터 재배포 승인과 다름. 공급자 표기를 exchange verified로 승격하지 않음 |
+
+따라서 10% 무상증자 같은 작은 불연속에 대해서는 우선 주식수 반대 변동 경고를 유지하고, 후속 producer가 공식 이벤트/정정/효력일과 피드의 조정계수·원본 검증을 확보한 뒤에만 확인 상태를 부여한다. 분할계수로 가격은 역비율·거래량은 정비율 변환될 수 있지만 이는 정의/검산 기준이며 현재 운영 데이터를 임의 변환하는 지시가 아니다. 배당의 total-return 가격 조정은 거래량 조정의 근거가 아니다.
+
+### 기업 분석 8단계 확장: 기존 엔진 재사용 계산·원천 계정
+
+현재 `vps-api/dart-accounts-provider.mjs`는 표준 account_id 우선, 엄격 alias·단위/중복/기간/귀속 검증과 decimal 문자열을 사용한다. [OpenDART 전체 재무제표](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS003&apiId=2019020)의 CFS/OFS, 당분기/누적 `thstrm_amount`/`thstrm_add_amount`, 결산일을 보존해야 한다. [계정 taxonomy](https://opendart.fss.or.kr/guide/detail.do?apiGrpCd=DS003&apiId=2020001)의 적용일도 검증 대상이다. 아래 A는 현 원천을 재사용한 계산 확장 후보이고 API/UI/운영 구현 완료가 아니다. B는 신규 계정/자료 검증부터 필요하다.
+
+| 단계 | A: 기존 계정으로 확장 후보 | B: 추가 원천 또는 검증 |
+|---|---|---|
+| 1 무엇으로 돈을 버는가 | 기존 회사/공시 근거 연결 | 부문·제품·고객·지역별 매출/이익은 주석/차원별 원문 필요. scalar Revenue만으로 사업 구조 완료 불가 |
+| 2 성장 | 영업이익·순이익 연간 성장률 = (당기/비교기−1)×100. 기존 Revenue, `dart_OperatingIncomeLoss`, `ifrs-full_ProfitLoss` 재사용 | 비교기 양수·같은 길이/범위일 때만 비율 비교. 적자 전환/흑자 전환 별도 상태. 분기/TTM은 누적→독립 분기와 정정공시 계약 필요 |
+| 3 자본 성과 | 총순이익률 = ProfitLoss/Revenue×100. 기존 ROE의 귀속/평균 자본 검증 재사용 | ROA = 순이익/평균 자산; opening Assets의 날짜 검증 추가. ROIC = NOPAT/평균 투하자본; 세금·차입·리스·초과현금·영업부채 정의 미확정. ROE로 대체하지 않음 |
+| 4 현금 | OCF margin = `CashFlowsFromUsedInOperatingActivities`/Revenue×100, 현금전환 = OCF/순이익(양수 분모), CAPEX = 기존 PPE+무형자산 취득 현금유출, CAPEX/매출·OCF/CAPEX | CAPEX 실제0/결측·중복·부호 구분. 운전자본 변동은 새 CF/BS 항목 및 비현금/인수 효과 조정 필요 |
+| 5 자금 | 자기자본비율 = Equity/Assets×100, 자산/자본 배율. 같은 BS 기준일 사용 | 유동비율 = CurrentAssets/CurrentLiabilities, 순차입금 = 이자부 차입(+명시 리스)−현금/적격 금융자산, 이자보상 = EBIT/실제 이자비용. 신규 계정 매핑 필요; 총부채≠이자부 차입, financeCosts≠이자비용. 금융업 제한 별도 |
+| 6 주주 환원 | 현 발행주식 coverage 계약 재사용 | 배당성향/배당수익률/자사주 매입·소각/희석은 DS002·원문/CF·공식 이벤트와 실제 이행 확인 필요. 보통주 EPS는 가중평균 주식수·우선주 조정, 발행주식수 단순 대체 금지 |
+| 7 가격 | PSR = 검증된 발행사 전체 시가총액/연간 Revenue, 이익수익률 = 지배주주 연간 순이익/동일 시가총액×100, FCF yield = FCF/동일 시가총액×100 | 기존 PER/PBR과 같은 주식 종류 coverage·통화·거래일·비금융 제한 적용. BPS는 보통주 자본/자사주 제외 주식수 확인. 적정가/매수 한도는 별도 가정·검증 없이 생성하지 않음 |
+| 8 청산/수급 충격 | #40의 가격 기반 위험·제한 상태 활용 | 실제 투자자별 수급/포지션/유동성 원천 없음. 거래량 proxy를 확인된 자금 흐름이나 강제 청산 신호로 표시하지 않음 |
+
+`src/services/fundamentals.ts`의 v1 parser는 정확히 기존 8개 지표를 검증한다. 후속 지표를 v1 응답에 그대로 추가하지 않고 기존 decimal/선택/근거 엔진을 재사용해 버전·호환 계약부터 정한다. [SEC Company Facts/Concepts](https://www.sec.gov/search-filings/edgar-application-programming-interfaces)는 미국 원천 후보이나 연결/segment/custom-tag·기간 검증이 필요하고 현재 수집/사용자 기능은 없다. [FRED 이용 조건](https://fred.stlouisfed.org/docs/api/terms_of_use.html)은 원시 출처별 권리를 확인해야 하며 ECOS 상세 이용 승인도 미확인이다.
+
+### 후속 작업과 완료 경계
+
+1. Claude: PR #40 `32bc1b6` 독립 delta 리뷰. PR #38 승인 정책/CODEX-PR38-01 수정 후 새 SHA와 13개 스레드별 해결 근거 제공.
+2. Codex: 새 #38 Head가 준비되면 위 관련 회귀만 격리 검증. #40 새 리뷰 결과가 오면 해당 범위 보완.
+3. 통합 담당: 실제 병합 승인이 있을 때 package.json의 모든 테스트 명령 보존. 이번 임시 통합을 main 병합으로 취급하지 않음.
+4. 사람의 브라우저/모바일 검증, 실제 운영 설정/캐시/재배포/기업행위·거래량 검증 자료는 미확보 상태 유지.
+5. FD-19-001 및 8단계 확장은 위 계약/원천 검증을 선행하는 후속 PR로 분리. 기존 사용자 미커밋 파일·Claude 파일·#39 정본은 보존하며 운영 DB 쓰기/Migration/main 병합/배포/서버 재시작 금지 유지.
