@@ -6,6 +6,12 @@ import { displayScenarioPrices, formatAnalysisPrice, formatMetric as format, for
 export const entryLabels = {
   unavailable: '분석 불가', watch: '관망', chase: '추격매수 주의', pullback: '눌림목 대기', breakout: '돌파 확인 대기',
 }
+export function scenarioEntryLabel(entry: ReturnType<typeof buildTechnicalScenarios>['entry']) {
+  if (entry.mode !== 'breakout' || !entry.priceBreakout) return entryLabels[entry.mode]
+  return entry.volumeConfirmation === 'confirmed' ? '가격·거래량 돌파 확인 · 재시험 대기'
+    : entry.volumeConfirmation === 'unavailable' ? '가격 돌파 · 거래량 근거 부족 · 재시험 대기'
+      : '가격 돌파 · 거래량 급증 미동반 · 재시험 대기'
+}
 const holdingLabels = {
   unavailable: '분석 불가', broken: '기존 지지 구간 하단을 확정 종가로 이탈',
   weakening: '하락 추세 또는 하락 전환 주의', intact: '상승 방향 유지 또는 전환 후보', mixed: '추세 확인 대기',
@@ -99,15 +105,18 @@ export function TechnicalScenarios({ plan, tradingDate, display, stale }: {
         onChange={() => setPerspective('holding')} />기존 보유자</label>
     </fieldset>
     {perspective === 'entry' ? <div className="scenario-body">
-      <strong>{entry.mode === 'breakout' && entry.breakoutPassed ? '신규 진입 검토 · 재시험 대기' : entryLabels[entry.mode]}</strong>
+      <strong>{scenarioEntryLabel(entry)}</strong>
       {entry.mode === 'unavailable' ? <p>확정 일봉이 더 쌓인 뒤 추세와 가격 구간을 확인할 수 있습니다.</p> : <>
         {entry.mode === 'chase' && <p>가격 이격 또는 과열 조건이 확인됐습니다. 지지 구간을 다시 테스트할 때의 종가를 확인합니다.</p>}
         {entry.mode === 'watch' && <p>추세와 지지 확인이 더 필요합니다. 이 상태에서는 진입 후보를 산출하지 않습니다.</p>}
         {(entry.support || entry.breakoutZone) && <dl className="scenario-conditions">
           {entry.support && <div><dt>눌림 확인</dt><dd><strong>{zone(entry.support)}</strong><small>지지 반응 뒤 확정 종가가 구간 상단을 회복</small></dd></div>}
-          {entry.breakoutZone && <div><dt>돌파 확인</dt><dd><strong>{zone(entry.breakoutZone)}</strong>
-            <small>종가 상단 돌파, 거래량 직전 20봉 평균의 {format(entry.volumeThreshold)}배 이상</small>
-            {entry.breakoutPassed && <small>기준일 충족, 후속 유지 확인</small>}</dd></div>}
+          {entry.breakoutZone && <div><dt>가격 돌파</dt><dd><strong>{zone(entry.breakoutZone)}</strong>
+            <small>{entry.priceBreakout ? '기준일 종가가 구간 상단 돌파 · 후속 유지 확인' : '확정 종가의 구간 상단 돌파 대기'}</small>
+            <small>{entry.volumeConfirmation === 'confirmed' ? '거래량 동반 확인'
+              : entry.volumeConfirmation === 'unavailable' ? '거래량 근거 부족 · 동반 여부 미확인'
+                : entry.volumeConfirmation === 'not-confirmed' ? '거래량 급증 기준 미달' : '가격 돌파 전 · 거래량 확인 대기'}
+              {' · '}확인 기준은 직전 20봉 평균의 {format(entry.volumeThreshold)}배 이상</small></dd></div>}
         </dl>}
         {entry.candidate && <>
           <p className="heatmap-meta">{pricePolicy(display)} · 주문 및 체결 가격은 거래 화면에서 확인하세요.</p>

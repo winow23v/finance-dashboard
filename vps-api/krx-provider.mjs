@@ -680,6 +680,7 @@ export function createKrxProvider({
       afterHours: afterHours(target),
       // Legacy completeness describes only the returned contiguous segment.
       history: { currency: 'KRW', timeZone: 'Asia/Seoul', adjustment: 'unadjusted',
+        volumeAdjustment: 'unadjusted',
         completeness: coverage.contiguous ? 'complete' : 'missing-observations', bars: bars.reverse() } }
   }
 
