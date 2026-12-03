@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { createServer } from 'vite'
 import { createRequestCache } from './requestCache.ts'
-import { calculateTechnicalIndicators } from './technicalIndicators.ts'
+import { calculateTechnicalIndicators, ohlcvQuality } from './technicalIndicators.ts'
 import { storeWatchlistAnalysis, summarizeWatchlistHistory } from './watchlistAnalysis.ts'
 
 function response(count = 501, reason = null, date = '2026-11-25') {
@@ -22,7 +22,8 @@ function response(count = 501, reason = null, date = '2026-11-25') {
 }
 
 test('fresh and cached GOOGL histories calculate the same indicators with the actual bar date', () => {
-  const expected = { date: '2026-11-25', trend: 'up', rsi: 100, aboveEma20: true, refreshFailure: null }
+  const expected = { date: '2026-11-25', trend: 'up', rsi: 100, aboveEma20: true, refreshFailure: null,
+    quality: ohlcvQuality(response().history) }
   assert.deepEqual(summarizeWatchlistHistory(response()), expected)
   for (const reason of ['provider-error', 'rate-limited']) {
     assert.deepEqual(summarizeWatchlistHistory(response(501, reason)), { ...expected, refreshFailure: reason })
@@ -42,19 +43,28 @@ test('requires API analysis eligibility and at least 260 valid sessions; SMA 365
 
 test('rejects duplicate or invalid OHLCV, incompatible price bases and conflicting dates', () => {
   const corruptions = [
-    data => { data.history.bars[1] = data.history.bars[0] },
-    data => { data.history.bars[0].high = 1 },
-    data => { data.history.bars[0].volume = 0.5 },
-    data => { data.history.adjustment = 'unadjusted' },
-    data => { data.history.completeness = 'missing-observations' },
-    data => { data.tradingDate = '2026-11-27' },
-    data => { data.quote.tradingDate = '2026-11-27' },
+    [data => { data.history.bars[1] = data.history.bars[0] }, true],
+    [data => { data.history.bars[0].high = 1 }, true],
+    [data => { data.history.bars[0].volume = 0.5 }, true],
+    [data => { data.history.adjustment = 'unadjusted' }, false],
+    [data => { data.history.completeness = 'missing-observations' }, true],
+    [data => { data.tradingDate = '2026-11-27' }, false],
+    [data => { data.quote.tradingDate = '2026-11-27' }, false],
   ]
-  for (const corrupt of corruptions) {
+  for (const [corrupt, hasQuality] of corruptions) {
     const data = response()
     corrupt(data)
-    assert.equal(summarizeWatchlistHistory(data), null)
-    assert.throws(() => summarizeWatchlistHistory({ ...data, status: 'stale', reason: 'rate-limited' }))
+    if (hasQuality) {
+      const result = summarizeWatchlistHistory(data)
+      assert.equal(result.quality.signalStatus, 'insufficient-data')
+      assert.equal(result.trend, 'unavailable')
+      assert.equal(result.rsi, null)
+      assert.equal(result.aboveEma20, null)
+      assert.equal(storeWatchlistAnalysis(summarizeWatchlistHistory({ ...data, status: 'stale', reason: 'rate-limited' })), false)
+    } else {
+      assert.equal(summarizeWatchlistHistory(data), null)
+      assert.throws(() => summarizeWatchlistHistory({ ...data, status: 'stale', reason: 'rate-limited' }))
+    }
   }
 })
 
@@ -62,6 +72,7 @@ const apiBase = 'https://watchlist.example.invalid'
 let server
 let readUsStockHistory
 let invalidateStockHistory
+let getUsAnalysis
 before(async () => {
   const original = process.env.VITE_API_BASE_URL
   process.env.VITE_API_BASE_URL = apiBase
@@ -70,12 +81,37 @@ before(async () => {
     const historyCache = await server.ssrLoadModule('/src/services/stockHistoryCache.ts')
     readUsStockHistory = historyCache.readUsStockHistory
     invalidateStockHistory = historyCache.invalidateStockHistory
+    getUsAnalysis = (await server.ssrLoadModule('/src/services/apiFinanceService.ts')).getUsAnalysis
   } finally {
     if (original === undefined) delete process.env.VITE_API_BASE_URL
     else process.env.VITE_API_BASE_URL = original
   }
 })
 after(async () => { await server?.close() })
+
+test('API parsing retains verified corporate-action and volume evidence and rejects malformed evidence', async t => {
+  const data = response()
+  data.history.corporateActions = { status: 'verified', from: data.history.bars[0].tradingDate,
+    through: data.quote.tradingDate, source: { providerId: 'synthetic-only', url: 'https://example.invalid/actions' },
+    events: [{ type: 'split', exDate: data.history.bars[300].tradingDate }] }
+  data.history.volumeAdjustment = 'split-adjusted'
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(data))
+  const parsed = await getUsAnalysis('GOOGL', new AbortController().signal)
+  assert.deepEqual(parsed.history.corporateActions, data.history.corporateActions)
+  assert.equal(parsed.history.volumeAdjustment, 'split-adjusted')
+  for (const mutate of [
+    value => { value.history.corporateActions.status = 'unverified' },
+    value => { value.history.corporateActions.source.url = 'javascript:alert(1)' },
+    value => { value.history.corporateActions.events[0].type = 'arbitrary' },
+    value => { value.history.corporateActions.events[0].exDate = '2000-01-01' },
+    value => { value.history.volumeAdjustment = 'probably' },
+  ]) {
+    const invalid = structuredClone(data)
+    mutate(invalid)
+    fetch.mock.mockImplementation(async () => Response.json(invalid))
+    await assert.rejects(getUsAnalysis('GOOGL', new AbortController().signal), /Invalid US stock history/)
+  }
+})
 
 test('watchlist retries degraded history, rejects transport and HTTP failures, and caches recovered data', async t => {
   const cache = createRequestCache(64, 5 * 60_000)

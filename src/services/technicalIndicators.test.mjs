@@ -160,8 +160,7 @@ test('corporate-action adjustment is supplied by the provider and no synthetic b
   const adjustedIndicators = calculateTechnicalIndicators(adjusted)
   const rawIndicators = calculateTechnicalIndicators(raw)
   assert.equal(adjustedIndicators.atr14, 2)
-  assert.ok(rawIndicators.atr14 > adjustedIndicators.atr14)
-  assert.equal(rawIndicators.tradingDate, adjustedIndicators.tradingDate)
+  assert.equal(rawIndicators, null, 'unadjusted split indicators must be withheld')
   assert.equal(calculateTechnicalIndicators({ ...raw, completeness: 'missing-observations' }), null)
   for (const invalid of [NaN, Infinity, -1]) {
     const broken = history(ramp(22))

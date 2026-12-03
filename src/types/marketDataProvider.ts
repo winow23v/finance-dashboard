@@ -54,7 +54,16 @@ export interface DailyOhlcvBar {
 export interface MarketDailyHistory {
   currency: 'KRW' | 'USD'
   timeZone: string
-  adjustment: 'unadjusted' | 'split-adjusted' | 'total-return-adjusted'
+  adjustment: 'unadjusted' | 'split-adjusted' | 'total-return-adjusted' | 'unknown'
+  // Optional, verified provider coverage. Absence never means "no corporate actions".
+  corporateActions?: {
+    status: 'verified'
+    from: string
+    through: string
+    source: { providerId: string; url: string }
+    events: readonly { exDate: string; type: 'split' | 'reverse-split' | 'cash-dividend' }[]
+  }
+  volumeAdjustment?: 'split-adjusted' | 'unadjusted' | 'unknown'
   completeness: 'complete' | 'missing-observations'
   bars: readonly DailyOhlcvBar[]
 }

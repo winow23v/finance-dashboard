@@ -14,6 +14,15 @@ export function ohlcvQuality(history: MarketDailyHistory) {
   if (history.completeness !== 'complete') issues.add('missing-sessions')
   const seen = new Set<string>()
   const discontinuities: string[] = []
+  const unresolved: string[] = []
+  const actions = history.corporateActions
+  const first = bars[0]?.tradingDate
+  const last = bars.at(-1)?.tradingDate
+  // Ex-date must have a preceding observed bar to affect this calculation range.
+  const events = actions?.events.filter(event => first && last && event.exDate > first && event.exDate <= last) ?? []
+  const uncoveredActions = events.filter(event => event.type === 'cash-dividend'
+    ? history.adjustment !== 'total-return-adjusted'
+    : !['split-adjusted', 'total-return-adjusted'].includes(history.adjustment))
   for (const [index, bar] of bars.entries()) {
     const { tradingDate, open, high, low, close, volume } = bar
     const utc = new Date(tradingDate)
@@ -31,10 +40,42 @@ export function ohlcvQuality(history: MarketDailyHistory) {
       && (open / previous.close >= 1.3 || open / previous.close <= 0.7
         || (previous.listedShares && bar.listedShares && previous.listedShares !== bar.listedShares))) {
       discontinuities.push(tradingDate)
+      // A large gap is evidence of uncertainty, never proof of a split.
+      // Verified split-adjusted feeds can still contain genuine market moves.
+      const verifiedNoAction = actions && actions.from <= previous.tradingDate && actions.through >= tradingDate
+        && !events.some(event => event.exDate > previous.tradingDate && event.exDate <= tradingDate)
+      if (!['split-adjusted', 'total-return-adjusted'].includes(history.adjustment) && !verifiedNoAction) unresolved.push(tradingDate)
     }
   }
+  const insufficient = issues.size > 0 || bars.length < 2
+  const blocked = insufficient || uncoveredActions.length > 0 || unresolved.length > 0 || history.adjustment === 'unknown'
+  const priceStatus = insufficient ? 'insufficient-data' as const
+    : unresolved.length ? 'suspected-corporate-action' as const
+    : history.adjustment === 'unknown' ? 'unknown' as const
+    : history.adjustment === 'unadjusted' ? 'unadjusted' as const : 'adjusted' as const
+  const signalStatus = insufficient ? 'insufficient-data' as const
+    : events.length ? 'corporate-action-confirmed' as const
+    : unresolved.length ? 'indicator-unreliable' as const
+    : history.adjustment === 'unadjusted' || history.adjustment === 'unknown' ? 'adjustment-unverified' as const : 'normal' as const
+  const volumeComparable = !events.some(event => event.type !== 'cash-dividend') || history.volumeAdjustment === 'split-adjusted'
   return { issues: [...issues], discontinuities, adjustment: history.adjustment,
+    priceStatus, signalStatus, signalsAllowed: !blocked, volumeComparable, events, unresolved,
     timeZone: history.timeZone, observations: bars.length, through: bars.at(-1)?.tradingDate ?? null }
+}
+
+export type TechnicalQuality = ReturnType<typeof ohlcvQuality>
+export const technicalQualityLabels: Record<TechnicalQuality['signalStatus'], string> = {
+  normal: '정상', 'corporate-action-confirmed': '기업행위 확인',
+  'adjustment-unverified': '가격 조정 미확인', 'indicator-unreliable': '지표 신뢰도 제한', 'insufficient-data': '데이터 부족',
+}
+
+export function technicalQualityMessage(quality: TechnicalQuality) {
+  const label = technicalQualityLabels[quality.signalStatus]
+  if (quality.signalStatus === 'insufficient-data') return `${label} · 유효한 연속 확정 일봉이 필요합니다. 지표 N/A.`
+  if (!quality.signalsAllowed) return `${label} · ${quality.unresolved.length ? '가격 불연속의 원인 미확인. 액면분할로 확정하지 않습니다. ' : ''}지표·추세·가격 구간·위험 신호 N/A. 검증된 조정 데이터가 필요합니다.`
+  if (!quality.volumeComparable) return `${label} · 조정 가격 사용. 거래량 조정 기준 미확인으로 거래량 분석 N/A.`
+  return quality.signalStatus === 'adjustment-unverified' ? `${label} · 미수정 가격 기준. 기업행위 정보 미확보 시 작은 불연속을 놓칠 수 있습니다.`
+    : quality.signalStatus === 'corporate-action-confirmed' ? `${label} · 공급자가 제공한 조정 가격 사용.` : label
 }
 
 function validBars(history: MarketDailyHistory) {
@@ -116,7 +157,7 @@ function movingAverageCross(bars: readonly DailyOhlcvBar[]) {
 export function calculatePriceReturns(history: MarketDailyHistory) {
   const { bars } = history
   const last = bars.at(-1)
-  const newestFirst = last && history.completeness === 'complete' && validBars(history) ? [...bars].reverse() : []
+  const newestFirst = last && ohlcvQuality(history).signalsAllowed ? [...bars].reverse() : []
   return Object.fromEntries([1, 3, 6].map(months => {
     if (!last || !newestFirst.length) return [months, null]
     const cutoff = new Date(last.tradingDate + 'T00:00:00Z')
@@ -134,7 +175,8 @@ export function calculatePriceReturns(history: MarketDailyHistory) {
 
 export function calculateTechnicalIndicators(history: MarketDailyHistory, options: { volumeSpikeThreshold?: number; volumeAvailable?: boolean } = {}) {
   const { bars } = history
-  if (history.completeness !== 'complete' || !bars.length || !validBars(history)) return null
+  const quality = ohlcvQuality(history)
+  if (!quality.signalsAllowed) return null
   const closes = bars.map(bar => bar.close)
   const changes = closes.slice(1).map((close, index) => close - closes[index])
   const rsi = rsiSeries(changes)
@@ -170,7 +212,7 @@ export function calculateTechnicalIndicators(history: MarketDailyHistory, option
       percentB: width > 0 ? finite((last.close - lower) / width * 100) : null,
       bandwidth: finite(width / middle * 100) }
   })()
-  const volumes = options.volumeAvailable === false ? [] : bars.map(bar => bar.volume)
+  const volumes = options.volumeAvailable === false || !quality.volumeComparable ? [] : bars.map(bar => bar.volume)
   const volumeSma20 = average(volumes, 20)
   const prior20 = average(volumes.slice(0, -1), 20)
   const volumeRatio = prior20 !== null && prior20 > 0 ? finite(last.volume / prior20) : null
@@ -214,7 +256,7 @@ function crossing(previous: number | undefined, current: number | null) {
 }
 
 export function technicalDivergences(history: MarketDailyHistory, settings?: DivergenceSettings) {
-  if (history.completeness !== 'complete' || !validBars(history)) return []
+  if (!ohlcvQuality(history).signalsAllowed) return []
   const { bars } = history
   const closes = bars.map(bar => bar.close)
   const rsi = rsiSeries(closes.slice(1).map((close, index) => close - closes[index]))
@@ -243,10 +285,14 @@ function macdSeriesFor(closes: readonly number[]) {
 
 export function weeklyBars(history: MarketDailyHistory) {
   if (history.completeness !== 'complete' || !validBars(history)) return []
+  const quality = ohlcvQuality(history)
+  const affectedDates = new Set([...quality.unresolved, ...(!quality.signalsAllowed ? quality.events.map(event => event.exDate) : [])])
+  const affectedWeeks = new Set<number>()
   const weeks = new Map<number, DailyOhlcvBar>()
   for (const bar of history.bars) {
     const day = new Date(bar.tradingDate)
     const monday = day.getTime() - ((day.getUTCDay() + 6) % 7) * 86_400_000
+    if (affectedDates.has(bar.tradingDate)) affectedWeeks.add(monday)
     const week = weeks.get(monday)
     weeks.set(monday, week ? {
       tradingDate: bar.tradingDate, open: week.open, high: Math.max(week.high, bar.high),
@@ -255,9 +301,10 @@ export function weeklyBars(history: MarketDailyHistory) {
   }
   // The range may begin midweek. The last observed week has no later session
   // to establish that its collection window has ended.
-  const values = [...weeks.values()]
-  return values.flatMap((bar, index) => Number.isSafeInteger(bar.volume) ? [{
-    bar, status: index === values.length - 1 ? 'completion-unverified' as const
+  const values = [...weeks.entries()]
+  return values.flatMap(([monday, bar], index) => Number.isSafeInteger(bar.volume) ? [{
+    bar, status: affectedWeeks.has(monday) ? 'corporate-action-unverified' as const
+      : index === values.length - 1 ? 'completion-unverified' as const
       : index === 0 ? 'range-start-unverified' as const : 'confirmed' as const,
   }] : [])
 }
@@ -269,7 +316,8 @@ export function completedWeeklyBars(history: MarketDailyHistory): DailyOhlcvBar[
 export function technicalChartSeries(history: MarketDailyHistory, includeIndicators = true) {
   const { bars } = history
   if (!validBars(history)) return []
-  const valid = includeIndicators && history.completeness === 'complete'
+  const quality = ohlcvQuality(history)
+  const valid = includeIndicators && quality.signalsAllowed
   const closes = bars.map(bar => bar.close)
   const volumes = bars.map(bar => bar.volume)
   const averages = emaWindows.map(period => ema(closes, period))
@@ -286,7 +334,7 @@ export function technicalChartSeries(history: MarketDailyHistory, includeIndicat
       ema50: valid ? averages[1][index - 49] ?? null : null,
       ema100: valid ? averages[2][index - 99] ?? null : null,
       ema200: valid ? averages[3][index - 199] ?? null : null,
-      volume20: sma(volumes, 20), volume50: sma(volumes, 50),
+      volume20: quality.volumeComparable ? sma(volumes, 20) : null, volume50: quality.volumeComparable ? sma(volumes, 50) : null,
       rsi: valid ? rsi[index - 14] ?? null : null,
       macd: line, signal, histogram: line === null || signal === null ? null : line - signal,
     }

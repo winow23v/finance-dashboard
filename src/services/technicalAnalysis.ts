@@ -4,7 +4,7 @@ import { calculateTechnicalIndicators, ohlcvQuality, technicalDivergences, type 
 import type { DivergenceSettings } from './technicalPivots'
 import { buildTechnicalScenarios } from './technicalScenarios.ts'
 
-export const technicalFormulaVersion = 1
+export const technicalFormulaVersion = 2
 const maxEntries = 12
 
 // Some index feeds use zero throughout the history as a placeholder.
@@ -37,7 +37,7 @@ function calculateAnalysis(history: MarketDailyHistory, source: AnalysisSource, 
     intraday: { status: 'provider-unavailable' as const },
   }
   const unavailable = !source.aligned ? 'unaligned-reference'
-    : quality.issues[0] ?? 'insufficient-observations'
+    : !quality.signalsAllowed ? quality.signalStatus : quality.issues[0] ?? 'insufficient-observations'
   function section<T>(used: string[], value: T | null, evidence: string[], reason = unavailable) {
     return { ...common, used, value, evidence, unavailable: value === null ? reason : null }
   }
@@ -65,7 +65,8 @@ function calculateAnalysis(history: MarketDailyHistory, source: AnalysisSource, 
       ['ATR includes gaps', 'Bollinger bands use population variance']),
     volume: section(['Volume SMA5/20/50', 'Relative volume'], indicators?.volume.latest == null ? null
       : { ...indicators.volume, sma20: indicators.volumeSma20, sma50: indicators.volumeSma50, priceDirection: indicators.priceDirection },
-      ['Relative volume uses the previous 20 completed bars'], source.volumeAvailable ? unavailable : 'provider-volume-unavailable'),
+      ['Relative volume uses the previous 20 completed bars'], !quality.volumeComparable ? 'unverified-volume-adjustment'
+        : source.volumeAvailable ? unavailable : 'provider-volume-unavailable'),
     supportResistance: section(['Pivots', 'ATR', 'SMA'], assessed?.zones.structureAvailable
       ? { ...assessed.zones, lines: assessed.priceStructure } : null, ['Pivot confirmation requires two bars on either side']),
     divergence: section(['RSI14', 'MACD12/26', 'Price pivots'], indicators?.macd.line == null ? null : divergences,

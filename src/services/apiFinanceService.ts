@@ -137,6 +137,7 @@ export async function getKrxAnalysis(symbol: string, signal: AbortSignal): Promi
     || (value.coverage !== undefined && !isKrxCoverage(value.coverage))
     || !isRecord(value.history) || value.history.currency !== 'KRW' || value.history.timeZone !== 'Asia/Seoul'
     || value.history.adjustment !== 'unadjusted' || !['complete', 'missing-observations'].includes(String(value.history.completeness))
+    || !hasHistoryEvidence(value.history)
     || !Array.isArray(value.history.bars) || value.history.bars.length > 500
     || !value.history.bars.every(bar => isRecord(bar) && isDate(bar.tradingDate)
       && [bar.open, bar.high, bar.low, bar.close, bar.volume].every(isNumber) && hasKrxTradeValues(bar))) throw new Error('Invalid KRX history')
@@ -280,6 +281,21 @@ function isUsBar(value: unknown): value is DailyOhlcvBar {
     && [value.open, value.high, value.low, value.close, value.volume].every(isNumber)
 }
 
+// Optional evidence must survive parsing/cache round-trips and fail closed when malformed.
+function hasHistoryEvidence(history: Record<string, unknown>) {
+  if (history.volumeAdjustment !== undefined && !['split-adjusted', 'unadjusted', 'unknown'].includes(String(history.volumeAdjustment))) return false
+  const coverage = history.corporateActions
+  if (coverage === undefined) return true
+  if (!isRecord(coverage) || !isDate(coverage.from) || !isDate(coverage.through)) return false
+  const { from, through } = coverage
+  return coverage.status === 'verified' && from <= through && isRecord(coverage.source) && isText(coverage.source.providerId)
+    && typeof coverage.source.url === 'string' && /^https:\/\//.test(coverage.source.url)
+    && Array.isArray(coverage.events) && coverage.events.length <= 1000
+    && coverage.events.every(event => isRecord(event) && isDate(event.exDate)
+      && event.exDate >= from && event.exDate <= through
+      && ['split', 'reverse-split', 'cash-dividend'].includes(String(event.type)))
+}
+
 export async function getUsAnalysis(symbol: string, signal: AbortSignal, request = false, indexId?: string): Promise<UsAnalysis> {
   const path = indexId ? '/api/v1/market/us/indices/' + encodeURIComponent(indexId) + '/history'
     : '/api/v1/market/us/stocks/' + encodeURIComponent(symbol) + (request ? '/requests' : '/history')
@@ -293,9 +309,12 @@ export async function getUsAnalysis(symbol: string, signal: AbortSignal, request
     || !isRecord(quote) || !isNullableNumber(quote.change) || !isNullableNumber(quote.changePercent) || !isUsBar(quote)
     || !isRecord(history) || history.currency !== 'USD' || history.timeZone !== 'America/New_York'
     || history.adjustment !== (indexId ? 'unadjusted' : 'total-return-adjusted') || history.completeness !== 'complete'
+    || !hasHistoryEvidence(history)
     || !Array.isArray(history.bars) || history.bars.length > 550 || !history.bars.every(isUsBar)) throw new Error('Invalid US stock history')
   return { status, reason: reason ?? null, source, collectedAt, tradingDate, analysisStatus,
     quote: { ...quote, change: quote.change as number | null, changePercent: quote.changePercent as number | null },
     history: { currency: history.currency, timeZone: history.timeZone, adjustment: indexId ? 'unadjusted' : 'total-return-adjusted',
-      completeness: history.completeness, bars: history.bars } }
+      completeness: history.completeness, bars: history.bars,
+      ...(history.corporateActions ? { corporateActions: history.corporateActions as MarketDailyHistory['corporateActions'] } : {}),
+      ...(history.volumeAdjustment ? { volumeAdjustment: history.volumeAdjustment as MarketDailyHistory['volumeAdjustment'] } : {}) } }
 }

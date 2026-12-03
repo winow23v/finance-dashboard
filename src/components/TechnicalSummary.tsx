@@ -5,6 +5,7 @@ import type { TechnicalAnalysis } from '../services/technicalAnalysis'
 import type { MarketDailyHistory } from '../types/marketDataProvider'
 import { TechnicalScenarios, entryLabels } from './TechnicalScenarios'
 import { technicalRisk } from '../services/technicalRisk'
+import { technicalQualityMessage } from '../services/technicalIndicators'
 import { formatAnalysisPrice, formatMetric as format, formatPercent, formatThreshold, formatVolume, formatZone, pricePolicy, type PriceDisplay } from '../services/analysisPrices'
 
 const trendLabel = {
@@ -44,6 +45,7 @@ export function TechnicalSummary({ analysis, history, index, tick, chart }: {
   const risk = technicalRisk(assessment, indicators, stale, source.volumeAvailable)
   if (!assessment || !indicators || !plan) return <><section className="technical-summary" aria-label="기술적 분석">
     <h2>기술적 분석</h2>
+    <p className="detail-attention" role="status">{technicalQualityMessage(quality)}</p>
     <p className="heatmap-meta" role="status">분석 불가 · {risk.status} · {quality.issues.includes('missing-sessions') ? '거래일 데이터 누락'
       : quality.issues.includes('duplicate-session') ? '거래일 중복'
       : quality.issues.includes('missing-volume') ? '거래량 자료 누락'
@@ -63,6 +65,7 @@ export function TechnicalSummary({ analysis, history, index, tick, chart }: {
         <small><time dateTime={tradingDate}>{tradingDate}</time> 확정 일봉 · {basis}{source.simulated && ' · 테스트 자료'}{stale && ' · 갱신 지연'}</small>
       </div>
       {collectedAt && <p className="heatmap-meta">수집 시각 <time dateTime={collectedAt}>{collectedAt}</time> · {quality.timeZone}</p>}
+      <p className={quality.signalStatus === 'normal' ? 'heatmap-meta' : 'detail-attention'} role="status">{technicalQualityMessage(quality)}</p>
       {!!quality.discontinuities.length && <p className="detail-attention">
         가격 연속성 확인 필요 · {quality.discontinuities.join(', ')} · 이동평균, 모멘텀, 변동성 및 가격 구간에 영향을 줄 수 있습니다.
       </p>}
