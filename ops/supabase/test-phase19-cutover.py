@@ -1554,6 +1554,10 @@ exec "$REAL_PSQL" "$@"
         self.close_gate()                                                   # closes stage/review only
         self.assertEqual(self.api_exec(), 'false,false,true')
         acl, before = self.gate_acl(), self.state_files()
+        self.sql('alter system set log_statement = \'all\'', user='sec_bootstrap')
+        self.sql('select pg_reload_conf()', user='sec_bootstrap')
+        time.sleep(0.5)
+        offset = (self.tmp / 'log').stat().st_size
         status = self.script('recover-phase18-rpc.sh')
         self.assertEqual(status.returncode, 0, status.stdout)
         self.assertIn('recovery_state=POST_SEC', status.stdout)
@@ -1561,6 +1565,12 @@ exec "$REAL_PSQL" "$@"
         r = self.apply('recover-phase18-rpc.sh')
         self.assertEqual(r.returncode, 2, r.stdout)
         self.assertIn('not applicable after SEC', r.stdout)
+        time.sleep(0.5)
+        logged = (self.tmp / 'log').read_bytes()[offset:].decode(errors='ignore').lower()
+        self.assertIn('schema_migrations', logged)                    # the log captured both runs
+        for verb in ('statement: revoke', 'statement: grant', 'statement: insert', 'statement: update', 'statement: delete',
+                     'statement: alter', 'statement: create', 'statement: drop', 'lock table', 'do $$'):
+            self.assertNotIn(verb, logged)
         self.assertEqual((self.gate_acl(), self.revoke_runs(), self.markers(), self.state_files()), (acl, 0, [], before))
         o = self.open_d()
         self.assertEqual(o.returncode, 0, o.stdout + o.stderr)

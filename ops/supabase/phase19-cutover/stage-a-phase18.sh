@@ -41,6 +41,7 @@ finish_close() { # stop the migration process tree, then verify closure + drain;
   fi
   [ "$GROUP_OK" = 1 ] || GRC=1
   verify_new_rpc_closed; CLOSE_RC=$?
+  [ $CLOSE_RC -ne 6 ] || { echo "CRITICAL: SEC appeared in history during Stage A; nothing further was written"; CLOSE_RC=5; }
   t1=$(date -u +%FT%TZ); echo "new_rpc_check: push_started=$t0 checked=$t1 new_rpc_api_exec=$API_EXEC"
   echo "phase18_state=$PHASE18_STATE migration_group_stopped=$([ $GRC = 0 ] && echo yes || echo NOT-CONFIRMED)"
   if anomaly_recorded; then
