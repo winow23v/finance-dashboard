@@ -4,7 +4,7 @@
 
 | ID | 우선순위·상태 | 범위·완료 조건 |
 | --- | --- | --- |
-| FD-P0-001 | P0 PARTIAL | Phase 0 보고서 + 읽기 전용 백업 증거 검증. 합성 테스트·실제 기존 백업 무결성·CI·Claude 리뷰·승인 |
+| FD-P0-001 | P0 PARTIAL | 보고서·읽기 전용 도구·17개 테스트·실제 기존 무결성·회귀·구현 Head CI 3개·Claude 재검토 완료. Draft #39 사용자 최종 승인 대기 |
 | FD-P0-002 | P0 PARTIAL | PR #38 최신 Head의 13개 outdated 미해결 스레드를 재검증. 고친 코드와 열린 스레드를 구분하고 별도 Security Review 결과 확보 |
 | FD-P0-003 | P0 BLOCKED | Phase 18/SEC 운영 적용. 현재 카탈로그/이력·백업·잠금·Legacy View 소비처·모든 쓰기 경로·JWT/Advisor·복구·사용자 승인 |
 | FD-P0-004 | P0 UNVERIFIED | Oracle 현재 서비스·정규 수집·캐시 정합성·배포 SHA. 기존 관리자 인증 경로가 준비된 뒤 읽기 전용 확인 |

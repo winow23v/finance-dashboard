@@ -35,10 +35,14 @@ Claude Code가 구현 commit `5f1ddf4891e30fc04106d0426a3fd0a58de9fd29`를 Read/
 - Low L4/L5: 종합 상태 범위 설명과 주요 미검증 경계 보완. full PASS/미결합/다른 dump/빈 필수 파일/누락 capture/symlink manifest/과대·깊은 receipt 테스트 추가.
 - Low 선택 사항: 같은 UID 작성자의 device/hardlink/변경 경쟁에 대한 추가 강제 격리는 이 파일 증거 도구의 위협 범위 밖이다. snapshot/authenticity 검증을 주장하지 않는다. 문서/테스트 형식과 향후 capture 계약 변경은 별도 검토한다.
 
-보완 후 최종 diff의 Claude 재검토는 PENDING. 원문 응답은 로컬 검토 파일에 보존하며 계정/세션/비밀 정보를 Git에 포함하지 않는다.
+Claude가 보완 구현 commit `4c15dbf9020762a8826b1c086ba96d84e918f5e1`를 다시 독립 정적 검토했다. **Critical 0 / High 0, M1·L1 해결, 남은 material defect 없음**을 확인했다. 실제 테스트 실행을 주장하지 않았다. 남은 Low 한계는 self-reported digest의 비서명성, 미결합 제한 PASS_REPORTED의 단독 해석 위험, 일반 실패 응답의 넓은 범위와 같은 UID 변경 경쟁이다. 영수증 바인딩/종합 상태 설명을 HANDOFF에 보강했고 STATUS의 과거 복원 행을 PARTIAL로 정정했다. 이후 커밋은 이 리뷰/CI 결과를 기록하는 문서 변경뿐이다.
+
+원문 응답은 로컬 검토 파일에 보존하며 계정/세션/비밀 정보를 Git에 포함하지 않는다. Claude 검토는 정적 검토로 한정되며 별도 Security Review나 실제 Auth 복구 시험을 대체하지 않는다.
 
 ## GitHub 완료 게이트
 
-[Draft PR #39](https://github.com/winow23v/finance-dashboard/pull/39) 생성. 초기 Head `5f1ddf4`의 [오프라인 검사](https://github.com/winow23v/finance-dashboard/actions/runs/47061005118), [보안 rehearsal](https://github.com/winow23v/finance-dashboard/actions/runs/47061005090), [Pages 검사](https://github.com/winow23v/finance-dashboard/actions/runs/47061005040) 모두 success. 미해결 인라인 스레드 0개(조회 시점). 보완 후 최종 Head CI/검토·사용자 승인 PENDING. main 병합과 운영 배포는 실행하지 않는다.
+[Draft PR #39](https://github.com/winow23v/finance-dashboard/pull/39) 생성. 초기 Head `5f1ddf4`의 [오프라인 검사](https://github.com/winow23v/finance-dashboard/actions/runs/47061005118), [보안 rehearsal](https://github.com/winow23v/finance-dashboard/actions/runs/47061005090), [Pages 검사](https://github.com/winow23v/finance-dashboard/actions/runs/47061005040) 모두 success. 미해결 인라인 스레드 0개(조회 시점). 그 당시 보완 후 Head 검증은 대기였으며 아래 후속 결과로 갱신한다. main 병합과 운영 배포는 실행하지 않는다.
+
+보완 구현 Head `4c15dbf`의 [오프라인 검사 47061527843](https://github.com/winow23v/finance-dashboard/actions/runs/47061527843), [보안 rehearsal 47061527853](https://github.com/winow23v/finance-dashboard/actions/runs/47061527853), [Pages 검사 47061527810](https://github.com/winow23v/finance-dashboard/actions/runs/47061527810) 모두 success. 해당 구현의 Claude 재검토 완료. 후속 문서 기록 커밋의 정확한 최종 Head/CI는 PR 메타데이터를 기준으로 확인한다. 사용자 최종 승인 PENDING, Draft 유지.
 
 기존 PR #37 Code Review는 Head `5eec3ec`에 findings 없음이 확인됐다. 별도 Security Review 결과는 없음(UNVERIFIED). 새 Claude 코드 검토는 그 별도 서비스의 Security Review 결과를 대신하지 않는다.

@@ -35,6 +35,8 @@ python3 -I ops/supabase/verify-backup-evidence.py /private/backup \
 
 영수증의 선택 `dumpSha256`이 실제 dump digest와 같을 때만 `receiptBoundToDump=true`다. 다른 dump digest는 실패한다. 기존 영수증처럼 이 필드가 없으면 다른 백업의 영수증일 수도 있으므로 결합 상태와 종합 `restoreEvidence.status`는 UNVERIFIED이며, 전체 PASS 주장도 승격하지 않는다. 과거 FAIL/제한 복원 주장은 `_REPORTED`로만 보존한다. 바인딩이 있어도 새 restore나 서명 검증은 아니다. `restoreEvidence.status=PARTIAL`은 바인딩된 영수증의 제한 복원 비교가 충족됐다는 의미로, 전체 플랫폼 판정과 별개다.
 
+`vaultExcluded` 한 필드를 독립적으로 성공 판정에 사용하지 않는다. receiptBoundToDump와 종합 status/검증 범위를 함께 읽는다. 실패 출력은 파일·권한·형식·영수증을 포함한 검증 실패이며 dump 데이터 손상만을 의미하지 않는다.
+
 ## Claude 검토 요청
 
 `git diff origin/main` 및 새 파일을 직접 읽고 민감정보 없이 검토한다. 구현을 수정하거나 원격/운영 접근을 하지 않는다. 실패/위험이 있으면 severity·파일/줄·재현 조건·사용자 영향·수정 권고를 보고한다. Critical/High가 없다는 결론과 실행하지 못한 검증도 명시한다.
