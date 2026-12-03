@@ -89,7 +89,15 @@ APPROVAL B — Phase 18 only (creates the new RPC closed; Stage A verifies that 
   Exit 3. Revoking does not make the run acceptable: Stage B, a re-run, gate reopening and release of the record stay blocked,
   including after a successful recovery. Stop and report; there is no command-line override.
 
+  ONE WRITER PER TARGET  (~/.finance-phase19-state/<hash>.lock, flock)
+  Stage A and Stage B --apply, recovery --apply and gate reopening hold this lock until they exit; a second one aborts with exit 2
+  before doing anything. Status, dry runs and gate-ctl close never take it. A surviving migration process does not hold it, so
+  recovery stays usable after a killed script. Do not delete the lock file. It covers this cutover on this machine and OS user only.
+
   UNRESOLVED RUN RECORD  (~/.finance-phase19-state/<hash>.unresolved, mode 0600, no credentials)
+  The record is created atomically and exclusively; whoever does not get it changes nothing. Proof and supervisor log are per run
+  (<hash>.<run id>.proof / .supervisor.log). Only the valid record of the same run id is released or annotated. A killed process
+  can leave a harmless <hash>.<run id>.new file.
   Written before the push. Removed only on evidence and only without an anomaly: (applied, RPC closed, drained) or (absent AND process tree proven exited AND
   barrier passed AND direct, non-pooler connection). While it exists Stage A, Stage B and gate reopening abort.
   Waiting, an idle database or a missing RPC never release it. On a POOLER connection an interrupted or failed push that left no

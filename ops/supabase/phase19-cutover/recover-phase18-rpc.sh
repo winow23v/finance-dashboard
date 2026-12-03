@@ -12,12 +12,13 @@ SD=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); . "$SD/lib-guard.sh"
 parse_args "$@"; fin_guard; fin_confirm
 fin_connect_check
 [ "$APPLY" = 1 ] || export PGOPTIONS='-c default_transaction_read_only=on'     # status mode: every later session is read-only
+[ "$APPLY" != 1 ] || target_lock                      # the record is read, changed and released under the lock
 
 unresolved=0; damaged=0; run=; path=pooler
 if marker_present; then
   unresolved=1; echo "unresolved_run=yes ($MARKER)"
   if marker_valid; then
-    run=$(marker_get run); path=$(marker_get path); SESS_BASE=$(marker_get baseline)
+    run=$(marker_get run); path=$(marker_get path); SESS_BASE=$(marker_get baseline); use_run "$run"
   else                                                             # stricter case: pooler path, no baseline, never released
     damaged=1; echo "WARNING: the run record is damaged; it is not edited or released by tooling. Report it."
   fi
@@ -115,7 +116,7 @@ if anomaly_recorded; then                                         # closed now i
   exit 3
 fi
 [ "$damaged" = 0 ] || uncertain "the run record is damaged and is not released by tooling."
-if [ "$unresolved" = 1 ]; then marker_clear || uncertain "the run record could not be removed."
+if [ "$unresolved" = 1 ]; then marker_clear "$run" || uncertain "the run record could not be removed."
 elif [ "$PHASE18_STATE" = absent ]; then
   echo "NOTE: Phase 18 is not applied and no push is recorded on this machine. This does not prove that none runs elsewhere; confirm that before any further step."
   echo "CHECKED: nothing to close, stage/review closed, drained"; exit 0

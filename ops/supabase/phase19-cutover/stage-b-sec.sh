@@ -6,7 +6,9 @@ set -uo pipefail
 SD=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); . "$SD/lib-guard.sh"
 parse_args "$@"; fin_guard; : "${WD_FULL:?}"; check_wd "$WD_FULL" 6; fin_confirm
 [ "$P18" = 1 ] || { echo "ABORT: pass --p18-verified after reviewing the Phase 18 verification output"; exit 2; }
-fin_connect_check; require_resolved
+fin_connect_check
+[ "$APPLY" != 1 ] || target_lock
+require_resolved
 CLI="npx --yes supabase@3.5.0"; export DO_NOT_TRACK=1
 hist=$(Q -c "select string_agg(version,',' order by version) from supabase_migrations.schema_migrations") || exit 2
 [ "$hist" = "202611210001,202611210002,202611230001,202611280001,202611300001" ] || { echo "ABORT: unexpected history"; exit 2; }
@@ -15,11 +17,11 @@ state=$(Q -c "select (to_regclass('public.finance_annual_filing_observations') i
   (select count(*) from pg_proc where pronamespace='public'::regnamespace and proname in ('finance_stage_fundamentals','finance_review_fundamentals','finance_store_annual_filing') and (has_function_privilege('service_role',oid,'EXECUTE') or has_function_privilege('anon',oid,'EXECUTE') or has_function_privilege('authenticated',oid,'EXECUTE'))),
   (select coalesce(reloptions::text,'') like '%security_invoker%' from pg_class where oid='public.finance_published_fundamentals'::regclass)::int") || exit 2
 [ "$state" = "1|0|0" ] || { echo "ABORT: Phase 18 state check failed ($state; expected 1|0|0: table present, write RPCs and the new RPC closed, SEC not yet applied; if the new RPC is open run recover-phase18-rpc.sh)"; exit 2; }
-dry=$($CLI db push --remote="$FIN_CLI_URL" --dry-run --skip-vault --workdir "$WD_FULL" --output-format json 2>/dev/null | grep '"migrations"' | tail -1)
+dry=$($CLI db push --remote="$FIN_CLI_URL" --dry-run --skip-vault --workdir "$WD_FULL" --output-format json 2>/dev/null 9>&- | grep '"migrations"' | tail -1)
 python3 -I -c 'import json,sys; m=json.loads(sys.argv[1])["migrations"]; sys.exit(0 if m==["202612020001_finance_security_boundary.sql"] else 1)' "$dry" \
   || { echo "ABORT: dry-run is not exactly [202612020001]"; exit 2; }
 echo "dry-run OK: exactly 202612020001 pending"
 [ "$APPLY" = 1 ] || { echo "Dry run only (add --apply --confirm-target to apply)"; exit 0; }
-$CLI db push --remote="$FIN_CLI_URL" --skip-vault --yes --workdir "$WD_FULL" 2>&1 | grep -E 'Applying|Error|Finished|DbPush' | cut -c1-240; rc=${PIPESTATUS[0]}
+$CLI db push --remote="$FIN_CLI_URL" --skip-vault --yes --workdir "$WD_FULL" 2>&1 9>&- | grep -E 'Applying|Error|Finished|DbPush' | cut -c1-240; rc=${PIPESTATUS[0]}
 echo "push_exit=$rc"; Q -f "$SD/verify-after-sec.sql"
 [ "$rc" = "0" ] || { echo "STOP: keep the write gate closed; do not repair history"; exit 1; }

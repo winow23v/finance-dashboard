@@ -89,7 +89,19 @@ state_paths() {
     id=$ref                                                       # pooler and direct URLs of one project share the record
   fi
   local key; key=$(printf '%s' "$MODE:$id" | sha256sum | cut -c1-32)
-  STATE_DIR=$HOME/.finance-phase19-state; MARKER=$STATE_DIR/$key.unresolved; PROOF=$STATE_DIR/$key.proof; SUPLOG=$STATE_DIR/$key.supervisor.log
+  STATE_DIR=$HOME/.finance-phase19-state; STATE_KEY=$key; MARKER=$STATE_DIR/$key.unresolved; LOCK=$STATE_DIR/$key.lock
+  RUN_ID=; PROOF=; SUPLOG=                       # set only for a run this process created (marker_create) or recovers (use_run)
+}
+# Evidence is per run, so creating, supervising or releasing one run can never touch another run's files.
+use_run() { RUN_ID=$1; PROOF=$STATE_DIR/$STATE_KEY.$1.proof; SUPLOG=$STATE_DIR/$STATE_KEY.$1.supervisor.log; }
+# One writing cutover command per target (Stage A, Stage B, recovery --apply, gate reopening) on this machine and OS user, held
+# until that script exits. Status, dry runs, gate closing and everything outside these cutover scripts never take it. The lock
+# file is never removed. Pass 9>&- to long-lived children so that a surviving migration process does not keep the lock.
+target_lock() {
+  command -v flock >/dev/null 2>&1 || { echo "ABORT: flock is not available; nothing was started"; exit 2; }
+  (umask 077; mkdir -p "$STATE_DIR" 2>/dev/null) && chmod 700 "$STATE_DIR" && [ ! -L "$LOCK" ] && (umask 077; : >>"$LOCK") 2>/dev/null \
+    && exec 9>>"$LOCK" || { echo "ABORT: cannot open the cutover lock in $STATE_DIR; nothing was started"; exit 2; }
+  flock -n 9 || { echo "ABORT: another cutover command for this target is running on this machine; nothing was started"; exit 2; }
 }
 marker_present() { [ -e "$MARKER" ] || [ -L "$MARKER" ]; }
 marker_get() { sed -n "s/^$1=//p" "$MARKER" 2>/dev/null | head -1; }
@@ -104,14 +116,24 @@ marker_valid() {
   done
   ! grep -qvE '^(run|created|path|baseline)=|^acl_anomaly=1$' "$MARKER" && valid_baseline "$(marker_get baseline)"
 }
-marker_create() { # baseline -> sets RUN_ID; fails if a record already exists
-  RUN_ID=$(date -u +%Y%m%dT%H%M%SZ)-$$-$RANDOM
+# The record is the exclusive claim. It is written completely to a temporary file and hard-linked into place: the link fails if
+# anything already sits there, nobody ever sees a partial record, and a loser removes nothing but its own temporary file.
+marker_create() { # baseline -> on success only, sets RUN_ID/PROOF/SUPLOG; fails if a record already exists
+  local run tmp
+  run=$(date -u +%Y%m%dT%H%M%SZ)-$$-$RANDOM
   (umask 077; mkdir -p "$STATE_DIR") && chmod 700 "$STATE_DIR" || return 1
-  rm -f "$PROOF" "$SUPLOG"
-  (umask 077; set -C; printf 'run=%s\ncreated=%s\npath=%s\nbaseline=%s\n' "$RUN_ID" "$(date -u +%FT%TZ)" "$MIG_PATH" "$1" >"$MARKER") 2>/dev/null || return 1
-  sync "$MARKER" "$STATE_DIR"
+  tmp=$STATE_DIR/$STATE_KEY.$run.new
+  (umask 077; set -C; printf 'run=%s\ncreated=%s\npath=%s\nbaseline=%s\n' "$run" "$(date -u +%FT%TZ)" "$MIG_PATH" "$1" >"$tmp") 2>/dev/null || return 1
+  sync "$tmp" && ln -T "$tmp" "$MARKER" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  rm -f "$tmp"; use_run "$run"
+  sync "$STATE_DIR"
 }
-marker_clear() { rm -f "$MARKER" "$PROOF" "$SUPLOG" && sync "$STATE_DIR"; }
+# Releases only the valid record of exactly that run, with that run's own evidence.
+marker_clear() { # run id
+  [ -n "${1:-}" ] && marker_valid && [ "$(marker_get run)" = "$1" ] || return 1
+  use_run "$1"
+  rm -f "$MARKER" "$PROOF" "$PROOF.tmp" "$SUPLOG" && sync "$STATE_DIR"
+}
 require_resolved() {
   marker_present || return 0
   echo "ABORT: an unresolved Phase 18 migration run is recorded on this machine ($MARKER)."
@@ -126,7 +148,9 @@ ACL_ANOMALY=0
 anomaly_recorded() { [ "$ACL_ANOMALY" = 1 ] || [ "$(marker_get acl_anomaly)" = 1 ]; }
 record_anomaly() {
   ACL_ANOMALY=1
-  if marker_present; then marker_valid || return 1; else marker_create "" || return 1; fi
+  if marker_present; then                                          # never write into a damaged record or another run's record
+    marker_valid && { [ -z "$RUN_ID" ] || [ "$(marker_get run)" = "$RUN_ID" ]; } || return 1
+  else marker_create "" || return 1; fi
   [ "$(marker_get acl_anomaly)" != 1 ] || return 0
   printf 'acl_anomaly=1\n' >>"$MARKER" && sync "$MARKER" "$STATE_DIR"
 }
@@ -143,7 +167,7 @@ client_rpc_exec_count() { # write RPCs that anon or authenticated (directly or t
 tree_proven() { # run id -> true only if the supervisor recorded that every descendant of THAT run exited
   [ -n "$1" ] && grep -q "^run=$1 result=proven " "$PROOF" 2>/dev/null
 }
-migration_pgid() { sed -n 's/^run=[^ ]* result=[a-z]* pgid=\([0-9]*\).*/\1/p' "$PROOF" 2>/dev/null | head -1; }
+migration_pgid() { [ -z "$RUN_ID" ] || sed -n "s/^run=$RUN_ID result=[a-z]* pgid=\([0-9]*\).*/\1/p" "$PROOF" 2>/dev/null | head -1; }
 # future_commit_excluded PATH TREE_PROVEN BARRIER STATE: can the recorded run still COMMIT?
 #   applied: history row and RPC are committed, so the same migration cannot commit again.
 #   absent: only if the whole local process tree is proven gone, the database barrier passed AND no pooler can still hold

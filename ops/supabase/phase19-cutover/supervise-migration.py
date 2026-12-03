@@ -8,7 +8,7 @@ Usage: supervise-migration.py --check
        supervise-migration.py --proof FILE --run ID --log FILE --kill-wait SECONDS -- COMMAND [ARG...]
 The command is the leader of its own process group. SIGINT/SIGTERM/SIGHUP, or the command exiting while descendants remain, stops
 the tree: SIGTERM, wait, SIGKILL. Only descendants of this process are ever signalled (never by name).
-FILE receives `run=ID result=running pgid=N`, then `run=ID result=proven|unproven pgid=N rc=N escaped=N`.
+FILE receives `run=ID result=starting pgid=0` (the command is not started if that fails), `run=ID result=running pgid=N`, then `run=ID result=proven|unproven pgid=N rc=N escaped=N`.
 NOT covered: work handed to a process that is not a descendant (systemd-run, at, D-Bus activation, an existing daemon), and the
 death of this supervisor itself (then no `proven` record is written and callers must treat the tree as unresolved).
 Exit: the command's status (128+signal if it was signalled) | 125 tree not proven exited | 126 tracking unavailable.
@@ -153,9 +153,17 @@ def main():
     if requested:
         record(args.proof, 'run=%s result=proven pgid=0 rc=143 escaped=0' % args.run)     # nothing was started
         return 143
+    try:                                                             # no evidence can be written: start nothing
+        record(args.proof, 'run=%s result=starting pgid=0' % args.run)
+    except OSError as e:
+        say('cannot write the proof record: %s' % e)
+        return 126
     child = subprocess.Popen(command, preexec_fn=os.setpgrp)
     pgid = child.pid
-    record(args.proof, 'run=%s result=running pgid=%d' % (args.run, pgid))
+    try:
+        record(args.proof, 'run=%s result=running pgid=%d' % (args.run, pgid))
+    except OSError as e:                                             # keep supervising; no `proven` line means unresolved
+        say('cannot update the proof record: %s' % e)
 
     rc, phase, deadline, proven = None, 0, 0.0, False
     termed, escaped = set(), set()

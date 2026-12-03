@@ -6,7 +6,9 @@
 # If the process is killed with SIGKILL / power loss: run recover-phase18-rpc.sh --apply --confirm-target '<TARGET>' (see runbook).
 set -uo pipefail
 SD=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); . "$SD/lib-guard.sh"
-parse_args "$@"; fin_guard; : "${WD_P18:?}"; check_wd "$WD_P18" 5; fin_confirm; fin_connect_check; require_resolved
+parse_args "$@"; fin_guard; : "${WD_P18:?}"; check_wd "$WD_P18" 5; fin_confirm; fin_connect_check
+[ "$APPLY" != 1 ] || target_lock          # before the record check, so two runs cannot both pass it
+require_resolved
 python3 -I "$SD/supervise-migration.py" --check || { echo "ABORT: process-tree tracking is not available on this machine; nothing was started"; exit 2; }
 CLI="npx --yes supabase@3.5.0"; export DO_NOT_TRACK=1
 hist=$(Q -c "select string_agg(version,',' order by version) from supabase_migrations.schema_migrations") || exit 2
@@ -17,17 +19,22 @@ case $hist in
   *) echo "ABORT: remote history is not exactly the first four"; exit 2 ;;
 esac
 [ "$(write_rpc_exec_count)" = "0" ] || { echo "ABORT: write gate is not closed"; exit 2; }
-dry=$($CLI db push --remote="$FIN_CLI_URL" --dry-run --skip-vault --workdir "$WD_P18" --output-format json 2>/dev/null | grep '"migrations"' | tail -1)
+dry=$($CLI db push --remote="$FIN_CLI_URL" --dry-run --skip-vault --workdir "$WD_P18" --output-format json 2>/dev/null 9>&- | grep '"migrations"' | tail -1)
 python3 -I -c 'import json,sys; m=json.loads(sys.argv[1])["migrations"]; sys.exit(0 if m==["202611300001_finance_filing_only.sql"] else 1)' "$dry" \
   || { echo "ABORT: dry-run is not exactly [202611300001]"; exit 2; }
 echo "dry-run OK: exactly 202611300001 pending"
 [ "$APPLY" = 1 ] || { echo "Dry run only (add --apply --confirm-target to apply)"; exit 0; }
 
-SUP=; GRC=0; GROUP_OK=1; DONE=0; OUT=$(mktemp); t0=$(date -u +%FT%TZ)
+SUP=; GRC=0; GROUP_OK=1; DONE=0; RELEASED=0; OUT=$(mktemp); t0=$(date -u +%FT%TZ)
+release_run() { # releases this run's own record once; failing to do so is never success
+  [ "$RELEASED" = 0 ] || return 0
+  marker_clear "$RUN_ID" || { echo "CRITICAL: the record of this run could not be released (missing, damaged or not this run's). Do NOT run Stage B; report."; return 1; }
+  RELEASED=1
+}
 finish_close() { # stop the migration process tree, then verify closure + drain; prints a CRITICAL banner on failure
   trap '' INT TERM HUP
   if [ -n "$SUP" ]; then kill -TERM "$SUP" 2>/dev/null; wait "$SUP" 2>/dev/null; SUP=; fi    # the supervisor stops its own tree
-  cat "$SUPLOG" 2>/dev/null
+  [ -z "$SUPLOG" ] || cat "$SUPLOG" 2>/dev/null
   if tree_proven "$RUN_ID"; then GRC=0
   else # no proof: still stop the known process group, but never treat that as proof
     GRC=1; local g; g=$(migration_pgid); [ -z "$g" ] || [ "$g" = 0 ] || stop_group "$g"
@@ -56,10 +63,10 @@ finish_close() { # stop the migration process tree, then verify closure + drain;
     echo "The run stays recorded as unresolved ($MARKER); report it. It is not released by waiting."
     return 5
   fi
-  [ "$PHASE18_STATE" = applied ] || marker_clear               # proven: nothing was applied and nothing can apply it later
+  [ "$PHASE18_STATE" = applied ] || release_run || return 5    # proven: nothing was applied and nothing can apply it later
   echo "--- drain (txns that started before the closure check; must reach 0)"; pending=$(drain_pending); echo "pending=$pending checked_ts=$CHECK_TS"
   [ "$pending" = "0" ] || { echo "WAIT: $pending transactions from before the check still open; re-run drain-after-revoke.sql until 0, then recover-phase18-rpc.sh --apply; do not cancel sessions without approval"; return 4; }
-  marker_clear
+  release_run || return 5
   return 0
 }
 on_signal() {
@@ -82,7 +89,7 @@ SESS_BASE=$(session_snapshot) || { echo "ABORT: cannot observe the sessions of t
 marker_create "$SESS_BASE" || { echo "ABORT: cannot record the run before the push (or a record already exists); nothing was started"; DONE=1; rm -f "$OUT"; exit 2; }
 set -m                                                            # the supervisor gets its own group: terminal signals reach only this script
 PGAPPNAME=finance-phase19-migration python3 -I "$SD/supervise-migration.py" --proof "$PROOF" --run "$RUN_ID" --log "$SUPLOG" \
-  --kill-wait "${FIN_KILL_WAIT:-10}" -- $CLI db push --remote="$FIN_CLI_URL" --skip-vault --yes --workdir "$WD_P18" >"$OUT" 2>&1 &
+  --kill-wait "${FIN_KILL_WAIT:-10}" -- $CLI db push --remote="$FIN_CLI_URL" --skip-vault --yes --workdir "$WD_P18" >"$OUT" 2>&1 9>&- &
 SUP=$!; set +m
 mypg=$(ps -o pgid= -p $$ | tr -d ' '); cpg=$(ps -o pgid= -p "$SUP" 2>/dev/null | tr -d ' ')
 if [ -n "$cpg" ] && { [ "$cpg" != "$SUP" ] || [ "$cpg" = "$mypg" ]; }; then

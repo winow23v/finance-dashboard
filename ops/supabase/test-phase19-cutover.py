@@ -7,6 +7,7 @@ Supabase CLI that applies the real migrations through psql, so COMMIT/interrupti
 """
 import ctypes
 import ctypes.util
+import fcntl
 import hashlib
 import importlib.util
 import json
@@ -1660,6 +1661,149 @@ exec "$REAL_PSQL" "$@"
         self.send(s, 'rollback;')
         self.apply('recover-phase18-rpc.sh')
         self.assertEqual(self.new_rpc(), 'false')
+
+    # --- FIX-19: one writer per target; a loser never touches the winner's record or evidence --------------------
+    def lib(self, body, url=None):
+        """bash with lib-guard loaded for the synthetic target (state under the test HOME)."""
+        return ['bash', '-c', 'set -u; . "$CUT/lib-guard.sh"; fin_guard >/dev/null; ' + body], dict(
+            PATH='%s:/usr/bin:/bin' % PG_BIN, CUT=str(CUT), SD=str(CUT), FIN_URL=url or self.url, HOME=str(self.home), STATE=str(self.state))
+
+    def run_lib(self, body):
+        cmd, env = self.lib(body)
+        return subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=60)
+
+    def test_marker_create_on_an_existing_record_preserves_its_evidence(self):
+        r = self.run_lib('marker_create "" || exit 9; echo PROOF-A >"$PROOF"; echo LOG-A >"$SUPLOG"; p=$PROOF s=$SUPLOG m=$(cat "$MARKER"); '
+                         '( marker_create "" ); echo rc=$?; cat "$p" "$s"; [ "$m" = "$(cat "$MARKER")" ] && echo same-record')
+        for text in ('rc=1', 'PROOF-A', 'LOG-A', 'same-record'):
+            self.assertIn(text, r.stdout, r.stdout + r.stderr)
+
+    def racer(self, name, extra=''):
+        cmd, env = self.lib('require_resolved; : >"$STATE/ready.%s"; until [ -e "$STATE/go.%s" ]; do sleep 0.02; done; '
+                            'marker_create "" || { echo lost; exit 7; }; echo evidence-%s >"$PROOF"; echo log-%s >"$SUPLOG"; echo "won $PROOF $SUPLOG"; %s' % (name, name, name, name, extra))
+        p = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.addCleanup(p.kill)
+        return p
+
+    def test_two_runs_past_require_resolved_only_one_gets_the_record(self):
+        a, b = self.racer('a'), self.racer('b')
+        for n in 'ab':
+            self.wait_for(self.state / ('ready.' + n))
+        (self.state / 'go.a').touch()
+        won = a.communicate(timeout=30)[0].split()
+        before = self.state_files()
+        (self.state / 'go.b').touch()
+        self.assertIn('lost', b.communicate(timeout=30)[0])
+        self.assertEqual(b.returncode, 7)
+        self.assertEqual(self.state_files(), before, 'the losing run changed the winner\'s record or evidence')
+        self.assertEqual((Path(won[1]).read_text(), Path(won[2]).read_text()), ('evidence-a\n', 'log-a\n'))
+
+    def test_simultaneous_record_creation_has_exactly_one_winner(self):
+        names = [str(i) for i in range(8)]
+        ps = [self.racer(n) for n in names]
+        for n in names:
+            self.wait_for(self.state / ('ready.' + n))
+        for n in names:
+            (self.state / ('go.' + n)).touch()
+        out = [p.communicate(timeout=30)[0] for p in ps]
+        self.assertEqual(sorted(p.returncode for p in ps), [0] + [7] * 7, out)
+        winner = next(o for o in out if o.startswith('won')).split()
+        self.assertTrue(Path(winner[1]).read_text().startswith('evidence-'))
+
+    def test_second_stage_a_is_refused_while_the_first_one_runs(self):
+        self.close_gate()
+        first = self.popen('stage-a-phase18.sh', '--apply', '--confirm-target', self.target, env={'STUB_PAUSE_MATCH': 'INDETERMINATE', 'STUB_NAME': 'a'})
+        self.addCleanup(first.kill)
+        self.wait_for(self.state / 'paused.a')                      # past require_resolved, no record yet
+        second = self.popen('stage-a-phase18.sh', '--apply', '--confirm-target', self.target, env={'STUB_PAUSE_MATCH': 'INDETERMINATE', 'STUB_NAME': 'b'})
+        self.addCleanup(second.kill)
+        end = time.time() + 60
+        while second.poll() is None and not (self.state / 'paused.b').exists() and time.time() < end:
+            time.sleep(0.05)
+        reached = (self.state / 'paused.b').exists()
+        (self.state / 'go.a').touch()
+        (self.state / 'go.b').touch()
+        out1, out2 = first.communicate(timeout=180)[0], second.communicate(timeout=180)[0]
+        self.assertFalse(reached, 'both runs passed require_resolved\n' + out2)
+        self.assertEqual(second.returncode, 2, out2)
+        self.assertIn('another cutover command', out2)
+        self.assertEqual(first.returncode, 0, out1)
+
+    def test_writers_are_refused_while_the_target_lock_is_held_and_evidence_is_untouched(self):
+        self.close_gate()
+        record = self.plant_record()
+        evidence = record.parent / (record.name.split('.')[0] + '.20261203T000000Z-1-1.proof')
+        evidence.write_text('run=20261203T000000Z-1-1 result=running pgid=0\n')
+        before, acl = self.state_files(), self.gate_acl()
+        with open(record.parent / (record.name.split('.')[0] + '.lock'), 'w') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            for name, args in (('stage-a-phase18.sh', ()), ('stage-b-sec.sh', ('--p18-verified',)), ('recover-phase18-rpc.sh', ()),
+                               ('gate-ctl.sh', None)):
+                with self.subTest(script=name):
+                    r = (self.apply(name, *args) if args is not None else
+                         self.script(name, 'open-before-phase18', '--apply', '--confirm-target', self.target))
+                    self.assertEqual(r.returncode, 2, r.stdout)
+                    self.assertIn('another cutover command', r.stdout)
+            self.assertEqual((self.state_files(), self.gate_acl(), len(self.history())), (before, acl, 4))
+            self.assertEqual(self.script('recover-phase18-rpc.sh').returncode, 5)      # status needs no lock
+            self.close_gate()                                                          # emergency closing is never blocked
+        self.assertFalse((self.marks / 'spawned').exists())
+
+    def test_record_and_evidence_survive_a_second_attempt_after_the_proof_is_written(self):
+        self.close_gate()
+        first = self.popen('stage-a-phase18.sh', '--apply', '--confirm-target', self.target, env={'STUB_PAUSE_MATCH': 'drain-after-revoke.sql', 'STUB_NAME': 'a'})
+        self.addCleanup(first.kill)
+        self.wait_for(self.state / 'paused.a')
+        before = self.state_files()
+        self.assertTrue(any(n.endswith('.proof') and b'result=proven' in v[0] for n, v in before.items()), before)
+        r = self.apply('stage-a-phase18.sh')
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertEqual(self.state_files(), before)
+        (self.state / 'go.a').touch()
+        out = first.communicate(timeout=180)[0]
+        self.assertEqual(first.returncode, 0, out)
+        self.assertEqual(self.state_files(), {})
+
+    def test_process_killed_right_after_creating_the_record_stays_blocked(self):
+        self.close_gate()
+        r = self.run_lib('marker_create "" && kill -KILL $$')
+        self.assertEqual(r.returncode, -signal.SIGKILL, r.stderr)
+        self.assertEqual(sorted(p.suffix for p in self.state_dir().iterdir()), ['.unresolved'])   # complete record, no temp file
+        self.assertEqual(self.apply('stage-a-phase18.sh').returncode, 2)
+        r = self.apply('recover-phase18-rpc.sh')                       # no proof that a push never started
+        self.assertEqual(r.returncode, 5, r.stdout)
+        self.assertEqual(len(self.markers()), 1)
+
+    def test_record_creation_failure_starts_nothing(self):
+        self.close_gate()
+        self.state_dir().write_text('not a directory')
+        r = self.apply('stage-a-phase18.sh')
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertEqual((len(self.history()), (self.marks / 'spawned').exists()), (4, False))
+        self.state_dir().unlink()
+        record = self.record_path()
+        record.parent.mkdir(mode=0o700)
+        record.mkdir()                                                  # something unexpected sits where the record goes
+        r = self.apply('stage-a-phase18.sh')
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertEqual((len(self.history()), (self.marks / 'spawned').exists(), list(record.iterdir())), (4, False, []))
+
+    def test_proof_that_cannot_be_written_starts_no_command(self):
+        started = self.tmp / 'command-ran'
+        r = subprocess.run([sys.executable, '-I', str(CUT / 'supervise-migration.py'), '--proof', str(self.tmp / 'missing/x.proof'), '--run', 'r',
+                            '--log', str(self.tmp / 'sup.log'), '--', 'touch', str(started)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 126, r.stderr)
+        self.assertFalse(started.exists())
+
+    def test_a_run_cannot_clear_annotate_or_borrow_another_runs_record(self):
+        r = self.run_lib('marker_create "" || exit 9; run=$RUN_ID; echo "run=$run result=proven pgid=7 rc=0 escaped=0" >"$PROOF"; before=$(cat "$MARKER" "$PROOF"); '
+                         'marker_clear 20000101T000000Z-1-1; echo wrong=$?; marker_clear ""; echo empty=$?; '
+                         'tree_proven 20000101T000000Z-1-1; echo borrowed=$?; '
+                         'OWN=$RUN_ID; RUN_ID=20000101T000000Z-1-1; record_anomaly; echo annotate=$?; RUN_ID=$OWN; ACL_ANOMALY=0; '
+                         '[ "$before" = "$(cat "$MARKER" "$PROOF")" ] && echo untouched; tree_proven "$run"; echo own=$?; marker_clear "$run"; echo cleared=$?; ls "$STATE_DIR"')
+        for text in ('wrong=1', 'empty=1', 'borrowed=1', 'annotate=1', 'untouched', 'own=0', 'cleared=0'):
+            self.assertIn(text, r.stdout, r.stdout + r.stderr)
+        self.assertEqual(self.state_files(), {})
 
 
 class Compatibility(unittest.TestCase):
