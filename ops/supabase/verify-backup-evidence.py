@@ -115,11 +115,18 @@ def verify(path, restore_status=None, expected_dump_sha256=None):
         capture = backup.json('capture-status.json')
         if not isinstance(capture, dict) or capture.get('status') != 'CAPTURED_NOT_RESTORE_VERIFIED' or capture.get('roleCatalogStable') is not True:
             raise EvidenceError('capture-not-complete')
-        restore = {'status': 'UNVERIFIED', 'fullPlatform': 'UNVERIFIED', 'vaultExcluded': 'UNVERIFIED'}
+        restore = {'status': 'UNVERIFIED', 'fullPlatform': 'UNVERIFIED', 'vaultExcluded': 'UNVERIFIED',
+                   'receiptBoundToDump': False}
         if restore_status is not None:
             receipt = backup.json(restore_status)
             if not isinstance(receipt, dict):
                 raise EvidenceError('invalid-restore-receipt')
+            claimed_dump = receipt.get('dumpSha256')
+            if claimed_dump is not None:
+                if (not isinstance(claimed_dump, str) or not re.fullmatch('[0-9a-fA-F]{64}', claimed_dump)
+                        or claimed_dump.lower() != entries['database.dump']):
+                    raise EvidenceError('restore-receipt-dump-mismatch')
+                restore['receiptBoundToDump'] = True
             # A receipt is a historical assertion. Neither its presence nor
             # checksums of the dump perform or authenticate a restoration.
             restore['fullPlatform'] = 'FAIL_REPORTED' if receipt.get('fullRestore') == 'FAIL' else 'UNVERIFIED'
@@ -127,8 +134,9 @@ def verify(path, restore_status=None, expected_dump_sha256=None):
                     and receipt.get('schemaTextComparison') == 'PASS_EXCLUDING_VAULT'
                     and all(receipt.get(k) == 'PASS' for k in COMPARISONS)):
                 restore['vaultExcluded'] = 'PASS_REPORTED'
-                restore['status'] = 'PARTIAL'
-            if receipt.get('fullRestore') == 'PASS':
+                if restore['receiptBoundToDump']:
+                    restore['status'] = 'PARTIAL'
+            if receipt.get('fullRestore') == 'PASS' and restore['receiptBoundToDump']:
                 restore['fullPlatform'] = 'PASS_REPORTED'
         return {
             'checkedAt': datetime.now(timezone.utc).isoformat(),
@@ -153,7 +161,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         result = verify(args.backup_directory, args.restore_status, args.expected_dump_sha256)
-    except (OSError, ValueError, EvidenceError):
+    except (OSError, ValueError, RecursionError, EvidenceError):
         # Do not print exception messages: parser/filesystem errors may contain
         # operational paths or attacker-controlled receipt contents.
         print(json.dumps({'integrity': {'status': 'FAIL'}, 'reason': 'backup-evidence-check-failed'}))

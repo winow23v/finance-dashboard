@@ -44,7 +44,8 @@ class BackupEvidence(unittest.TestCase):
     def test_intact_backup_never_promotes_vault_failure_or_live_database(self):
         result = evidence.verify(self.root, 'restore.json')
         self.assertEqual(result['integrity']['status'], 'PASS')
-        self.assertEqual(result['restoreEvidence'], {'status': 'PARTIAL', 'fullPlatform': 'FAIL_REPORTED', 'vaultExcluded': 'PASS_REPORTED'})
+        self.assertEqual(result['restoreEvidence'], {'status': 'UNVERIFIED', 'fullPlatform': 'FAIL_REPORTED',
+                         'vaultExcluded': 'PASS_REPORTED', 'receiptBoundToDump': False})
         for name in ['liveDatabase', 'oauthJwtRecovery', 'externalDumpChecksum']:
             self.assertEqual(result[name], 'UNVERIFIED')
         self.assertEqual(result['productionApproval'], 'NOT_GRANTED')
@@ -125,6 +126,59 @@ class BackupEvidence(unittest.TestCase):
         result = self.run_cli('--restore-status', 'restore.json')
         self.assertEqual(result.returncode, 1)
         self.assertNotIn('do-not-print-this', result.stdout + result.stderr)
+
+    def test_receipt_binding_and_full_pass_path(self):
+        receipt = json.loads((self.root / 'restore.json').read_text())
+        receipt['dumpSha256'] = hashlib.sha256((self.root / 'database.dump').read_bytes()).hexdigest()
+        self.write('restore.json', json.dumps(receipt).encode())
+        result = evidence.verify(self.root, 'restore.json')['restoreEvidence']
+        self.assertTrue(result['receiptBoundToDump'])
+        self.assertEqual(result['status'], 'PARTIAL')
+        self.assertEqual(result['fullPlatform'], 'FAIL_REPORTED')
+        receipt['fullRestore'] = 'PASS'
+        self.write('restore.json', json.dumps(receipt).encode())
+        self.assertEqual(evidence.verify(self.root, 'restore.json')['restoreEvidence']['fullPlatform'], 'PASS_REPORTED')
+        receipt.pop('dumpSha256')
+        self.write('restore.json', json.dumps(receipt).encode())
+        result = evidence.verify(self.root, 'restore.json')['restoreEvidence']
+        self.assertFalse(result['receiptBoundToDump'])
+        self.assertEqual(result['fullPlatform'], 'UNVERIFIED')
+        self.assertEqual(result['status'], 'UNVERIFIED')
+
+    def test_receipt_for_another_dump_is_rejected(self):
+        self.write('restore.json', json.dumps({'dumpSha256': '0' * 64, 'fullRestore': 'PASS'}).encode())
+        with self.assertRaisesRegex(evidence.EvidenceError, '^restore-receipt-dump-mismatch$'):
+            evidence.verify(self.root, 'restore.json')
+
+    def test_deep_json_keeps_constant_error_output(self):
+        self.write('restore.json', b'{"private":' + b'[' * 100_000 + b'0' + b']' * 100_000 + b'}')
+        result = self.run_cli('--restore-status', 'restore.json')
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr, '')
+        self.assertEqual(json.loads(result.stdout)['reason'], 'backup-evidence-check-failed')
+
+    def test_empty_artifact_and_missing_capture_have_precise_failures(self):
+        self.write('database.dump', b'')
+        self.manifest()
+        with self.assertRaisesRegex(evidence.EvidenceError, '^empty-required-artifact$'):
+            evidence.verify(self.root)
+        self.write('database.dump', b'fixture')
+        self.manifest()
+        (self.root / 'capture-status.json').unlink()
+        with self.assertRaises(FileNotFoundError):
+            evidence.verify(self.root)
+
+    def test_symlinked_manifest_and_oversized_receipt_fail_closed(self):
+        manifest = self.root / 'SHA256SUMS'
+        contents = manifest.read_bytes()
+        manifest.unlink()
+        manifest.symlink_to(self.root / 'roles.sql')
+        self.assertEqual(self.run_cli().returncode, 1)
+        manifest.unlink()
+        self.write('SHA256SUMS', contents)
+        self.write('restore.json', b' ' * (2 * 1024 * 1024 + 1))
+        with self.assertRaisesRegex(evidence.EvidenceError, '^evidence-too-large$'):
+            evidence.verify(self.root, 'restore.json')
 
 
 if __name__ == '__main__':

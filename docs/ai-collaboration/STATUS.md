@@ -17,7 +17,7 @@
 | 수집기 Python 전체 검증 | UNVERIFIED | 현재 개발 컨테이너에 pytest/yfinance/pandas 미설치. 설치·호출·수집 활성화하지 않음 |
 | Lint | PENDING | 저장소에 lint 스크립트/설정 없음. typecheck를 lint PASS로 표시하지 않음 |
 | 실제 모바일·JWT·성능·메모리 | UNVERIFIED | 이번 변경은 UI/API 실행 경로를 바꾸지 않음. 별도 실제 검증 필요 |
-| FD-P0-001 | PARTIAL | 읽기 전용 백업 검증 도구·12개 합성 테스트·전용 CI 구현. 독립 리뷰/최종 CI/승인 대기 |
+| FD-P0-001 | PARTIAL | 읽기 전용 백업 검증 도구·17개 합성 테스트·전용 CI 구현. Claude 초기 검토 Critical/High 0, Medium 보완 후 최종 검토/CI/승인 대기 |
 | Draft #38 | PARTIAL | Head `22fc42e`, CI 2개 성공, 미해결 스레드 13개(모두 outdated), 최신 Head 독립 검토 필요 |
 | Draft #15 | PARTIAL | GA4 준비, mergeable=false. 현재 분석 수집 활성화나 충돌 해소는 이번 범위 밖 |
 | Phase 19~25 확장 | PENDING | 기존 구현과 요구사항 차이 및 작업 순서는 TASKS 참조. 전부 구현했다고 보고하지 않음 |

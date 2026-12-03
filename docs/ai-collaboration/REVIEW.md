@@ -15,8 +15,8 @@
 | `python3 -B -m unittest discover -s ops/oci-arm-monitor -v` | PASS, 20개. ARM 프로비저닝 실행 아님 |
 | `python3 ops/supabase/test-security.py` | PASS, 합성 PG17, RLS/RPC/Auth 거부·상속/컬럼권한·롤백 |
 | `python3 ops/supabase/test-phase18-integration.py` | PASS, 합성 PG17, 실제 Migration 양 순서·동시성·42501 회귀·롤백·역할/ACL 보존 |
-| `python3 -I ops/supabase/test-verify-backup-evidence.py` | PASS, 합성 파일 12개 테스트 |
-| 새 verifier + 기존 `phase18-2-086v7dr3` | PASS: 무결성 24개, 외부 기록 dump digest 일치. 제한 복원 PARTIAL/전체 FAIL_REPORTED/실제 JWT UNVERIFIED |
+| `python3 -I ops/supabase/test-verify-backup-evidence.py` | 초기 12개 PASS. Claude 지적 보완 후 17개, 호스트 Python 3.14 및 Ubuntu Python 3.12 모두 PASS |
+| 새 verifier + 기존 `phase18-2-086v7dr3` | PASS: 무결성 24개, 외부 기록 dump digest 일치. 과거 전체 FAIL/제한 PASS는 REPORTED로 보존. 영수증에 dumpSha256 없어 receiptBoundToDump=false 및 복원 종합 UNVERIFIED, 실제 JWT UNVERIFIED |
 | `pg_restore --list` 기존 dump | PASS. 아카이브 목차 읽기이며 실제 restore 성공과 구분 |
 | 복원본 사본 Migration 검증 | PASS: Vault 제외 원본의 새 사본, 원래 역할·멤버십·parameter ACL 불변, 실제 Migration 양 순서·RLS/RPC·동시성·원자성·복구 통과, 서버 종료 확인. 첫 실행은 빈 관리 DB 선택으로 사전 점검 42P01 중단; 정확한 복원 DB로 재실행 |
 | lint | PENDING: 스크립트/설정 없음 |
@@ -28,10 +28,17 @@
 
 ## Claude 독립 검토
 
-PENDING — Claude Code 로그인 및 실행 가능 여부만 확인. 최종 diff에 대한 읽기 전용 리뷰를 요청하고 실제 결과를 반영한다. 요청만으로 승인 처리하지 않는다.
+Claude Code가 구현 commit `5f1ddf4891e30fc04106d0426a3fd0a58de9fd29`를 Read/Grep/Glob만 사용해 독립 정적 검토했다. Critical/High 0건. 실행한 테스트/운영/비공개 백업을 직접 검증했다고 주장하지 않았다.
+
+- Medium M1: 영수증이 다른 dump의 것일 수 있는 결합 정보 부재. 선택 dumpSha256 일치 검사와 receiptBoundToDump 필드를 추가했다. 미결합 영수증의 전체 PASS는 UNVERIFIED, 종합 status도 UNVERIFIED로 유지한다. 실제 기존 영수증은 수정하지 않았다.
+- Low L1: 중첩 JSON RecursionError가 상수 JSON 오류 응답을 벗어남. CLI에서 명시적으로 처리하고 실제 깊은 JSON 회귀 추가.
+- Low L4/L5: 종합 상태 범위 설명과 주요 미검증 경계 보완. full PASS/미결합/다른 dump/빈 필수 파일/누락 capture/symlink manifest/과대·깊은 receipt 테스트 추가.
+- Low 선택 사항: 같은 UID 작성자의 device/hardlink/변경 경쟁에 대한 추가 강제 격리는 이 파일 증거 도구의 위협 범위 밖이다. snapshot/authenticity 검증을 주장하지 않는다. 문서/테스트 형식과 향후 capture 계약 변경은 별도 검토한다.
+
+보완 후 최종 diff의 Claude 재검토는 PENDING. 원문 응답은 로컬 검토 파일에 보존하며 계정/세션/비밀 정보를 Git에 포함하지 않는다.
 
 ## GitHub 완료 게이트
 
-Draft PR 생성·최종 Head CI·미해결 스레드·사용자 승인: PENDING. main 병합과 운영 배포는 실행하지 않는다.
+[Draft PR #39](https://github.com/winow23v/finance-dashboard/pull/39) 생성. 초기 Head `5f1ddf4`의 [오프라인 검사](https://github.com/winow23v/finance-dashboard/actions/runs/47061005118), [보안 rehearsal](https://github.com/winow23v/finance-dashboard/actions/runs/47061005090), [Pages 검사](https://github.com/winow23v/finance-dashboard/actions/runs/47061005040) 모두 success. 미해결 인라인 스레드 0개(조회 시점). 보완 후 최종 Head CI/검토·사용자 승인 PENDING. main 병합과 운영 배포는 실행하지 않는다.
 
 기존 PR #37 Code Review는 Head `5eec3ec`에 findings 없음이 확인됐다. 별도 Security Review 결과는 없음(UNVERIFIED). 새 Claude 코드 검토는 그 별도 서비스의 Security Review 결과를 대신하지 않는다.
