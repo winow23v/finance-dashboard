@@ -196,11 +196,50 @@ Head **`bf406341cafeab7f3bfc33d88afc485595d92844`를 유지**했다. Claude 최�
 4. 8지표의 실제0/음수/작은 음수/N/A/stale, 결산·평가·수집 시각, CFS/OFS·연간 기준·출처 링크를 확인한다. 휴장일 확정 세션과 재무 평가일 일치를 확인한다. 새로운 운영 API 활성화나 권한 확대는 하지 않는다.
 5. 수동 결과는 담당자·범위·증거와 별도로 기록한다. kit GATE PASS로 승격하지 않는다. 금지된 kit 재실행은 별도의 명시적 범위/지침 변경 없이는 수행하지 않는다.
 
-### PR #38 후속 검토 대기
+### PR #38 최신 Head 후속 독립 검토
 
-이번 후속 작업에서 원격 #38을 다시 확인했으나 Head는 **`96a979fba4dd6e7a70f5aae7b35e5c57bdc7f9d1`**로 그대로다. Claude의 신규 보고서는 자동 REVOKE의 미승인 권한 변경 위험과 CODEX-PR38-01을 아직 해결 대상으로 둔다. 최초 독립 검증은 반복하지 않았고 Claude 브랜치/스크립트/PR 본문을 수정하지 않았다.
+통합 검증 종료 직전 Claude의 새 Head **`aa685d850e346a664b4008330731cc804d7f1509`**를 확인했다. `96a979f..aa685d8`(구현 `d8cc9de`, 작성자 기록 `aa685d8`)의 변경 13개 파일만 대조하고 관련 회귀를 실행했다. 최초 전체 검토를 반복하지 않았다. 별도 `audit/pr38-delta-20261203` / `/tmp/finance-pr38-delta-worktree-20261203`과 같은 SHA의 archive 사본을 사용했으며 Claude 브랜치/스크립트/기록/PR 본문은 수정하지 않았다.
 
-Claude가 새 Head를 제공한 뒤 변경 delta 중심으로 (1) Stage A/recover의 자동 권한 변경 및 별도 승인 강제, (2) 불일치 상태 fail-closed와 API 역할 노출 방지, (3) Stage A/B 사후 검증 실패 non-zero, (4) 실제 적용/검증 Migration 파일과 SHA256 핀 일치, (5) 격리 합성 복원·실패 회귀, (6) 기존 스레드 13개 각각의 해결 근거·새 SHA 연결을 확인한다. 현재 13개를 임의 resolve하지 않았고 권한/복원 문제가 해결되었다고 판정하지 않는다. 운영 DB에서 실행하지 않는다.
+판정: **CODEX-PR38-01 해결 확인. 이번 delta 범위의 추가 Critical/High/Medium 발견 0 / 문서 Low 1.** [최신 Head 독립 COMMENT 리뷰](https://github.com/winow23v/finance-dashboard/pull/38#pullrequestreview-6170217942)를 남겼다. 이는 전체 운영 안전성 승인이나 main CR-01 해결 판정이 아니다.
+
+- `stage-a-phase18.sh:114-117`, `stage-b-sec.sh:38-41`은 공유 `lib-guard.sh:191-205`의 query exit와 PASS sentinel을 모두 요구하고 실패 시 exit 6이다. SQL은 이력/권한/예상 옵션 불일치에 `VERIFY MISMATCH`를 발생시킨다. `*.verify-failed`의 pending/failed가 남으면 Stage A/B와 게이트 재개방을 거부하며 자동 삭제·재시도하지 않는다. Stage B/Approval D는 로컬 기록만 믿지 않고 DB 검증도 다시 실행한다.
+- `REVOKE_APPROVED`는 lib에서 0으로 초기화한다. recovery의 별도 `--revoke-exposed` 및 정확한 함수@대상 확인 플래그가 모두 있어야 1이 된다. `recover --apply`만 있으면 읽기 전용 세션이고 Stage A는 예상 밖 노출을 기록·보고 후 exit 3으로 중단한다. INCONSISTENT는 승인 플래그가 있어도 회수하지 않는다. SEC 이후에는 미해결 run이 없거나 손상됐을 때 거부하며, 유효한 미해결 run의 제한적 복구 예외는 남아 있다. 이 예외도 DB 회수에는 별도 승인 플래그가 필요하다.
+- fail-closed는 도구 진행과 재개방을 막는 의미다. **예상 밖 이미 노출된 RPC를 승인 없이 자동 폐쇄하지 않으므로 해당 노출은 긴급 보고 후 별도 승인 조치까지 남을 수 있다.** 이를 정상 폐쇄 상태로 보고하지 않는다.
+- cutover 및 backup manifest·구문 PASS. 6개 Migration은 이전 검토 Head에서 바뀌지 않았다. `check-apply-files.sh aa685d8`은 exit 0/IDENTICAL, `origin/main`은 exit 1/DIFFERENT(Phase18 `5bc6…` ≠ 검증 `1b2e…`)를 독립 확인했다. 승인된 향후 merge commit 및 실제 작업 파일이 핀과 일치해야 하며 **CR-01은 main 기준 High/미해결 유지**다.
+
+독립 실행 근거:
+
+| 범위 | 결과 |
+|---|---|
+| 수정 관련 offline/합성 PG17.12 17개 | 17 PASS. 실제 CLI 이력 계약, 사후 query exit 61·sentinel 부재·SQL mismatch·검증 중 강제종료·실패 후 차단·승인 없는 recovery statement log 검증 포함 |
+| 스레드 관련 선택 회귀 | 18 PASS + 테스트 함수명 지정 오류 1. 올바른 `_without_echo` 이름으로 해당 1개만 재실행 PASS. 전체 19개 유효 사례를 확인했으며 최초 명령 전체를 PASS로 기재하지 않음 |
+| 백업 guard 관련 3개 | 2 PASS + sandbox Unix socket bind 거부 1. 같은 로컬 fixture 1개를 승인된 sandbox 밖에서 재실행 PASS. 새 제품 결함이 아니며 해당 환경 오류를 숨기지 않음 |
+| SEC 후 유효 run 예외 독립 probe | 1 PASS. 유효 run과 노출을 주입한 합성 DB에서 일반 recovery는 exit 3/회수 0, 별도 승인 recovery는 exit 3/회수 1. 자동 회수 방지는 확인했고 작성자 문서의 예외 누락은 Low로 남김 |
+| 정지된 기존 복원본의 별도 복사본 | 외부 경로 없는 `unshare --net`, Unix socket만 사용, 실제 offline Supabase CLI 3.5.0. 새 승인/Phase18 검증 불일치/SEC 검증 불일치/정상 경로 **4개 시나리오·37개 확인 PASS** |
+| 복원 원본 보존 | 1,863개 파일 hash 전후 동일, 정지 상태 유지. 파일 hash 목록 SHA256 `a9897d52d653661f1841831b95d32d3d594fc6ac3c8d839e9c00d434a9725150` |
+| 최신 CI | [Supabase security rehearsal success](https://github.com/winow23v/finance-dashboard/actions/runs/47105917058), [Pages CI success](https://github.com/winow23v/finance-dashboard/actions/runs/47105916331) |
+
+로그 `/tmp/finance-pr38-delta-{regression,threads,threads-corrected,capture,capture-corrected,post-sec-exception,restored}-20261203.log` 보존. 추가 스레드 회귀의 process ResourceWarning은 기록하고 해당 PID가 종료 후 남지 않은 것을 확인했다. 복원 영수증은 `/tmp/finance-pr38-delta-restore-<scenario>-20261203.json`이며 모두 `gitHead=aa685d8`, tracked clean, PASS다. 영수증 SHA256: standard `5931791985dd157d91bfa5b18b8afa0c29a8b0f20f36d77ab2a2ff837c6b7200`, unexpected_grant `4c14fc62f1fe31a093c2db4faaa26b306123249077a5417acb244250d9883825`, mismatch_phase18 `206aed507b7770cf6879fefd840bb5a5347ebc55e5414e90cb9b8ca46c15dc28`, mismatch_sec `a642a1a53fd12fdc38170b94c9fdef6475293281f890e18ab344518dac98ee53`.
+
+기존 13개 스레드는 모두 outdated/미해결임을 재확인했으며 임의 resolve하지 않았다. Claude 신규 기록 6절과 원래 댓글을 대조한 개별 근거는 다음과 같다.
+
+| T / comment ID | Codex 근거 확인 (aa685d8) |
+|---|---|
+| T1 / 4765130860 | normalize-target가 접속 대상 덮어쓰기를 거부하고 실효 libpq와 일치. 관련 2개 테스트 PASS |
+| T2 / 4765130879 | 중복/encoded TLS 거부 테스트 PASS. 원래 URL을 무검증 전달하는 경로를 재도입하지 않음 |
+| T3 / 4765130887 | 동일 transaction에서 RPC를 닫힌 상태로 생성하는 `1b2e…` 유지. commit 후 TERM/KILL·예상 밖 GRANT·별도 승인 회수 PASS. 자동 회수로 시간 간격을 메우던 방식에서 변경됨 |
+| T4 / 4765130899 | capture/sender의 PGSERVICE·host override 거부 2개 PASS. 해당 helper는 delta에서 불변 |
+| T5 / 4765130908 | authority/query password를 echo 없이 거부하는 테스트를 정확한 이름으로 재실행 PASS |
+| T6 / 4765297701 | 혼합 host를 backup/client 기동 전에 거부하는 테스트 PASS(Unix socket fixture의 sandbox 제약 해제 후) |
+| T7 / 4765297708 | pooler login과 backend postgres role 분리 테스트 PASS. 실제 Supavisor 검증을 뜻하지 않음 |
+| T8 / 4765530761 | wrapper가 먼저 종료되어도 전체 process tree를 중지하는 테스트 PASS. supervisor 구현은 delta 불변 |
+| T9 / 4766448577 | DB 접속 전 escape+SIGTERM 회귀 PASS. 자손 추적 불가를 성공 처리하지 않는 기존 수정 유지 |
+| T10 / 4766448588 | 같은 backend의 새 transaction·지연 commit 추적 2개 PASS. PID만으로 일괄 제외하지 않음 |
+| T11 / 4766448595 | history 읽기 경계/barrier 중 commit 2개 PASS. 단일 snapshot·재확인 근거와 일치 |
+| T12 / 4778881681 | SEC 후 gate close/recovery/재개방·손상 record·StageA 거부 3개 PASS. 정상 grant를 Phase18 이상으로 자동 회수하지 않음 |
+| T13 / 4778881686 | 기존 증거 유지·동시 marker 생성 2개 PASS. 다른 run의 proof/log를 삭제하지 않음 |
+
+남은 운영 위험: Vault 포함 전체 복원 FAIL, OAuth/JWT·현재 운영 이력/ACL·실제 Supavisor는 UNVERIFIED다. SEC schema만 commit되고 history가 없을 때 status exit 0은 적용 성공 증거가 아니며 Approval D의 이력 조건을 충족하지 않는다. Stage B 중간 signal의 process 감독은 여전히 미검증이며 이번 안전성 판정을 해당 범위로 확대하지 않는다. PR 본문에는 이전 위험/CI 설명이 남아 Claude의 최신화가 필요하다. 작성자 기록 0.2절의 "SEC 이후에는 플래그가 있어도 회수하지 않는다"는 표현은 위 유효 run 예외를 명시해야 한다(문서 Low). 운영 실행·main에서의 적용은 승인하지 않았다.
 
 ### FD-19-001 공급자 계약 조사 — 후속 구현 전 근거
 
@@ -250,8 +289,8 @@ Claude가 새 Head를 제공한 뒤 변경 delta 중심으로 (1) Stage A/recove
 
 ### 후속 작업과 완료 경계
 
-1. Claude: PR #40 `32bc1b6` 독립 delta 리뷰. PR #38 승인 정책/CODEX-PR38-01 수정 후 새 SHA와 13개 스레드별 해결 근거 제공.
-2. Codex: 새 #38 Head가 준비되면 위 관련 회귀만 격리 검증. #40 새 리뷰 결과가 오면 해당 범위 보완.
+1. Claude: PR #40 `32bc1b6` 독립 delta 리뷰. PR #38 `aa685d8`의 Codex 후속 검토와 13개 근거 대조를 확인하고 PR 본문을 최신화한다. 운영 위험 수용/병합·적용 승인은 사용자 별도 결정이다.
+2. Codex: #40 새 리뷰 결과가 오면 해당 범위 보완. #38을 다시 변경하면 새 delta와 관련 회귀만 검토한다.
 3. 통합 담당: 실제 병합 승인이 있을 때 package.json의 모든 테스트 명령 보존. 이번 임시 통합을 main 병합으로 취급하지 않음.
 4. 사람의 브라우저/모바일 검증, 실제 운영 설정/캐시/재배포/기업행위·거래량 검증 자료는 미확보 상태 유지.
 5. FD-19-001 및 8단계 확장은 위 계약/원천 검증을 선행하는 후속 PR로 분리. 기존 사용자 미커밋 파일·Claude 파일·#39 정본은 보존하며 운영 DB 쓰기/Migration/main 병합/배포/서버 재시작 금지 유지.
