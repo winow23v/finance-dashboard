@@ -318,7 +318,26 @@ def main_version_first(t):
     t.check('stage B stays blocked by the recorded finding', code == 2, code)
 
 
-SCENARIOS = (standard, failure_inside_phase18, history_lost_after_phase18, history_lost_after_sec, interrupt_before_history, main_version_first)
+def main_version_history_lost(t):
+    wd = t.workdir('wdmain', 5, override=t.args.main_migration)
+    t.close_gate_and_check()
+    lock = t.hold(HISTORY_LOCK)
+    push = subprocess.Popen(['npx', '--yes', 'supabase@3.5.0', 'db', 'push', '--remote=' + t.url, '--skip-vault', '--yes', '--workdir', str(wd)],
+                            env=dict(t.env, HOME=str(t.home), DO_NOT_TRACK='1'), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    t.wait_blocked(); t.terminate_blocked(); t.release(lock)
+    push.wait(timeout=120)
+    exposed = dict(CLOSED, service_role=True)
+    t.check('exposure remains with no history row', push.returncode != 0 and t.history() == BASE and t.rpc_acl() == exposed, t.rpc_acl())
+    code, _ = t.run('recover apply', 'recover-phase18-rpc.sh', apply=True)
+    t.check('recovery tool refuses and the exposure stays', code == 2 and t.rpc_acl() == exposed, code)
+    env = dict(t.env, PGHOST=str(t.sock), PGPORT=str(PORT), PGUSER='postgres', PGDATABASE='postgres')
+    r = subprocess.run([str(PG / 'psql'), '-X', '-v', 'ON_ERROR_STOP=1', '-v', 'sec_expected=0', '-f', str(CUT / 'gate-close-after-phase18-safe.sql')],
+                       env=env, capture_output=True, text=True, timeout=60)
+    t.check('manual revoke file as role postgres closes it', r.returncode == 0 and t.rpc_acl() == CLOSED and t.history() == BASE, r.returncode)
+
+
+SCENARIOS = (standard, failure_inside_phase18, history_lost_after_phase18, history_lost_after_sec, interrupt_before_history, main_version_first,
+             main_version_history_lost)
 
 
 def main():
@@ -344,7 +363,7 @@ def main():
               'cutoverManifestSha256': sha256(CUT / 'CUTOVER-SHA256SUMS'), 'productionWrites': 0, 'scenarios': {}}
     for scenario in SCENARIOS:
         name = scenario.__name__
-        if (args.only and name != args.only) or (scenario is main_version_first and not args.main_migration):
+        if (args.only and name != args.only) or (scenario.__name__.startswith('main_') and not args.main_migration):
             continue
         result = report['scenarios'][name] = {'steps': [], 'checks': []}
         try:
