@@ -197,5 +197,34 @@ class SessionSettings(unittest.TestCase):
         self.assertEqual([p.name for p in (self.home / 'finance-db-backups').iterdir() if p.name.startswith('phase18-2-')], [])
 
 
+class OneUseHandoff(unittest.TestCase):
+    """The local session socket is private, serves exactly one same-user receiver and is removed afterwards (dummy values)."""
+    def test_private_socket_is_served_once_and_removed(self):
+        home = Path(tempfile.mkdtemp(prefix='ho', dir='/tmp'))           # short: AF_UNIX path length
+        self.addCleanup(shutil.rmtree, home, True)
+        env = {'PATH': os.environ['PATH'], 'HOME': str(home), 'PGHOST': '/tmp/s', 'PGUSER': 'u', 'PGDATABASE': 'postgres',
+               'PGPASSWORD': 'dummy-handoff-value'}
+        sender = subprocess.Popen([sys.executable, '-I', str(HERE / 'share-db-session.py')], env=env, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True)
+        self.addCleanup(lambda: (sender.poll() is None and sender.kill(), sender.stdout.close()))
+        first = sender.stdout.readline()
+        self.assertIn('socket path:', first)
+        endpoint = Path(first.split('socket path:', 1)[1].strip())
+        self.assertEqual((endpoint.parent.stat().st_mode & 0o777, endpoint.stat().st_mode & 0o777), (0o700, 0o600))
+        receive = ('import importlib.util,sys\n'
+                   's=importlib.util.spec_from_file_location("c",sys.argv[1]);c=importlib.util.module_from_spec(s);s.loader.exec_module(c)\n'
+                   'print(sorted(c.receive_session(sys.argv[2])))')
+        argv = [sys.executable, '-I', '-c', receive, str(HERE / 'capture-db-backup.py'), str(endpoint)]
+        got = subprocess.run(argv, env={'PATH': env['PATH'], 'HOME': str(home)}, capture_output=True, text=True, timeout=30)
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertIn('PGPASSWORD', got.stdout)
+        rest = sender.communicate(timeout=30)[0]
+        self.assertEqual(sender.returncode, 0, rest)
+        self.assertNotIn('dummy-handoff-value', first + rest + got.stdout)
+        self.assertFalse(endpoint.exists())
+        again = subprocess.run(argv, env={'PATH': env['PATH'], 'HOME': str(home)}, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(again.returncode, 0)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
