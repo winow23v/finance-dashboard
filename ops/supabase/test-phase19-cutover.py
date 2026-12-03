@@ -390,6 +390,20 @@ class Offline(Base):
         for banned in ('pkill', 'killall'):
             self.assertNotIn(banned, text)
 
+    # FIX-10: the run record follows the project, not the URL form --------------------------------------------
+    def test_run_record_is_shared_by_pooler_and_direct_urls_of_one_project(self):
+        def paths(url):
+            r = subprocess.run(['bash', '-c', 'set -u; . "$CUT/lib-guard.sh"; fin_guard >/dev/null; echo "$MIG_PATH $MARKER"'], capture_output=True, text=True,
+                               env={'PATH': '/usr/bin:/bin', 'CUT': str(CUT), 'SD': str(CUT), 'FIN_URL': url, 'HOME': str(self.home)})
+            return r.stdout.split()
+        pooler = paths(GOOD_PROD)
+        direct = paths('postgresql://postgres@db.%s.supabase.co:5432/postgres?sslmode=require' % REF)
+        other = paths(GOOD_PROD.replace(REF, 'z' * 20))
+        self.assertEqual((pooler[0], direct[0]), ('pooler', 'direct'))
+        self.assertEqual(pooler[1], direct[1])
+        self.assertNotEqual(pooler[1], other[1])
+        self.assertNotIn(REF, pooler[1])
+
     # approvals / integrity (offline part of the nine earlier negative tests) --------------------------------
     def test_apply_requires_the_exact_confirmed_target(self):
         wd = self.tmp / 'wd'
@@ -592,6 +606,8 @@ class Database(Base):
             time.sleep(after)
         os.kill(p.pid, sig)
         out = p.communicate(timeout=180)[0]
+        if p.returncode in (129, 130, 143):                      # a clean stop was claimed: checked BEFORE reap_stragglers can hide a leak
+            self.assertEqual(self.leftovers(), [], out)
         return p.returncode, out
 
     def no_late_commit(self, pid=None, wait=8):
@@ -1154,6 +1170,132 @@ class Database(Base):
         self.assertFalse(self.sessions_gone('not-a-baseline'))
         self.assertFalse(self.sessions_gone('123,456'))               # the old PID-only format is rejected
 
+    def test_reused_backend_with_a_delayed_commit_is_waited_for(self):
+        s = self.open_session()
+        self.send(s, 'begin; select 1;')                              # transaction A, part of the baseline
+        base = self.baseline()
+        self.send(s, 'commit;')
+        s.stdin.write("begin\\; select pg_sleep(5)\\; create table public.reuse_probe(x int)\\; commit;\n")   # one message, same backend
+        s.stdin.flush()
+        time.sleep(1)
+        s.kill()                                                      # the client is gone; the server still finishes and COMMITs
+        self.assertFalse(self.sessions_gone(base))
+        self.assertTrue(self.sessions_gone(base, {'FIN_SESSION_WAIT': '20'}))
+        self.assertEqual(self.sql("select to_regclass('public.reuse_probe') is not null"), 't')
+
+    # --- FIX-12: consistent classification in recovery -------------------------------------------------------
+    HOOK = r'''#!/usr/bin/env bash
+# Commits Phase 18 right AFTER the first query that matches STUB_HOOK_MATCH has returned.
+if [ -n "${STUB_HOOK_MATCH:-}" ] && [[ "$*" == *"$STUB_HOOK_MATCH"* ]] && [ ! -e "$STUB_STATE/hooked" ]; then
+  out=$("$REAL_PSQL" "$@"); rc=$?
+  : >"$STUB_STATE/hooked"
+  "$REAL_PSQL" -XqAt -w -v ON_ERROR_STOP=1 -f "$STUB_HOOK_SQL" >/dev/null 2>"$STUB_STATE/hook.err"
+  [ -z "$out" ] || printf '%s\n' "$out"; exit $rc
+fi
+exec "$REAL_PSQL" "$@"
+'''
+
+    def phase18_sql(self):
+        f = MIG / '202611300001_finance_filing_only.sql'
+        text = f.read_text()
+        i = text.rindex('commit;')
+        out = self.tmp / 'phase18-with-history.sql'
+        out.write_text(text[:i] + "insert into supabase_migrations.schema_migrations(version,name) values ('202611300001','finance_filing_only');\n" + text[i:])
+        return out
+
+    def commit_during_recovery(self, match):
+        self.close_gate()
+        write_exec(self.stubs / 'psql', self.HOOK)
+        r = self.apply('recover-phase18-rpc.sh', env={'STUB_HOOK_MATCH': match, 'STUB_HOOK_SQL': str(self.phase18_sql())})
+        self.assertTrue((self.state / 'hooked').exists(), 'hook did not fire: ' + r.stdout)
+        self.assertEqual((self.state / 'hook.err').read_text().count('ERROR'), 0)
+        self.assertEqual(len(self.history()), 5)
+        self.assertEqual(self.new_rpc(), 'false', 'recovery finished while the late-committed RPC stayed executable\n' + r.stdout)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn('phase18_state=applied', r.stdout)
+
+    def test_commit_between_history_read_and_later_checks(self):
+        self.commit_during_recovery('schema_migrations')              # right after the first history read
+
+    def test_commit_during_the_migration_barrier(self):
+        self.commit_during_recovery('pg_locks')
+
+    def test_commit_right_after_the_revoke_step(self):
+        self.commit_during_recovery('gate-close-after-phase18-safe.sql')   # the revoke found nothing to revoke
+
+    def test_catalog_helper_functions_do_not_follow_the_statement_snapshot(self):
+        """Why the state query scans pg_proc directly: to_regprocedure() sees commits that the transaction snapshot does not."""
+        s = self.open_session()
+        self.send(s, 'begin isolation level repeatable read; select count(*) from pg_proc;')
+        self.sql("create function public.snapshot_probe() returns int language sql as 'select 1'")
+        s.stdin.write("select (to_regprocedure('public.snapshot_probe()') is not null)::int || '|' || (select count(*) from pg_proc where proname='snapshot_probe');\n")
+        s.stdin.flush()
+        self.assertEqual(s.stdout.readline().strip(), '1|0')
+
+    def test_state_query_classifies_absent_applied_and_inconsistent(self):
+        def state():
+            r = self.guard('phase18_snapshot; echo "$PHASE18_STATE $API_EXEC"')
+            return r.stdout.strip()
+        self.assertEqual(state(), 'absent 0')
+        self.sql("create function public.finance_store_annual_filing(jsonb) returns void language sql as 'select 1'")
+        self.assertTrue(state().startswith('inconsistent '))
+        self.sql('drop function public.finance_store_annual_filing(jsonb)')
+        self.sql("insert into supabase_migrations.schema_migrations(version,name) values ('202611300001','x')")
+        self.assertEqual(state(), 'inconsistent 0')
+        r = self.guard('phase18_snapshot; echo "$PHASE18_STATE"', {'PGHOST': str(self.tmp / 'nowhere')})
+        self.assertEqual(r.stdout.strip(), 'uncertain')
+
+    def test_recovery_reports_inconsistent_without_any_write(self):
+        self.close_gate()
+        self.sql("insert into supabase_migrations.schema_migrations(version,name) values ('202611300001','x')")
+        hist = self.history()
+        for run in (self.script, self.apply):
+            r = run('recover-phase18-rpc.sh')
+            self.assertEqual(r.returncode, 2, r.stdout)
+            self.assertIn('INCONSISTENT', r.stdout)
+            self.assertIn('no repair', r.stdout)
+        self.assertEqual(self.history(), hist)
+
+    def test_recovery_query_failure_is_not_success(self):
+        self.close_gate()
+        write_exec(self.stubs / 'psql', '#!/usr/bin/env bash\ncase "$*" in *finance_store_annual_filing*) exit 1;; esac\nexec "$REAL_PSQL" "$@"\n')
+        for run in (self.script, self.apply):
+            r = run('recover-phase18-rpc.sh')
+            self.assertNotEqual(r.returncode, 0, r.stdout)
+            self.assertNotIn('RECOVERED', r.stdout)
+
+    def test_status_mode_performs_no_write(self):
+        self.close_gate()
+        self.assertEqual(self.apply('stage-a-phase18.sh', env={'STUB_REVOKE_FAILS': '100'}).returncode, 3)   # exposed + recorded run
+        self.sql('alter system set log_statement = \'all\'', user='sec_bootstrap')
+        self.sql('select pg_reload_conf()', user='sec_bootstrap')
+        time.sleep(0.5)
+        offset = (self.tmp / 'log').stat().st_size
+        before = [(m.name, m.read_bytes(), m.stat().st_mtime_ns) for m in self.markers()]
+        r = self.script('recover-phase18-rpc.sh')
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn('recovery_state=APPLIED', r.stdout)
+        time.sleep(0.5)
+        logged = (self.tmp / 'log').read_bytes()[offset:].decode(errors='ignore').lower()
+        self.assertIn('schema_migrations', logged)                    # the log really captured the status queries
+        for verb in ('statement: revoke', 'statement: grant', 'statement: insert', 'statement: update', 'statement: delete',
+                     'statement: alter', 'statement: create', 'statement: drop', 'do $$'):
+            self.assertNotIn(verb, logged)
+        self.assertEqual([(m.name, m.read_bytes(), m.stat().st_mtime_ns) for m in self.markers()], before)
+        self.assertEqual(self.new_rpc(), 'true')
+
+    def test_pending_drain_keeps_stage_b_blocked_until_recovery(self):
+        self.close_gate()
+        bg = self.open_session()
+        self.send(bg, 'begin; select 1;')
+        self.assertEqual(self.apply('stage-a-phase18.sh').returncode, 4)
+        r = self.apply('stage-b-sec.sh', '--p18-verified')
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('unresolved', r.stdout)
+        self.assertEqual(self.apply('recover-phase18-rpc.sh').returncode, 4)
+        self.send(bg, 'rollback;')
+        self.assertEqual(self.apply('recover-phase18-rpc.sh').returncode, 0)
+        self.assertEqual(self.apply('stage-b-sec.sh', '--p18-verified').returncode, 0)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

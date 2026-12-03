@@ -55,27 +55,38 @@ APPROVAL A — write gate + final backup
 APPROVAL B — Phase 18 only
   ./stage-a-phase18.sh --apply --confirm-target '<TARGET>'    (dry run without --apply; needs closed gate, history = first four,
      dry-run exactly [202611300001])
-  The script is interruption-safe. The CLI runs as the leader of its OWN process group (set -m), so npx/npm wrappers and the real
-  CLI share one PGID that is never the script's. On SIGINT/SIGTERM/SIGHUP, on an unexpected exit, and when the wrapper exits early,
-  the script: (1) validates the PGID (numeric, > 1, not its own/parent group, every member owned by this user), (2) sends SIGTERM to
-  that group only, waits FIN_KILL_WAIT s (default 10), then SIGKILL to that group only (never name-based kills), and reaps the leader;
-  (3) waits until the migration's table lock is gone AND no new session of the connected role still holds a transaction or statement
-  (the CLI being dead does not prove the server finished: a pipelined batch can still COMMIT); (4) revokes service_role EXECUTE on
-  finance_store_annual_filing (5 attempts), verifies that no API role can execute it (direct, PUBLIC or inherited);
-  (5) classifies phase18_state: applied (history row AND function) | absent (neither) | uncertain (anything else); (6) runs the drain check.
-  "Function absent" alone never counts as recovered: a lock wait that times out, a surviving session, a group that cannot be confirmed
-  stopped, or an uncertain state ends with exit 5 and "Do NOT run Stage B".
-  A process that leaves the group (setsid/daemonising) cannot be stopped by group signals; it is only detected through the lock/session
-  barrier. If that barrier times out the run is CRITICAL (exit 5), no success is printed, and ./recover-phase18-rpc.sh must be re-run
-  (status, then --apply) until phase18_state is stable. Timings: FIN_KILL_WAIT, FIN_LOCK_WAIT (60), FIN_SESSION_WAIT (60) seconds.
+  The script is interruption-safe. The CLI runs under supervise-migration.py, a Linux child subreaper (python3 stdlib, no root),
+  as the leader of its OWN process group. A descendant that leaves the group (setsid/daemonising) stays a descendant, is stopped,
+  and "all descendants exited" is proven by the kernel (waitpid: no child left). Only descendants are signalled, never by name.
+  If tracking is unavailable the run aborts with exit 2 BEFORE the push; if it is lost during the run, or a descendant survives, exit 5.
+  NOT covered by the proof: work handed to a process that is not a descendant (systemd-run, at, D-Bus activation, an existing daemon).
+  Process exit and database transaction end are separate checks. On SIGINT/SIGTERM/SIGHUP, unexpected exit or early wrapper exit the
+  script: (1) lets the supervisor stop the tree (SIGTERM, FIN_KILL_WAIT s default 10, SIGKILL); (2) waits until the migration's table
+  lock is gone AND no transaction of the connected role other than the exact ones open at baseline (pid/backend_start/xact_start,
+  never PID alone) remains; sessions whose state cannot be observed count as open; (3) revokes service_role EXECUTE on
+  finance_store_annual_filing, then reads history, RPC existence and effective EXECUTE in ONE statement and revokes again if the RPC
+  appeared meanwhile; (4) classifies applied | absent | inconsistent | uncertain; (5) runs the drain check.
+
+  UNRESOLVED RUN RECORD  (~/.finance-phase19-state/<hash>.unresolved, mode 0600, no credentials)
+  Written before the push. Removed only on evidence: (applied, RPC closed, drained) or (absent AND process tree proven exited AND
+  barrier passed AND direct, non-pooler connection). While it exists Stage A, Stage B and gate reopening abort.
+  Waiting, an idle database or a missing RPC never release it. On a POOLER connection an interrupted or failed push that left no
+  Phase 18 history therefore ends with exit 5 and STAYS unresolved (real Supavisor behaviour is UNVERIFIED): this is a stop-and-report
+  condition. No command-line override exists; deleting the file by hand is a risk acceptance that needs explicit owner approval.
+  The record is local to this machine and OS user: run all of Approval B-D and recovery there, and do not delete the directory.
+
   The exposure window (push_started .. revoke_done) is printed and is never zero.
-  Exit: 0 ok | 1 push failed | 2 guard abort (nothing changed) | 3 CRITICAL revoke not verified | 4 drain pending | 5 commit state uncertain / migration group not confirmed stopped
+  Exit: 0 ok | 1 push failed | 2 guard abort (nothing changed) | 3 CRITICAL revoke not verified | 4 drain pending (record kept) | 5 commit state uncertain / process tree not proven exited
         | 130/143/129 interrupted after recovery ran (3/4/5 take precedence if recovery itself failed).
-  SIGKILL / power loss / network loss cannot be trapped. Then, from a new terminal, with the same FIN_URL and PGPASSWORD:
-     ./recover-phase18-rpc.sh                                   # read-only status (exit 1 if anything is exposed)
+  Timings: FIN_KILL_WAIT, FIN_LOCK_WAIT (60), FIN_SESSION_WAIT (60) seconds.
+  SIGKILL / power loss / network loss cannot be trapped; the RPC then stays executable until recovery runs. From a new terminal, with the same FIN_URL and PGPASSWORD:
+     ./recover-phase18-rpc.sh                                   # read-only status: ABSENT | APPLIED | UNCERTAIN | INCONSISTENT
      ./recover-phase18-rpc.sh --apply --confirm-target '<TARGET>'
+  Status exit: 0 nothing exposed | 1 exposed | 2 INCONSISTENT/guard | 5 UNCERTAIN.
   Recovery never applies or repairs a migration and never edits history. It accepts only history = 4, 5 or 6 known versions,
   closes ONLY the new RPC, verifies it, verifies stage/review are closed (CRITICAL if not) and drains. It is idempotent.
+  INCONSISTENT (history and RPC disagree within one snapshot) is reported without any write: investigate manually.
+  Without a record, ABSENT is reported as "CHECKED: nothing to close"; it is not proof that no push runs elsewhere.
   Do NOT re-run stage-a (it refuses once 202611300001 is recorded) and do NOT run Stage B until recovery reports RECOVERED.
   Require verify output: history = first four + 202611300001; counts 0|0|0|0|0 (baseline all zero); view still {security_barrier=true};
   ensure_rls enabled. Additionally review Dashboard API Gateway logs for rpc/finance_store_annual_filing during the window.

@@ -121,9 +121,6 @@ future_commit_excluded() {
 }
 
 # --- Interruption-safe closure of finance_store_annual_filing (granted by the Phase 18 migration) ---
-new_rpc_exec_count() { # direct, PUBLIC and inherited EXECUTE for every API role
-  Q -c "select count(*) from pg_proc where pronamespace='public'::regnamespace and proname='finance_store_annual_filing' and (has_function_privilege('service_role',oid,'EXECUTE') or has_function_privilege('anon',oid,'EXECUTE') or has_function_privilege('authenticated',oid,'EXECUTE'))"
-}
 write_rpc_exec_count() { # stage/review/new RPC: any API role may execute
   Q -c "select count(*) from pg_proc where pronamespace='public'::regnamespace and proname in ('finance_stage_fundamentals','finance_review_fundamentals') and (has_function_privilege('service_role',oid,'EXECUTE') or has_function_privilege('anon',oid,'EXECUTE') or has_function_privilege('authenticated',oid,'EXECUTE'))"
 }
@@ -184,27 +181,53 @@ wait_new_sessions_gone() {
   done
   return 1
 }
-# applied = history has Phase 18 AND the RPC exists | absent = neither | uncertain = anything else or an error
-phase18_state() {
-  local r
-  r=$(Q -c "select (exists(select 1 from supabase_migrations.schema_migrations where version='202611300001'))::int::text||(exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='finance_store_annual_filing'))::int::text") || { echo uncertain; return; }
-  case $r in 11) echo applied ;; 00) echo absent ;; *) echo uncertain ;; esac
+# History, RPC existence and effective EXECUTE are read by ONE statement, so a COMMIT cannot fall between them. pg_proc is
+# scanned as a table on purpose: to_regprocedure() follows the catalog snapshot, not the statement snapshot.
+# PHASE18_STATE: applied (history row AND function) | absent (neither) | inconsistent (they really disagree) | uncertain (no answer)
+phase18_snapshot() {
+  local r h n
+  PHASE18_STATE=uncertain; API_EXEC=x; RPC_EXISTS=x; HISTORY=
+  r=$(Q -c "with f as (select p.oid from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='finance_store_annual_filing')
+    select (select count(*) from supabase_migrations.schema_migrations where version='202611300001')::text||'|'||(select count(*) from f)::text
+      ||'|'||(select count(*) from f where has_function_privilege('service_role',oid,'EXECUTE') or has_function_privilege('anon',oid,'EXECUTE') or has_function_privilege('authenticated',oid,'EXECUTE'))::text
+      ||'|'||coalesce((select string_agg(version,',' order by version) from supabase_migrations.schema_migrations),'')") || return 1
+  IFS='|' read -r h n API_EXEC HISTORY <<<"$r"
+  [[ $h =~ ^[0-9]+$ && $n =~ ^[0-9]+$ && $API_EXEC =~ ^[0-9]+$ ]] || { API_EXEC=x; return 1; }
+  RPC_EXISTS=$(( n > 0 ))
+  if [ "$h" -gt 0 ] && [ "$n" -gt 0 ]; then PHASE18_STATE=applied
+  elif [ "$h" = 0 ] && [ "$n" = 0 ]; then PHASE18_STATE=absent
+  else PHASE18_STATE=inconsistent; fi
 }
+known_history() {
+  case $HISTORY in
+    "202611210001,202611210002,202611230001,202611280001"|"202611210001,202611210002,202611230001,202611280001,202611300001"| \
+    "202611210001,202611210002,202611230001,202611280001,202611300001,202612020001") return 0 ;;
+    *) return 1 ;;
+  esac
+}
+migration_barrier() { # table lock released AND no open transaction beyond the baseline
+  BARRIER=ok
+  wait_migration_lock_release || BARRIER=timeout
+  wait_new_sessions_gone || BARRIER=timeout
+}
+# Revoke, then judge from a snapshot taken AFTER the revoke: a migration that committed in between is revoked again.
 # Returns 0 closed+verified | 3 could not revoke/verify | 5 commit state uncertain (lock/session still active, or history and RPC disagree)
 close_new_rpc() {
-  local barrier=ok rv=1 out i
-  REVOKE_TS=; PHASE18_STATE=uncertain; BARRIER=timeout
-  wait_migration_lock_release || barrier=timeout
-  wait_new_sessions_gone || barrier=timeout
-  BARRIER=$barrier
-  for i in 1 2 3 4 5; do
-    if out=$(Q -f "$SD/gate-close-after-phase18-safe.sql" 2>&1); then rv=0; REVOKE_TS=$(printf '%s\n' "$out" | tail -1); break; fi
-    sleep 1
+  local rv out i pass
+  REVOKE_TS=; PHASE18_STATE=uncertain
+  migration_barrier
+  for pass in 1 2 3; do
+    rv=1
+    for i in 1 2 3 4 5; do
+      if out=$(Q -f "$SD/gate-close-after-phase18-safe.sql" 2>&1); then rv=0; REVOKE_TS=$(printf '%s\n' "$out" | tail -1); break; fi
+      sleep 1
+    done
+    phase18_snapshot || return 3
+    [ $rv = 0 ] || return 3
+    [ "$API_EXEC" = 0 ] && break
   done
-  [ $rv = 0 ] || return 3
-  [ "$(new_rpc_exec_count 2>/dev/null || echo x)" = 0 ] || return 3
-  PHASE18_STATE=$(phase18_state)
-  [ "$barrier" = ok ] && [ "$PHASE18_STATE" != uncertain ] || return 5
-  return 0
+  [ "$API_EXEC" = 0 ] || return 3
+  [ "$BARRIER" = ok ] || return 5
+  case $PHASE18_STATE in applied|absent) return 0 ;; *) return 5 ;; esac
 }
 drain_pending() { Q -v revoke_ts="'$REVOKE_TS'" -f "$SD/drain-after-revoke.sql" | tail -1; }
