@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Explicit recovery: close ONLY finance_store_annual_filing after an interrupted or failed Phase 18 stage.
+# Explicit recovery after an interrupted or failed Phase 18 stage: verify that finance_store_annual_filing is closed; revoke ONLY it
+# if it is unexpectedly executable. Not for use after Approval D (it refuses to touch the reopened state).
 # Never applies, re-applies or repairs a migration and never touches history.
 # Usage: recover-phase18-rpc.sh [--apply --confirm-target '<TARGET>']   (without --apply: read-only status)
 # recovery_state: ABSENT | APPLIED | UNCERTAIN (end not proven, query failed, sessions unobservable or busy) | INCONSISTENT
-# Exit: 0 closed/nothing to do | 1 status shows exposure (no --apply) | 2 guard abort or INCONSISTENT | 3 CRITICAL | 4 drain pending | 5 UNCERTAIN
+# Exit: 0 closed/nothing to do | 1 status shows exposure (no --apply) | 2 guard abort or INCONSISTENT | 3 CRITICAL (incl. recorded ACL anomaly) | 4 drain pending | 5 UNCERTAIN
 set -uo pipefail
 SD=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); . "$SD/lib-guard.sh"
 parse_args "$@"; fin_guard; fin_confirm
@@ -32,6 +33,12 @@ check_history() { known_history || { echo "ABORT: unexpected migration history; 
 
 phase18_snapshot || uncertain "the state query failed."
 check_history
+if ! marker_present && approval_d_state; then
+  echo "recovery_state=APPLIED"
+  echo "Writes are already reopened (Approval D state: all three write RPCs service_role only). Nothing was changed."
+  [ "$APPLY" != 1 ] && exit 0
+  echo "ABORT: recovery would undo Approval D; use gate-ctl.sh if writes must be closed"; exit 2
+fi
 
 if [ "$APPLY" != 1 ]; then                                          # read-only: one barrier probe, then one snapshot
   FIN_LOCK_WAIT=1 FIN_SESSION_WAIT=1 migration_barrier
@@ -45,7 +52,9 @@ if [ "$APPLY" != 1 ]; then                                          # read-only:
   esac
   echo "recovery_state=$st"
   echo "phase18_state=$PHASE18_STATE barrier=$BARRIER new_rpc_exists=$RPC_EXISTS new_rpc_api_exec=$API_EXEC stage_review_api_exec=$wr"
+  ! anomaly_recorded || echo "acl_anomaly=recorded (Phase 18 is not accepted)"
   if [ "$API_EXEC" != 0 ] || [ "$wr" != 0 ]; then echo "Status only: exposure present; re-run with --apply --confirm-target"; exit 1; fi
+  ! anomaly_recorded || { echo "Status only: closed now, but an unexpected exposure was recorded; stop and report"; exit 3; }
   case $st in
     INCONSISTENT) echo "Status only: investigate manually (no repair)"; exit 2 ;;
     UNCERTAIN) echo "Status only: UNCERTAIN - nothing exposed right now; a later COMMIT or an unfinished transaction is not ruled out"; exit 5 ;;
@@ -61,13 +70,13 @@ check_history
 [ "$PHASE18_STATE" != inconsistent ] || inconsistent
 
 for pass in 1 2 3; do
-  close_new_rpc; c=$?
+  verify_new_rpc_closed; c=$?
   echo "phase18_state=$PHASE18_STATE"
   [ "$PHASE18_STATE" != inconsistent ] || inconsistent
-  [ $c -eq 0 ] || uncertain "could not verify the new RPC is closed or the Phase 18 state is certain (code $c; 5 = lock/session still active or history and RPC disagree)." $c
+  [ $c -eq 0 ] || { [ $c -eq 3 ] && anomaly_recorded && [ "$API_EXEC" = 0 ] && [ -n "$CHECK_TS" ]; } || uncertain "could not verify the new RPC is closed or the Phase 18 state is certain (code $c; 5 = lock/session still active or history and RPC disagree)." $c
   closed_state=$PHASE18_STATE
   pending=$(drain_pending) || uncertain "the drain query failed."
-  echo "revoke_ts=$REVOKE_TS pending=$pending"
+  echo "checked_ts=$CHECK_TS pending=$pending"
   wr=$(write_rpc_exec_count) || uncertain "the write gate could not be read."
   phase18_snapshot || uncertain "the final state query failed."     # re-check state and effective ACL after everything
   check_history
@@ -80,7 +89,11 @@ elif fenced; then echo "recovery_state=ABSENT"
 else uncertain "the recorded run cannot be proven finished (path=$path). The record is kept; waiting or an idle database does not release it."
 fi
 [ "$wr" = 0 ] || { echo "CRITICAL: stage/review write gate is not closed"; exit 3; }
-[ "$pending" = "0" ] || { echo "WAIT: $pending pre-revoke transactions still open"; exit 4; }
+[ "$pending" = "0" ] || { echo "WAIT: $pending transactions from before the check still open"; exit 4; }
+if anomaly_recorded; then                                         # closed now is not the same as an accepted migration
+  echo "CRITICAL: the new RPC is closed now, but it was unexpectedly executable. Phase 18 is NOT accepted. The record is kept; do NOT run Stage B; report."
+  exit 3
+fi
 if [ "$unresolved" = 1 ]; then marker_clear || uncertain "the run record could not be removed."
 elif [ "$PHASE18_STATE" = absent ]; then
   echo "NOTE: Phase 18 is not applied and no push is recorded on this machine. This does not prove that none runs elsewhere; confirm that before any further step."

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Approval B: apply ONLY 202611300001, then immediately close the new RPC. Interruption-safe.
+# Approval B: apply ONLY 202611300001, then verify that the new RPC it creates is closed. Interruption-safe.
 # Usage: stage-a-phase18.sh [--apply --confirm-target '<TARGET>']   Env: FIN_URL (no password; PGPASSWORD hidden prompt), WD_P18
-# Exit: 0 ok | 1 push failed | 2 guard abort (nothing changed) | 3 CRITICAL revoke failed | 4 drain pending
-#       | 5 commit state uncertain / migration process group not confirmed stopped | 130/143/129 interrupted (recovery attempted; see output)
+# Exit: 0 ok | 1 push failed | 2 guard abort (nothing changed) | 3 CRITICAL new RPC was executable or cannot be verified | 4 drain pending
+#       | 5 commit state uncertain / migration process group not confirmed stopped | 130/143/129 interrupted (check ran; see output)
 # If the process is killed with SIGKILL / power loss: run recover-phase18-rpc.sh --apply --confirm-target '<TARGET>' (see runbook).
 set -uo pipefail
 SD=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); . "$SD/lib-guard.sh"
@@ -23,7 +23,7 @@ echo "dry-run OK: exactly 202611300001 pending"
 [ "$APPLY" = 1 ] || { echo "Dry run only (add --apply --confirm-target to apply)"; exit 0; }
 
 SUP=; GRC=0; GROUP_OK=1; DONE=0; OUT=$(mktemp); t0=$(date -u +%FT%TZ)
-finish_close() { # stop the migration process tree, then close + verify + drain; prints a CRITICAL banner on failure
+finish_close() { # stop the migration process tree, then verify closure + drain; prints a CRITICAL banner on failure
   trap '' INT TERM HUP
   if [ -n "$SUP" ]; then kill -TERM "$SUP" 2>/dev/null; wait "$SUP" 2>/dev/null; SUP=; fi    # the supervisor stops its own tree
   cat "$SUPLOG" 2>/dev/null
@@ -32,9 +32,14 @@ finish_close() { # stop the migration process tree, then close + verify + drain;
     GRC=1; local g; g=$(migration_pgid); [ -z "$g" ] || [ "$g" = 0 ] || stop_group "$g"
   fi
   [ "$GROUP_OK" = 1 ] || GRC=1
-  close_new_rpc; CLOSE_RC=$?
-  t1=$(date -u +%FT%TZ); echo "exposure_window_upper_bound: push_started=$t0 revoke_done=$t1 (not zero)"
+  verify_new_rpc_closed; CLOSE_RC=$?
+  t1=$(date -u +%FT%TZ); echo "new_rpc_check: push_started=$t0 checked=$t1 new_rpc_api_exec=$API_EXEC"
   echo "phase18_state=$PHASE18_STATE migration_group_stopped=$([ $GRC = 0 ] && echo yes || echo NOT-CONFIRMED)"
+  if anomaly_recorded; then
+    echo "CRITICAL: finance_store_annual_filing was executable by an API role although Phase 18 closes it. Phase 18 is NOT accepted, even if revoked now (new_rpc_api_exec=$API_EXEC)."
+    echo "Do NOT run Stage B. The run stays recorded. If still executable run NOW: ./recover-phase18-rpc.sh --apply --confirm-target '$TARGET'; then stop and report."
+    return 3
+  fi
   if [ $CLOSE_RC -ne 0 ]; then
     echo "CRITICAL: finance_store_annual_filing may be executable by service_role, or the Phase 18 state is unknown (code $CLOSE_RC)."
     echo "Run NOW: ./recover-phase18-rpc.sh --apply --confirm-target '$TARGET'   then stop and report. Do NOT run Stage B."
@@ -51,14 +56,14 @@ finish_close() { # stop the migration process tree, then close + verify + drain;
     return 5
   fi
   [ "$PHASE18_STATE" = applied ] || marker_clear               # proven: nothing was applied and nothing can apply it later
-  echo "--- drain (txns that started before the revoke; must reach 0)"; pending=$(drain_pending); echo "pending=$pending revoke_ts=$REVOKE_TS"
-  [ "$pending" = "0" ] || { echo "WAIT: $pending pre-revoke transactions still open; re-run drain-after-revoke.sql until 0, then recover-phase18-rpc.sh --apply; do not cancel sessions without approval"; return 4; }
+  echo "--- drain (txns that started before the closure check; must reach 0)"; pending=$(drain_pending); echo "pending=$pending checked_ts=$CHECK_TS"
+  [ "$pending" = "0" ] || { echo "WAIT: $pending transactions from before the check still open; re-run drain-after-revoke.sql until 0, then recover-phase18-rpc.sh --apply; do not cancel sessions without approval"; return 4; }
   marker_clear
   return 0
 }
 on_signal() {
   local sig=$1; trap '' INT TERM HUP
-  echo "SIGNAL $sig: stopping the migration process group, then closing the new RPC"
+  echo "SIGNAL $sig: stopping the migration process group, then checking the new RPC"
   [ -n "$SUP" ] || SUP=$(jobs -p 2>/dev/null | head -1)           # signal landed between fork and assignment
   DONE=1; finish_close; local c=$?
   rm -f "$OUT"
@@ -67,7 +72,7 @@ on_signal() {
 }
 on_exit() { # unexpected exit after the push started and no recovery ran yet
   local rc=$?
-  if [ "$DONE" = 0 ] && [ "$APPLY" = 1 ]; then DONE=1; echo "EXIT before completion: stopping the migration group and closing the new RPC"; finish_close; local c=$?; rm -f "$OUT"; [ $c -ne 0 ] && exit $c; fi
+  if [ "$DONE" = 0 ] && [ "$APPLY" = 1 ]; then DONE=1; echo "EXIT before completion: stopping the migration group and checking the new RPC"; finish_close; local c=$?; rm -f "$OUT"; [ $c -ne 0 ] && exit $c; fi
   exit $rc
 }
 trap 'on_signal INT' INT; trap 'on_signal TERM' TERM; trap 'on_signal HUP' HUP; trap on_exit EXIT

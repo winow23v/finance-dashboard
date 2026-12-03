@@ -1,6 +1,23 @@
 Phase 19 cutover runbook (PLAN ONLY — no step here is authorized by this file)
 Base: origin/main 25a30b20be20dab1faeb505402c0ac01482fafe1. Migrations: 202611300001 (Phase 18), 202612020001 (SEC).
 
+SCOPE
+  Applies ONLY to this one cutover. These are NOT general development rules and nothing in the application, CI/CD, Oracle or Pages
+  depends on them at run time:
+    pinned six migrations and their SHA256, Approvals A-D, the temporary write gate, the supervisor, the run record, recovery.
+  Standing security policy continues independently of this cutover: least privilege, RLS and data access control, credential
+  protection, target and TLS verification, financial data integrity, RPC input validation.
+  After the cutover this runbook and its records are kept as audit evidence only. A later migration needs no change here; it gets
+  its own review according to its risk.
+
+NEW RPC PRIVILEGE (Phase 18 file SHA256 changed)
+  before 5bc6b42376ac7d0e0675567792cf025d3b7bed5d5f622570dbd7372c9a52317b   after 1b2e8e9a2d701d7aaf493aadcfa79bc1c34181988115d4bfb7fd558cb157dfa8
+  202611300001 no longer grants EXECUTE on finance_store_annual_filing. Inside its own transaction it revokes PUBLIC/anon/
+  authenticated/service_role and rolls back if any API role could still execute it (inherited/default privileges included).
+  Only Approval D grants it. Any database built from the migrations alone has this RPC closed.
+  This assumes 202611300001 has not been applied to any database yet (see the release plan): a database that already ran the old file
+  keeps the old grant and the CLI will not notice.
+
 SECRETS AND TARGET
   Backup tools accept exactly ONE PGHOST (a plain socket directory or a plain hostname; no comma lists, no mixed socket+TCP) and a single numeric PGPORT.
   Password only via hidden prompt into PGPASSWORD; never in arguments, files, chat or logs. Use `set +o history`.
@@ -28,7 +45,7 @@ SECRETS AND TARGET
   only; no production TLS setting is changed. Until a CA file is prepared, require is the accepted minimum.
 
 WORK DIRECTORIES (pinned)
-  WD_FULL=~/finance-cli-wd-full  (git archive origin/main supabase/migrations)   # all 6 files
+  WD_FULL=~/finance-cli-wd-full  (git archive <approved commit> supabase/migrations; delete any file newer than 202612020001)   # exactly 6 files
   WD_P18=~/finance-cli-wd-p18    (same, then delete 202612020001_*.sql)           # first 4 + 202611300001
   The scripts verify that each directory contains exactly the pinned migrations (names and SHA256).
 INTEGRITY
@@ -52,7 +69,7 @@ APPROVAL A — write gate + final backup
      Then: sha256sum -c SHA256SUMS ; ./compare-backups.sh <previous> <new> ; restore drill under `unshare --user --map-current-user --net`.
   ABORT/rollback of A: ./gate-ctl.sh open-before-phase18 --apply --confirm-target '<TARGET>'  (restores the exact original ACL).
 
-APPROVAL B — Phase 18 only
+APPROVAL B — Phase 18 only (creates the new RPC closed; Stage A verifies that and normally writes no ACL)
   ./stage-a-phase18.sh --apply --confirm-target '<TARGET>'    (dry run without --apply; needs closed gate, history = first four,
      dry-run exactly [202611300001])
   The script is interruption-safe. The CLI runs under supervise-migration.py, a Linux child subreaper (python3 stdlib, no root),
@@ -63,29 +80,36 @@ APPROVAL B — Phase 18 only
   Process exit and database transaction end are separate checks. On SIGINT/SIGTERM/SIGHUP, unexpected exit or early wrapper exit the
   script: (1) lets the supervisor stop the tree (SIGTERM, FIN_KILL_WAIT s default 10, SIGKILL); (2) waits until the migration's table
   lock is gone AND no transaction of the connected role other than the exact ones open at baseline (pid/backend_start/xact_start,
-  never PID alone) remains; sessions whose state cannot be observed count as open; (3) revokes service_role EXECUTE on
-  finance_store_annual_filing, then reads history, RPC existence and effective EXECUTE in ONE statement and revokes again if the RPC
-  appeared meanwhile; (4) classifies applied | absent | inconsistent | uncertain; (5) runs the drain check.
+  never PID alone) remains; sessions whose state cannot be observed count as open; (3) reads history, RPC existence and
+  effective EXECUTE of finance_store_annual_filing in ONE statement (history and pg_proc share its snapshot; the ACL comes from the
+  catalog cache, so state is re-read before any verdict). Normally nothing is executable and no ACL is written; (4) classifies applied | absent | inconsistent | uncertain; (5) runs the drain check.
+
+  UNEXPECTED EXPOSURE
+  If any API role CAN execute the new RPC, that is an anomaly: it is recorded first (acl_anomaly=1 in the run record), then revoked.
+  Exit 3. Revoking does not make the run acceptable: Stage B, a re-run, gate reopening and release of the record stay blocked,
+  including after a successful recovery. Stop and report; there is no command-line override.
 
   UNRESOLVED RUN RECORD  (~/.finance-phase19-state/<hash>.unresolved, mode 0600, no credentials)
-  Written before the push. Removed only on evidence: (applied, RPC closed, drained) or (absent AND process tree proven exited AND
+  Written before the push. Removed only on evidence and only without an anomaly: (applied, RPC closed, drained) or (absent AND process tree proven exited AND
   barrier passed AND direct, non-pooler connection). While it exists Stage A, Stage B and gate reopening abort.
   Waiting, an idle database or a missing RPC never release it. On a POOLER connection an interrupted or failed push that left no
   Phase 18 history therefore ends with exit 5 and STAYS unresolved (real Supavisor behaviour is UNVERIFIED): this is a stop-and-report
   condition. No command-line override exists; deleting the file by hand is a risk acceptance that needs explicit owner approval.
   The record is local to this machine and OS user: run all of Approval B-D and recovery there, and do not delete the directory.
 
-  The exposure window (push_started .. revoke_done) is printed and is never zero.
-  Exit: 0 ok | 1 push failed | 2 guard abort (nothing changed) | 3 CRITICAL revoke not verified | 4 drain pending (record kept) | 5 commit state uncertain / process tree not proven exited
+  The new RPC is never executable between COMMIT and the check, so no separate revoke is needed for it.
+  Exit: 0 ok | 1 push failed | 2 guard abort (nothing changed) | 3 CRITICAL new RPC executable or not verifiable | 4 drain pending (record kept) | 5 commit state uncertain / process tree not proven exited
         | 130/143/129 interrupted after recovery ran (3/4/5 take precedence if recovery itself failed).
   Timings: FIN_KILL_WAIT, FIN_LOCK_WAIT (60), FIN_SESSION_WAIT (60) seconds.
-  SIGKILL / power loss / network loss cannot be trapped; the RPC then stays executable until recovery runs. From a new terminal, with the same FIN_URL and PGPASSWORD:
+  SIGKILL / power loss / network loss cannot be trapped; the new RPC is still closed by the migration itself, but the run stays
+  recorded until recovery verifies it. From a new terminal, with the same FIN_URL and PGPASSWORD:
      ./recover-phase18-rpc.sh                                   # read-only status: ABSENT | APPLIED | UNCERTAIN | INCONSISTENT
      ./recover-phase18-rpc.sh --apply --confirm-target '<TARGET>'
-  Status exit: 0 nothing exposed | 1 exposed | 2 INCONSISTENT/guard | 5 UNCERTAIN.
+  Status exit: 0 nothing exposed | 1 exposed | 2 INCONSISTENT/guard | 3 recorded anomaly | 5 UNCERTAIN. Status mode writes nothing.
   Recovery never applies or repairs a migration and never edits history. It accepts only history = 4, 5 or 6 known versions,
-  closes ONLY the new RPC, verifies it, verifies stage/review are closed (CRITICAL if not) and drains. It is idempotent.
+  verifies the new RPC is closed (revokes ONLY it, and only if executable), verifies stage/review are closed (CRITICAL if not) and drains. It is idempotent.
   INCONSISTENT (history and RPC disagree within one snapshot) is reported without any write: investigate manually.
+  After Approval D (SEC recorded, all three write RPCs service_role only, no record) recovery changes nothing and aborts with --apply.
   Without a record, ABSENT is reported as "CHECKED: nothing to close"; it is not proof that no push runs elsewhere.
   Do NOT re-run stage-a (it refuses once 202611300001 is recorded) and do NOT run Stage B until recovery reports RECOVERED.
   Require verify output: history = first four + 202611300001; counts 0|0|0|0|0 (baseline all zero); view still {security_barrier=true};
@@ -98,8 +122,11 @@ APPROVAL C — SEC only
   three; ensure_rls enabled; view_refs_auth_users 0. Then Security Advisor (both Critical findings gone) and real OAuth/JWT checks.
   If SEC fails after Phase 18 committed: keep the gate closed, do NOT run migration repair; re-running stage-b retries only SEC.
 
-APPROVAL D — reopen writes
+APPROVAL D — reopen writes and grant the new RPC
   Only after B and C verification:  ./gate-ctl.sh open-after-phase18 --apply --confirm-target '<TARGET>'  (status: ./gate-ctl.sh status)
+  One transaction: requires 202611300001 and 202612020001 in history and the SEC view boundary; (A) restores the pre-gate ACL of
+  stage/review; (B) grants the new RPC to service_role (not part of the preimage); (C) requires service_role only, no PUBLIC/anon/
+  authenticated/other grantee and no grant option. Any failure rolls back all grants. Refused while a run record exists.
   Expect all three write RPCs service_role=X/postgres. Keep FINANCE_STORAGE_SYNC=0. Check Oracle service health.
 
 Never: migration repair, history INSERT/UPDATE/DELETE, --include-all/--include-roles/--include-seed, --password argument, Vault changes.

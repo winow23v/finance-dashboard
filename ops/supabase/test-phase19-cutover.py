@@ -8,6 +8,8 @@ Supabase CLI that applies the real migrations through psql, so COMMIT/interrupti
 import ctypes
 import ctypes.util
 import hashlib
+import importlib.util
+import json
 import os
 import shutil
 import signal
@@ -28,6 +30,17 @@ POOLER = 'aws-1-ap-southeast-1.pooler.supabase.com'
 REF = 'abcdefghijklmnopqrst'
 GOOD_PROD = 'postgresql://postgres.%s@%s:5432/postgres?sslmode=require' % (REF, POOLER)
 SECRET = 'S3cr3tPW-never-print'
+# This suite covers the Phase 19 cutover set only. Its names come from the tooling's own pins, never from a directory listing,
+# so adding a later migration to the repository neither breaks these tests nor enters the cutover.
+PINNED = {l.split()[1]: l.split()[0] for l in (CUT / 'lib-guard.sh').read_text().split("PINS='")[1].split("'")[0].splitlines()}
+CUTOVER_FILES = [MIG / name for name in PINNED]
+LEAK = 'grant execute on function public.finance_store_annual_filing(jsonb) to service_role;\n'    # injected UNEXPECTED grant
+
+
+def make_workdir(wd, count):
+    (wd / 'supabase/migrations').mkdir(parents=True)
+    for f in CUTOVER_FILES[:count]:
+        shutil.copy(f, wd / 'supabase/migrations' / f.name)
 
 NPX_STUB = r'''#!/usr/bin/env python3
 # Worker standing in for the real Supabase CLI binary. It is a GRANDCHILD of the supervised command (npm -> wrapper -> worker -> psql)
@@ -65,6 +78,10 @@ for name in pending:
     ver, nm = name[:-4].split('_', 1)
     i = text.rindex('commit;')
     sleep = os.environ.get('STUB_SLEEP_BEFORE_COMMIT')
+    leak = os.environ.get('STUB_LEAK_GRANT')          # an UNEXPECTED grant, after the migration's own closing check
+    if leak and ver == '202611300001':
+        text = text[:i] + 'grant execute on function public.finance_store_annual_filing(jsonb) to %s;\n' % leak + text[i:]
+        i = text.rindex('commit;')
     # like the real CLI, the history row is written in the SAME transaction as the migration
     text = text[:i] + ('select pg_sleep(%s);\n' % sleep if sleep else '') + "insert into supabase_migrations.schema_migrations(version,name) values ('%s','%s');\n" % (ver, nm) + text[i:]
     with tempfile.NamedTemporaryFile('w', suffix='.sql', delete=False) as f: f.write(text)
@@ -298,9 +315,7 @@ class Offline(Base):
     def run_apply_stage_a(self, url, target):
         wd = self.tmp / 'wd'
         if not wd.exists():
-            shutil.copytree(MIG.parent, wd / 'supabase')
-            for f in (wd / 'supabase/migrations').glob('202612020001*'):
-                f.unlink()
+            make_workdir(wd, 5)
         return self.guard(url, {'WD_P18': str(wd)}, 'stage-a-phase18.sh', ('--apply', '--confirm-target', target))
 
     def test_pooler_login_user_with_backend_role_postgres_is_accepted(self):
@@ -407,10 +422,7 @@ class Offline(Base):
     # approvals / integrity (offline part of the nine earlier negative tests) --------------------------------
     def test_apply_requires_the_exact_confirmed_target(self):
         wd = self.tmp / 'wd'
-        shutil.copytree(MIG.parent, wd / 'supabase')
-        for f in list((wd / 'supabase/migrations').glob('*')):
-            if f.name.startswith('202612020001'):
-                f.unlink()
+        make_workdir(wd, 5)
         for args in (('--apply',), ('--apply', '--confirm-target', 'postgres@other:5432/postgres')):
             r = self.guard(self.iso, {'WD_P18': str(wd)}, 'stage-a-phase18.sh', args)
             self.assertEqual(r.returncode, 2, r.stdout)
@@ -419,7 +431,7 @@ class Offline(Base):
 
     def test_environment_flags_do_not_authorise_anything(self):
         wd = self.tmp / 'wdfull'
-        shutil.copytree(MIG.parent, wd / 'supabase')
+        make_workdir(wd, 6)
         r = self.guard(self.iso, {'APPLY': 'yes', 'P18_VERIFIED': 'yes', 'WD_FULL': str(wd)}, 'stage-b-sec.sh')
         self.assertEqual(r.returncode, 2)
         self.assertIn('--p18-verified', r.stdout)
@@ -427,9 +439,7 @@ class Offline(Base):
 
     def test_tampered_migration_or_tooling_aborts_before_any_client(self):
         wd = self.tmp / 'wd'
-        shutil.copytree(MIG.parent, wd / 'supabase')
-        for f in (wd / 'supabase/migrations').glob('202612020001*'):
-            f.unlink()
+        make_workdir(wd, 5)
         with (wd / 'supabase/migrations/202611300001_finance_filing_only.sql').open('a') as f:
             f.write('-- x\n')
         r = self.guard(self.iso, {'WD_P18': str(wd)}, 'stage-a-phase18.sh')
@@ -452,9 +462,9 @@ class Offline(Base):
             self.assertEqual(subprocess.run(['bash', '-n', str(p)]).returncode, 0, p)
         for p in list(CUT.glob('*.py')) + [HERE / 'capture-db-backup.py', HERE / 'share-db-session.py']:
             compile(p.read_text(), str(p), 'exec')
-        pins = {l.split()[1]: l.split()[0] for l in (CUT / 'lib-guard.sh').read_text().split("PINS='")[1].split("'")[0].splitlines()}
-        for p in MIG.glob('*.sql'):
-            self.assertEqual(hashlib.sha256(p.read_bytes()).hexdigest(), pins[p.name], p.name)
+        self.assertEqual(len(PINNED), 6)
+        for p in CUTOVER_FILES:
+            self.assertEqual(hashlib.sha256(p.read_bytes()).hexdigest(), PINNED[p.name], p.name)
 
 
 @unittest.skipUnless((PG_BIN / 'initdb').exists(), 'PostgreSQL 17 binaries not available')
@@ -489,7 +499,7 @@ class Database(Base):
         psql = lambda *a, **k: run('psql', '-XqAt', '-v', 'ON_ERROR_STOP=1', *a, **k)
         psql('-f', str(HERE / 'security-fixture.sql'))
         psql('-c', 'create schema supabase_migrations authorization postgres; create table supabase_migrations.schema_migrations(version text primary key, statements text[], name text); alter table supabase_migrations.schema_migrations owner to postgres; grant create on database postgres to postgres;')
-        for f in sorted(MIG.glob('*.sql'))[:4]:
+        for f in CUTOVER_FILES[:4]:
             psql('-c', 'set role postgres', '-f', str(f))
             psql('-c', "insert into supabase_migrations.schema_migrations(version,name) values ('%s','%s')" % tuple(f.name[:-4].split('_', 1)))
         run('pg_ctl', '-D', str(cls.tdir / 'data'), '-m', 'fast', '-w', 'stop')
@@ -530,9 +540,7 @@ class Database(Base):
         self.target = 'postgres@%s:%d/postgres' % (self.sock, PORT)
         self.wd18, self.wdfull = self.tmp / 'wd18', self.tmp / 'wdfull'
         for wd, n in ((self.wd18, 5), (self.wdfull, 6)):
-            (wd / 'supabase/migrations').mkdir(parents=True)
-            for f in sorted(MIG.glob('*.sql'))[:n]:
-                shutil.copy(f, wd / 'supabase/migrations' / f.name)
+            make_workdir(wd, n)
         self.env = dict(FIN_URL=self.url, WD_P18=str(self.wd18), WD_FULL=str(self.wdfull), STUB_STATE=str(self.state), STUB_MARKS=str(self.marks),
                         REAL_PSQL=str(PG_BIN / 'psql'), STUB_PKG=str(self.pkg), STUB_WORKER=str(self.tmp / 'worker.py'),
                         FIN_KILL_WAIT='3', FIN_LOCK_WAIT='20', FIN_SESSION_WAIT='20')
@@ -707,7 +715,7 @@ class Database(Base):
         self.assertEqual(len(self.history()), 4)
         time.sleep(8)
         self.assertEqual(len(self.history()), 5, 'late COMMIT after the supervisor believed the CLI was stopped')
-        self.assertEqual(self.new_rpc(), 'true')
+        self.assertEqual(self.new_rpc(), 'false')               # FIX-13: a late COMMIT creates it closed
 
     def test_sigterm_before_worker_exists(self):
         rc, out = self.stage_a_run(signal.SIGTERM, lambda: self.wait_for(self.marks / 'wrapper'), env={'STUB_WRAPPER_DELAY': '15'})
@@ -793,14 +801,13 @@ class Database(Base):
 
     def test_signal_with_revoke_failure_is_critical_then_recoverable(self):
         rc, out = self.stage_a_run(signal.SIGTERM, lambda: self.wait_for(self.marks / 'committed'),
-                                   env={'STUB_SLEEP_AFTER_COMMIT': '60', 'STUB_REVOKE_FAILS': '100'})
+                                   env={'STUB_SLEEP_AFTER_COMMIT': '60', 'STUB_REVOKE_FAILS': '100', 'STUB_LEAK_GRANT': 'service_role'})
         self.assertEqual(rc, 3, out)
         self.assertIn('CRITICAL', out)
         self.assertIn('Do NOT run Stage B', out)
         self.assertEqual(self.new_rpc(), 'true')
         self.assertEqual(self.apply('stage-b-sec.sh', '--p18-verified').returncode, 2)
-        self.assertEqual(self.apply('recover-phase18-rpc.sh').returncode, 0)
-        self.assertEqual(self.new_rpc(), 'false')
+        self.assert_closed_but_not_accepted()
 
     def test_sigkill_before_commit_then_late_commit_then_recovery(self):
         self.close_gate()
@@ -814,7 +821,7 @@ class Database(Base):
         self.assertIn('UNCERTAIN', status.stdout)                       # ... and the recorded run keeps that from meaning "done"
         self.wait_for(self.marks / 'committed', 60)                     # the surviving CLI group commits late
         time.sleep(1)
-        self.assertEqual(self.new_rpc(), 'true')
+        self.assertEqual((len(self.history()), self.new_rpc()), (5, 'false'))          # FIX-13: committed closed
         r = self.apply('recover-phase18-rpc.sh')
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual(self.new_rpc(), 'false')
@@ -836,7 +843,8 @@ class Database(Base):
         self.assertEqual(rc, code, out)
         self.assertEqual(len(self.history()), 5, out)
         self.assertEqual(self.new_rpc(), 'false', out)
-        self.assertIn('exposure_window_upper_bound', out)
+        self.assertIn('new_rpc_api_exec=0', out)
+        self.assertNotIn('CRITICAL', out)
 
     def test_sigterm_after_commit_closes_the_new_rpc(self):
         self.after_commit(signal.SIGTERM, 143)
@@ -847,46 +855,80 @@ class Database(Base):
     def test_sighup_after_commit_closes_the_new_rpc(self):
         self.after_commit(signal.SIGHUP, 129)
 
-    def test_sigkill_leaves_exposure_and_explicit_recovery_closes_it(self):
+    def assert_closed_but_not_accepted(self):
+        """Recovery closes an unexpected grant, but never turns that run into an accepted migration."""
+        for _ in range(2):
+            r = self.apply('recover-phase18-rpc.sh')
+            self.assertEqual(r.returncode, 3, r.stdout)
+            self.assertIn('NOT accepted', r.stdout)
+            self.assertNotIn('RECOVERED', r.stdout)
+            self.assertEqual(self.new_rpc(), 'false')
+        self.assertEqual(len(self.markers()), 1)
+        self.assertIn('acl_anomaly=1', self.markers()[0].read_text())
+        status = self.script('recover-phase18-rpc.sh')
+        self.assertEqual(status.returncode, 3, status.stdout)
+        for name, args in (('stage-b-sec.sh', ('--p18-verified',)), ('stage-a-phase18.sh', ())):
+            r = self.apply(name, *args)
+            self.assertEqual(r.returncode, 2, r.stdout)
+            self.assertIn('unexpected-ACL', r.stdout)
+        r = self.script('gate-ctl.sh', 'open-after-phase18', '--apply', '--confirm-target', self.target)
+        self.assertEqual(r.returncode, 2, r.stdout)
+
+    def killed_after_commit(self, env=None):
         self.close_gate()
-        p = self.popen('stage-a-phase18.sh', '--apply', '--confirm-target', self.target, env={'STUB_SLEEP_AFTER_COMMIT': '60'})
+        p = self.popen('stage-a-phase18.sh', '--apply', '--confirm-target', self.target, env=dict(env or {}, STUB_SLEEP_AFTER_COMMIT='60'))
         self.wait_for(self.marks / 'committed')
         os.killpg(p.pid, signal.SIGKILL)
         p.communicate()
+
+    def test_sigkill_after_commit_leaves_the_rpc_closed_and_recovery_is_idempotent(self):
+        self.killed_after_commit()
+        self.assertEqual(self.new_rpc(), 'false')                      # FIX-13: nothing to run for the closure itself
+        self.assertEqual(self.apply('stage-b-sec.sh', '--p18-verified').returncode, 2)   # the run record still blocks
+        self.assertEqual(self.apply('stage-a-phase18.sh').returncode, 2)
+        self.assertEqual(self.script('recover-phase18-rpc.sh').returncode, 0)
+        self.assertEqual(len(self.markers()), 1)                       # status releases nothing
+        hist = self.history()
+        for _ in range(2):                                              # idempotent
+            r = self.apply('recover-phase18-rpc.sh')
+            self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual((self.history(), self.new_rpc(), self.markers()), (hist, 'false', []))
+        self.assertEqual(self.apply('stage-b-sec.sh', '--p18-verified').returncode, 0)
+
+    def test_sigkill_leaves_exposure_and_explicit_recovery_closes_it(self):
+        self.killed_after_commit({'STUB_LEAK_GRANT': 'service_role'})
         self.assertEqual(self.new_rpc(), 'true')                       # exposure persists after SIGKILL
         blocked = self.apply('stage-b-sec.sh', '--p18-verified')
         self.assertEqual(blocked.returncode, 2)
         self.assertIn('recover-phase18-rpc.sh', blocked.stdout)
-        again = self.apply('stage-a-phase18.sh')
-        self.assertEqual(again.returncode, 2)
         status = self.script('recover-phase18-rpc.sh')
         self.assertEqual(status.returncode, 1, status.stdout)
         self.assertEqual(self.new_rpc(), 'true')                       # status is read-only
-        r = self.apply('recover-phase18-rpc.sh')
-        self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertEqual(self.new_rpc(), 'false')
-        hist = self.history()
-        for _ in range(2):                                              # idempotent
-            self.assertEqual(self.apply('recover-phase18-rpc.sh').returncode, 0)
-        self.assertEqual(self.history(), hist)
-        self.assertEqual(self.apply('stage-b-sec.sh', '--p18-verified').returncode, 0)
+        self.assert_closed_but_not_accepted()
+
+    def test_unexpected_public_grant_is_revoked_and_not_accepted(self):
+        self.close_gate()
+        r = self.apply('stage-a-phase18.sh', env={'STUB_LEAK_GRANT': 'public'})
+        self.assertEqual(r.returncode, 3, r.stdout)
+        self.assertEqual(self.sql("select has_function_privilege('anon','public.finance_store_annual_filing(jsonb)','execute')"), 'f')
+        self.assert_closed_but_not_accepted()
 
     def test_revoke_retry_and_critical_paths(self):
         self.close_gate()
-        r = self.apply('stage-a-phase18.sh', env={'STUB_REVOKE_FAILS': '1'})       # first attempt fails, retry succeeds
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.apply('stage-a-phase18.sh', env={'STUB_REVOKE_FAILS': '1', 'STUB_LEAK_GRANT': 'service_role'})   # retry succeeds
+        self.assertEqual(r.returncode, 3, r.stdout)                  # closed on retry, still not an accepted migration
+        self.assertIn('NOT accepted', r.stdout)
         self.assertEqual(self.new_rpc(), 'false')
 
     def test_all_revoke_attempts_failing_is_critical_and_recoverable(self):
         self.close_gate()
-        r = self.apply('stage-a-phase18.sh', env={'STUB_REVOKE_FAILS': '100'})
+        r = self.apply('stage-a-phase18.sh', env={'STUB_REVOKE_FAILS': '100', 'STUB_LEAK_GRANT': 'service_role'})
         self.assertEqual(r.returncode, 3, r.stdout)
         self.assertIn('CRITICAL', r.stdout)
         self.assertIn('recover-phase18-rpc.sh', r.stdout)
         self.assertEqual(self.new_rpc(), 'true')
         self.assertEqual(self.apply('stage-b-sec.sh', '--p18-verified').returncode, 2)
-        self.assertEqual(self.apply('recover-phase18-rpc.sh').returncode, 0)
-        self.assertEqual(self.new_rpc(), 'false')
+        self.assert_closed_but_not_accepted()
 
     def test_pending_drain_stops_with_exit_4(self):
         self.close_gate()
@@ -896,7 +938,7 @@ class Database(Base):
         time.sleep(1)
         r = self.apply('stage-a-phase18.sh')
         self.assertEqual(r.returncode, 4, r.stdout)
-        self.assertIn('pre-revoke transactions still open', r.stdout)
+        self.assertIn('from before the check still open', r.stdout)
         self.assertEqual(self.new_rpc(), 'false')
         self.sql("select pg_terminate_backend(pid) from pg_stat_activity where query like '%pg_sleep(40)%' and pid<>pg_backend_pid()")
         bg.wait(timeout=20)
@@ -1035,7 +1077,7 @@ class Database(Base):
         self.assertEqual(len(self.markers()), 1)
         self.wait_for(self.marks / 'committed', 60)                   # the untracked worker commits late
         time.sleep(1)
-        self.assertEqual(self.new_rpc(), 'true')
+        self.assertEqual((len(self.history()), self.new_rpc()), (5, 'false'))
         r = self.apply('recover-phase18-rpc.sh')                      # a committed migration cannot commit again
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual(self.new_rpc(), 'false')
@@ -1187,8 +1229,10 @@ class Database(Base):
 
     # --- FIX-12: consistent classification in recovery -------------------------------------------------------
     HOOK = r'''#!/usr/bin/env bash
-# Commits Phase 18 right AFTER the first query that matches STUB_HOOK_MATCH has returned.
+# Commits Phase 18 right AFTER the STUB_HOOK_NTH-th query that matches STUB_HOOK_MATCH has returned.
 if [ -n "${STUB_HOOK_MATCH:-}" ] && [[ "$*" == *"$STUB_HOOK_MATCH"* ]] && [ ! -e "$STUB_STATE/hooked" ]; then
+  n=$(( $(cat "$STUB_STATE/seen" 2>/dev/null || echo 0) + 1 )); echo $n >"$STUB_STATE/seen"
+  [ $n -ge "${STUB_HOOK_NTH:-1}" ] || exec "$REAL_PSQL" "$@"
   out=$("$REAL_PSQL" "$@"); rc=$?
   : >"$STUB_STATE/hooked"
   "$REAL_PSQL" -XqAt -w -v ON_ERROR_STOP=1 -f "$STUB_HOOK_SQL" >/dev/null 2>"$STUB_STATE/hook.err"
@@ -1197,24 +1241,41 @@ fi
 exec "$REAL_PSQL" "$@"
 '''
 
-    def phase18_sql(self):
+    def phase18_sql(self, leak=False):
         f = MIG / '202611300001_finance_filing_only.sql'
         text = f.read_text()
         i = text.rindex('commit;')
         out = self.tmp / 'phase18-with-history.sql'
-        out.write_text(text[:i] + "insert into supabase_migrations.schema_migrations(version,name) values ('202611300001','finance_filing_only');\n" + text[i:])
+        out.write_text(text[:i] + (LEAK if leak else '') + "insert into supabase_migrations.schema_migrations(version,name) values ('202611300001','finance_filing_only');\n" + text[i:])
         return out
 
-    def commit_during_recovery(self, match):
+    def commit_during_recovery(self, match, nth=1):
+        """Both the normal (closed) late commit and an anomalous (granted) one, each at the same injection point."""
         self.close_gate()
         write_exec(self.stubs / 'psql', self.HOOK)
-        r = self.apply('recover-phase18-rpc.sh', env={'STUB_HOOK_MATCH': match, 'STUB_HOOK_SQL': str(self.phase18_sql())})
-        self.assertTrue((self.state / 'hooked').exists(), 'hook did not fire: ' + r.stdout)
-        self.assertEqual((self.state / 'hook.err').read_text().count('ERROR'), 0)
-        self.assertEqual(len(self.history()), 5)
-        self.assertEqual(self.new_rpc(), 'false', 'recovery finished while the late-committed RPC stayed executable\n' + r.stdout)
-        self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertIn('phase18_state=applied', r.stdout)
+        for leak in (False, True):
+            with self.subTest(unexpected_grant=leak):
+                if leak:                                              # restart from an unapplied database
+                    self.tearDownDatabaseState()
+                r = self.apply('recover-phase18-rpc.sh', env={'STUB_HOOK_MATCH': match, 'STUB_HOOK_NTH': str(nth),
+                                                              'STUB_HOOK_SQL': str(self.phase18_sql(leak))})
+                self.assertTrue((self.state / 'hooked').exists(), 'hook did not fire: ' + r.stdout)
+                self.assertEqual((self.state / 'hook.err').read_text().count('ERROR'), 0)
+                self.assertEqual(len(self.history()), 5)
+                self.assertEqual(self.new_rpc(), 'false', 'recovery finished while the late-committed RPC stayed executable\n' + r.stdout)
+                self.assertEqual(r.returncode, 3 if leak else 0, r.stdout)
+                self.assertIn('phase18_state=applied', r.stdout)
+
+    def tearDownDatabaseState(self):
+        subprocess.run([str(PG_BIN / 'pg_ctl'), '-D', str(self.data), '-m', 'immediate', 'stop'], check=True, capture_output=True)
+        shutil.rmtree(self.data)
+        shutil.copytree(self.tdir / 'data', self.data, symlinks=True)
+        subprocess.run([str(PG_BIN / 'pg_ctl'), '-D', str(self.data), '-l', str(self.tmp / 'log'), '-w', '-o',
+                        "-c listen_addresses='' -c unix_socket_directories='%s' -p %d -c max_connections=20" % (self.sock, PORT), 'start'],
+                       check=True, capture_output=True)
+        for f in ('hooked', 'seen', 'hook.err'):
+            (self.state / f).unlink(missing_ok=True)
+        self.close_gate()
 
     def test_commit_between_history_read_and_later_checks(self):
         self.commit_during_recovery('schema_migrations')              # right after the first history read
@@ -1222,8 +1283,8 @@ exec "$REAL_PSQL" "$@"
     def test_commit_during_the_migration_barrier(self):
         self.commit_during_recovery('pg_locks')
 
-    def test_commit_right_after_the_revoke_step(self):
-        self.commit_during_recovery('gate-close-after-phase18-safe.sql')   # the revoke found nothing to revoke
+    def test_commit_right_after_the_closure_check(self):
+        self.commit_during_recovery('finance_store_annual_filing', nth=3)   # right after the check inside the verification
 
     def test_catalog_helper_functions_do_not_follow_the_statement_snapshot(self):
         """Why the state query scans pg_proc directly: to_regprocedure() sees commits that the transaction snapshot does not."""
@@ -1268,7 +1329,7 @@ exec "$REAL_PSQL" "$@"
 
     def test_status_mode_performs_no_write(self):
         self.close_gate()
-        self.assertEqual(self.apply('stage-a-phase18.sh', env={'STUB_REVOKE_FAILS': '100'}).returncode, 3)   # exposed + recorded run
+        self.assertEqual(self.apply('stage-a-phase18.sh', env={'STUB_REVOKE_FAILS': '100', 'STUB_LEAK_GRANT': 'service_role'}).returncode, 3)   # exposed + recorded run
         self.sql('alter system set log_statement = \'all\'', user='sec_bootstrap')
         self.sql('select pg_reload_conf()', user='sec_bootstrap')
         time.sleep(0.5)
@@ -1298,6 +1359,142 @@ exec "$REAL_PSQL" "$@"
         self.send(bg, 'rollback;')
         self.assertEqual(self.apply('recover-phase18-rpc.sh').returncode, 0)
         self.assertEqual(self.apply('stage-b-sec.sh', '--p18-verified').returncode, 0)
+
+    # --- FIX-13: the migration creates the new RPC closed, inside its own transaction ------------------------
+    FN = 'public.finance_store_annual_filing(jsonb)'
+
+    def raw(self, text, user='postgres'):
+        return subprocess.run([str(PG_BIN / 'psql'), '-XqAt', '-v', 'ON_ERROR_STOP=1', '-h', str(self.sock), '-p', str(PORT), '-U', user, '-d', 'postgres'],
+                              input=text, capture_output=True, text=True)
+
+    def api_exec(self):
+        return self.sql("select string_agg(has_function_privilege(r,'%s','execute')::text,',' order by r) from unnest(array['anon','authenticated','service_role']) r" % self.FN)
+
+    def default_privileges(self, grantee):
+        self.sql('alter default privileges for role postgres in schema public grant execute on functions to ' + grantee, user='sec_bootstrap')
+
+    def test_phase18_commit_leaves_the_new_rpc_closed_despite_supabase_style_default_grants(self):
+        self.default_privileges('public, anon, authenticated, service_role')
+        r = self.raw(self.phase18_sql().read_text())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.api_exec(), 'false,false,false')
+        self.assertEqual(self.sql("select count(*) from pg_proc p cross join lateral aclexplode(p.proacl) a where p.oid='%s'::regprocedure and a.grantee<>p.proowner" % self.FN), '0')
+        self.assertEqual(self.sql("select has_function_privilege('postgres','%s','execute')" % self.FN), 't')
+
+    def test_phase18_rolls_back_when_an_inherited_privilege_would_remain(self):
+        for api in ('anon', 'authenticated', 'service_role'):
+            self.sql('create role inherited_%s; grant inherited_%s to %s' % (api, api, api), user='sec_bootstrap')
+            with self.subTest(role=api):
+                self.default_privileges('inherited_' + api)
+                r = self.raw(self.phase18_sql().read_text())
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn('must not be executable by API roles', r.stderr)
+                self.assertEqual((len(self.history()), self.new_rpc()), (4, 'absent'))
+                self.assertEqual(self.sql("select to_regclass('public.finance_annual_filing_observations') is null"), 't')
+                self.sql('alter default privileges for role postgres in schema public revoke execute on functions from inherited_' + api, user='sec_bootstrap')
+
+    def test_stage_a_fails_without_changes_when_the_closing_check_fails(self):
+        self.sql('create role inherited_x; grant inherited_x to service_role', user='sec_bootstrap')
+        self.default_privileges('inherited_x')
+        self.close_gate()
+        r = self.apply('stage-a-phase18.sh')
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual((len(self.history()), self.new_rpc(), self.markers()), (4, 'absent', []))
+
+    # --- FIX-15: Approval D --------------------------------------------------------------------------------
+    def filing_call(self):
+        spec = importlib.util.spec_from_file_location('sec_fixture', HERE / 'test-security.py')
+        sec = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sec)
+        p = sec.financial_payload()
+        body = dict(mode='observed', instrument=p['instrument'], report=p['reports'][0])
+        return 'select public.finance_store_annual_filing(%s::jsonb)' % sec.literal(json.dumps(body))
+
+    def write_as(self, role):
+        return self.raw('set role %s; %s;' % (role, self.filing_call()))
+
+    def gate_acl(self):
+        return self.sql("select string_agg(proname||':'||coalesce(proacl::text,'null'),' ' order by proname) from pg_proc where pronamespace='public'::regnamespace and proname in ('finance_stage_fundamentals','finance_review_fundamentals','finance_store_annual_filing')")
+
+    def open_d(self):
+        return self.script('gate-ctl.sh', 'open-after-phase18', '--apply', '--confirm-target', self.target)
+
+    def stages_a_and_b(self):
+        self.close_gate()
+        r = self.apply('stage-a-phase18.sh')
+        self.assertEqual(r.returncode, 0, r.stdout)
+        r = self.apply('stage-b-sec.sh', '--p18-verified')
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_filing_writes_are_denied_until_approval_d_then_work_for_service_role_only(self):
+        self.stages_a_and_b()
+        self.assertEqual(self.api_exec(), 'false,false,false')            # still closed after SEC
+        r = self.write_as('service_role')
+        self.assertIn('permission denied for function finance_store_annual_filing', r.stderr)
+        o = self.open_d()
+        self.assertEqual(o.returncode, 0, o.stdout + o.stderr)
+        self.assertEqual(self.api_exec(), 'false,false,true')
+        for status in ('stored', 'unchanged'):
+            r = self.write_as('service_role')
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn(status, r.stdout)
+        self.assertEqual(self.sql('select (select count(*) from public.finance_annual_filings)||\'/\'||(select count(*) from public.finance_annual_accounts)||\'/\'||(select count(*) from public.finance_annual_filing_observations)'), '1/1/1')
+        for role in ('anon', 'authenticated'):
+            self.assertIn('permission denied', self.write_as(role).stderr)
+        self.assertEqual(self.open_d().returncode, 0)                     # idempotent
+        # Recovery must not undo a completed Approval D.
+        acl = self.gate_acl()
+        status = self.script('recover-phase18-rpc.sh')
+        self.assertEqual(status.returncode, 0, status.stdout)
+        r = self.apply('recover-phase18-rpc.sh')
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('Approval D', r.stdout)
+        self.assertEqual(self.gate_acl(), acl)
+
+    def test_approval_d_requires_phase18_and_sec(self):
+        self.close_gate()
+        for _ in ('before Phase 18', 'Phase 18 only'):
+            acl = self.gate_acl()
+            o = self.open_d()
+            self.assertEqual(o.returncode, 1, o.stdout)
+            self.assertEqual(self.gate_acl(), acl)
+            if self.new_rpc() == 'absent':
+                self.assertEqual(self.apply('stage-a-phase18.sh').returncode, 0)
+
+    def test_approval_d_failure_leaves_nothing_partially_open(self):
+        self.stages_a_and_b()
+        self.sql('create role stranger', user='sec_bootstrap')
+        for grantee, option in (('anon', ''), ('public', ''), ('stranger', '')):
+            with self.subTest(preexisting=grantee):
+                self.sql('grant execute on function %s to %s' % (self.FN, grantee))
+                acl = self.gate_acl()
+                o = self.open_d()
+                self.assertEqual(o.returncode, 1, o.stdout)
+                self.assertIn('unexpected ACL', o.stderr)
+                self.assertEqual(self.gate_acl(), acl, 'a failed Approval D changed privileges')
+                self.assertEqual(self.sql("select has_function_privilege('service_role','public.finance_stage_fundamentals(jsonb)','execute')"), 'f')
+                self.sql('revoke execute on function %s from %s' % (self.FN, grantee))
+        self.assertEqual(self.open_d().returncode, 0)
+
+
+class Compatibility(unittest.TestCase):
+    """FIX-16: a later migration in the repository must not break the Phase 19 suite or enter the cutover."""
+
+    def test_a_seventh_migration_does_not_disturb_the_cutover_suite(self):
+        if os.environ.get('P19_NESTED'):
+            self.skipTest('already running inside the copy')
+        tmp = Path(tempfile.mkdtemp(prefix='p19c-', dir='/tmp'))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        for part in ('ops/supabase', 'supabase'):
+            shutil.copytree(ROOT / part, tmp / part, ignore=shutil.ignore_patterns('__pycache__'))
+        (tmp / 'supabase/migrations/209912310001_synthetic_later_feature.sql').write_text(
+            'begin;\ncreate table public.synthetic_later_feature(id int);\ncommit;\n')
+        tests = ['Offline']
+        if (PG_BIN / 'initdb').exists():
+            tests += ['Database.test_normal_stage_a_stage_b_and_acl_restore']
+        r = subprocess.run([sys.executable, '-I', str(tmp / 'ops/supabase/test-phase19-cutover.py'), *tests],
+                           env=dict(os.environ, P19_NESTED='1'), capture_output=True, text=True, timeout=600)
+        self.assertEqual(r.returncode, 0, r.stderr[-4000:])
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

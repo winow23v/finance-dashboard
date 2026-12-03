@@ -1,11 +1,11 @@
 # Sourced by the cutover scripts (never executed directly). Requires SD = this directory.
 # Guards: file integrity, strict connection normalisation, effective-target confirmation, pinned migrations,
-# the shared, interruption-safe revoke of the RPC that Phase 18 grants, and the durable "unresolved migration" record.
+# the interruption-safe check that the RPC created by Phase 18 stayed closed, and the durable "unresolved migration" record.
 PINS='17c0b2341175e5dd9adbaf7462646d75f5e4fe7ee08f3d064d4245d8aa6b194e  202611210001_finance_members.sql
 ed54351f8f04a6df33040c95bec9030337c3c7049e6106334cf29ab49f1c78c8  202611210002_finance_member_service_grants.sql
 7676f4e04b5bdfb44673f86cdbba771b748092c1529657b7ff159410f3d27a0c  202611230001_finance_member_watchlist.sql
 4eb4abc4fa2e82457e317655691346b05513c06088ec185b7e4e59bf39eb0f80  202611280001_finance_storage.sql
-5bc6b42376ac7d0e0675567792cf025d3b7bed5d5f622570dbd7372c9a52317b  202611300001_finance_filing_only.sql
+1b2e8e9a2d701d7aaf493aadcfa79bc1c34181988115d4bfb7fd558cb157dfa8  202611300001_finance_filing_only.sql
 09d41caa5ea3907c25d991880277f6101983dfcd3f804c952f303711c36b5c96  202612020001_finance_security_boundary.sql'
 
 parse_args() {
@@ -104,8 +104,24 @@ marker_clear() { rm -f "$MARKER" "$PROOF" "$SUPLOG" && sync "$STATE_DIR"; }
 require_resolved() {
   marker_present || return 0
   echo "ABORT: an unresolved Phase 18 migration run is recorded on this machine ($MARKER)."
+  ! anomaly_recorded || echo "The record holds an unexpected-ACL finding: Phase 18 is not accepted; report it."
   echo "Run recover-phase18-rpc.sh (status, then --apply). Do NOT re-apply, run Stage B or reopen the write gate."
   exit 2
+}
+# An API role could execute the new RPC although the migration closes it. Recorded BEFORE revoking and never cleared by tooling:
+# revoking afterwards does not make that migration run acceptable.
+anomaly_recorded() { [ "$(marker_get acl_anomaly)" = 1 ]; }
+record_anomaly() {
+  anomaly_recorded && return 0
+  marker_present || marker_create "" || return 1
+  printf 'acl_anomaly=1\n' >>"$MARKER" && sync "$MARKER" "$STATE_DIR"
+}
+# Writes are already reopened exactly as Approval D leaves them (SEC applied, all three RPCs service_role only).
+approval_d_state() {
+  local n
+  case $HISTORY in *202612020001*) ;; *) return 1 ;; esac
+  n=$(Q -c "select count(*) from pg_proc where pronamespace='public'::regnamespace and proname in ('finance_stage_fundamentals','finance_review_fundamentals','finance_store_annual_filing') and has_function_privilege('service_role',oid,'EXECUTE') and not has_function_privilege('anon',oid,'EXECUTE') and not has_function_privilege('authenticated',oid,'EXECUTE')") || return 1
+  [ "$n" = 3 ]
 }
 tree_proven() { # run id -> true only if the supervisor recorded that every descendant of THAT run exited
   [ -n "$1" ] && grep -q "^run=$1 result=proven " "$PROOF" 2>/dev/null
@@ -210,24 +226,29 @@ migration_barrier() { # table lock released AND no open transaction beyond the b
   wait_migration_lock_release || BARRIER=timeout
   wait_new_sessions_gone || BARRIER=timeout
 }
-# Revoke, then judge from a snapshot taken AFTER the revoke: a migration that committed in between is revoked again.
-# Returns 0 closed+verified | 3 could not revoke/verify | 5 commit state uncertain (lock/session still active, or history and RPC disagree)
-close_new_rpc() {
-  local rv out i pass
-  REVOKE_TS=; PHASE18_STATE=uncertain
+# Phase 18 creates the new RPC closed inside its own transaction, so the normal path only VERIFIES that (no ACL write).
+# Any exposure is unexpected: record it, revoke defensively, re-read, and never report the run as accepted.
+# CHECK_TS is the database time of the passed check (drain cutoff).
+# Returns 0 closed, never seen open | 3 exposure seen (revoked or not) or unverifiable | 5 commit state uncertain
+verify_new_rpc_closed() {
+  local rv i pass
+  CHECK_TS=; PHASE18_STATE=uncertain
   migration_barrier
-  for pass in 1 2 3; do
+  for pass in 1 2 3 4; do
+    phase18_snapshot || return 3
+    [ "$API_EXEC" = 0 ] && break
+    [ $pass != 4 ] || return 3
+    record_anomaly || echo "CRITICAL: the unexpected ACL could not be recorded on this machine"
     rv=1
     for i in 1 2 3 4 5; do
-      if out=$(Q -f "$SD/gate-close-after-phase18-safe.sql" 2>&1); then rv=0; REVOKE_TS=$(printf '%s\n' "$out" | tail -1); break; fi
+      if Q -f "$SD/gate-close-after-phase18-safe.sql" >/dev/null 2>&1; then rv=0; break; fi
       sleep 1
     done
-    phase18_snapshot || return 3
-    [ $rv = 0 ] || return 3
-    [ "$API_EXEC" = 0 ] && break
+    [ $rv = 0 ] || { phase18_snapshot; return 3; }
   done
-  [ "$API_EXEC" = 0 ] || return 3
+  CHECK_TS=$(Q -c "select clock_timestamp()") || return 3
+  ! anomaly_recorded || return 3
   [ "$BARRIER" = ok ] || return 5
   case $PHASE18_STATE in applied|absent) return 0 ;; *) return 5 ;; esac
 }
-drain_pending() { Q -v revoke_ts="'$REVOKE_TS'" -f "$SD/drain-after-revoke.sql" | tail -1; }
+drain_pending() { Q -v revoke_ts="'$CHECK_TS'" -f "$SD/drain-after-revoke.sql" | tail -1; }

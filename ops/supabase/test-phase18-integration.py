@@ -199,6 +199,9 @@ select jsonb_build_object('registered',(select count(*) from pg_settings where n
 
         # Standard order: first four -> Phase 18 -> SEC.
         apply(phase18)
+        filing_closed = ''.join(sec.check("not has_function_privilege('" + role + "','public.finance_store_annual_filing(jsonb)','EXECUTE')", 'filing RPC closed at COMMIT')
+                                for role in ['anon', 'authenticated', 'service_role'])
+        sql(filing_closed)
         sql(sec.check("(select publication_state='staged' from public.finance_fundamental_snapshots where snapshot_id='" + '1' * 64 + "')", 'historical as-of preserved') +
             sec.check("(select publication_state='invalidated' and filing_invalidated from public.finance_fundamental_snapshots where snapshot_id='" + '2' * 64 + "')", 'stale preexisting publication reconciled'))
         apply(security)
@@ -225,8 +228,7 @@ select jsonb_build_object('registered',(select count(*) from pg_settings where n
         for role in ['anon', 'authenticated', 'service_role']:
             for privilege in ['SELECT', 'INSERT', 'UPDATE', 'DELETE']:
                 sql(sec.check("not has_table_privilege('" + role + "','public.finance_annual_filing_observations','" + privilege + "')", 'private observation ACL'))
-            expected = 'true' if role == 'service_role' else 'false'
-            sql(sec.check("has_function_privilege('" + role + "','public.finance_store_annual_filing(jsonb)','EXECUTE')=" + expected, 'filing RPC ACL'))
+        sql(filing_closed)                                         # SEC leaves the new RPC closed
         for signature in ['finance_invalidate_evaluations(text)', 'finance_store_reports(text,jsonb,date,timestamptz)',
                           'finance_store_instrument(public.finance_instruments)', 'finance_reconcile_filing_observation()',
                           'finance_record_initial_filing_observation()', 'finance_has_newer_filing(text,jsonb,date)']:
@@ -247,6 +249,9 @@ select jsonb_build_object('registered',(select count(*) from pg_settings where n
             sql(tx)
         result['callerGucCannotSuppressIntegrity'] = 'PASS'
         # Single-filing ingestion, precision and duplicate safety, real sessions.
+        # TEST ONLY, private socket cluster: migrations leave the filing RPC closed; a test writer must be granted explicitly.
+        sql('set role service_role; select ' + call('finance_store_annual_filing', {}) + ';', '42501')
+        sql('set role postgres; grant execute on function public.finance_store_annual_filing(jsonb) to service_role;')
         p = fixture('99900031', '999961', '4')
         filing = dict(mode='observed', instrument=p['instrument'], report=p['reports'][0])
         first = call('finance_store_annual_filing', filing)
