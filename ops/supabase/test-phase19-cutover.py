@@ -479,6 +479,7 @@ class Database(Base):
                 cls.npm_ok = 'probe-ok' in r.stdout
             except Exception:
                 pass
+        print('migration fixture uses the real npm wrapper: %s' % cls.npm_ok, file=sys.stderr, flush=True)
         tsock = Path(tempfile.mkdtemp(prefix='pc', dir='/tmp'))
         env = {'PATH': '%s:/usr/bin:/bin' % PG_BIN, 'PGHOST': str(tsock), 'PGPORT': str(PORT), 'PGUSER': 'sec_bootstrap', 'PGDATABASE': 'postgres'}
         run = lambda *a, **k: subprocess.run(list(a), env=env, check=True, capture_output=True, text=True, **k)
@@ -606,7 +607,7 @@ class Database(Base):
             time.sleep(after)
         os.kill(p.pid, sig)
         out = p.communicate(timeout=180)[0]
-        if p.returncode in (129, 130, 143):                      # a clean stop was claimed: checked BEFORE reap_stragglers can hide a leak
+        if p.returncode in (0, 129, 130, 143):                      # a clean stop was claimed: checked BEFORE reap_stragglers can hide a leak
             self.assertEqual(self.leftovers(), [], out)
         return p.returncode, out
 
@@ -647,6 +648,7 @@ class Database(Base):
         self.assertEqual(len(self.history()), 4)
         a = self.apply('stage-a-phase18.sh')
         self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertEqual((self.leftovers(), self.markers()), ([], []))
         self.assertEqual(len(self.history()), 5)
         self.assertEqual(self.new_rpc(), 'false')
         again = self.apply('stage-a-phase18.sh')
