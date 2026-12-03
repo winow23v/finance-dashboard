@@ -83,13 +83,20 @@ for name in pending:
     if leak and ver == '202611300001':
         text = text[:i] + 'grant execute on function public.finance_store_annual_filing(jsonb) to %s;\n' % leak + text[i:]
         i = text.rindex('commit;')
-    # like the real CLI, the history row is written in the SAME transaction as the migration
-    text = text[:i] + ('select pg_sleep(%s);\n' % sleep if sleep else '') + "insert into supabase_migrations.schema_migrations(version,name) values ('%s','%s');\n" % (ver, nm) + text[i:]
+    # Like the real CLI (supabase 3.5.0, see rehearse-cutover.py): the file's own COMMIT ends the migration, and the history
+    # row is written AFTERWARDS in a separate transaction. A run can therefore stop with the schema applied and no history.
+    text = text[:i] + ('select pg_sleep(%s);\n' % sleep if sleep else '') + text[i:]
     with tempfile.NamedTemporaryFile('w', suffix='.sql', delete=False) as f: f.write(text)
     if marks: (marks / 'started').write_text('1')
     p = subprocess.run(['psql', '-X', '-qAt', '-w', '-v', 'ON_ERROR_STOP=1', '-f', f.name], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     if p.returncode or 'ERROR' in p.stderr:
         print('{"_tag":"Error","error":{"code":"DbPushApplyError","message":"%s"}}' % (p.stderr.strip().splitlines() or ['psql failed'])[0][:120]); sys.exit(1)
+    if marks: (marks / 'schema-committed').write_text('1')
+    if os.environ.get('STUB_SLEEP_BEFORE_HISTORY'): time.sleep(float(os.environ['STUB_SLEEP_BEFORE_HISTORY']))
+    if os.environ.get('STUB_LOSE_HISTORY'):           # connection lost between the file's COMMIT and the history write
+        print('{"_tag":"Error","error":{"code":"DbPushApplyError"}}'); sys.exit(1)
+    if psql('-c', "insert into supabase_migrations.schema_migrations(version,name) values ('%s','%s')" % (ver, nm)).returncode:
+        print('{"_tag":"Error","error":{"code":"DbPushApplyError"}}'); sys.exit(1)
     if marks: (marks / 'committed').write_text('1')
     if os.environ.get('STUB_SLEEP_AFTER_COMMIT'): time.sleep(float(os.environ['STUB_SLEEP_AFTER_COMMIT']))
 print(json.dumps({'upToDate': False, 'dryRun': False, 'migrations': pending, 'message': 'Finished supabase db push.'}))
@@ -1814,6 +1821,68 @@ exec "$REAL_PSQL" "$@"
         for text in ('wrong=1', 'empty=1', 'borrowed=1', 'annotate=1', 'untouched', 'own=0', 'cleared=0'):
             self.assertIn(text, r.stdout, r.stdout + r.stderr)
         self.assertEqual(self.state_files(), {})
+
+
+    # --- history is written after the migration file's own COMMIT ---------------------------------------------
+    def test_phase18_committed_without_history_is_never_success_and_stays_blocked(self):
+        self.close_gate()
+        r = self.apply('stage-a-phase18.sh', env={'STUB_LOSE_HISTORY': '1'})
+        self.assertEqual(r.returncode, 5, r.stdout + r.stderr)
+        self.assertEqual((len(self.history()), self.new_rpc()), (4, 'false'))
+        self.assertEqual(len(self.markers()), 1, r.stdout)
+        self.assertEqual(self.apply('stage-a-phase18.sh').returncode, 2)
+        self.assertEqual(self.apply('stage-b-sec.sh', '--p18-verified').returncode, 2)
+        self.assertEqual(self.apply('gate-ctl.sh', 'open-after-phase18').returncode, 2)
+        rec = self.apply('recover-phase18-rpc.sh')
+        self.assertEqual(rec.returncode, 2, rec.stdout)
+        self.assertIn('INCONSISTENT', rec.stdout)
+        self.assertEqual((len(self.history()), self.new_rpc(), self.revoke_runs()), (4, 'false', 0))
+
+    def test_sec_committed_without_history_keeps_writes_closed_and_refuses_a_retry(self):
+        self.close_gate()
+        self.assertEqual(self.apply('stage-a-phase18.sh').returncode, 0)
+        r = self.apply('stage-b-sec.sh', '--p18-verified', env={'STUB_LOSE_HISTORY': '1'})
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(len(self.history()), 5)
+        again = self.apply('stage-b-sec.sh', '--p18-verified')
+        self.assertEqual(again.returncode, 2, again.stdout)
+        self.assertIn('1|0|1', again.stdout)
+        self.assertNotEqual(self.apply('gate-ctl.sh', 'open-after-phase18').returncode, 0)
+        self.assertEqual((self.gate_open_count(), self.new_rpc()), ('0', 'false'))
+
+    def gate_open_count(self):
+        return self.sql("select count(*) from pg_proc where proname in ('finance_stage_fundamentals','finance_review_fundamentals') and has_function_privilege('service_role',oid,'EXECUTE')")
+
+    @unittest.skipUnless(os.environ.get('FIN_REAL_CLI') == '1', 'set FIN_REAL_CLI=1 (supabase@3.5.0 must be installable or cached)')
+    def test_real_cli_writes_history_after_the_files_commit(self):
+        """Contract behind the stub: with the pinned CLI, the schema is committed and visible before the history row exists."""
+        npx = shutil.which('npx')
+        self.assertIsNotNone(npx, 'FIN_REAL_CLI=1 but npx is not on PATH')
+        holder = subprocess.Popen([str(PG_BIN / 'psql'), '-XqAt', '-h', str(self.sock), '-p', str(PORT), '-U', 'postgres', '-d', 'postgres'],
+                                  stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
+        self.addCleanup(holder.kill)
+        holder.stdin.write('begin; lock table supabase_migrations.schema_migrations in share row exclusive mode;\n')
+        holder.stdin.flush()
+        end = time.time() + 30
+        while self.sql("select count(*) from pg_locks where relation='supabase_migrations.schema_migrations'::regclass and mode='ShareRowExclusiveLock' and granted") == '0':
+            self.assertLess(time.time(), end, 'history lock was not taken')
+            time.sleep(0.1)
+        env = {'PATH': '%s:/usr/bin:/bin' % Path(npx).parent, 'HOME': str(self.tmp), 'DO_NOT_TRACK': '1', 'PGPASSWORD': SECRET,
+               'npm_config_cache': os.environ.get('npm_config_cache') or str(Path.home() / '.npm'), 'npm_config_update_notifier': 'false'}
+        push = subprocess.Popen([npx, '--yes', 'supabase@3.5.0', 'db', 'push', '--remote=' + self.url, '--skip-vault', '--yes', '--workdir', str(self.wd18)],
+                                env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        self.addCleanup(lambda: push.poll() is None and os.killpg(push.pid, signal.SIGKILL))
+        waiting = "select count(*) from pg_stat_activity where wait_event_type='Lock' and query ilike '%schema_migrations%' and query ilike 'insert%'"
+        end = time.time() + 120
+        while self.sql(waiting) == '0':
+            self.assertIsNone(push.poll(), 'CLI ended before writing history: %s' % (push.stdout.read() if push.poll() is not None else ''))
+            self.assertLess(time.time(), end, 'CLI never reached the history write')
+            time.sleep(0.25)
+        self.assertEqual((len(self.history()), self.new_rpc()), (4, 'false'))     # committed, visible, not yet recorded
+        holder.stdin.write('rollback;\n'); holder.stdin.close(); holder.wait(timeout=30)
+        out = push.communicate(timeout=120)[0]
+        self.assertEqual(push.returncode, 0, out)
+        self.assertEqual(len(self.history()), 5)
 
 
 class Compatibility(unittest.TestCase):

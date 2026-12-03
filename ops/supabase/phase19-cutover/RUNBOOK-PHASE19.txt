@@ -140,7 +140,9 @@ APPROVAL C — SEC only
      AND the new RPC closed, SEC absent, history = five versions, dry-run exactly [202612020001])
   Require: history 6; view {security_barrier=true,security_invoker=true}, no API-role access; rls_auto_enable EXECUTE false for all
   three; ensure_rls enabled; view_refs_auth_users 0. Then Security Advisor (both Critical findings gone) and real OAuth/JWT checks.
-  If SEC fails after Phase 18 committed: keep the gate closed, do NOT run migration repair; re-running stage-b retries only SEC.
+  If SEC fails after Phase 18 committed: keep the gate closed, do NOT run migration repair. Check which case it is:
+  - SEC rolled back (view still without security_invoker): re-running stage-b retries only SEC.
+  - SEC committed but not recorded (see HISTORY IS NOT ATOMIC): stage-b aborts with state 1|0|1. STOP and report.
 
 APPROVAL D — reopen writes and grant the new RPC
   Only after B and C verification:  ./gate-ctl.sh open-after-phase18 --apply --confirm-target '<TARGET>'  (status: ./gate-ctl.sh status)
@@ -151,5 +153,18 @@ APPROVAL D — reopen writes and grant the new RPC
 
   AFTER APPROVAL D Phase 18 recovery does not apply (see above). gate-ctl close revokes stage/review only (the new RPC stays
   granted); reopen with gate-ctl.sh open-after-phase18.
+
+HISTORY IS NOT ATOMIC WITH THE MIGRATION (supabase CLI 3.5.0, observed in an isolated rehearsal)
+  Each migration file has its own BEGIN/COMMIT; the CLI writes the history row AFTERWARDS in a separate transaction. A lost
+  connection, kill or power failure in between leaves the schema applied and the version unrecorded.
+  Phase 18 case: stage-a exits 5, recovery reports INCONSISTENT and writes nothing, Stage B and gate reopening abort. The new
+  RPC is still closed (it is closed inside the file's own transaction). A client killed during the history write can leave the
+  server session waiting; it may record the version later, after which recovery reports RECOVERED.
+  SEC case: stage-b exits 1, a retry aborts (state 1|0|1), Approval D aborts. recover-phase18-rpc.sh status exits 0 in this
+  state: that is NOT evidence that SEC is recorded.
+  In both cases: keep the write gate closed, apply nothing again and STOP. Correcting history is not part of this cutover and
+  needs a separately approved procedure.
+  If recovery reports INCONSISTENT and the new RPC is executable by an API role (it cannot come from the pinned file), recovery
+  does not revoke it: stop and report at once; a manual revoke needs its own approval.
 
 Never: migration repair, history INSERT/UPDATE/DELETE, --include-all/--include-roles/--include-seed, --password argument, Vault changes.

@@ -37,7 +37,11 @@ jobs:
           (cd ops/supabase && sha256sum -c --quiet BACKUP-TOOLS-SHA256SUMS)
       - name: Backup tooling tests (offline; no database connection)
         run: python3 -I ops/supabase/test-capture-preflight.py
-      - name: Cutover tooling tests (stub CLI, synthetic PostgreSQL; no production access)
+      - name: Fetch the pinned Supabase CLI (used only against the throwaway local cluster)
+        run: npx --yes supabase@3.5.0 --version
+      - name: Cutover tooling tests (stub CLI plus pinned-CLI contract, synthetic PostgreSQL; no production access)
         env:
           PATH: /usr/lib/postgresql/17/bin:/usr/local/bin:/usr/bin:/bin
+          FIN_REAL_CLI: '1'
+          DO_NOT_TRACK: '1'
         run: python3 -I ops/supabase/test-phase19-cutover.py
