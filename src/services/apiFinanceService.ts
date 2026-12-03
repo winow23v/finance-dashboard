@@ -284,14 +284,17 @@ function isUsBar(value: unknown): value is DailyOhlcvBar {
 // Optional evidence must survive parsing/cache round-trips and fail closed when malformed.
 function hasHistoryEvidence(history: Record<string, unknown>) {
   if (history.volumeAdjustment !== undefined && !['split-adjusted', 'unadjusted', 'unknown'].includes(String(history.volumeAdjustment))) return false
+  if (history.adjustmentVerification !== undefined && !['verified', 'provider-declared', 'unknown'].includes(String(history.adjustmentVerification))) return false
   const coverage = history.corporateActions
   if (coverage === undefined) return true
-  if (!isRecord(coverage) || !isDate(coverage.from) || !isDate(coverage.through)) return false
+  const sessionDate = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    && isDate(value) && new Date(value).toISOString().slice(0, 10) === value
+  if (!isRecord(coverage) || !sessionDate(coverage.from) || !sessionDate(coverage.through)) return false
   const { from, through } = coverage
   return coverage.status === 'verified' && from <= through && isRecord(coverage.source) && isText(coverage.source.providerId)
     && typeof coverage.source.url === 'string' && /^https:\/\//.test(coverage.source.url)
     && Array.isArray(coverage.events) && coverage.events.length <= 1000
-    && coverage.events.every(event => isRecord(event) && isDate(event.exDate)
+    && coverage.events.every(event => isRecord(event) && sessionDate(event.exDate)
       && event.exDate >= from && event.exDate <= through
       && ['split', 'reverse-split', 'cash-dividend'].includes(String(event.type)))
 }
@@ -316,5 +319,6 @@ export async function getUsAnalysis(symbol: string, signal: AbortSignal, request
     history: { currency: history.currency, timeZone: history.timeZone, adjustment: indexId ? 'unadjusted' : 'total-return-adjusted',
       completeness: history.completeness, bars: history.bars,
       ...(history.corporateActions ? { corporateActions: history.corporateActions as MarketDailyHistory['corporateActions'] } : {}),
+      ...(history.adjustmentVerification ? { adjustmentVerification: history.adjustmentVerification as MarketDailyHistory['adjustmentVerification'] } : {}),
       ...(history.volumeAdjustment ? { volumeAdjustment: history.volumeAdjustment as MarketDailyHistory['volumeAdjustment'] } : {}) } }
 }

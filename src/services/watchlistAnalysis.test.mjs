@@ -73,6 +73,7 @@ let server
 let readUsStockHistory
 let invalidateStockHistory
 let getUsAnalysis
+let getKrxAnalysis
 before(async () => {
   const original = process.env.VITE_API_BASE_URL
   process.env.VITE_API_BASE_URL = apiBase
@@ -81,7 +82,9 @@ before(async () => {
     const historyCache = await server.ssrLoadModule('/src/services/stockHistoryCache.ts')
     readUsStockHistory = historyCache.readUsStockHistory
     invalidateStockHistory = historyCache.invalidateStockHistory
-    getUsAnalysis = (await server.ssrLoadModule('/src/services/apiFinanceService.ts')).getUsAnalysis
+    const api = await server.ssrLoadModule('/src/services/apiFinanceService.ts')
+    getUsAnalysis = api.getUsAnalysis
+    getKrxAnalysis = api.getKrxAnalysis
   } finally {
     if (original === undefined) delete process.env.VITE_API_BASE_URL
     else process.env.VITE_API_BASE_URL = original
@@ -105,11 +108,34 @@ test('API parsing retains verified corporate-action and volume evidence and reje
     value => { value.history.corporateActions.events[0].type = 'arbitrary' },
     value => { value.history.corporateActions.events[0].exDate = '2000-01-01' },
     value => { value.history.volumeAdjustment = 'probably' },
+    value => { value.history.corporateActions.from = '1'; value.history.corporateActions.through = '9' },
+    value => { value.history.corporateActions.events[0].exDate += 'T00:00:00Z' },
+    value => { value.history.corporateActions.from = '2025-02-31' },
   ]) {
     const invalid = structuredClone(data)
     mutate(invalid)
     fetch.mock.mockImplementation(async () => Response.json(invalid))
     await assert.rejects(getUsAnalysis('GOOGL', new AbortController().signal), /Invalid US stock history/)
+  }
+})
+
+test('KRX evidence uses strict session dates and preserves valid coverage through parsing', async t => {
+  const history = response(320).history
+  history.currency = 'KRW'
+  history.timeZone = 'Asia/Seoul'
+  history.adjustment = 'unadjusted'
+  history.corporateActions = { status: 'verified', from: history.bars[0].tradingDate,
+    through: history.bars.at(-1).tradingDate, source: { providerId: 'synthetic', url: 'https://example.invalid/actions' }, events: [] }
+  const data = { symbol: '005930', name: 'Synthetic only', market: 'KOSPI', source: 'KRX OPEN API', quote: null,
+    reason: null, latestDate: history.bars.at(-1).tradingDate, collectedAt: null, stoppedAt: null, stoppedReason: null, history }
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(data))
+  assert.deepEqual((await getKrxAnalysis('005930', new AbortController().signal)).history.corporateActions, history.corporateActions)
+  for (const [from, through] of [['1', '9'], ['2026-02-31', '2026-11-25'], ['2026-01-01T00:00:00Z', '2026-11-25']]) {
+    const invalid = structuredClone(data)
+    invalid.history.corporateActions.from = from
+    invalid.history.corporateActions.through = through
+    fetch.mock.mockImplementation(async () => Response.json(invalid))
+    await assert.rejects(getKrxAnalysis('005930', new AbortController().signal), /Invalid KRX history/)
   }
 })
 

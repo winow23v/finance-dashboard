@@ -12,6 +12,7 @@ function history(closes) {
     timeZone: 'America/New_York',
     completeness: 'complete',
     adjustment: 'split-adjusted',
+    adjustmentVerification: 'verified', volumeAdjustment: 'split-adjusted',
     bars: closes.map((close, index) => ({
       tradingDate: new Date(Date.UTC(2024, 0, index + 1)).toISOString().slice(0, 10),
       open: close, high: close + 1, low: close - 1, close, volume: 100 + index,

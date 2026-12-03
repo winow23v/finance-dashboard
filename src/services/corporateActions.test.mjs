@@ -71,6 +71,7 @@ test('cash dividend needs total-return adjustment; split adjustment alone does n
   for (const adjustment of ['unadjusted', 'split-adjusted', 'total-return-adjusted']) {
     const history = trendHistory()
     history.adjustment = adjustment
+    history.adjustmentVerification = 'verified'
     history.corporateActions = verifiedActions(history, 'cash-dividend')
     const { detail } = both(history)
     assert.equal(detail.quality.signalStatus, 'corporate-action-confirmed')
@@ -81,6 +82,7 @@ test('cash dividend needs total-return adjustment; split adjustment alone does n
 test('provider-adjusted prices restore analysis; split volume must have an explicit comparable basis', () => {
   const history = trendHistory()
   history.adjustment = 'split-adjusted'
+  history.adjustmentVerification = 'verified'
   history.corporateActions = verifiedActions(history, 'split')
   const noVolume = both(history).detail
   assert.ok(noVolume.indicators)
@@ -103,6 +105,7 @@ test('genuine market crash stays analyzable with verified no-action coverage or 
   assert.ok(both(history).detail.indicators)
   assert.equal(both(history).detail.quality.signalStatus, 'adjustment-unverified')
   history.adjustment = 'total-return-adjusted'
+  history.adjustmentVerification = 'verified'
   assert.ok(both(history).watchlist.rsi < 20)
   assert.equal(both(history).detail.quality.signalStatus, 'normal')
   delete history.corporateActions
@@ -128,7 +131,7 @@ test('weekly aggregation rejects a candle spanning an unadjusted action instead 
   const affected = weeks.find(week => week.status === 'corporate-action-unverified')
   assert.ok(affected)
   assert.ok(!completedWeeklyBars(history).some(bar => bar.tradingDate === affected.bar.tradingDate))
-  const adjusted = { ...trendHistory(), adjustment: 'total-return-adjusted', corporateActions: history.corporateActions }
+  const adjusted = { ...trendHistory(), adjustment: 'total-return-adjusted', adjustmentVerification: 'verified', corporateActions: history.corporateActions }
   assert.ok(weeklyBars(adjusted).every(week => week.status !== 'corporate-action-unverified'))
 })
 
@@ -138,9 +141,43 @@ test('future actions do not affect past analysis; metadata corrections invalidat
   const original = analyzeDailyHistory(history, analysisSource)
   assert.equal(original.indicators, null)
   history.adjustment = 'total-return-adjusted'
+  history.adjustmentVerification = 'verified'
   const corrected = analyzeDailyHistory(history, analysisSource)
   assert.ok(corrected.indicators)
   assert.notEqual(corrected, original)
   const past = { ...history, adjustment: 'unadjusted', bars: history.bars.slice(0, 280) }
   assert.ok(analyzeDailyHistory(past, analysisSource).indicators)
+})
+
+test('share-count changes without a matching price rescaling do not block normal price analysis', () => {
+  const history = trendHistory()
+  for (const bar of history.bars.slice(300)) bar.listedShares += 100
+  const { detail, watchlist } = both(history)
+  assert.equal(watchlist.trend, 'up')
+  assert.deepEqual(detail.quality.unresolved, [])
+  assert.deepEqual(detail.quality.shareChanges, [history.bars[300].tradingDate])
+})
+
+test('provider-declared adjustment cannot hide an unexplained split or certify volume continuity', () => {
+  const history = { ...trendHistory({ factor: 5 }), adjustment: 'total-return-adjusted', adjustmentVerification: 'provider-declared' }
+  assert.equal(both(history).detail.indicators, null)
+  assert.deepEqual(ohlcvQuality(history).discontinuities, [history.bars[300].tradingDate])
+  const prices = { ...trendHistory(), adjustment: 'total-return-adjusted', adjustmentVerification: 'provider-declared' }
+  for (const bar of prices.bars.slice(300)) bar.volume *= 10
+  const { detail } = both(prices)
+  assert.equal(detail.quality.signalStatus, 'adjustment-unverified')
+  assert.equal(detail.indicators.volume.ratio, null)
+  assert.equal(detail.volume.unavailable, 'unverified-volume-adjustment')
+  for (const zones of [detail.assessment.zones.support, detail.assessment.zones.resistance, detail.assessment.zones.testing]) {
+    assert.ok(zones.every(zone => zone.volumeReactions === 0), 'pivot volume cannot bypass quality')
+  }
+})
+
+test('non-observed ex-date is mapped to the next observed session before weekly aggregation', () => {
+  const history = trendHistory({ factor: 1.01, at: 303 })
+  history.corporateActions = verifiedActions(history, 'cash-dividend', 303)
+  history.bars.splice(303, 1)
+  const week = weeklyBars(history).find(week => week.status === 'corporate-action-unverified')
+  assert.ok(week)
+  assert.ok(!completedWeeklyBars(history).some(bar => bar.tradingDate === week.bar.tradingDate))
 })

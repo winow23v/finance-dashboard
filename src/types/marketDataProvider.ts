@@ -55,6 +55,7 @@ export interface MarketDailyHistory {
   currency: 'KRW' | 'USD'
   timeZone: string
   adjustment: 'unadjusted' | 'split-adjusted' | 'total-return-adjusted' | 'unknown'
+  adjustmentVerification?: 'verified' | 'provider-declared' | 'unknown'
   // Optional, verified provider coverage. Absence never means "no corporate actions".
   corporateActions?: {
     status: 'verified'
