@@ -67,6 +67,7 @@ export interface MarketDailyHistory {
     events: readonly { exDate: string; type: 'split' | 'reverse-split' | 'cash-dividend' | 'capital-change' }[]
   }
   volumeAdjustment?: 'split-adjusted' | 'unadjusted' | 'unknown'
+  volumeAdjustmentVerification?: 'verified' | 'provider-declared' | 'unknown'
   completeness: 'complete' | 'missing-observations'
   bars: readonly DailyOhlcvBar[]
 }

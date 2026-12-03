@@ -90,6 +90,7 @@ test('provider-adjusted prices restore analysis; split volume must have an expli
   assert.equal(noVolume.indicators.volumeSma20, null)
   assert.ok(technicalChartSeries(history).every(point => point.volume20 === null))
   history.volumeAdjustment = 'split-adjusted'
+  history.volumeAdjustmentVerification = 'verified'
   const { detail, watchlist } = both(history)
   assert.equal(detail.assessment.trend, 'up')
   assert.ok(watchlist.rsi > 90)
@@ -211,4 +212,14 @@ test('empty corporate-action coverage cannot override contradictory price/share 
   history.adjustment = 'total-return-adjusted'
   history.adjustmentVerification = 'verified'
   assert.equal(both(history).detail.indicators, null, 'other capital changes need event-specific adjustment evidence')
+})
+
+test('a provider-declared volume adjustment cannot certify comparable volume', () => {
+  const history = { ...trendHistory(), adjustment: 'total-return-adjusted', adjustmentVerification: 'provider-declared',
+    volumeAdjustment: 'split-adjusted', volumeAdjustmentVerification: 'provider-declared' }
+  for (const bar of history.bars.slice(300)) bar.volume *= 10
+  assert.equal(ohlcvQuality(history).volumeComparable, false)
+  assert.equal(both(history).detail.indicators.volume.ratio, null)
+  history.volumeAdjustmentVerification = 'verified'
+  assert.equal(ohlcvQuality(history).volumeComparable, true)
 })

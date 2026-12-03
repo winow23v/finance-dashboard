@@ -69,7 +69,7 @@ export function ohlcvQuality(history: MarketDailyHistory) {
     : unresolved.length ? 'indicator-unreliable' as const
     : history.adjustment === 'unadjusted' || !adjustmentVerified || dividendBasisUnknown ? 'adjustment-unverified' as const : 'normal' as const
   const noSplitCoverage = completeActionCoverage && !shareChanges.length && !events.some(event => event.type !== 'cash-dividend')
-  const volumeComparable = history.volumeAdjustment === 'split-adjusted' || !!noSplitCoverage
+  const volumeComparable = history.volumeAdjustment === 'split-adjusted' && history.volumeAdjustmentVerification === 'verified' || !!noSplitCoverage
   return { issues: [...issues], discontinuities, adjustment: history.adjustment,
     priceStatus, signalStatus, signalsAllowed: !blocked, volumeComparable, events, unresolved, shareChanges,
     timeZone: history.timeZone, observations: bars.length, through: bars.at(-1)?.tradingDate ?? null }

@@ -285,6 +285,7 @@ function isUsBar(value: unknown): value is DailyOhlcvBar {
 function hasHistoryEvidence(history: Record<string, unknown>) {
   if (history.volumeAdjustment !== undefined && !['split-adjusted', 'unadjusted', 'unknown'].includes(String(history.volumeAdjustment))) return false
   if (history.adjustmentVerification !== undefined && !['verified', 'provider-declared', 'unknown'].includes(String(history.adjustmentVerification))) return false
+  if (history.volumeAdjustmentVerification !== undefined && !['verified', 'provider-declared', 'unknown'].includes(String(history.volumeAdjustmentVerification))) return false
   const coverage = history.corporateActions
   if (coverage === undefined) return true
   const sessionDate = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
@@ -320,5 +321,6 @@ export async function getUsAnalysis(symbol: string, signal: AbortSignal, request
       completeness: history.completeness, bars: history.bars,
       ...(history.corporateActions ? { corporateActions: history.corporateActions as MarketDailyHistory['corporateActions'] } : {}),
       ...(history.adjustmentVerification ? { adjustmentVerification: history.adjustmentVerification as MarketDailyHistory['adjustmentVerification'] } : {}),
-      ...(history.volumeAdjustment ? { volumeAdjustment: history.volumeAdjustment as MarketDailyHistory['volumeAdjustment'] } : {}) } }
+      ...(history.volumeAdjustment ? { volumeAdjustment: history.volumeAdjustment as MarketDailyHistory['volumeAdjustment'] } : {}),
+      ...(history.volumeAdjustmentVerification ? { volumeAdjustmentVerification: history.volumeAdjustmentVerification as MarketDailyHistory['volumeAdjustmentVerification'] } : {}) } }
 }

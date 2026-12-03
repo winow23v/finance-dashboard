@@ -98,16 +98,19 @@ test('API parsing retains verified corporate-action and volume evidence and reje
     through: data.quote.tradingDate, source: { providerId: 'synthetic-only', url: 'https://example.invalid/actions' },
     events: [{ type: 'split', exDate: data.history.bars[300].tradingDate }] }
   data.history.volumeAdjustment = 'split-adjusted'
+  data.history.volumeAdjustmentVerification = 'verified'
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(data))
   const parsed = await getUsAnalysis('GOOGL', new AbortController().signal)
   assert.deepEqual(parsed.history.corporateActions, data.history.corporateActions)
   assert.equal(parsed.history.volumeAdjustment, 'split-adjusted')
+  assert.equal(parsed.history.volumeAdjustmentVerification, 'verified')
   for (const mutate of [
     value => { value.history.corporateActions.status = 'unverified' },
     value => { value.history.corporateActions.source.url = 'javascript:alert(1)' },
     value => { value.history.corporateActions.events[0].type = 'arbitrary' },
     value => { value.history.corporateActions.events[0].exDate = '2000-01-01' },
     value => { value.history.volumeAdjustment = 'probably' },
+    value => { value.history.volumeAdjustmentVerification = 'probably' },
     value => { value.history.corporateActions.from = '1'; value.history.corporateActions.through = '9' },
     value => { value.history.corporateActions.events[0].exDate += 'T00:00:00Z' },
     value => { value.history.corporateActions.from = '2025-02-31' },

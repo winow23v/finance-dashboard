@@ -45,7 +45,7 @@ export function TechnicalSummary({ analysis, history, index, tick, chart }: {
   const risk = technicalRisk(assessment, indicators, stale, source.volumeAvailable)
   if (!assessment || !indicators || !plan) return <><section className="technical-summary" aria-label="기술적 분석">
     <h2>기술적 분석</h2>
-    <p className="detail-attention" role="status">{technicalQualityMessage(quality)}</p>
+    <p className="detail-attention" role="status">{!source.aligned ? '확정 시세와 일봉 기준일 불일치 · 분석 N/A' : technicalQualityMessage(quality)}</p>
     <p className="heatmap-meta" role="status">분석 불가 · {risk.status} · {quality.issues.includes('missing-sessions') ? '거래일 데이터 누락'
       : quality.issues.includes('duplicate-session') ? '거래일 중복'
       : quality.issues.includes('missing-volume') ? '거래량 자료 누락'

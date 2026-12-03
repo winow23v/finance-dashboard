@@ -65,7 +65,7 @@ function calculateAnalysis(history: MarketDailyHistory, source: AnalysisSource, 
       ['ATR includes gaps', 'Bollinger bands use population variance']),
     volume: section(['Volume SMA5/20/50', 'Relative volume'], indicators?.volume.latest == null ? null
       : { ...indicators.volume, sma20: indicators.volumeSma20, sma50: indicators.volumeSma50, priceDirection: indicators.priceDirection },
-      ['Relative volume uses the previous 20 completed bars'], !quality.volumeComparable ? 'unverified-volume-adjustment'
+      ['Relative volume uses the previous 20 completed bars'], !quality.signalsAllowed ? unavailable : !quality.volumeComparable ? 'unverified-volume-adjustment'
         : source.volumeAvailable ? unavailable : 'provider-volume-unavailable'),
     supportResistance: section(['Pivots', 'ATR', 'SMA'], assessed?.zones.structureAvailable
       ? { ...assessed.zones, lines: assessed.priceStructure } : null, ['Pivot confirmation requires two bars on either side']),
