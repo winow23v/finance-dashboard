@@ -129,4 +129,7 @@ APPROVAL D — reopen writes and grant the new RPC
   authenticated/other grantee and no grant option. Any failure rolls back all grants. Refused while a run record exists.
   Expect all three write RPCs service_role=X/postgres. Keep FINANCE_STORAGE_SYNC=0. Check Oracle service health.
 
+  AFTER APPROVAL D do not run recover-phase18-rpc.sh. gate-ctl close revokes stage/review only (the new RPC stays granted);
+  recovery run after such a close treats that legitimate grant as an anomaly, revokes it and records a permanent block.
+
 Never: migration repair, history INSERT/UPDATE/DELETE, --include-all/--include-roles/--include-seed, --password argument, Vault changes.

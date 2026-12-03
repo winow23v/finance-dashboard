@@ -110,9 +110,12 @@ require_resolved() {
 }
 # An API role could execute the new RPC although the migration closes it. Recorded BEFORE revoking and never cleared by tooling:
 # revoking afterwards does not make that migration run acceptable.
-anomaly_recorded() { [ "$(marker_get acl_anomaly)" = 1 ]; }
+# ACL_ANOMALY keeps the finding for THIS run even if the file cannot be written (an inherited environment value is overwritten).
+ACL_ANOMALY=0
+anomaly_recorded() { [ "$ACL_ANOMALY" = 1 ] || [ "$(marker_get acl_anomaly)" = 1 ]; }
 record_anomaly() {
-  anomaly_recorded && return 0
+  ACL_ANOMALY=1
+  [ "$(marker_get acl_anomaly)" != 1 ] || return 0
   marker_present || marker_create "" || return 1
   printf 'acl_anomaly=1\n' >>"$MARKER" && sync "$MARKER" "$STATE_DIR"
 }
@@ -238,7 +241,7 @@ verify_new_rpc_closed() {
     phase18_snapshot || return 3
     [ "$API_EXEC" = 0 ] && break
     [ $pass != 4 ] || return 3
-    record_anomaly || echo "CRITICAL: the unexpected ACL could not be recorded on this machine"
+    record_anomaly || echo "CRITICAL: the unexpected ACL could not be recorded in $MARKER. Phase 18 is NOT accepted: report this output; do not run recovery or Stage B."
     rv=1
     for i in 1 2 3 4 5; do
       if Q -f "$SD/gate-close-after-phase18-safe.sql" >/dev/null 2>&1; then rv=0; break; fi

@@ -113,6 +113,7 @@ exec python3 "$STUB_PKG/bin/supabase" "$@"
 '''
 PSQL_WRAP = r'''#!/usr/bin/env bash
 case " $* " in *gate-close-after-phase18-safe.sql*)
+  echo run >>"$STUB_STATE/revokes"
   n=$(cat "$STUB_STATE/fails" 2>/dev/null || echo 0)
   if [ "$n" -lt "${STUB_REVOKE_FAILS:-0}" ]; then echo $((n+1)) >"$STUB_STATE/fails"; echo "injected failure" >&2; exit 1; fi;;
 esac
@@ -566,6 +567,10 @@ class Database(Base):
         r = self.script('gate-ctl.sh', 'close', '--apply', '--confirm-target', self.target)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
+    def revoke_runs(self):
+        f = self.state / 'revokes'
+        return len(f.read_text().split()) if f.exists() else 0
+
     def history(self):
         return self.sql("select string_agg(version,',' order by version) from supabase_migrations.schema_migrations").split(',')
 
@@ -657,6 +662,7 @@ class Database(Base):
         a = self.apply('stage-a-phase18.sh')
         self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
         self.assertEqual((self.leftovers(), self.markers()), ([], []))
+        self.assertEqual(self.revoke_runs(), 0)                       # FIX-14: the normal path verifies only
         self.assertEqual(len(self.history()), 5)
         self.assertEqual(self.new_rpc(), 'false')
         again = self.apply('stage-a-phase18.sh')
@@ -845,6 +851,7 @@ class Database(Base):
         self.assertEqual(self.new_rpc(), 'false', out)
         self.assertIn('new_rpc_api_exec=0', out)
         self.assertNotIn('CRITICAL', out)
+        self.assertEqual(self.revoke_runs(), 0)
 
     def test_sigterm_after_commit_closes_the_new_rpc(self):
         self.after_commit(signal.SIGTERM, 143)
@@ -863,6 +870,7 @@ class Database(Base):
             self.assertIn('NOT accepted', r.stdout)
             self.assertNotIn('RECOVERED', r.stdout)
             self.assertEqual(self.new_rpc(), 'false')
+        self.assertGreater(self.revoke_runs(), 0)
         self.assertEqual(len(self.markers()), 1)
         self.assertIn('acl_anomaly=1', self.markers()[0].read_text())
         status = self.script('recover-phase18-rpc.sh')
@@ -1400,6 +1408,27 @@ exec "$REAL_PSQL" "$@"
         r = self.apply('stage-a-phase18.sh')
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertEqual((len(self.history()), self.new_rpc(), self.markers()), (4, 'absent', []))
+
+    def test_anomaly_that_cannot_be_recorded_is_still_never_success(self):
+        self.close_gate()
+        p = self.popen('stage-a-phase18.sh', '--apply', '--confirm-target', self.target,
+                       env={'STUB_LEAK_GRANT': 'service_role', 'STUB_SLEEP_AFTER_COMMIT': '3'})
+        self.wait_for(self.marks / 'spawned')
+        self.markers()[0].chmod(0o400)                                # the finding cannot be appended
+        out = p.communicate(timeout=180)[0]
+        self.assertEqual(p.returncode, 3, out)
+        self.assertIn('NOT accepted', out)
+        self.assertIn('could not be recorded', out)
+        self.assertEqual(len(self.markers()), 1)
+        self.assertEqual(self.new_rpc(), 'false')
+
+    def test_recovery_that_cannot_record_an_anomaly_does_not_release_the_run(self):
+        self.killed_after_commit({'STUB_LEAK_GRANT': 'service_role'})
+        self.markers()[0].chmod(0o400)
+        r = self.apply('recover-phase18-rpc.sh')
+        self.assertEqual(r.returncode, 3, r.stdout)
+        self.assertNotIn('RECOVERED', r.stdout)
+        self.assertEqual(len(self.markers()), 1)
 
     # --- FIX-15: Approval D --------------------------------------------------------------------------------
     def filing_call(self):
