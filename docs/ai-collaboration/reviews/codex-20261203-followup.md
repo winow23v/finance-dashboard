@@ -307,14 +307,14 @@ Head **`bf406341cafeab7f3bfc33d88afc485595d92844`를 유지**했다. Claude 최�
 |---|---|---|
 | 1 | [#39](https://github.com/winow23v/finance-dashboard/pull/39) / `e346801e8f3d83524dbb261a226e5f8761444b4b` | 기존 독립 검토·CI 통과. Ready for review 전환 후 저장소 요구조건을 확인해 병합 가능 |
 | 2 | [#42](https://github.com/winow23v/finance-dashboard/pull/42) / 기존 `05bd783c5f58834f7892f59ed9e3426cc49e0218` 이후 이 안내 추가 | 문서 전용. 최신 문서 Head CI 통과 후 병합 가능. 문서 Head는 PR에서 확인 |
-| 3 | [#40](https://github.com/winow23v/finance-dashboard/pull/40) / `32bc1b67f1224e0a8c72d0ce5a86738e05c3b784` | 구현·CI 통과, **Claude의 이 Head 독립 delta 리뷰 대기**. 기존 승인을 새 Head 승인으로 간주하지 않음 |
+| 3 | [#40](https://github.com/winow23v/finance-dashboard/pull/40) / `0e9df8259b25bf4e3f52c7bb47575466a3359add` | Claude가 `32bc1b6`의 M1~M3 해결 및 새 M4를 보고함. M4는 아래 판단에 따라 수정했고 관련 35개/typecheck 통과. 새 Head CI·작은 수정 diff 확인 후 사용자 병합 판단. 새 Head의 독립 승인으로 승격하지 않음 |
 | 4 | [#41](https://github.com/winow23v/finance-dashboard/pull/41) / `bf406341cafeab7f3bfc33d88afc485595d92844` | 기존 기능 검토 통과. #40 병합 후 아래 package.json 해결을 실제 PR 브랜치에 반영하고 새 Head CI 확인 후 병합 |
 
 사용자는 각 PR에서 Ready for review → Checks/Files changed 확인 → Merge 순으로 진행한다. 병합 방식은 저장소 허용 정책을 따른다. #40이 준비되지 않았으면 #39/#42까지만 진행한다. main 병합 후 생기는 새 SHA·CI 결과를 다음 단계 전에 확인한다. PR #38과 운영 DB cutover는 이번 네 PR의 선행 작업이 아니다.
 
 ### #41 package.json 충돌 해결 준비
 
-기존 실행 검증 통합 Head `0a774a15eb47ee0a46accb0f6cb0fe72f6e669a0`의 해결본을 재사용했다. 최신 PR 문서를 반영한 임시 Head `cd01831b90998e7bcf1838cde5ed7eb75bbe2393`과의 차이는 이 기록 파일뿐이며 실행 코드·lockfile·workflow·test script가 동일하다. 완료한 전체 테스트/typecheck/일반·API build를 재실행하지 않고 Git tree 비교와 `git diff --check`만 수행했다.
+기존 실행 검증 통합 Head `0a774a15eb47ee0a46accb0f6cb0fe72f6e669a0`의 해결본을 재사용했다. 문서를 반영한 당시 임시 Head `cd01831b90998e7bcf1838cde5ed7eb75bbe2393`과의 차이는 이 기록 파일뿐이었다. 이후 #40의 M4 관련 3개 파일 수정은 아래 별도 검증이며 최신 기능 코드를 이 과거 통합 Head와 byte 동일하다고 주장하지 않는다. package.json/lockfile/workflow는 M4에서 바뀌지 않아 준비한 테스트 명령 union과 patch는 그대로 유효하다.
 
 검토 대상 #40/#41 브랜치는 변경하지 않았다. `/tmp/finance-pr41-package-union-20261203.patch`를 준비했으며 clean #41 package.json에 `git apply --check`와 실제 격리 적용 후 기존 통합본과 byte 일치를 확인했다. patch SHA256 `3aa65ddf67ba2f1c234811742a16edab9e954a40fcbbaf3fa0e4e719fccacaaa`, 해결 package.json SHA256 `076f3dc9bc64238d38f0ad5eccecfbeb0f2df80017cf4bc9daba1c8647b36489`.
 
@@ -370,3 +370,26 @@ API 갱신이 필요한 경우 사용자는 Actions → **Oracle VPS API** → R
 - 이전 run 재실행이 불가능하거나 호환되지 않으면 사용자가 해당 변경의 revert를 검토·main에 반영한 뒤 그 새 SHA의 CI와 배포를 진행한다. 이번 준비에서 revert PR을 만들거나 main을 수정하지 않는다. DB Migration·이력 수정·권한 변경은 롤백 절차에 포함하지 않는다. 복구 후 위 수동 확인을 다시 수행하고 최종 Pages/API SHA를 기록한다.
 
 완료: 순서/병합 조건·충돌 해결본·SHA 고정·배포/확인/롤백 절차 작성, 최신 main과 실행 코드 동일성 및 patch 적용 검사. 미완료: #40 최신 독립 리뷰, 사용자 실제 #41 충돌 반영/병합, 운영 배포와 브라우저·모바일 확인. 기존 로컬 HEAD/미커밋 diff/status/미추적50파일 지문은 동일하다. 다음 작업은 사용자의 위 순차 병합 및 확인이며 신규 기능 개발은 중지 상태다.
+
+## Claude 40-M4 판단 및 최소 수정
+
+사용자 제공 `/home/deck/projects/claude-followup-20261203/REVIEW-PR40-32bc1b6.md`를 수정 전에 읽었다(SHA256 `eae5f92c65bee7904cbd4afae0d5e88a4d2b94348ad2a551b2dedc22562a1c4e`). Claude 판정은 `32bc1b6`의 M1~M3 해결, 새 Medium 40-M4로 병합 보류다. 보고서와 Claude 파일은 변경하지 않았다.
+
+**판단: 병합 전 필수 수정.** 다음 근거를 확인한 뒤 수정했으며 보안 문제로 과장하지 않는다.
+
+| 요청 판단 | 결과 |
+|---|---|
+| 실제 운영 발생 가능성 | KRX provider가 `LIST_SHRS`를 일봉의 `listedShares`로 전달한다. 소량 발행/소각과 평범한 반대 방향 시가 움직임이 동시에 있으면 현재 피드에서도 조건이 성립할 수 있다. 실제 운영 빈도·종목 수는 미측정이다 |
+| 종목·기능 범위 | 이력의 주식수가 변한 KRX 종목 중 반대 비율 가격 조건과 겹치는 종목. 관심종목/상세/차트/주봉, EMA·SMA·RSI·MACD·ATR·추세·위험 및 기간수익률의 공통 입력에 영향. 현 미국 피드는 주식수 이력을 제공하지 않아 이 M4 조건의 직접 영향은 없음 |
+| 금융 분석 정확성 | 정상 가격 경계를 의심 구간으로 잘못 분리해 지표 seed를 재시작한다. +1% 주식수/-1% 시가 사례에서 같은 실제 가격 이력의 RSI 86.0235가 94.9951로 바뀌고 SMA200·1/3/6개월 수익률은 N/A. 단순 경고 문구/편의성 문제가 아님 |
+| 퇴행 여부 | `6899b61`에서는 보존하던 정상 이력이 `32bc1b6`의 최소 크기 제거로 잘리는 새 퇴행. 소량 변동 4개를 유효한 정수 주식수/거래량 fixture로 독립 재현했다 |
+| 수정/후속 분리 | 잘못된 유효 지표값과 입력 구간에 직접 영향이 있어 M4는 수정한다. 주식수 변경일 경고가 긴 Low는 후속 표시 개선으로 분리한다 |
+| 난이도·작업 범위 | 낮음. 공통 품질 추정 한 곳 + 테스트/테스트 전용 fixture, 3개 파일. DB/API/권한/공급자/새 UI 개발 불필요 |
+
+PR #40 수정 Head **`0e9df8259b25bf4e3f52c7bb47575466a3359add`**, 직전 검토 Head `32bc1b67f1224e0a8c72d0ce5a86738e05c3b784`, 공통 Base `25a30b20be20dab1faeb505402c0ac01482fafe1`.
+
+공식 정보가 없는 가격·주식수 역비율 추정에만 `abs(log(shareRatio)) >= log(1.05)`의 최소 크기(1.05배 또는 역수)를 두었다. 이는 검증된 기업행위 경계가 아니라 일상 소량 변동을 과도하게 추정하지 않기 위한 정책이다. 작은 주식수 변경일 경고는 모두 남긴다. 공식 split/reverse-split/capital-change/cash-dividend 정보와 검증된 조정 데이터 요구는 크기와 무관하게 유지하며, 설명되지 않은 큰 가격 갭도 기존 보호를 유지한다. 5%/10%와 기존 5:1 분할 보호는 유지했다. 공식 feed 없는 더 작은 실제 기업행위를 모두 식별할 수 있다는 주장은 하지 않는다.
+
+검증: 기업행위 28개 + 관심종목/API/상세 SSR 7개 = **35 PASS**, typecheck 및 diff --check PASS. 신규 범위는 주식수 +0.1/+0.5/±1%와 최소 크기 경계 아래 변동, 39회 반복 소량 변동, 정수 fixture, 공식 작은 행위/큰 갭, 5% 역방향 변동이다. 정상 사례의 모든 지표가 주식수만 고정한 동일 가격·거래량 기준값과 일치하고, 전체 320/400봉 및 기간수익률을 유지함을 확인했다. 5:1·10%/5%·실제 급락·가격 돌파/거래량 구분 등 같은 파일의 관련 회귀도 통과했다. 최초 새 fixture의 비정수 거래량/고정 상승 추세 기대를 바로잡았고 최종 35개가 통과했다.
+
+출력 `/tmp/finance-pr40-m4-{before,after}-20261203.json`, 로그 `/tmp/finance-pr40-m4-{targeted,typecheck}-20261203.log` 보존. 전체 로컬 테스트·전체 독립 리뷰·실제 브라우저/운영 검증은 반복하지 않았다. 새 Head의 전체 CI는 기존 workflow가 자동 실행하며 결과는 PR에서 확인한다. Claude의 `32bc1b6` 리뷰를 수정 Head 독립 승인으로 표시하지 않는다. 기존 #39 → #42 → #40 → #41 병합 순서/배포 안내를 유지하고 M4 수정 diff 및 새 CI만 확인한다. 새 PR·main 병합·운영 DB 쓰기/Migration·배포·재시작 없음.
