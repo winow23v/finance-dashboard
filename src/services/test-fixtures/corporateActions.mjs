@@ -26,3 +26,20 @@ export function krxResponse(history) {
 
 export const analysisSource = { market: 'KR', symbol: 'SYNTHETIC', collectedAt: null, simulated: true,
   stale: false, aligned: true, volumeAvailable: true }
+
+export function marketMoveHistory({ count = 400, at = 100, ratio = .65 } = {}) {
+  const history = trendHistory({ count })
+  const scale = history.bars[at - 1].close * ratio / history.bars[at].open
+  for (const [index, bar] of history.bars.entries()) {
+    bar.listedShares = 1000000
+    bar.volume = 10000
+    if (index >= at) for (const key of ['open', 'high', 'low', 'close']) bar[key] *= scale
+  }
+  return { ...history, currency: 'USD', timeZone: 'America/New_York',
+    adjustment: 'total-return-adjusted', adjustmentVerification: 'provider-declared', volumeAdjustment: 'unknown' }
+}
+
+export function usResponse(history) {
+  return { status: 'available', reason: null, analysisStatus: 'available',
+    tradingDate: history.bars.at(-1).tradingDate, quote: history.bars.at(-1), history }
+}

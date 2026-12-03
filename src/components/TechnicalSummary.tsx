@@ -3,7 +3,7 @@ import { ChevronDown } from 'lucide-react'
 import type { PriceZone } from '../services/technicalAssessment'
 import type { TechnicalAnalysis } from '../services/technicalAnalysis'
 import type { MarketDailyHistory } from '../types/marketDataProvider'
-import { TechnicalScenarios, entryLabels } from './TechnicalScenarios'
+import { TechnicalScenarios, scenarioEntryLabel } from './TechnicalScenarios'
 import { technicalRisk } from '../services/technicalRisk'
 import { technicalQualityMessage } from '../services/technicalIndicators'
 import { formatAnalysisPrice, formatMetric as format, formatPercent, formatThreshold, formatVolume, formatZone, pricePolicy, type PriceDisplay } from '../services/analysisPrices'
@@ -49,7 +49,8 @@ export function TechnicalSummary({ analysis, history, index, tick, chart }: {
     <p className="heatmap-meta" role="status">분석 불가 · {risk.status} · {quality.issues.includes('missing-sessions') ? '거래일 데이터 누락'
       : quality.issues.includes('duplicate-session') ? '거래일 중복'
       : quality.issues.includes('missing-volume') ? '거래량 자료 누락'
-      : quality.issues.length ? 'OHLCV 품질 검사 실패' : '기준일에 맞는 유효한 연속 확정 일봉이 필요합니다.'}</p>
+      : quality.issues.length ? 'OHLCV 품질 검사 실패' : quality.priceBreaks.length ? '불연속 경계 이후 분석 자료 부족'
+        : '기준일에 맞는 유효한 연속 확정 일봉이 필요합니다.'}</p>
   </section>{chart}</>
   const { trend, reasons, zones, invalidation, breakVolumeConfirmed, tradingDate, priceStructure } = assessment
   const { dmi, bands, volume, atr14, cross, sma, sma20Slope, rsi14, rsiDirection, priceDirection, macd, macdCross } = indicators
@@ -57,7 +58,7 @@ export function TechnicalSummary({ analysis, history, index, tick, chart }: {
   const basis = history.adjustment === 'total-return-adjusted' ? '배당·분할 조정 가격'
     : history.adjustment === 'split-adjusted' ? '분할 조정 가격' : '미수정 가격'
   const upward = trend === 'up' || trend === 'turn-up'
-  const entryLabel = plan.entry.mode === 'breakout' && plan.entry.breakoutPassed ? '신규 진입 검토 · 재시험 대기' : entryLabels[plan.entry.mode]
+  const entryLabel = scenarioEntryLabel(plan.entry)
   return <>
     <section className="technical-summary" aria-label="종합 기술적 판단">
       <div className="analysis-heading">
@@ -69,6 +70,7 @@ export function TechnicalSummary({ analysis, history, index, tick, chart }: {
       {!!quality.discontinuities.length && <p className="detail-attention">
         가격 연속성 확인 필요 · {quality.discontinuities.join(', ')} · 이동평균, 모멘텀, 변동성 및 가격 구간에 영향을 줄 수 있습니다.
       </p>}
+      {analysis.period.from && <p className="heatmap-meta">지표 입력 구간 <time dateTime={analysis.period.from}>{analysis.period.from}</time>부터 연속 {analysis.period.observations}봉 · 각 지표의 필요 기간을 충족해야 표시됩니다.</p>}
       <dl className="technical-status">
         <div><dt>추세</dt><dd>{trendLabel[trend]}</dd></div>
         <div><dt>진입 관점</dt><dd>{entryLabel}</dd></div>
@@ -84,12 +86,14 @@ export function TechnicalSummary({ analysis, history, index, tick, chart }: {
           {macdCross && <small>당일 시그널 {macdCross === 'up' ? '상향' : '하향'} 교차</small>}</dd></div>
         <div><dt>ADX 14</dt><dd>{format(dmi.adx, 1)}</dd></div>
         <div><dt>직전 20봉 대비 거래량</dt><dd>{volume.ratio === null ? '비교 불가' : format(volume.ratio) + '배'}</dd></div>
+        <div><dt>확정 원본 거래량</dt><dd>{formatVolume(volume.reported)}<small>원본 관측값 · 조정 검증 및 비교 가능 여부와 별개</small></dd></div>
         <div><dt>변동성</dt><dd>{stale ? '최신 상태 미확인' : atr14 === null ? '자료 부족' : risk.signals.includes('변동성 확대') ? '확대' : 'ATR ' + formatAnalysisPrice(atr14, display.unit)}</dd></div>
       </dl>
       <details className="technical-risk-checks">
         <summary>확인한 위험 조건 <ChevronDown size={16} aria-hidden="true" /></summary>
         {stale && <p>아래 결과는 마지막 확인 일봉 기준입니다.</p>}
         {risk.incomplete && <p>일부 위험 조건은 자료가 부족합니다.</p>}
+        {risk.volumeEvidence === 'unverified' && <p>거래량 근거 부족은 확인 제한으로 표시하며 감지된 위험 신호에 포함하지 않습니다.</p>}
         <ul>{risk.checks.map(check => <li key={check.label}>{check.label} · {check.value === null ? '확인 자료 부족'
           : check.value ? '조건 감지' : '조건 미충족'}</li>)}</ul>
         <p className="heatmap-meta">기준에 잡히지 않는 위험도 있습니다. 거래량 미확인은 방향 판단과 별개입니다.</p>

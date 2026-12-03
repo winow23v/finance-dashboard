@@ -18,11 +18,14 @@ export function technicalRisk(assessment: ReturnType<typeof assessTechnicalTrend
     ...(expectVolume ? [{ label: '거래량 · 상대 거래량 또는 돌파·이탈의 급증 동반 확인', signal: '거래량 확인 부족',
       value: indicators?.volume.ratio == null ? null : assessment?.breakVolumeConfirmed === false }] : []),
   ]
-  const signals = checks.filter(check => check.value === true || (check.value === null && check.signal === '거래량 확인 부족'))
+  // Missing evidence is a coverage limitation, not a detected market risk.
+  const signals = checks.filter(check => check.value === true)
     .map(check => check.signal)
   const incomplete = checks.some(check => check.value === null)
   const missingCore = checks.some(check => check.value === null && check.signal !== '거래량 확인 부족')
-  return { checks, signals, incomplete, status: stale ? '최신 위험 상태 확인 불가'
+  const volumeEvidence = !expectVolume || indicators?.volume.reported == null ? 'unavailable' as const
+    : indicators.volume.ratio === null ? 'unverified' as const : 'available' as const
+  return { checks, signals, incomplete, volumeEvidence, status: stale ? '최신 위험 상태 확인 불가'
     : missingCore && !signals.some(signal => signal !== '거래량 확인 부족') ? '위험 분석 자료 부족'
       : signals.length ? signals.join(' · ') : '현재 감지된 주요 기술적 위험 신호 없음' }
 }

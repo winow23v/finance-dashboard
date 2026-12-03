@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { createServer } from 'vite'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { analyzeDailyHistory } from './technicalAnalysis.ts'
+import { analysisSource, trendHistory, marketMoveHistory, usResponse } from './test-fixtures/corporateActions.mjs'
 import { createRequestCache } from './requestCache.ts'
 import { calculateTechnicalIndicators, ohlcvQuality } from './technicalIndicators.ts'
 import { storeWatchlistAnalysis, summarizeWatchlistHistory } from './watchlistAnalysis.ts'
@@ -74,6 +78,7 @@ let readUsStockHistory
 let invalidateStockHistory
 let getUsAnalysis
 let getKrxAnalysis
+let TechnicalSummary
 before(async () => {
   const original = process.env.VITE_API_BASE_URL
   process.env.VITE_API_BASE_URL = apiBase
@@ -85,12 +90,28 @@ before(async () => {
     const api = await server.ssrLoadModule('/src/services/apiFinanceService.ts')
     getUsAnalysis = api.getUsAnalysis
     getKrxAnalysis = api.getKrxAnalysis
+    TechnicalSummary = (await server.ssrLoadModule('/src/components/TechnicalSummary.tsx')).TechnicalSummary
   } finally {
     if (original === undefined) delete process.env.VITE_API_BASE_URL
     else process.env.VITE_API_BASE_URL = original
   }
 })
 after(async () => { await server?.close() })
+
+test('rendered detail and watchlist share the small-action and old-crash warning and clean input interval', () => {
+  for (const history of [trendHistory({ factor: 1.1 }), marketMoveHistory()]) {
+    const source = { ...analysisSource, market: history.currency === 'USD' ? 'US' : 'KR' }
+    const detail = analyzeDailyHistory(history, source)
+    const summary = summarizeWatchlistHistory(history.currency === 'USD' ? usResponse(history)
+      : { reason: null, quote: history.bars.at(-1), history })
+    const html = renderToStaticMarkup(createElement(TechnicalSummary, { analysis: detail, history }))
+    assert.deepEqual(detail.quality, summary.quality)
+    assert.ok(html.includes(summary.quality.analysisFrom))
+    assert.ok(html.includes('경계를 넘는 지표와 자료가 부족한 지표는 N/A'))
+    assert.ok(html.includes('지표 입력 구간'))
+    assert.ok(!html.includes('지표·추세·가격 구간·위험 신호 N/A.'), 'usable suffix must not be labeled globally unavailable')
+  }
+})
 
 test('API parsing retains verified corporate-action and volume evidence and rejects malformed evidence', async t => {
   const data = response()
