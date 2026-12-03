@@ -5,6 +5,9 @@ import { regularDivergences, type DivergenceSettings } from './technicalPivots.t
 export const smaWindows = [5, 20, 50, 60, 100, 120, 200, 365] as const
 export const emaWindows = [20, 50, 100, 200] as const
 const wilderPeriod = 14
+// This heuristic needs at least a 1.05-fold share scale change (or its
+// reciprocal). Smaller changes keep a warning without resetting price history.
+const minimumHeuristicShareLogScale = Math.log(1.05)
 const finite = (value: number) => Number.isFinite(value) ? value : null
 
 export function ohlcvQuality(history: MarketDailyHistory) {
@@ -45,9 +48,11 @@ export function ohlcvQuality(history: MarketDailyHistory) {
     }
     const priceRatio = previous ? open / previous.close : 1
     const shareRatio = sharesChanged ? bar.listedShares! / previous.listedShares! : 1
-    // Corroborate price/share counter-movement at any size. A change in shares
-    // alone remains informational; this heuristic never confirms an action.
-    const inverseScaleChange = sharesChanged && (priceRatio - 1) * (shareRatio - 1) < 0
+    // Require material reciprocal scaling as well as opposite movement. Routine
+    // issuance/cancellation can coincide with ordinary opening-price changes.
+    // Official events below this heuristic floor still use uncoveredActions.
+    const inverseScaleChange = sharesChanged && Math.abs(Math.log(shareRatio)) >= minimumHeuristicShareLogScale - 1e-12
+      && (priceRatio - 1) * (shareRatio - 1) < 0
       && Math.abs(Math.log(priceRatio * shareRatio)) <= Math.min(.1, Math.abs(Math.log(shareRatio)) * .25)
     // Keep ordinary +/-30% KRX moves, allowing only floating-point roundoff.
     const krxRaw = history.currency === 'KRW' && history.timeZone === 'Asia/Seoul' && history.adjustment === 'unadjusted'

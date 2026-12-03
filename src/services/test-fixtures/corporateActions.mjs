@@ -19,6 +19,19 @@ export function verifiedActions(history, type, at = 300) {
     events: type ? [{ exDate: history.bars[at].tradingDate, type }] : [] }
 }
 
+// Ordinary price movement coinciding with a share-count change, not an action.
+export function shareChangeHistory({ shareRatio = 1.001, priceRatio = .999, count = 320, at = 300 } = {}) {
+  const history = trendHistory({ count })
+  const scale = history.bars[at - 1].close * priceRatio / history.bars[at].open
+  for (const [index, bar] of history.bars.entries()) {
+    if (index >= at) {
+      bar.listedShares = Math.round(1000000 * shareRatio)
+      for (const key of ['open', 'high', 'low', 'close']) bar[key] *= scale
+    }
+  }
+  return history
+}
+
 export function krxResponse(history) {
   return { symbol: '000001', name: 'Synthetic only', market: 'KOSPI', reason: null,
     quote: history.bars.at(-1), history }

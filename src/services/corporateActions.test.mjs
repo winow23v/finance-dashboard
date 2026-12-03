@@ -5,7 +5,7 @@ import { summarizeWatchlistHistory } from './watchlistAnalysis.ts'
 import { calculatePriceReturns, calculateTechnicalIndicators, completedWeeklyBars, ohlcvQuality,
   technicalChartSeries, technicalDivergences, technicalQualityMessage, weeklyBars } from './technicalIndicators.ts'
 import { technicalRisk } from './technicalRisk.ts'
-import { analysisSource, krxResponse, trendHistory, verifiedActions, marketMoveHistory, usResponse } from './test-fixtures/corporateActions.mjs'
+import { analysisSource, krxResponse, trendHistory, verifiedActions, marketMoveHistory, usResponse, shareChangeHistory } from './test-fixtures/corporateActions.mjs'
 
 function both(history) {
   const detail = analyzeDailyHistory(history, { ...analysisSource, market: history.currency === 'USD' ? 'US' : 'KR' })
@@ -237,7 +237,7 @@ test('a provider-declared volume adjustment cannot certify comparable volume', (
   assert.equal(ohlcvQuality(history).volumeComparable, true)
 })
 
-for (const factor of [1.1, 1.05]) {
+for (const factor of [1.1, 1.05, .95]) {
   test(`small ${factor}:1 share/price counter-movement retains its date warning and cannot contaminate long signals`, () => {
     const history = trendHistory({ factor })
     const unchanged = structuredClone(history)
@@ -257,6 +257,69 @@ for (const factor of [1.1, 1.05]) {
     assert.ok(!completedWeeklyBars(history).some(bar => weeks.some(week => week.status === 'corporate-action-unverified' && week.bar.tradingDate === bar.tradingDate)))
   })
 }
+
+test('routine small share-count changes with opposite price moves retain full price calculations and warnings', () => {
+  for (const [shareRatio, priceRatio] of [[1.001, .999], [1.005, .995], [1.01, .99], [.99, 1.01], [1.049, 1 / 1.049]]) {
+    const history = shareChangeHistory({ shareRatio, priceRatio })
+    const unchanged = structuredClone(history)
+    const reference = structuredClone(history)
+    for (const bar of reference.bars) bar.listedShares = 1000000
+    const { detail, watchlist } = both(history)
+    const date = history.bars[300].tradingDate
+    assert.deepEqual(detail.quality.issues, [])
+    assert.deepEqual(detail.quality.shareChanges, [date])
+    assert.deepEqual(detail.quality.unresolved, [])
+    assert.deepEqual(detail.quality.priceBreaks, [])
+    assert.ok(detail.quality.signalsAllowed)
+    assert.ok(technicalQualityMessage(detail.quality).includes(date))
+    assert.ok(technicalQualityMessage(detail.quality).includes('기업행위 확정 아님'))
+    assert.equal(detail.period.observations, 320)
+    assert.equal(watchlist.trend, summarizeWatchlistHistory(krxResponse(reference)).trend)
+    assert.notEqual(watchlist.trend, 'unavailable')
+    assert.deepEqual(detail.indicators, calculateTechnicalIndicators(reference), 'identical actual prices must retain every price indicator')
+    assert.deepEqual(calculatePriceReturns(history), calculatePriceReturns(reference))
+    assert.ok(Object.values(calculatePriceReturns(history)).every(value => value !== null))
+    assert.ok(weeklyBars(history).every(week => week.status !== 'corporate-action-unverified'))
+    assert.equal(technicalChartSeries(history).at(-1).ema200, detail.indicators.ema[200])
+    assert.deepEqual(history, unchanged)
+  }
+})
+
+test('frequent tiny share-count updates cannot repeatedly truncate a normal 400-bar price history', () => {
+  const history = trendHistory({ count: 400 })
+  for (let at = 10; at < 400; at += 10) {
+    const scale = history.bars[at - 1].close * .9999 / history.bars[at].open
+    for (const bar of history.bars.slice(at)) {
+      bar.listedShares += 100
+      for (const key of ['open', 'high', 'low', 'close']) bar[key] *= scale
+    }
+  }
+  const reference = structuredClone(history)
+  for (const bar of reference.bars) bar.listedShares = 1000000
+  const { detail } = both(history)
+  assert.equal(detail.quality.shareChanges.length, 39)
+  assert.deepEqual(detail.quality.priceBreaks, [])
+  assert.equal(detail.period.observations, 400)
+  assert.deepEqual(detail.indicators, calculateTechnicalIndicators(reference))
+  assert.ok(detail.indicators.sma[365] !== null)
+  assert.ok(Object.values(calculatePriceReturns(history)).every(value => value !== null))
+})
+
+test('official small actions and unexplained large price gaps still restrict history below the share heuristic floor', () => {
+  for (const type of ['split', 'reverse-split', 'capital-change', 'cash-dividend']) {
+    const history = shareChangeHistory()
+    history.corporateActions = verifiedActions(history, type)
+    const { detail } = both(history)
+    assert.equal(detail.quality.events.length, 1)
+    assert.deepEqual(detail.quality.priceBreaks, [history.bars[300].tradingDate])
+    assert.equal(detail.period.observations, 20)
+    assert.equal(detail.indicators.ema[200], null)
+    assert.ok(Object.values(calculatePriceReturns(history)).every(value => value === null))
+    assert.ok(weeklyBars(history).some(week => week.status === 'corporate-action-unverified'))
+  }
+  const history = shareChangeHistory({ priceRatio: .65 })
+  assert.deepEqual(ohlcvQuality(history).unresolved, [history.bars[300].tradingDate])
+})
 
 test('verified genuine US -35% crash and +45% rally retain complete price analysis', () => {
   for (const ratio of [.65, 1.45]) {
