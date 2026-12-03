@@ -751,22 +751,20 @@ class Database(Base):
         self.no_late_commit(wait=4)
 
     def test_group_escape_is_not_reported_as_success(self):
-        """Process leaving the group (setsid) while holding the lock: lock barrier times out -> exit 5, never a success claim."""
+        """Process leaving the group (setsid) while holding the lock: it is stopped as a descendant, but the server still holds the
+        lock, so the barrier times out -> exit 5, never a success claim. (Escape that cannot be stopped: see lost-tracking tests.)"""
         rc, out = self.stage_a_run(signal.SIGTERM, lambda: (self.wait_for(self.marks / 'started'), self.wait_lock()),
                                    env={'STUB_ESCAPE': '1', 'STUB_SLEEP_BEFORE_COMMIT': '10', 'FIN_LOCK_WAIT': '2', 'FIN_SESSION_WAIT': '2'})
         self.assertEqual(rc, 5, out)
         self.assertIn('CRITICAL', out)
         self.assertIn('Do NOT run Stage B', out)
         self.assertNotIn('RECOVERED', out)
+        self.assertFalse(self.alive(self.mark_pid('spawned')))
         self.assertEqual(self.apply('stage-b-sec.sh', '--p18-verified').returncode, 2)
-        self.wait_for(self.marks / 'committed', 60)                      # the escaped worker commits late: the documented residual risk
-        time.sleep(1)
-        status = self.script('recover-phase18-rpc.sh')
-        self.assertEqual(status.returncode, 1, status.stdout)           # exposure is visible to status mode
-        r = self.apply('recover-phase18-rpc.sh')
+        self.no_late_commit(wait=12)                                    # the server finished the sleep and rolled back
+        r = self.apply('recover-phase18-rpc.sh')                        # now: tree proven + barrier passed + direct socket
         self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertIn('phase18_state=applied', r.stdout)
-        self.assertEqual(self.new_rpc(), 'false')
+        self.assertEqual(self.markers(), [])
 
     def test_history_and_rpc_disagreement_is_uncertain(self):
         self.close_gate()
@@ -794,8 +792,8 @@ class Database(Base):
         os.killpg(p.pid, signal.SIGKILL)                               # supervisor gone, nothing can run the revoke
         p.communicate()
         status = self.script('recover-phase18-rpc.sh')
-        self.assertEqual(status.returncode, 0, status.stdout)           # state is still NOT_APPLIED ...
-        self.assertIn('does NOT prove', status.stdout)                  # ... and the tooling says that proves nothing
+        self.assertEqual(status.returncode, 5, status.stdout)           # state is still NOT_APPLIED ...
+        self.assertIn('UNCERTAIN', status.stdout)                       # ... and the recorded run keeps that from meaning "done"
         self.wait_for(self.marks / 'committed', 60)                     # the surviving CLI group commits late
         time.sleep(1)
         self.assertEqual(self.new_rpc(), 'true')
@@ -907,6 +905,162 @@ class Database(Base):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual(len(self.history()), 4)
 
+
+    # --- FIX-10: descendants that leave the process group ----------------------------------------------------
+    def leftovers(self):
+        """Live processes started by the scripts of THIS test (identified by the inherited stub environment)."""
+        needle = ('STUB_WORKER=' + str(self.tmp / 'worker.py')).encode()
+        found = []
+        for d in Path('/proc').iterdir():
+            if d.name.isdigit() and int(d.name) != os.getpid():
+                try:
+                    if needle in (d / 'environ').read_bytes().split(b'\0') and self.alive(int(d.name)):
+                        found.append((int(d.name), (d / 'cmdline').read_bytes().replace(b'\0', b' ').decode(errors='ignore')[:120]))
+                except OSError:
+                    pass
+        return found
+
+    def markers(self):
+        return sorted((self.home / '.finance-phase19-state').glob('*.unresolved'))
+
+    def supervisor_pid(self):
+        for d in Path('/proc').iterdir():
+            if d.name.isdigit():
+                try:
+                    argv = (d / 'cmdline').read_bytes().decode(errors='ignore').split('\0')
+                except OSError:
+                    continue
+                if any(a.endswith('supervise-migration.py') for a in argv) and any(a.startswith(str(self.home)) for a in argv):
+                    return int(d.name)
+        self.fail('no migration supervisor found')
+
+    def escape_before_connect(self, sig, code):
+        bystander = subprocess.Popen(['sleep', '120'], start_new_session=True)   # unrelated process: must survive
+        self.addCleanup(bystander.kill)
+        rc, out = self.stage_a_run(sig, lambda: self.wait_for(self.marks / 'spawned'), env={'STUB_ESCAPE': '1', 'STUB_SLEEP_BEFORE_LOCK': '6'})
+        worker = self.mark_pid('spawned')
+        survived = self.alive(worker)
+        time.sleep(10)                                                # past the point where a surviving worker would commit
+        self.assertEqual((survived, len(self.history()), self.new_rpc()), (False, 4, 'absent'),
+                         'escaped worker survived the closure verdict / committed late\n' + out)
+        self.assertEqual(rc, code, out)
+        self.assertIn('left the migration process group', out)
+        self.assertIn('phase18_state=absent migration_group_stopped=yes', out)
+        self.assertEqual(self.leftovers(), [])
+        self.assertEqual(self.markers(), [])
+        self.assertIsNone(bystander.poll())
+
+    def test_escape_before_db_connect_sigterm(self):
+        self.escape_before_connect(signal.SIGTERM, 143)
+
+    def test_escape_before_db_connect_sigint(self):
+        self.escape_before_connect(signal.SIGINT, 130)
+
+    def test_escape_before_db_connect_sighup(self):
+        self.escape_before_connect(signal.SIGHUP, 129)
+
+    def test_escape_ignoring_sigterm_with_early_wrapper_exit_is_killed(self):
+        self.close_gate()
+        r = self.apply('stage-a-phase18.sh', env={'STUB_ESCAPE': '1', 'STUB_IGNORE_TERM': '1', 'STUB_WRAPPER_EXIT_EARLY': '1',
+                                                  'STUB_SLEEP_BEFORE_LOCK': '20', 'FIN_KILL_WAIT': '2'})
+        self.assertEqual(r.returncode, 1, r.stdout)                  # push failed; the tree is proven gone, nothing applied
+        self.assertIn('SIGKILL to that group only', r.stdout)
+        self.assertEqual(self.leftovers(), [])
+        self.assertEqual(len(self.history()), 4)
+        self.assertEqual(self.markers(), [])
+
+    def test_tracking_unavailable_aborts_before_the_push(self):
+        cut = self.tmp / 'cut'
+        shutil.copytree(CUT, cut)
+        sup = cut / 'supervise-migration.py'
+        sup.write_text(sup.read_text().replace('PR_SET_CHILD_SUBREAPER, PR_GET_CHILD_SUBREAPER = 36, 37', 'PR_SET_CHILD_SUBREAPER, PR_GET_CHILD_SUBREAPER = 999999, 37'))
+        subprocess.run('sha256sum $(awk "{print \\$2}" CUTOVER-SHA256SUMS) > n && mv n CUTOVER-SHA256SUMS', shell=True, cwd=cut, check=True)
+        self.close_gate()
+        r = self.run_script('stage-a-phase18.sh', ('--apply', '--confirm-target', self.target), env=self.env, cut=cut)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn('tracking', r.stdout + r.stderr)
+        self.assertFalse((self.marks / 'wrapper').exists())
+        self.assertEqual(self.markers(), [])
+        self.assertEqual(len(self.history()), 4)
+
+    def lose_tracking(self, env):
+        """SIGKILL the supervisor (tracking lost), then interrupt Stage A while an escaped worker is still alive."""
+        self.close_gate()
+        p = self.popen('stage-a-phase18.sh', '--apply', '--confirm-target', self.target, env=dict(env, STUB_ESCAPE='1'))
+        self.wait_for(self.marks / 'spawned')
+        os.kill(self.supervisor_pid(), signal.SIGKILL)
+        out = p.communicate(timeout=180)[0]
+        return p.returncode, out
+
+    def test_lost_tracking_is_exit_5_and_stays_unresolved_until_the_commit_is_observed(self):
+        rc, out = self.lose_tracking({'STUB_SLEEP_BEFORE_LOCK': '25'})
+        self.assertEqual(rc, 5, out)
+        self.assertIn('CRITICAL', out)
+        self.assertIn('Do NOT run Stage B', out)
+        self.assertEqual(len(self.markers()), 1)
+        self.assertEqual(oct(self.markers()[0].stat().st_mode & 0o777), '0o600')
+        self.assertNotIn(SECRET, self.markers()[0].read_text())
+        self.assertTrue(self.alive(self.mark_pid('spawned')), 'precondition: the untracked worker is still alive')
+        for name, args in (('stage-a-phase18.sh', ()), ('stage-b-sec.sh', ('--p18-verified',))):
+            r = self.apply(name, *args)
+            self.assertEqual(r.returncode, 2, name + r.stdout)
+            self.assertIn('unresolved', r.stdout)
+        for action in ('open-before-phase18', 'open-after-phase18'):
+            r = self.script('gate-ctl.sh', action, '--apply', '--confirm-target', self.target)
+            self.assertEqual(r.returncode, 2, r.stdout)
+            self.assertIn('unresolved', r.stdout)
+        status = self.script('recover-phase18-rpc.sh')
+        self.assertEqual(status.returncode, 5, status.stdout)
+        r = self.apply('recover-phase18-rpc.sh')
+        self.assertEqual(r.returncode, 5, r.stdout)
+        self.assertNotIn('RECOVERED', r.stdout)
+        self.assertEqual(len(self.markers()), 1)
+        self.wait_for(self.marks / 'committed', 60)                   # the untracked worker commits late
+        time.sleep(1)
+        self.assertEqual(self.new_rpc(), 'true')
+        r = self.apply('recover-phase18-rpc.sh')                      # a committed migration cannot commit again
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(self.new_rpc(), 'false')
+        self.assertEqual(self.markers(), [])
+        self.assertEqual(self.apply('stage-b-sec.sh', '--p18-verified').returncode, 0)
+
+    def test_unresolved_absent_is_not_released_by_time_or_an_idle_database(self):
+        rc, out = self.lose_tracking({'STUB_SLEEP_BEFORE_LOCK': '4', 'STUB_FAIL_BEFORE_COMMIT': '1'})
+        self.assertEqual(rc, 5, out)
+        time.sleep(7)
+        self.assertEqual(self.leftovers(), [])                        # nothing runs any more, but that was never proven
+        for _ in range(2):
+            r = self.apply('recover-phase18-rpc.sh')
+            self.assertEqual(r.returncode, 5, r.stdout)
+            self.assertNotIn('RECOVERED', r.stdout)
+        self.assertEqual(len(self.markers()), 1)
+        self.assertEqual(self.apply('stage-a-phase18.sh').returncode, 2)
+
+    def test_supervisor_proof_survives_a_killed_script_and_resolves_recovery(self):
+        self.close_gate()
+        p = self.popen('stage-a-phase18.sh', '--apply', '--confirm-target', self.target,
+                       env={'STUB_SLEEP_BEFORE_LOCK': '3', 'STUB_FAIL_BEFORE_COMMIT': '1'})
+        self.wait_for(self.marks / 'spawned')
+        os.killpg(p.pid, signal.SIGKILL)
+        p.communicate()
+        self.assertEqual(len(self.markers()), 1)
+        time.sleep(6)                                                 # the supervisor outlives the script and records the proof
+        r = self.apply('recover-phase18-rpc.sh')
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(self.markers(), [])
+        self.assertEqual(len(self.history()), 4)
+
+    def test_pooler_path_never_resolves_absent_from_process_exit_alone(self):
+        def excluded(path, proven, barrier, state):
+            r = subprocess.run(['bash', '-c', '. "$CUT/lib-guard.sh"; future_commit_excluded %s %s %s %s; echo rc=$?' % (path, proven, barrier, state)],
+                               capture_output=True, text=True, env={'PATH': '/usr/bin:/bin', 'CUT': str(CUT), 'SD': str(CUT)})
+            return 'rc=0' in r.stdout
+        self.assertTrue(excluded('direct', 1, 'ok', 'absent'))
+        self.assertTrue(excluded('pooler', 0, 'ok', 'applied'))       # history + RPC committed: it cannot commit again
+        for case in (('pooler', 1, 'ok', 'absent'), ('direct', 0, 'ok', 'absent'), ('direct', 1, 'timeout', 'absent'),
+                     ('direct', 1, 'ok', 'uncertain'), ('direct', 1, 'ok', 'inconsistent'), ('unknown', 1, 'ok', 'absent')):
+            with self.subTest(case=case):
+                self.assertFalse(excluded(*case))
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

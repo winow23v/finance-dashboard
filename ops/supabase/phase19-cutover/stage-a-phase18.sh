@@ -6,7 +6,8 @@
 # If the process is killed with SIGKILL / power loss: run recover-phase18-rpc.sh --apply --confirm-target '<TARGET>' (see runbook).
 set -uo pipefail
 SD=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); . "$SD/lib-guard.sh"
-parse_args "$@"; fin_guard; : "${WD_P18:?}"; check_wd "$WD_P18" 5; fin_confirm; fin_connect_check
+parse_args "$@"; fin_guard; : "${WD_P18:?}"; check_wd "$WD_P18" 5; fin_confirm; fin_connect_check; require_resolved
+python3 -I "$SD/supervise-migration.py" --check || { echo "ABORT: process-tree tracking is not available on this machine; nothing was started"; exit 2; }
 CLI="npx --yes supabase@3.5.0"; export DO_NOT_TRACK=1
 hist=$(Q -c "select string_agg(version,',' order by version) from supabase_migrations.schema_migrations") || exit 2
 case $hist in
@@ -21,10 +22,15 @@ python3 -I -c 'import json,sys; m=json.loads(sys.argv[1])["migrations"]; sys.exi
 echo "dry-run OK: exactly 202611300001 pending"
 [ "$APPLY" = 1 ] || { echo "Dry run only (add --apply --confirm-target to apply)"; exit 0; }
 
-CHILD=; GRC=0; GROUP_OK=1; DONE=0; OUT=$(mktemp); t0=$(date -u +%FT%TZ)
-finish_close() { # stop the migration group, then close + verify + drain; prints a CRITICAL banner on failure
+SUP=; GRC=0; GROUP_OK=1; DONE=0; OUT=$(mktemp); t0=$(date -u +%FT%TZ)
+finish_close() { # stop the migration process tree, then close + verify + drain; prints a CRITICAL banner on failure
   trap '' INT TERM HUP
-  if [ -n "$CHILD" ]; then stop_group "$CHILD"; GRC=$?; wait "$CHILD" 2>/dev/null; CHILD=; fi
+  if [ -n "$SUP" ]; then kill -TERM "$SUP" 2>/dev/null; wait "$SUP" 2>/dev/null; SUP=; fi    # the supervisor stops its own tree
+  cat "$SUPLOG" 2>/dev/null
+  if tree_proven "$RUN_ID"; then GRC=0
+  else # no proof: still stop the known process group, but never treat that as proof
+    GRC=1; local g; g=$(migration_pgid); [ -z "$g" ] || [ "$g" = 0 ] || stop_group "$g"
+  fi
   [ "$GROUP_OK" = 1 ] || GRC=1
   close_new_rpc; CLOSE_RC=$?
   t1=$(date -u +%FT%TZ); echo "exposure_window_upper_bound: push_started=$t0 revoke_done=$t1 (not zero)"
@@ -35,18 +41,25 @@ finish_close() { # stop the migration group, then close + verify + drain; prints
     return $CLOSE_RC
   fi
   if [ $GRC -ne 0 ]; then
-    echo "CRITICAL: the migration process group could not be confirmed stopped; a late COMMIT cannot be excluded. Do NOT run Stage B."
-    echo "Check 'ps -e -o pid,pgid,stat,args', then ./recover-phase18-rpc.sh (status) until the state is stable."
+    echo "CRITICAL: the whole migration process tree is not proven to have exited; a late COMMIT cannot be excluded. Do NOT run Stage B."
+    echo "The run stays recorded as unresolved. Check 'ps -e -o pid,ppid,pgid,stat,args', then ./recover-phase18-rpc.sh (status)."
     return 5
   fi
+  if ! future_commit_excluded "$MIG_PATH" 1 "$BARRIER" "$PHASE18_STATE"; then
+    echo "CRITICAL: Phase 18 is not recorded, but a later COMMIT cannot be excluded on a $MIG_PATH connection. Do NOT run Stage B."
+    echo "The run stays recorded as unresolved ($MARKER); report it. It is not released by waiting."
+    return 5
+  fi
+  [ "$PHASE18_STATE" = applied ] || marker_clear               # proven: nothing was applied and nothing can apply it later
   echo "--- drain (txns that started before the revoke; must reach 0)"; pending=$(drain_pending); echo "pending=$pending revoke_ts=$REVOKE_TS"
-  [ "$pending" = "0" ] || { echo "WAIT: $pending pre-revoke transactions still open; re-run drain-after-revoke.sql until 0; do not cancel sessions without approval"; return 4; }
+  [ "$pending" = "0" ] || { echo "WAIT: $pending pre-revoke transactions still open; re-run drain-after-revoke.sql until 0, then recover-phase18-rpc.sh --apply; do not cancel sessions without approval"; return 4; }
+  marker_clear
   return 0
 }
 on_signal() {
   local sig=$1; trap '' INT TERM HUP
   echo "SIGNAL $sig: stopping the migration process group, then closing the new RPC"
-  [ -n "$CHILD" ] || CHILD=$(jobs -p 2>/dev/null | head -1)       # signal landed between fork and assignment
+  [ -n "$SUP" ] || SUP=$(jobs -p 2>/dev/null | head -1)           # signal landed between fork and assignment
   DONE=1; finish_close; local c=$?
   rm -f "$OUT"
   [ $c -ne 0 ] && exit $c
@@ -61,16 +74,17 @@ trap 'on_signal INT' INT; trap 'on_signal TERM' TERM; trap 'on_signal HUP' HUP; 
 
 SESS_BASE=$(session_snapshot) || { echo "ABORT: cannot snapshot sessions"; exit 2; }
 [[ $SESS_BASE =~ ^[0-9,]*$ ]] || { echo "ABORT: unexpected session snapshot"; exit 2; }
-set -m                                                            # the CLI becomes the leader of its own process group (race-free)
-PGAPPNAME=finance-phase19-migration $CLI db push --remote="$FIN_CLI_URL" --skip-vault --yes --workdir "$WD_P18" >"$OUT" 2>&1 &
-CHILD=$!; set +m
-mypg=$(ps -o pgid= -p $$ | tr -d ' '); cpg=$(ps -o pgid= -p "$CHILD" 2>/dev/null | tr -d ' ')
-if [ -n "$cpg" ] && { [ "$cpg" != "$CHILD" ] || [ "$cpg" = "$mypg" ]; }; then
-  GROUP_OK=0; echo "CRITICAL: could not isolate the migration into its own process group (pgid=$cpg)"; kill -TERM "$CHILD" 2>/dev/null
+marker_create "$SESS_BASE" || { echo "ABORT: cannot record the run before the push (or a record already exists); nothing was started"; DONE=1; rm -f "$OUT"; exit 2; }
+set -m                                                            # the supervisor gets its own group: terminal signals reach only this script
+PGAPPNAME=finance-phase19-migration python3 -I "$SD/supervise-migration.py" --proof "$PROOF" --run "$RUN_ID" --log "$SUPLOG" \
+  --kill-wait "${FIN_KILL_WAIT:-10}" -- $CLI db push --remote="$FIN_CLI_URL" --skip-vault --yes --workdir "$WD_P18" >"$OUT" 2>&1 &
+SUP=$!; set +m
+mypg=$(ps -o pgid= -p $$ | tr -d ' '); cpg=$(ps -o pgid= -p "$SUP" 2>/dev/null | tr -d ' ')
+if [ -n "$cpg" ] && { [ "$cpg" != "$SUP" ] || [ "$cpg" = "$mypg" ]; }; then
+  GROUP_OK=0; echo "CRITICAL: could not isolate the migration into its own process group (pgid=$cpg)"
   DONE=1; finish_close; exit 5
 fi
-wait "$CHILD"; rc=$?
-stop_group "$CHILD"; GRC=$?; CHILD=                               # a wrapper that exited early may leave the real CLI behind
+wait "$SUP"; rc=$?; SUP=                                          # returns only after the supervisor has dealt with every descendant
 grep -E 'Applying|Error|Finished|DbPush' "$OUT" | cut -c1-240; rm -f "$OUT"
 DONE=1; finish_close; c=$?
 echo "push_exit=$rc close_exit=$c"

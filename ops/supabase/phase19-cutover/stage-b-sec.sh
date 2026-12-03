@@ -6,7 +6,7 @@ set -uo pipefail
 SD=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); . "$SD/lib-guard.sh"
 parse_args "$@"; fin_guard; : "${WD_FULL:?}"; check_wd "$WD_FULL" 6; fin_confirm
 [ "$P18" = 1 ] || { echo "ABORT: pass --p18-verified after reviewing the Phase 18 verification output"; exit 2; }
-fin_connect_check
+fin_connect_check; require_resolved
 CLI="npx --yes supabase@3.5.0"; export DO_NOT_TRACK=1
 hist=$(Q -c "select string_agg(version,',' order by version) from supabase_migrations.schema_migrations") || exit 2
 [ "$hist" = "202611210001,202611210002,202611230001,202611280001,202611300001" ] || { echo "ABORT: unexpected history"; exit 2; }

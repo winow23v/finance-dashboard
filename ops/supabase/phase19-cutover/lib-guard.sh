@@ -1,6 +1,6 @@
 # Sourced by the cutover scripts (never executed directly). Requires SD = this directory.
 # Guards: file integrity, strict connection normalisation, effective-target confirmation, pinned migrations,
-# and the shared, interruption-safe revoke of the RPC that Phase 18 grants.
+# the shared, interruption-safe revoke of the RPC that Phase 18 grants, and the durable "unresolved migration" record.
 PINS='17c0b2341175e5dd9adbaf7462646d75f5e4fe7ee08f3d064d4245d8aa6b194e  202611210001_finance_members.sql
 ed54351f8f04a6df33040c95bec9030337c3c7049e6106334cf29ab49f1c78c8  202611210002_finance_member_service_grants.sql
 7676f4e04b5bdfb44673f86cdbba771b748092c1529657b7ff159410f3d27a0c  202611230001_finance_member_watchlist.sql
@@ -50,6 +50,7 @@ fin_guard() {
   else FIN_CLI_URL="postgresql://$FUSER@localhost:$FPORT/$FDB?host=$FHOST&sslmode=disable"; fi
   TARGET="$FUSER@$FHOST:$FPORT/$FDB"
   echo "MODE=$MODE TARGET=$TARGET EXPECTED_DB_ROLE=$FROLE"
+  state_paths
   [ "$FSSL" != require ] || echo "NOTE: sslmode=require encrypts but does not authenticate the server; prefer verify-full with the Supabase CA (see runbook)."
 }
 
@@ -75,6 +76,48 @@ check_wd() { # dir, number of pinned migrations that must be present (and nothin
   [ "$want" = "$have" ] || { echo "ABORT: work directory must contain exactly the first $n pinned migrations"; exit 2; }
   printf '%s\n' "$PINS" | head -n "$n" | (cd "$dir/supabase/migrations" && sha256sum -c --quiet) >/dev/null 2>&1 \
     || { echo "ABORT: migration checksum mismatch"; exit 2; }
+}
+
+# --- Durable record of a migration whose end is not yet proven --------------------------------------------
+# Written BEFORE a push, removed only on positive evidence. No credentials: run id, time, connection path, transaction ids.
+# The location is fixed (an override would be a bypass). It is local to this machine and OS user.
+state_paths() {
+  local id=$FHOST:$FPORT/$FDB ref
+  MIG_PATH=direct
+  if [ "$MODE" = production ]; then
+    case $FHOST in *.pooler.supabase.com) MIG_PATH=pooler; ref=${FUSER#postgres.} ;; *) ref=${FHOST#db.}; ref=${ref%.supabase.co} ;; esac
+    id=$ref                                                       # pooler and direct URLs of one project share the record
+  fi
+  local key; key=$(printf '%s' "$MODE:$id" | sha256sum | cut -c1-32)
+  STATE_DIR=$HOME/.finance-phase19-state; MARKER=$STATE_DIR/$key.unresolved; PROOF=$STATE_DIR/$key.proof; SUPLOG=$STATE_DIR/$key.supervisor.log
+}
+marker_present() { [ -e "$MARKER" ] || [ -L "$MARKER" ]; }
+marker_get() { sed -n "s/^$1=//p" "$MARKER" 2>/dev/null | head -1; }
+marker_create() { # baseline -> sets RUN_ID; fails if a record already exists
+  RUN_ID=$(date -u +%Y%m%dT%H%M%SZ)-$$-$RANDOM
+  (umask 077; mkdir -p "$STATE_DIR") && chmod 700 "$STATE_DIR" || return 1
+  rm -f "$PROOF" "$SUPLOG"
+  (umask 077; set -C; printf 'run=%s\ncreated=%s\npath=%s\nbaseline=%s\n' "$RUN_ID" "$(date -u +%FT%TZ)" "$MIG_PATH" "$1" >"$MARKER") 2>/dev/null || return 1
+  sync "$MARKER" "$STATE_DIR"
+}
+marker_clear() { rm -f "$MARKER" "$PROOF" "$SUPLOG" && sync "$STATE_DIR"; }
+require_resolved() {
+  marker_present || return 0
+  echo "ABORT: an unresolved Phase 18 migration run is recorded on this machine ($MARKER)."
+  echo "Run recover-phase18-rpc.sh (status, then --apply). Do NOT re-apply, run Stage B or reopen the write gate."
+  exit 2
+}
+tree_proven() { # run id -> true only if the supervisor recorded that every descendant of THAT run exited
+  [ -n "$1" ] && grep -q "^run=$1 result=proven " "$PROOF" 2>/dev/null
+}
+migration_pgid() { sed -n 's/^run=[^ ]* result=[a-z]* pgid=\([0-9]*\).*/\1/p' "$PROOF" 2>/dev/null | head -1; }
+# future_commit_excluded PATH TREE_PROVEN BARRIER STATE: can the recorded run still COMMIT?
+#   applied: history row and RPC are committed, so the same migration cannot commit again.
+#   absent: only if the whole local process tree is proven gone, the database barrier passed AND no pooler can still hold
+#           statements of the dead client (real Supavisor behaviour is UNVERIFIED, so a pooler path is never excluded).
+future_commit_excluded() {
+  [ "$4" = applied ] && return 0
+  [ "$4" = absent ] && [ "$1" = direct ] && [ "$2" = 1 ] && [ "$3" = ok ]
 }
 
 # --- Interruption-safe closure of finance_store_annual_filing (granted by the Phase 18 migration) ---
@@ -139,9 +182,10 @@ phase18_state() {
 # Returns 0 closed+verified | 3 could not revoke/verify | 5 commit state uncertain (lock/session still active, or history and RPC disagree)
 close_new_rpc() {
   local barrier=ok rv=1 out i
-  REVOKE_TS=; PHASE18_STATE=uncertain
+  REVOKE_TS=; PHASE18_STATE=uncertain; BARRIER=timeout
   wait_migration_lock_release || barrier=timeout
   wait_new_sessions_gone || barrier=timeout
+  BARRIER=$barrier
   for i in 1 2 3 4 5; do
     if out=$(Q -f "$SD/gate-close-after-phase18-safe.sql" 2>&1); then rv=0; REVOKE_TS=$(printf '%s\n' "$out" | tail -1); break; fi
     sleep 1
