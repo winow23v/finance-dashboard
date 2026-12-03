@@ -1,0 +1,25 @@
+name: Backup evidence offline tests
+on:
+  pull_request:
+    paths:
+      - 'ops/supabase/verify-backup-evidence.py'
+      - 'ops/supabase/test-verify-backup-evidence.py'
+      - '.github/workflows/backup-evidence.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'ops/supabase/verify-backup-evidence.py'
+      - 'ops/supabase/test-verify-backup-evidence.py'
+      - '.github/workflows/backup-evidence.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic-files:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify backup evidence boundaries without database access
+        run: python3 -I ops/supabase/test-verify-backup-evidence.py

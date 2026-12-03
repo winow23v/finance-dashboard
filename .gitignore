@@ -15,6 +15,13 @@ oracle_finance_deploy
 
 # Local documentation only
 *.md
+!/docs/ai-collaboration/RULES.md
+!/docs/ai-collaboration/STATUS.md
+!/docs/ai-collaboration/TASKS.md
+!/docs/ai-collaboration/HANDOFF.md
+!/docs/ai-collaboration/REVIEW.md
+!/docs/ai-collaboration/DECISIONS.md
+!/docs/ai-collaboration/PHASE0-20261203.md
 
 # Local Python market research
 /research/market-data/.venv/
