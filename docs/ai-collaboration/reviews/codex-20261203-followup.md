@@ -294,3 +294,79 @@ Head **`bf406341cafeab7f3bfc33d88afc485595d92844`를 유지**했다. Claude 최�
 3. 통합 담당: 실제 병합 승인이 있을 때 package.json의 모든 테스트 명령 보존. 이번 임시 통합을 main 병합으로 취급하지 않음.
 4. 사람의 브라우저/모바일 검증, 실제 운영 설정/캐시/재배포/기업행위·거래량 검증 자료는 미확보 상태 유지.
 5. FD-19-001 및 8단계 확장은 위 계약/원천 검증을 선행하는 후속 PR로 분리. 기존 사용자 미커밋 파일·Claude 파일·#39 정본은 보존하며 운영 DB 쓰기/Migration/main 병합/배포/서버 재시작 금지 유지.
+
+## 사용자 직접 병합·배포 준비
+
+사용자 지시에 따라 신규 기능 개발과 FD-19-001/8단계 확장은 일시 중지한다. 기존 결과와 PR을 유지하고 아래 병합·배포·운영 명령은 **사용자가 직접 실행**한다. Codex는 실행하지 않았다.
+
+### 병합 순서와 현재 상태
+
+원격 fetch 후 main은 `25a30b20be20dab1faeb505402c0ac01482fafe1`로 기존 검증 Base와 같다. 네 PR 모두 open/Draft, 현재 main과 충돌 없음(`mergeable=true`), 해당 Head CI success, 미해결 인라인 스레드 0개다. GitHub의 충돌 없음과 독립 검토 완료를 구분한다.
+
+| 순서 | PR / 고정 Head | 사용자 병합 판단 |
+|---|---|---|
+| 1 | [#39](https://github.com/winow23v/finance-dashboard/pull/39) / `e346801e8f3d83524dbb261a226e5f8761444b4b` | 기존 독립 검토·CI 통과. Ready for review 전환 후 저장소 요구조건을 확인해 병합 가능 |
+| 2 | [#42](https://github.com/winow23v/finance-dashboard/pull/42) / 기존 `05bd783c5f58834f7892f59ed9e3426cc49e0218` 이후 이 안내 추가 | 문서 전용. 최신 문서 Head CI 통과 후 병합 가능. 문서 Head는 PR에서 확인 |
+| 3 | [#40](https://github.com/winow23v/finance-dashboard/pull/40) / `32bc1b67f1224e0a8c72d0ce5a86738e05c3b784` | 구현·CI 통과, **Claude의 이 Head 독립 delta 리뷰 대기**. 기존 승인을 새 Head 승인으로 간주하지 않음 |
+| 4 | [#41](https://github.com/winow23v/finance-dashboard/pull/41) / `bf406341cafeab7f3bfc33d88afc485595d92844` | 기존 기능 검토 통과. #40 병합 후 아래 package.json 해결을 실제 PR 브랜치에 반영하고 새 Head CI 확인 후 병합 |
+
+사용자는 각 PR에서 Ready for review → Checks/Files changed 확인 → Merge 순으로 진행한다. 병합 방식은 저장소 허용 정책을 따른다. #40이 준비되지 않았으면 #39/#42까지만 진행한다. main 병합 후 생기는 새 SHA·CI 결과를 다음 단계 전에 확인한다. PR #38과 운영 DB cutover는 이번 네 PR의 선행 작업이 아니다.
+
+### #41 package.json 충돌 해결 준비
+
+기존 실행 검증 통합 Head `0a774a15eb47ee0a46accb0f6cb0fe72f6e669a0`의 해결본을 재사용했다. 최신 PR 문서를 반영한 임시 Head `cd01831b90998e7bcf1838cde5ed7eb75bbe2393`과의 차이는 이 기록 파일뿐이며 실행 코드·lockfile·workflow·test script가 동일하다. 완료한 전체 테스트/typecheck/일반·API build를 재실행하지 않고 Git tree 비교와 `git diff --check`만 수행했다.
+
+검토 대상 #40/#41 브랜치는 변경하지 않았다. `/tmp/finance-pr41-package-union-20261203.patch`를 준비했으며 clean #41 package.json에 `git apply --check`와 실제 격리 적용 후 기존 통합본과 byte 일치를 확인했다. patch SHA256 `3aa65ddf67ba2f1c234811742a16edab9e954a40fcbbaf3fa0e4e719fccacaaa`, 해결 package.json SHA256 `076f3dc9bc64238d38f0ad5eccecfbeb0f2df80017cf4bc9daba1c8647b36489`.
+
+#40 main 병합 후 사용자가 #41에 main을 반영할 때, **package.json의 scripts.test만 충돌하는 것이 여전히 맞는지** 확인한다. GitHub Resolve conflicts 편집기에서 아래 한 줄을 사용하고 나머지 JSON을 보존한다. 충돌 표시를 모두 제거해 Mark as resolved → Commit merge를 수행한다. 다른 필드/파일도 충돌하거나 위 고정 Head가 바뀌었으면 기존 patch를 그대로 덮어쓰지 말고 차이를 검토한다. 로컬 patch는 clean 기존 #41 파일용이며 충돌 표시가 들어간 파일에 직접 적용하는 용도가 아니다.
+
+```json
+"test": "bash .github/scripts/oracle-release.test.sh && node --test ops/health/probe.test.mjs src/services/requestCache.test.mjs src/services/ecosRefresh.test.mjs src/services/technicalIndicators.test.mjs src/services/corporateActions.test.mjs src/services/marketHeatmap.test.mjs src/services/formatWon.test.mjs src/services/financialNumbers.test.mjs src/services/marketEntryPolicy.test.mjs && node --test --test-isolation=none src/services/watchlistAnalysis.test.mjs && node --test --test-isolation=none src/services/fundamentals.test.mjs && npm --prefix vps-api test"
+```
+
+이후 #41 새 Head의 CI가 위 명령의 두 기능 회귀를 모두 실행했는지 확인한다. 최종 main push CI에서도 test/typecheck/API 모드 build 성공을 확인한다. 새 실행 코드 변경이 없으면 앞선 회귀를 수동으로 반복할 필요는 없다. 원래 dirty 로컬 main에서 pull/checkout/reset하지 않고 GitHub UI 또는 별도 clean worktree를 사용한다.
+
+### 배포 대상 SHA 확정
+
+네 PR의 사용자 병합을 마친 **최종 main 전체 40자리 SHA**를 사용한다. 위 PR Head나 미병합 임시 통합 SHA는 배포 대상이 아니다. GitHub main 최신 커밋 화면에서 확인하거나 사용자가 다음 읽기 명령을 실행한다.
+
+```sh
+gh api repos/winow23v/finance-dashboard/commits/main --jq .sha
+```
+
+출력값을 `RELEASE_SHA`로 기록하고 main push CI 성공, 정상 운영 Pages/API의 이전 SHA와 Actions run ID, 기존 배포 설정을 함께 남긴다. 두 workflow의 `expected_sha`에 같은 값을 넣는다. 실행 Summary/`headSha`가 기록값과 일치해야 한다. 실행 전 main이 전진해 expected_sha 검사에서 실패하면 새 후보를 검토하며 값을 자동으로 바꾸어 재시도하지 않는다.
+
+### Oracle API 배포 필요 여부
+
+- #39/#42는 문서·검증 도구이므로 API 배포가 필요 없다. #41은 프런트 연결이며 기존 재무비율 GET을 사용한다.
+- **#40의 전체 응답 계약 반영에는 Oracle API 갱신이 필요하다.** 변경은 `krx-provider.mjs`의 volumeAdjustment=unadjusted, `us-market-provider.mjs`의 adjustmentVerification=provider-declared 및 volumeAdjustment=unknown이다. 현재 운영 파일에 이미 같은 변경이 있는지는 미확인이다. 운영에 해당 파일이 이미 일치한다는 근거가 있으면 불필요한 재배포를 생략할 수 있다. 필드가 없는 기존 응답도 프런트가 보수적으로 처리하지만 API 계약 반영 완료로 보지는 않는다.
+- 새 재무비율 API 활성화·DART_FINANCIAL_SAMPLE/FINANCE_STORAGE_SYNC 변경·권한 확대·수집기 재설치·DB Migration은 이 배포의 작업이 아니다. 기존 관리자/샘플 제한을 유지한다. 운영 캐시/라우트가 없으면 그 사유가 표시되는 것이 예상 동작이다.
+
+API 갱신이 필요한 경우 사용자는 Actions → **Oracle VPS API** → Run workflow → main → `mode=validate`, `expected_sha=RELEASE_SHA`로 먼저 확인한다. 이 단계는 임시 후보 파일과 의존성을 준비하나 현재 서비스는 재시작하지 않는다. 실패한 DART cache/SSH/권한 조건은 원인을 확인하고 중단하며 guard를 우회하지 않는다. 이어 사용자가 서비스 중단 가능 시점에 같은 SHA로 `mode=deploy`를 실행한다. deploy는 기존 receiver를 통해 서비스 stop/start를 수행한다. 운영 receiver가 `dart-cache-v1` 프로토콜을 지원하고 oracle-production의 SSH secrets/host key가 설정되어 있어야 한다. `redeploy`는 강제 재시작이므로 일반 배포나 롤백 대신 선택하지 않는다.
+
+배포 성공 시 run SHA, `/health` 200, 배포 로그, 읽기 응답의 위 조정 메타데이터를 확인한다. 이 workflow가 만드는 collector artifact는 자동 설치/활성화되지 않으며 이번 API 필드 변경 때문에 collector를 교체할 필요는 없다. 운영 설치 버전은 이번에 조회하지 않았다.
+
+### GitHub Pages 배포 절차
+
+사용자는 API 배포가 필요한 경우 API 확인을 끝낸 뒤, GitHub Actions → **GitHub Pages** → Run workflow → branch **main** → `expected_sha`에 RELEASE_SHA → Run workflow를 실행한다. 필요한 github-pages environment 승인은 사용자가 처리한다. settings의 Pages source는 GitHub Actions이고 기존 `VITE_SUPABASE_URL`/`VITE_SUPABASE_PUBLISHABLE_KEY` repository variables가 올바르게 설정되어 있어야 한다. 비밀 service-role 키를 프런트에 넣지 않는다.
+
+현재 workflow는 VITE_DATA_MODE=api, 기존 Oracle base URL로 테스트/typecheck/build 후 artifact를 게시한다. **main 병합의 push 실행은 build만 수행하고 deploy는 건너뛴다.** 수동 run의 build와 deploy 모두 success인지 확인하고 deploy가 출력한 `page_url`을 연다. PR의 CI success를 실제 배포 성공으로 간주하지 않는다. 동작은 [현재 workflow](https://github.com/winow23v/finance-dashboard/blob/25a30b20be20dab1faeb505402c0ac01482fafe1/.github/workflows/pages.yml)와 [GitHub Pages 공식 안내](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)를 기준으로 한다.
+
+### 사람이 수행할 브라우저·모바일 및 정상 동작 확인
+
+에이전트의 kit GATE: ERROR는 유지하고 재실행·우회하지 않는다. 앞서 작성한 수동 절차를 사용자가 승인된 preview 또는 배포 URL에서 수행한다. 운영에 합성 fixture를 넣거나 인증 허용 origin을 임의로 늘리지 않는다. 현재 실제 브라우저·모바일은 **미확인**이다.
+
+1. 데스크톱 브라우저와 실제 휴대폰에서 320/390/768/1440px 대응, 모바일 가로, 테마, 확대·키보드 focus, 상세 펼치기, 가로 넘침을 확인한다. 장치/브라우저 버전·시각·URL·SHA·결과를 기록한다.
+2. 기존 로그인/승인 회원의 가격·이력·관심종목이 로드되고 기준 거래일·stale 상태가 맞는지 확인한다. 같은 종목·같은 이력에서 관심종목과 상세의 품질 경고가 일치해야 한다. 실제 기업행위가 있는 자료에서는 경계 이후 입력 시작일과 warmup N/A를 확인한다. 가격 돌파를 거래량 확인 완료로 표시하지 않아야 한다.
+3. 관리자는 재무 영역을 열 때만 기존 GET이 나가고 8지표/결산·평가·수집일/출처/계산 기준 또는 구체적 N/A 사유가 나오는지 확인한다. 실제0·음수와 결측을 구분하고 휴장일 평가 기준은 최근 확정 세션이어야 한다. 일반회원/게스트/미국 종목은 제한 사유가 맞고 재무비율 GET을 보내지 않아야 한다.
+4. API `/health` 200 및 기존 읽기 endpoint의 정상 JSON을 확인한다. `/health`만으로 기능 정상 판정하지 않는다. 예상된 인증 401/권한 403/미등록·샘플 제외와 장애를 구분하고, 브라우저 Console의 미처리 오류·Network 5xx·누락 JS/CSS·CORS 오류가 없어야 한다. 토큰·개인정보는 캡처/공통 문서에 남기지 않는다.
+
+### 실패 시 사용자 롤백
+
+- 배포 전 빌드/검증 실패: 배포를 진행하지 않고 현재 서비스를 유지한다. Pages의 deploy가 실행되지 않은 build 실패는 새 사이트가 게시된 것이 아니다.
+- Pages 게시 후 회귀: 배포 전 기록한 **정상 수동 Pages run**에서 Re-run all jobs를 사용해 이전 SHA를 다시 build/deploy한다. main push/PR run은 deploy가 없으므로 롤백 대상으로 선택하지 않는다. 재실행은 원래 GITHUB_SHA/GITHUB_REF를 사용하며 최초 실행 후 30일 이내 등의 제한이 있다([공식 재실행 안내](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)). 현재 repository variables로 다시 빌드하므로 코드와 설정을 함께 확인하고 이전 산출물과 byte 동일하다고 가정하지 않는다.
+- Oracle deploy 자체 실패: receiver의 `Previous API restored and healthy` 출력과 `/health`를 확인한다. 자동 롤백 실패 문구가 있으면 반복 deploy/redeploy하지 않고 사용자가 기록된 `Rollback backup` 및 서비스 상태로 복구한다. 운영 원본·실패 후보·백업을 임의 삭제하지 않는다.
+- API health는 통과했지만 기능 회귀: 같은 receiver와 호환되는 **이전 정상 mode=deploy 수동 run**의 SHA/입력을 확인하고 Re-run all jobs로 재배포한다. 현재 서비스 stop/start를 동반한다. mode=validate/package/redeploy run은 이전 정상 코드 배포를 의미하지 않는다. 같은 방식의 SHA 고정과 재실행 제한을 적용한다.
+- 이전 run 재실행이 불가능하거나 호환되지 않으면 사용자가 해당 변경의 revert를 검토·main에 반영한 뒤 그 새 SHA의 CI와 배포를 진행한다. 이번 준비에서 revert PR을 만들거나 main을 수정하지 않는다. DB Migration·이력 수정·권한 변경은 롤백 절차에 포함하지 않는다. 복구 후 위 수동 확인을 다시 수행하고 최종 Pages/API SHA를 기록한다.
+
+완료: 순서/병합 조건·충돌 해결본·SHA 고정·배포/확인/롤백 절차 작성, 최신 main과 실행 코드 동일성 및 patch 적용 검사. 미완료: #40 최신 독립 리뷰, 사용자 실제 #41 충돌 반영/병합, 운영 배포와 브라우저·모바일 확인. 기존 로컬 HEAD/미커밋 diff/status/미추적50파일 지문은 동일하다. 다음 작업은 사용자의 위 순차 병합 및 확인이며 신규 기능 개발은 중지 상태다.
