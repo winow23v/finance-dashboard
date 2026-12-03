@@ -24,7 +24,7 @@ export function ohlcvQuality(history: MarketDailyHistory) {
   const adjustmentVerified = history.adjustmentVerification === 'verified'
   const uncoveredActions = events.filter(event => !adjustmentVerified || (event.type === 'cash-dividend'
     ? history.adjustment !== 'total-return-adjusted'
-    : !['split-adjusted', 'total-return-adjusted'].includes(history.adjustment)))
+    : event.type === 'capital-change' || !['split-adjusted', 'total-return-adjusted'].includes(history.adjustment)))
   for (const [index, bar] of bars.entries()) {
     const { tradingDate, open, high, low, close, volume } = bar
     const utc = new Date(tradingDate)
@@ -44,13 +44,16 @@ export function ohlcvQuality(history: MarketDailyHistory) {
     const shareRatio = sharesChanged ? bar.listedShares! / previous.listedShares! : 1
     const inverseScaleChange = sharesChanged && (shareRatio >= 1.2 || shareRatio <= .8)
       && Math.abs(Math.log(priceRatio * shareRatio)) < .1 && Math.abs(Math.log(priceRatio)) > .1
-    if (previous && (priceRatio >= 1.3 || priceRatio <= .7 || inverseScaleChange)) {
+    // Keep ordinary +/-30% KRX moves, allowing only floating-point roundoff.
+    const krxRaw = history.currency === 'KRW' && history.timeZone === 'Asia/Seoul' && history.adjustment === 'unadjusted'
+    const priceGap = krxRaw ? priceRatio > 1.3 + 1e-12 || priceRatio < .7 - 1e-12 : priceRatio >= 1.3 || priceRatio <= .7
+    if (previous && (priceGap || inverseScaleChange)) {
       discontinuities.push(tradingDate)
       // A large gap is evidence of uncertainty, never proof of a split.
       // Verified split-adjusted feeds can still contain genuine market moves.
       const verifiedNoAction = actions && actions.from <= previous.tradingDate && actions.through >= tradingDate
-        && !events.some(event => event.exDate > previous.tradingDate && event.exDate <= tradingDate)
-      if (!(adjustmentVerified && ['split-adjusted', 'total-return-adjusted'].includes(history.adjustment)) && !verifiedNoAction) unresolved.push(tradingDate)
+        && !inverseScaleChange && !events.some(event => event.exDate > previous.tradingDate && event.exDate <= tradingDate)
+      if (inverseScaleChange || !(adjustmentVerified && ['split-adjusted', 'total-return-adjusted'].includes(history.adjustment)) && !verifiedNoAction) unresolved.push(tradingDate)
     }
   }
   const insufficient = issues.size > 0 || bars.length < 2
@@ -59,12 +62,13 @@ export function ohlcvQuality(history: MarketDailyHistory) {
     : unresolved.length ? 'suspected-corporate-action' as const
     : history.adjustment === 'unknown' ? 'unknown' as const
     : history.adjustment === 'unadjusted' ? 'unadjusted' as const : adjustmentVerified ? 'adjusted' as const : 'unknown' as const
+  const completeActionCoverage = actions && first && last && actions.from <= first && actions.through >= last
+  const dividendBasisUnknown = history.adjustment === 'split-adjusted' && !completeActionCoverage
   const signalStatus = insufficient ? 'insufficient-data' as const
     : events.length ? 'corporate-action-confirmed' as const
     : unresolved.length ? 'indicator-unreliable' as const
-    : history.adjustment === 'unadjusted' || !adjustmentVerified ? 'adjustment-unverified' as const : 'normal' as const
-  const noSplitCoverage = actions && first && last && actions.from <= first && actions.through >= last
-    && !events.some(event => event.type !== 'cash-dividend')
+    : history.adjustment === 'unadjusted' || !adjustmentVerified || dividendBasisUnknown ? 'adjustment-unverified' as const : 'normal' as const
+  const noSplitCoverage = completeActionCoverage && !shareChanges.length && !events.some(event => event.type !== 'cash-dividend')
   const volumeComparable = history.volumeAdjustment === 'split-adjusted' || !!noSplitCoverage
   return { issues: [...issues], discontinuities, adjustment: history.adjustment,
     priceStatus, signalStatus, signalsAllowed: !blocked, volumeComparable, events, unresolved, shareChanges,
@@ -82,7 +86,8 @@ export function technicalQualityMessage(quality: TechnicalQuality) {
   if (quality.signalStatus === 'insufficient-data') return `${label} · 유효한 연속 확정 일봉이 필요합니다. 지표 N/A.`
   if (!quality.signalsAllowed) return `${label} · ${quality.unresolved.length ? '가격 불연속의 원인 미확인. 액면분할로 확정하지 않습니다. ' : ''}지표·추세·가격 구간·위험 신호 N/A. 검증된 조정 데이터가 필요합니다.`
   const volume = !quality.volumeComparable ? ' 거래량 조정 기준 미확인으로 거래량 분석 N/A.' : ''
-  return quality.signalStatus === 'adjustment-unverified' ? `${label} · ${quality.adjustment === 'unadjusted' ? '미수정 가격 기준' : '공급자 조정 표기 기준, 조정 검증 미완료'}. 기업행위 정보 미확보 시 작은 불연속을 놓칠 수 있습니다.${volume}`
+  return quality.signalStatus === 'adjustment-unverified' ? `${label} · ${quality.adjustment === 'unadjusted' ? '미수정 가격 기준'
+    : quality.priceStatus === 'adjusted' && quality.adjustment === 'split-adjusted' ? '분할 조정 확인, 배당 조정 미확인' : '공급자 조정 표기 기준, 조정 검증 미완료'}. 기업행위 정보 미확보 시 불연속을 놓칠 수 있습니다.${volume}`
     : quality.signalStatus === 'corporate-action-confirmed' ? `${label} · 공급자가 제공한 조정 가격 사용.${volume}` : label + volume
 }
 

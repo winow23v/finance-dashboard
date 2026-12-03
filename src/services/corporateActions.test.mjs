@@ -181,3 +181,34 @@ test('non-observed ex-date is mapped to the next observed session before weekly 
   assert.ok(week)
   assert.ok(!completedWeeklyBars(history).some(bar => bar.tradingDate === week.bar.tradingDate))
 })
+
+test('exact +/-30% KRX market gaps without share rebasing retain normal price analysis', () => {
+  for (const ratio of [1.3, .7]) {
+    const history = trendHistory()
+    const scale = history.bars[299].close * ratio / history.bars[300].close
+    for (const bar of history.bars.slice(300)) {
+      for (const key of ['open', 'high', 'low', 'close']) bar[key] *= scale
+    }
+    assert.ok(Math.abs(history.bars[300].open / history.bars[299].close - ratio) < 1e-12)
+    const { detail, watchlist } = both(history)
+    assert.deepEqual(detail.quality.unresolved, [])
+    assert.ok(detail.indicators)
+    assert.notEqual(watchlist.trend, 'unavailable')
+  }
+})
+
+test('empty corporate-action coverage cannot override contradictory price/share scaling evidence', () => {
+  const history = trendHistory({ factor: 2 })
+  history.corporateActions = verifiedActions(history)
+  const { detail } = both(history)
+  assert.equal(detail.indicators, null)
+  assert.equal(detail.quality.volumeComparable, false)
+  assert.deepEqual(detail.quality.unresolved, [history.bars[300].tradingDate])
+  history.adjustment = 'total-return-adjusted'
+  history.adjustmentVerification = 'verified'
+  assert.equal(both(history).detail.indicators, null, 'contradictory rescaling also overrides a generic verified label')
+  history.corporateActions = verifiedActions(history, 'capital-change')
+  history.adjustment = 'total-return-adjusted'
+  history.adjustmentVerification = 'verified'
+  assert.equal(both(history).detail.indicators, null, 'other capital changes need event-specific adjustment evidence')
+})

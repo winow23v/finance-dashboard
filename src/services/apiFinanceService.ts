@@ -296,7 +296,7 @@ function hasHistoryEvidence(history: Record<string, unknown>) {
     && Array.isArray(coverage.events) && coverage.events.length <= 1000
     && coverage.events.every(event => isRecord(event) && sessionDate(event.exDate)
       && event.exDate >= from && event.exDate <= through
-      && ['split', 'reverse-split', 'cash-dividend'].includes(String(event.type)))
+      && ['split', 'reverse-split', 'cash-dividend', 'capital-change'].includes(String(event.type)))
 }
 
 export async function getUsAnalysis(symbol: string, signal: AbortSignal, request = false, indexId?: string): Promise<UsAnalysis> {

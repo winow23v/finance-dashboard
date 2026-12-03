@@ -62,7 +62,7 @@ export function TechnicalSummary({ analysis, history, index, tick, chart }: {
     <section className="technical-summary" aria-label="종합 기술적 판단">
       <div className="analysis-heading">
         <h2>기술적 분석 요약</h2>
-        <small><time dateTime={tradingDate}>{tradingDate}</time> 확정 일봉 · {basis}{source.simulated && ' · 테스트 자료'}{stale && ' · 갱신 지연'}</small>
+        <small><time dateTime={tradingDate}>{tradingDate}</time> 확정 일봉 · {basis}{history.adjustment !== 'unadjusted' && history.adjustmentVerification !== 'verified' && ' (공급자 표기·검증 미완료)'}{source.simulated && ' · 테스트 자료'}{stale && ' · 갱신 지연'}</small>
       </div>
       {collectedAt && <p className="heatmap-meta">수집 시각 <time dateTime={collectedAt}>{collectedAt}</time> · {quality.timeZone}</p>}
       <p className={quality.signalStatus === 'normal' ? 'heatmap-meta' : 'detail-attention'} role="status">{technicalQualityMessage(quality)}</p>

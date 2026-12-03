@@ -62,7 +62,9 @@ export interface MarketDailyHistory {
     from: string
     through: string
     source: { providerId: string; url: string }
-    events: readonly { exDate: string; type: 'split' | 'reverse-split' | 'cash-dividend' }[]
+    // Other price/share basis changes (rights/bonus issues, spin-offs, mergers)
+    // must be retained as capital-change, never silently dropped from coverage.
+    events: readonly { exDate: string; type: 'split' | 'reverse-split' | 'cash-dividend' | 'capital-change' }[]
   }
   volumeAdjustment?: 'split-adjusted' | 'unadjusted' | 'unknown'
   completeness: 'complete' | 'missing-observations'

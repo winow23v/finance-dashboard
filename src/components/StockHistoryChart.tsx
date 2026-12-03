@@ -66,7 +66,7 @@ export default function StockHistoryChart({ history }: { history: MarketDailyHis
   return <section className="stock-history" aria-labelledby={id}>
     <div className="analysis-heading">
       <div><h2 id={id}><ChartNoAxesCombined size={17} aria-hidden="true" /> 가격 추이</h2>
-        <small>{basis} · {currency}</small></div>
+        <small>{basis}{history.adjustment !== 'unadjusted' && history.adjustmentVerification !== 'verified' && ' (공급자 표기·검증 미완료)'} · {currency}</small></div>
       {bars.length > 0 && <div className="periods" role="group" aria-label="봉 단위">
         <button type="button" aria-pressed={!weekly} onClick={() => setWeekly(false)}>일봉</button>
         <button type="button" aria-pressed={weekly} onClick={() => setWeekly(true)}>주봉</button>
@@ -76,7 +76,7 @@ export default function StockHistoryChart({ history }: { history: MarketDailyHis
           onClick={() => setPeriod(days)}>{weekly ? Math.ceil(days / 5) + '주' : days + '일'}</button>)}
       </div>}
     </div>
-    {!quality.signalsAllowed && <p className="detail-attention" role="status">{technicalQualityMessage(quality)}</p>}
+    {(quality.signalStatus !== 'normal' || !quality.volumeComparable) && <p className="detail-attention" role="status">{technicalQualityMessage(quality)}</p>}
     {excludedWeeks > 0 && <p className="detail-attention" role="status">가격 기준이 섞인 주봉 {excludedWeeks}개는 집계에서 제외했습니다.</p>}
     <p className="stock-history-range">{points.length ? <>
       {weekly ? `일봉에서 집계한 주봉 ${points.length}개 ·` : `확보한 일봉 ${bars.length}개 중 ${points.length}거래일 ·`} <time dateTime={points[0].tradingDate}>{points[0].tradingDate}</time>
