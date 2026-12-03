@@ -112,8 +112,16 @@ if [ -n "${STUB_NPM:-}" ]; then exec "$STUB_NPM" exec --offline --yes --package=
 exec python3 "$STUB_PKG/bin/supabase" "$@"
 '''
 PSQL_WRAP = r'''#!/usr/bin/env bash
+if [ -n "${STUB_PAUSE_MATCH:-}" ] && [[ "$*" == *"$STUB_PAUSE_MATCH"* ]]; then   # synchronisation point: announce, wait for "go"
+  : >"$STUB_STATE/paused.$STUB_NAME"
+  for _ in $(seq 1 1200); do [ -e "$STUB_STATE/go.$STUB_NAME" ] && break; sleep 0.05; done
+fi
 case " $* " in *gate-close-after-phase18-safe.sql*)
   echo run >>"$STUB_STATE/revokes"
+  if [ -n "${STUB_BEFORE_REVOKE:-}" ] && [ ! -e "$STUB_STATE/before" ]; then        # the stage changes between decision and write
+    : >"$STUB_STATE/before"
+    "$REAL_PSQL" -XqAt -w -v ON_ERROR_STOP=1 -f "$STUB_BEFORE_REVOKE" >/dev/null 2>"$STUB_STATE/hook.err"
+  fi
   n=$(cat "$STUB_STATE/fails" 2>/dev/null || echo 0)
   if [ "$n" -lt "${STUB_REVOKE_FAILS:-0}" ]; then echo $((n+1)) >"$STUB_STATE/fails"; echo "injected failure" >&2; exit 1; fi;;
 esac
@@ -1477,7 +1485,7 @@ exec "$REAL_PSQL" "$@"
         self.assertEqual(status.returncode, 0, status.stdout)
         r = self.apply('recover-phase18-rpc.sh')
         self.assertEqual(r.returncode, 2, r.stdout)
-        self.assertIn('Approval D', r.stdout)
+        self.assertIn('not applicable after SEC', r.stdout)
         self.assertEqual(self.gate_acl(), acl)
 
     def test_approval_d_requires_phase18_and_sec(self):
@@ -1504,6 +1512,154 @@ exec "$REAL_PSQL" "$@"
                 self.assertEqual(self.sql("select has_function_privilege('service_role','public.finance_stage_fundamentals(jsonb)','execute')"), 'f')
                 self.sql('revoke execute on function %s from %s' % (self.FN, grantee))
         self.assertEqual(self.open_d().returncode, 0)
+
+
+    # --- FIX-18: after SEC, recovery without an unresolved run changes nothing -----------------------------------
+    def state_dir(self):
+        return self.home / '.finance-phase19-state'
+
+    def state_files(self):
+        """Run records and evidence (the empty lock file is not a record)."""
+        return {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in self.state_dir().glob('*') if p.is_file() and not p.name.endswith('.lock')}
+
+    def sec_sql(self, approval_d=False):
+        f = MIG / '202612020001_finance_security_boundary.sql'
+        text = f.read_text()
+        i = text.rindex('commit;')
+        out = self.tmp / ('sec-%d.sql' % approval_d)
+        out.write_text(text[:i] + "insert into supabase_migrations.schema_migrations(version,name) values ('202612020001','finance_security_boundary');\n" + text[i:]
+                       + ((CUT / 'gate-open-after-phase18.sql').read_text() if approval_d else ''))
+        return out
+
+    def run_psql_file(self, path):
+        r = self.raw(Path(path).read_text())
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def record_path(self):
+        r = subprocess.run(['bash', '-c', '. "$CUT/lib-guard.sh"; fin_guard >/dev/null; echo "$MARKER"'], capture_output=True, text=True,
+                           env={'PATH': '/usr/bin:/bin', 'CUT': str(CUT), 'SD': str(CUT), 'FIN_URL': self.url, 'HOME': str(self.home)})
+        return Path(r.stdout.strip())
+
+    def plant_record(self, text=None, mode=0o600):
+        path = self.record_path()
+        path.parent.mkdir(mode=0o700, exist_ok=True)
+        path.write_text('run=20261203T000000Z-1-1\ncreated=2026-12-03T00:00:00Z\npath=direct\nbaseline=\n' if text is None else text)
+        path.chmod(mode)
+        return path
+
+    def test_recovery_after_approval_d_and_gate_close_changes_nothing_and_reopening_still_works(self):
+        self.stages_a_and_b()
+        self.assertEqual(self.open_d().returncode, 0)
+        self.close_gate()                                                   # closes stage/review only
+        self.assertEqual(self.api_exec(), 'false,false,true')
+        acl, before = self.gate_acl(), self.state_files()
+        status = self.script('recover-phase18-rpc.sh')
+        self.assertEqual(status.returncode, 0, status.stdout)
+        self.assertIn('recovery_state=POST_SEC', status.stdout)
+        self.assertNotIn('--apply', status.stdout)
+        r = self.apply('recover-phase18-rpc.sh')
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('not applicable after SEC', r.stdout)
+        self.assertEqual((self.gate_acl(), self.revoke_runs(), self.markers(), self.state_files()), (acl, 0, [], before))
+        o = self.open_d()
+        self.assertEqual(o.returncode, 0, o.stdout + o.stderr)
+        self.assertEqual(self.write_as('service_role').returncode, 0)
+
+    def test_stage_a_after_sec_does_not_advise_a_recovery_write(self):
+        self.stages_a_and_b()
+        r = self.apply('stage-a-phase18.sh')
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertNotIn('recovery', r.stdout.lower().replace('recover-phase18-rpc.sh is not applicable', ''))
+
+    def test_unexpected_exposure_after_sec_is_left_to_maintenance(self):
+        self.stages_a_and_b()
+        self.sql('grant execute on function %s to anon' % self.FN)
+        acl = self.gate_acl()
+        status = self.script('recover-phase18-rpc.sh')
+        self.assertEqual(status.returncode, 1, status.stdout)
+        self.assertIn('maintenance', status.stdout)
+        self.assertNotIn('--apply', status.stdout)
+        r = self.apply('recover-phase18-rpc.sh')
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('maintenance', r.stdout)
+        self.assertEqual((self.gate_acl(), self.revoke_runs(), self.markers()), (acl, 0, []))
+
+    DAMAGED = ('', 'garbage\n',
+               'run=../../x\ncreated=t\npath=direct\nbaseline=\n',
+               'run=20261203T000000Z-1-1\ncreated=t\npath=other\nbaseline=\n',
+               'run=20261203T000000Z-1-1\ncreated=t\npath=direct\nbaseline=zz\n',
+               'run=20261203T000000Z-1-1\ncreated=t\npath=direct\n',
+               'run=20261203T000000Z-1-1\nrun=20261203T000000Z-2-2\ncreated=t\npath=direct\nbaseline=\n',
+               'run=20261203T000000Z-1-1\ncreated=t\npath=direct\nbaseline=\nacl_anomaly=0\n')
+
+    def test_damaged_record_after_sec_refuses_every_write(self):
+        self.stages_a_and_b()
+        self.assertEqual(self.open_d().returncode, 0)
+        acl = self.gate_acl()
+        for text, mode in [(t, 0o600) for t in self.DAMAGED] + [(None, 0o644)]:
+            with self.subTest(record=text, mode=mode):
+                path = self.plant_record(text, mode)
+                before = self.state_files()
+                for r in (self.script('recover-phase18-rpc.sh'), self.apply('recover-phase18-rpc.sh')):
+                    self.assertEqual(r.returncode, 2, r.stdout)
+                    self.assertIn('record is damaged', r.stdout)
+                self.assertEqual((self.gate_acl(), self.revoke_runs(), self.state_files()), (acl, 0, before))
+                path.unlink()
+        target = self.tmp / 'elsewhere'
+        target.write_text('x')
+        self.record_path().symlink_to(target)
+        self.assertEqual(self.apply('recover-phase18-rpc.sh').returncode, 2)
+        self.assertEqual((self.gate_acl(), target.read_text()), (acl, 'x'))
+
+    def test_damaged_record_before_sec_may_close_but_is_never_released(self):
+        self.close_gate()
+        self.run_psql_file(self.phase18_sql())
+        path = self.plant_record('garbage\n')
+        r = self.apply('recover-phase18-rpc.sh')
+        self.assertEqual(r.returncode, 5, r.stdout)
+        self.assertNotIn('RECOVERED', r.stdout)
+        self.assertEqual(path.read_text(), 'garbage\n')
+        self.sql('grant execute on function %s to service_role' % self.FN)       # real exposure with a damaged record
+        r = self.apply('recover-phase18-rpc.sh')
+        self.assertEqual(r.returncode, 3, r.stdout)
+        self.assertEqual((self.new_rpc(), path.read_text()), ('false', 'garbage\n'))
+
+    def test_valid_record_after_sec_is_still_resolved_by_recovery(self):
+        self.stages_a_and_b()
+        self.plant_record()
+        r = self.apply('recover-phase18-rpc.sh')
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual((self.markers(), self.revoke_runs()), ([], 0))
+
+    def test_sec_and_approval_d_right_after_the_first_check_leave_recovery_without_writes(self):
+        self.close_gate()
+        self.run_psql_file(self.phase18_sql())
+        write_exec(self.stubs / 'psql', self.HOOK)
+        r = self.apply('recover-phase18-rpc.sh', env={'STUB_HOOK_MATCH': 'schema_migrations', 'STUB_HOOK_SQL': str(self.sec_sql(approval_d=True))})
+        self.assertEqual((self.state / 'hook.err').read_text().count('ERROR'), 0)
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertIn('stage changed', r.stdout)
+        self.assertEqual((self.api_exec(), self.markers()), ('false,false,true', []))
+
+    def test_sec_and_approval_d_between_the_decision_and_the_revoke_are_rechecked_in_the_database(self):
+        self.close_gate()
+        self.run_psql_file(self.phase18_sql(leak=True))                         # genuine pre-SEC exposure
+        r = self.apply('recover-phase18-rpc.sh', env={'STUB_BEFORE_REVOKE': str(self.sec_sql(approval_d=True))})
+        self.assertEqual((self.state / 'hook.err').read_text().count('ERROR'), 0)
+        self.assertEqual(r.returncode, 3, r.stdout)
+        self.assertEqual(self.api_exec(), 'false,false,true', 'recovery revoked the grant that Approval D made')
+
+    def test_uncommitted_sec_history_blocks_the_revoke_instead_of_racing_it(self):
+        self.close_gate()
+        self.run_psql_file(self.phase18_sql(leak=True))
+        s = self.open_session()
+        self.send(s, "begin; insert into supabase_migrations.schema_migrations(version,name) values ('202612020001','x');")
+        r = self.apply('recover-phase18-rpc.sh', env={'FIN_LOCK_WAIT': '1', 'FIN_SESSION_WAIT': '1'})
+        self.assertEqual(r.returncode, 3, r.stdout)
+        self.assertEqual(self.new_rpc(), 'true')                                # nothing written while the stage was unknown
+        self.send(s, 'rollback;')
+        self.apply('recover-phase18-rpc.sh')
+        self.assertEqual(self.new_rpc(), 'false')
 
 
 class Compatibility(unittest.TestCase):

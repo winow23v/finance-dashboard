@@ -109,7 +109,19 @@ APPROVAL B — Phase 18 only (creates the new RPC closed; Stage A verifies that 
   Recovery never applies or repairs a migration and never edits history. It accepts only history = 4, 5 or 6 known versions,
   verifies the new RPC is closed (revokes ONLY it, and only if executable), verifies stage/review are closed (CRITICAL if not) and drains. It is idempotent.
   INCONSISTENT (history and RPC disagree within one snapshot) is reported without any write: investigate manually.
-  After Approval D (SEC recorded, all three write RPCs service_role only, no record) recovery changes nothing and aborts with --apply.
+
+  RECOVERY IS FOR THE STAGE BEFORE SEC
+  Once 202612020001 is in history (read in the same statement as the state) and there is no unresolved run record for this target,
+  recovery writes nothing: no revoke, no record, no anomaly. Status prints recovery_state=POST_SEC (exit 0, or 1 if anon or
+  authenticated can execute a write RPC); --apply exits 2. A service_role grant from Approval D is expected there, also after
+  gate-ctl close, which still revokes stage/review only. A damaged record after SEC refuses everything (exit 2).
+  A real privilege problem after SEC is NOT handled by this cutover tool: report it and use a separately approved operations
+  maintenance procedure. With a valid unresolved record, recovery works as before.
+  A record is damaged if it is not a private regular file of this user with exactly the expected fields. Before SEC, recovery may
+  still revoke an exposed new RPC with a damaged record, but never edits or releases it (exit 5, or 3 on exposure).
+  The revoke re-checks the stage inside its own transaction (SHARE lock on supabase_migrations.schema_migrations, so a SEC history
+  row cannot be committed in between). If SEC appears during a recovery it stops without further writes. If the lock cannot be
+  taken nothing is revoked (exit 3). The postgres role's right to take that lock on the real project is UNVERIFIED.
   Without a record, ABSENT is reported as "CHECKED: nothing to close"; it is not proof that no push runs elsewhere.
   Do NOT re-run stage-a (it refuses once 202611300001 is recorded) and do NOT run Stage B until recovery reports RECOVERED.
   Require verify output: history = first four + 202611300001; counts 0|0|0|0|0 (baseline all zero); view still {security_barrier=true};
@@ -129,7 +141,7 @@ APPROVAL D — reopen writes and grant the new RPC
   authenticated/other grantee and no grant option. Any failure rolls back all grants. Refused while a run record exists.
   Expect all three write RPCs service_role=X/postgres. Keep FINANCE_STORAGE_SYNC=0. Check Oracle service health.
 
-  AFTER APPROVAL D do not run recover-phase18-rpc.sh. gate-ctl close revokes stage/review only (the new RPC stays granted);
-  recovery run after such a close treats that legitimate grant as an anomaly, revokes it and records a permanent block.
+  AFTER APPROVAL D Phase 18 recovery does not apply (see above). gate-ctl close revokes stage/review only (the new RPC stays
+  granted); reopen with gate-ctl.sh open-after-phase18.
 
 Never: migration repair, history INSERT/UPDATE/DELETE, --include-all/--include-roles/--include-seed, --password argument, Vault changes.

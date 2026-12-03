@@ -12,6 +12,7 @@ CLI="npx --yes supabase@3.5.0"; export DO_NOT_TRACK=1
 hist=$(Q -c "select string_agg(version,',' order by version) from supabase_migrations.schema_migrations") || exit 2
 case $hist in
   "202611210001,202611210002,202611230001,202611280001") ;;
+  *202612020001*) echo "ABORT: Phase 18 and SEC are already recorded in history; do not re-apply. recover-phase18-rpc.sh is not applicable after SEC; see gate-ctl.sh status"; exit 2 ;;
   *202611300001*) echo "ABORT: Phase 18 already recorded in history; run recover-phase18-rpc.sh (status/recovery), do not re-apply"; exit 2 ;;
   *) echo "ABORT: remote history is not exactly the first four"; exit 2 ;;
 esac

@@ -93,6 +93,17 @@ state_paths() {
 }
 marker_present() { [ -e "$MARKER" ] || [ -L "$MARKER" ]; }
 marker_get() { sed -n "s/^$1=//p" "$MARKER" 2>/dev/null | head -1; }
+# A usable record is a private regular file of this user holding exactly the fields marker_create writes (plus anomaly lines).
+# Anything else is damaged: it still blocks (marker_present) and tooling never edits or releases it.
+marker_valid() {
+  local mode k
+  [ -f "$MARKER" ] && [ ! -L "$MARKER" ] && [ -O "$MARKER" ] || return 1
+  mode=$(stat -c %a "$MARKER" 2>/dev/null) && (( (8#$mode & 8#077) == 0 )) || return 1
+  for k in 'run=[0-9]{8}T[0-9]{6}Z-[0-9]+-[0-9]+' 'created=.+' 'path=(direct|pooler)' 'baseline=[0-9./,]*'; do
+    [ "$(grep -c "^${k%%=*}=" "$MARKER" 2>/dev/null)" = 1 ] && grep -qE "^$k\$" "$MARKER" || return 1
+  done
+  ! grep -qvE '^(run|created|path|baseline)=|^acl_anomaly=1$' "$MARKER" && valid_baseline "$(marker_get baseline)"
+}
 marker_create() { # baseline -> sets RUN_ID; fails if a record already exists
   RUN_ID=$(date -u +%Y%m%dT%H%M%SZ)-$$-$RANDOM
   (umask 077; mkdir -p "$STATE_DIR") && chmod 700 "$STATE_DIR" || return 1
@@ -115,16 +126,19 @@ ACL_ANOMALY=0
 anomaly_recorded() { [ "$ACL_ANOMALY" = 1 ] || [ "$(marker_get acl_anomaly)" = 1 ]; }
 record_anomaly() {
   ACL_ANOMALY=1
+  if marker_present; then marker_valid || return 1; else marker_create "" || return 1; fi
   [ "$(marker_get acl_anomaly)" != 1 ] || return 0
-  marker_present || marker_create "" || return 1
   printf 'acl_anomaly=1\n' >>"$MARKER" && sync "$MARKER" "$STATE_DIR"
 }
-# Writes are already reopened exactly as Approval D leaves them (SEC applied, all three RPCs service_role only).
-approval_d_state() {
-  local n
-  case $HISTORY in *202612020001*) ;; *) return 1 ;; esac
-  n=$(Q -c "select count(*) from pg_proc where pronamespace='public'::regnamespace and proname in ('finance_stage_fundamentals','finance_review_fundamentals','finance_store_annual_filing') and has_function_privilege('service_role',oid,'EXECUTE') and not has_function_privilege('anon',oid,'EXECUTE') and not has_function_privilege('authenticated',oid,'EXECUTE')") || return 1
-  [ "$n" = 3 ]
+# --- Cutover stage --------------------------------------------------------------------------------------------
+# Phase 18 recovery belongs to the stage BEFORE SEC. After SEC, Approval D may legitimately grant the new RPC, so an ACL alone
+# no longer says whether it is an anomaly. SEC is read from HISTORY, which phase18_snapshot reads with the rest of the state.
+# SEC_EXPECTED is the stage a run decided on (Stage A: always 0). A write is refused if the stage differs by then.
+SEC_EXPECTED=0
+sec_in_history() { case $HISTORY in *202612020001*) return 0 ;; *) return 1 ;; esac; }
+stage_unchanged() { local now=0; ! sec_in_history || now=1; [ "$now" = "$SEC_EXPECTED" ]; }
+client_rpc_exec_count() { # write RPCs that anon or authenticated (directly or through PUBLIC) can execute: never expected
+  Q -c "select count(*) from pg_proc where pronamespace='public'::regnamespace and proname in ('finance_stage_fundamentals','finance_review_fundamentals','finance_store_annual_filing') and (has_function_privilege('anon',oid,'EXECUTE') or has_function_privilege('authenticated',oid,'EXECUTE'))"
 }
 tree_proven() { # run id -> true only if the supervisor recorded that every descendant of THAT run exited
   [ -n "$1" ] && grep -q "^run=$1 result=proven " "$PROOF" 2>/dev/null
@@ -233,18 +247,24 @@ migration_barrier() { # table lock released AND no open transaction beyond the b
 # Any exposure is unexpected: record it, revoke defensively, re-read, and never report the run as accepted.
 # CHECK_TS is the database time of the passed check (drain cutoff).
 # Returns 0 closed, never seen open | 3 exposure seen (revoked or not) or unverifiable | 5 commit state uncertain
+#       | 6 the cutover stage is no longer SEC_EXPECTED (stops without a further write)
 verify_new_rpc_closed() {
   local rv i pass
   CHECK_TS=; PHASE18_STATE=uncertain
   migration_barrier
   for pass in 1 2 3 4; do
     phase18_snapshot || return 3
+    stage_unchanged || return 6
     [ "$API_EXEC" = 0 ] && break
     [ $pass != 4 ] || return 3
+    # EXECUTE comes from the catalog cache and can be newer than the history of the same statement. Approval D requires SEC to be
+    # committed first, so a statement that starts after the grant was seen must also see SEC. Read again before writing.
+    phase18_snapshot || return 3
+    stage_unchanged || return 6
     record_anomaly || echo "CRITICAL: the unexpected ACL could not be recorded in $MARKER. Phase 18 is NOT accepted: report this output; do not run recovery or Stage B."
     rv=1
     for i in 1 2 3 4 5; do
-      if Q -f "$SD/gate-close-after-phase18-safe.sql" >/dev/null 2>&1; then rv=0; break; fi
+      if Q -v sec_expected="$SEC_EXPECTED" -f "$SD/gate-close-after-phase18-safe.sql" >/dev/null 2>&1; then rv=0; break; fi
       sleep 1
     done
     [ $rv = 0 ] || { phase18_snapshot; return 3; }
