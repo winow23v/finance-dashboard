@@ -52,6 +52,17 @@ async function fixtureDatabase(t, beforeMigration) {
   return db
 }
 
+// Phase 18 creates finance_store_annual_filing closed to every API role (production grants it only when writes are reopened).
+// TEST ONLY: this grants on the private in-memory database above, after proving the migrations left it closed.
+async function allowFilingWrites(db) {
+  for (const role of ['anon', 'authenticated', 'service_role']) {
+    const { rows } = await db.query(
+      "select has_function_privilege($1,'public.finance_store_annual_filing(jsonb)','execute') as allowed", [role])
+    assert.equal(rows[0].allowed, false, role + ' must not execute the filing RPC straight after migration')
+  }
+  await db.exec('grant execute on function public.finance_store_annual_filing(jsonb) to service_role')
+}
+
 const asRole = (db, role, callback, claims = {}) => db.transaction(async tx => {
   await tx.exec('set local role ' + role)
   await tx.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)])
@@ -284,6 +295,8 @@ test('filing-only RPC preserves point-in-time history and shares transactional f
   const write = (body, role = 'service_role', claims) => asRole(db, role, async tx =>
     (await tx.query('select public.finance_store_annual_filing($1) as result', [JSON.stringify(body)])).rows[0].result,
   claims)
+  await assert.rejects(write(input), { code: '42501' })
+  await allowFilingWrites(db)
   const counts = async () => (await db.query(`select
     (select count(*)::int from public.finance_annual_filings) as filings,
     (select count(*)::int from public.finance_annual_accounts) as accounts,
@@ -373,6 +386,7 @@ test('migration reconciles pre-existing stale publications and keeps earlier eva
     from public.finance_fundamental_snapshots order by evaluation_date`)).rows.map(row => row.publication_state)
   assert.deepEqual(await states(), ['staged', 'published'])
   await db.exec(await migrationSql(migration))
+  await allowFilingWrites(db)
   assert.deepEqual(await states(), ['staged', 'invalidated'])
   await assert.rejects(review(db, latest.snapshot.snapshot_id, 'restore-historical'), { code: '22023' })
   await review(db, payload.snapshot.snapshot_id, 'invalidate', 'operator override')
@@ -418,6 +432,7 @@ test('migration reconciles pre-existing stale publications and keeps earlier eva
 
 test('a returning filing digest restores eligibility without duplicating accounts or ranking normalization changes', async t => {
   const db = await fixtureDatabase(t)
+  await allowFilingWrites(db)
   let payload
   await createFinancialStorage({
     readFinancials: async () => financials(), readMarket: async () => market,
@@ -484,6 +499,7 @@ test('a returning filing digest restores eligibility without duplicating account
 
 test('filing-only ingestion invalidates an evaluation missing the latest published year', async t => {
   const db = await fixtureDatabase(t)
+  await allowFilingWrites(db)
   const data = financials()
   const report = data.years[0]
   let payload
@@ -511,6 +527,7 @@ test('filing-only ingestion invalidates an evaluation missing the latest publish
 
 test('a revision confirmed within a newer normalization invalidates an older format evaluation', async t => {
   const db = await fixtureDatabase(t)
+  await allowFilingWrites(db)
   let payload
   const saved = await createFinancialStorage({
     readFinancials: async () => financials(), readMarket: async () => market, clock,
@@ -568,6 +585,7 @@ test('a legacy filing insert is reconciled when its transaction commits', async 
 
 test('same-receipt consolidated evidence supersedes only the affected separate-statement evaluation', async t => {
   const db = await fixtureDatabase(t)
+  await allowFilingWrites(db)
   const data = financials()
   data.years[0].scope = 'OFS'
   let payload
