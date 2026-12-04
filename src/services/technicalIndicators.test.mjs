@@ -12,6 +12,7 @@ function history(closes) {
     timeZone: 'America/New_York',
     completeness: 'complete',
     adjustment: 'split-adjusted',
+    adjustmentVerification: 'verified', volumeAdjustment: 'split-adjusted', volumeAdjustmentVerification: 'verified',
     bars: closes.map((close, index) => ({
       tradingDate: new Date(Date.UTC(2024, 0, index + 1)).toISOString().slice(0, 10),
       open: close, high: close + 1, low: close - 1, close, volume: 100 + index,
@@ -145,7 +146,7 @@ test('relative volume compares the same confirmed bar with the prior twenty bars
   const result = calculateTechnicalIndicators(data, { volumeSpikeThreshold: 2.5 })
   assert.equal(result.tradingDate, data.bars[20].tradingDate)
   assert.equal(result.volumeSma20, 105)
-  assert.deepEqual(result.volume, { latest: 200, direction: 1, sma5: 120, prior20: 100, ratio: 2, spikeThreshold: 2.5, spike: false })
+  assert.deepEqual(result.volume, { reported: 200, latest: 200, direction: 1, sma5: 120, prior20: 100, ratio: 2, spikeThreshold: 2.5, spike: false })
   assert.equal(calculateTechnicalIndicators(data).volume.spike, true)
   assert.equal(calculateTechnicalIndicators({ ...data, bars: data.bars.slice(1) }).volume.ratio, null)
   for (const bar of data.bars.slice(0, -1)) bar.volume = 0
@@ -160,8 +161,7 @@ test('corporate-action adjustment is supplied by the provider and no synthetic b
   const adjustedIndicators = calculateTechnicalIndicators(adjusted)
   const rawIndicators = calculateTechnicalIndicators(raw)
   assert.equal(adjustedIndicators.atr14, 2)
-  assert.ok(rawIndicators.atr14 > adjustedIndicators.atr14)
-  assert.equal(rawIndicators.tradingDate, adjustedIndicators.tradingDate)
+  assert.equal(rawIndicators, null, 'unadjusted split indicators must be withheld')
   assert.equal(calculateTechnicalIndicators({ ...raw, completeness: 'missing-observations' }), null)
   for (const invalid of [NaN, Infinity, -1]) {
     const broken = history(ramp(22))
@@ -388,7 +388,11 @@ test('risk separates overheating, lack of volume, support loss, stale and insuff
   const normal = { ...indicators, close: indicators.sma[20], rsi14: 50 }
   assert.equal(technicalRisk(assessment, normal, false).status, '현재 감지된 주요 기술적 위험 신호 없음')
   const noVolume = { ...normal, volume: { ...normal.volume, ratio: null } }
-  assert.equal(technicalRisk(assessment, noVolume, false).status, '거래량 확인 부족')
+  const limited = technicalRisk(assessment, noVolume, false)
+  assert.equal(limited.status, '현재 감지된 주요 기술적 위험 신호 없음')
+  assert.equal(limited.volumeEvidence, 'unverified')
+  assert.equal(limited.incomplete, true)
+  assert.ok(!limited.signals.includes('거래량 확인 부족'))
   const broken = { ...assessment, breakVolumeConfirmed: false, zones: { ...assessment.zones, breakDown: scenarioZone(320, 330) } }
   assert.ok(technicalRisk(broken, normal, false).signals.includes('주요 지지 이탈 주의'))
   const shock = { ...normal, atr14: normal.prior.atr14 * 1.3 }

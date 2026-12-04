@@ -90,7 +90,8 @@ export function createUsMarketProvider({ root, queue, clock = Date.now }) {
     const bars = index ? raw : adjusted
     return withHealthMetadata({ ...data, analysisStatus: bars.length >= 260 ? 'available' : 'insufficient-history',
       history: { currency: 'USD', timeZone: 'America/New_York',
-        adjustment: index ? 'unadjusted' : 'total-return-adjusted', completeness: 'complete', bars } }, result[healthMetadata])
+        adjustment: index ? 'unadjusted' : 'total-return-adjusted', adjustmentVerification: 'provider-declared',
+        volumeAdjustment: 'unknown', completeness: 'complete', bars } }, result[healthMetadata])
   }
 
   async function stock(symbol) {

@@ -10,11 +10,11 @@ export type PriceZone = {
 }
 
 function buildZones(prior: readonly DailyOhlcvBar[], confirmation: readonly DailyOhlcvBar[], atr: number,
-  sma: TechnicalIndicators['prior']['sma'], volumeThreshold: number) {
+  sma: TechnicalIndicators['prior']['sma'], volumeThreshold: number, volumeAvailable: boolean) {
   const evidence: Evidence[] = []
   function add(index: number, price: number, label: string, confirmedDate: string | null = null) {
     const bar = prior[index]
-    const earlierVolume = confirmedDate && index >= 20
+    const earlierVolume = volumeAvailable && confirmedDate && index >= 20
       ? prior.slice(index - 20, index).reduce((sum, row) => sum + row.volume, 0) / 20 : 0
     evidence.push({ index, price, date: bar.tradingDate, label, confirmedDate, pivot: confirmedDate !== null,
       volumeSpike: earlierVolume > 0 && bar.volume / earlierVolume >= volumeThreshold })
@@ -72,9 +72,10 @@ function structure(bars: readonly DailyOhlcvBar[], indicators: TechnicalIndicato
   if (!last || !previous || bars.length <= 20 || atr === null || atr <= 0) return empty
   const prior = bars.slice(0, -1)
   const threshold = indicators.volume.spikeThreshold
-  const zones = buildZones(prior, bars, atr, sma, threshold)
+  const volumeAvailable = indicators.volume.latest !== null
+  const zones = buildZones(prior, bars, atr, sma, threshold, volumeAvailable)
   // The breakout baselines cannot incorporate a pivot confirmed on the breakout bar.
-  const previousZones = buildZones(prior, prior, atr, sma, threshold)
+  const previousZones = buildZones(prior, prior, atr, sma, threshold, volumeAvailable)
   const historical = (zone: PriceZone) => zone.evidence.some(label => !label.startsWith('직전 SMA'))
   return {
     structureAvailable: true,

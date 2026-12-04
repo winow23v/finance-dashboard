@@ -53,13 +53,18 @@ export function buildTechnicalScenarios(assessment: Assessment, indicators: Tech
     : improving ? 'intact' : 'mixed'
   const shortStop = usable ? bufferedStop(shortLevel, atr14) : null
   const mediumStop = usable ? bufferedStop(mediumLevel ?? mediumReference, atr14) : null
+  const priceBreakout = !!zones.breakUp
+  const volumeConfirmation = !priceBreakout ? 'not-applicable' as const : volume.spike === null ? 'unavailable' as const
+    : volume.spike ? 'confirmed' as const : 'not-confirmed' as const
   return {
     entry: { mode, candidate, entryPrice, stop, targetZone, rewardRisk, prices: rewardRisk ? prices : null,
       includesTradingCosts: false,
       invalidation: rewardRisk ? { closeAtOrBelow: stop, brokenZoneBelow: candidate?.low } : null,
       unavailableReason: rewardRisk ? null : !candidate ? 'no-entry-zone' : stop === null ? 'no-valid-stop'
         : target === null ? 'no-resistance-target' : 'invalid-price-order',
-      breakoutZone, support, volumeThreshold: volume.spikeThreshold, breakoutPassed: !!zones.breakUp && volume.spike === true },
+      breakoutZone, support, volumeThreshold: volume.spikeThreshold, priceBreakout, volumeConfirmation,
+      // Compatibility: this flag continues to require both price and volume.
+      breakoutPassed: priceBreakout && volumeConfirmation === 'confirmed' },
     holding: {
       state, brokenSupport, shortLevel, shortStop, shortBreached: shortStop !== null && close <= shortStop,
       mediumLevel: mediumLevel ?? mediumReference, mediumStop, mediumBreached: mediumStop !== null && close <= mediumStop,
