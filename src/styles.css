@@ -13,6 +13,16 @@
 /* Hallmark · dropped 3%, 0%, 26.11.19, 6:00, 2026 · Numeric formatting is standardized and routine observation dates moved out of the overview. */
 @import "tailwindcss";
 
+.stock-fundamentals h2 { margin-bottom: .5rem; }
+.stock-fundamentals summary { cursor: pointer; padding-block: .75rem; min-height: 44px; }
+.fundamental-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.5rem; }
+.fundamental-metrics > div { padding-block: 1rem; border-bottom: 1px solid var(--line); min-width: 0; }
+.fundamental-metrics dt { font-weight: 600; margin-bottom: .5rem; }
+.fundamental-metrics dd { margin: 0; display: grid; gap: .4rem; }
+.fundamental-metrics dd strong { font-size: 1.25rem; overflow-wrap: anywhere; }
+.fundamental-metrics small { color: var(--muted); overflow-wrap: anywhere; line-height: 1.6; }
+@media (max-width: 640px) { .fundamental-metrics { grid-template-columns: minmax(0, 1fr); } }
+
 :root {
   color-scheme: dark;
   --font-body: system-ui, "Noto Sans KR", sans-serif;

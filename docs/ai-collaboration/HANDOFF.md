@@ -44,3 +44,16 @@ python3 -I ops/supabase/verify-backup-evidence.py /private/backup \
 특히 체크섬 누락/중복/경로 탈출/심볼릭 링크/FIFO/권한/역할 변경, 제한 복원과 전체 복원의 오판정, 비공개 정보 출력, 큰 파일 메모리 사용, 테스트의 실제 검증 의미, PR #38과의 중복 여부를 검토한다. [REVIEW](REVIEW.md)에 실제 결과를 기록한다.
 
 다음 담당자는 원격 main과 #38 Head를 다시 확인한다. PR 설명의 과거 CI gap이나 transient RPC grant 창 설명은 최신 코드와 다를 수 있다. 운영 적용 승인·최신 카탈로그·JWT·Vault 전체 복원·별도 Security Review는 이 인계로 충족되지 않는다.
+
+## 2026-12-04 — PR #41 병합 준비 (Codex)
+
+- 작업 ID/목적: PR41-MERGE-PREP. 사용자가 병합한 #39·#42·#40의 최신 main을 기존 #41 브랜치에 반영하고 테스트 명령 충돌을 해결한다.
+- Base: 원격 main `4e55947382cb7e7c08662647a3dcea9ba78e7b62`. 기존 PR Head `bf406341cafeab7f3bfc33d88afc485595d92844`.
+- 대상 브랜치: `feat/cr03-fundamental-ratios-ui`. 격리 사본 `/tmp/finance-pr41-merge-20261204`에서 detached HEAD로 준비하며 사용자 dirty main/worktree는 보존한다.
+- 수정 예정: `package.json`의 `scripts.test` 충돌 및 이 인계 기록. 나머지는 기존 main의 merge 결과만 반영한다. 추가 기능·신규 PR·전체 독립 리뷰 반복은 범위 밖이다.
+- 기존 `/tmp/finance-pr41-package-union-20261203.patch` 파일이 없어 Git의 기존 통합 해결본 `0a774a15eb47ee0a46accb0f6cb0fe72f6e669a0`에서 복원했다. 패치 SHA-256 `3aa65ddf67ba2f1c234811742a16edab9e954a40fcbbaf3fa0e4e719fccacaaa` 및 해결 package.json SHA-256 `076f3dc9bc64238d38f0ad5eccecfbeb0f2df80017cf4bc9daba1c8647b36489`가 기존 기록과 일치한다. clean #41에서 apply --check PASS.
+- 실제 충돌은 `package.json`의 `scripts.test` 한 곳이다. 양쪽 명령을 모두 보존하고 영향 회귀·typecheck·build·새 Head CI와 mergeable 상태를 확인한다.
+- 운영 DB/Migration·수집 설정·서버 재시작·배포·main 병합은 하지 않는다. 실제 병합과 배포는 사용자가 직접 수행한다. 기존 브라우저/모바일 미검증 상태와 과거 독립 리뷰의 SHA 범위를 유지한다.
+- 로컬 검증 PASS: `node --test src/services/technicalIndicators.test.mjs src/services/corporateActions.test.mjs`, `node --test --test-isolation=none src/services/watchlistAnalysis.test.mjs` (7개), `node --test --test-isolation=none src/services/fundamentals.test.mjs` (9개), `npm run typecheck`, API 모드 `npm run build`, `pages-audit.py --dist` (14 files / 0 findings), `git diff --check`. 기존 설치 의존성을 링크해 사용했고 lockfile은 수정하지 않았다. 설치부터 시작하는 전체 회귀는 새 Head CI에서 확인한다.
+- package.json에서 양쪽의 모든 테스트 파일 및 기존 격리 실행 명령을 보존했다. `scripts.test` 외 JSON 필드는 양쪽과 동일하다. CR-03 기존 실행 코드/테스트는 기존 PR Head와 동일하며 main의 CR-02 실행 코드도 그대로 보존한다.
+- 증거 로그: `/tmp/finance-pr41-{technical,watchlist,fundamentals,typecheck,build}-20261204.log`. CI 확인은 이 merge commit을 기존 PR 브랜치에 push한 뒤 수행하며 최종 Head SHA/CI/병합 가능 여부는 사용자 최종 보고에 기록한다. 커밋 시점 CI는 PENDING이며 과거 CI로 승격하지 않는다.
