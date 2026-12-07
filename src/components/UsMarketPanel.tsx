@@ -64,7 +64,7 @@ export function UsMarketPanel() {
           <span className="bar"><i style={{ width: Math.min(100, Math.abs(sector.changePercent) * 25) + '%' }} className={sector.changePercent >= 0 ? 'rise-bg' : 'fall-bg'} /></span>
           <b className={sector.changePercent >= 0 ? 'rise' : 'fall'}>{financialPercent(sector.changePercent, true)}</b></li>)}</ul>
         <h3>주요 종목</h3>
-        <table className="data-table"><thead><tr><th scope="col">종목</th><th scope="col">가격(USD)</th><th scope="col">등락률</th></tr></thead>
+        <table className="data-table us-movers"><thead><tr><th scope="col">종목</th><th scope="col">가격(USD)</th><th scope="col">등락률</th></tr></thead>
           <tbody>{data.movers.map(row => <tr key={row.symbol}><th scope="row"><a href={stockHref({ market: 'US', exchange: 'XNAS', symbol: row.symbol })}>{row.name}</a> <small>{row.symbol}</small></th>
             <td>{financialNumber(row.price)}</td><td className={row.changePercent >= 0 ? 'rise' : 'fall'}>{financialPercent(row.changePercent, true)}</td></tr>)}</tbody></table>
         <p className="heatmap-meta">출처 {data.source} · 수집 {data.collectedAt.slice(0, 16).replace('T', ' ')}</p>

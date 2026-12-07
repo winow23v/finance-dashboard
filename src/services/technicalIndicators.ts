@@ -283,6 +283,13 @@ export function calculateTechnicalIndicators(history: MarketDailyHistory, option
     volume: { reported: options.volumeAvailable === false ? null : last.volume,
       latest: volumes.at(-1) ?? null, direction: volumes.length > 1 ? Math.sign(last.volume - volumes.at(-2)!) : null, sma5: average(volumes, 5), prior20, ratio: volumeRatio,
       spikeThreshold, spike: volumeRatio === null ? null : volumeRatio >= spikeThreshold },
+    // On-balance volume: cumulative volume signed by close-to-close direction (null when volume is not comparable).
+    obv: volumes.length < 2 ? null : (() => {
+      let value = 0; const series = [0]
+      for (let i = 1; i < bars.length; i++) { value += Math.sign(closes[i] - closes[i - 1]) * bars[i].volume; series.push(value) }
+      const recent = series.slice(-20)
+      return { value, change20: series.length > 20 ? value - series.at(-21)! : null, direction20: recent.length === 20 ? Math.sign(recent.at(-1)! - recent[0]) : null }
+    })(),
     atr14,
     atrPercent: finite((atr14 ?? NaN) / last.close * 100),
     prior: { sma: previousSma, atr14: wilder(ranges.slice(0, -1)) ?? null },

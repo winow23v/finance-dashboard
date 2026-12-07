@@ -4,6 +4,7 @@ import { usePublicData } from '../services/usePublicData'
 import { codeReason, compactMoney, compactShares, parseAnalysis, parseFlows, parseUsFilings, type CompanyAnalysis, type InvestorFlows, type UsFilings } from '../services/insights'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { SegmentTabs } from './SegmentTabs'
+import { FlowShockPanel } from './FlowShockPanel'
 
 const InsightCharts = lazy(() => import('./InsightCharts'))
 const flowCache = createRequestCache<InvestorFlows>(12, 5 * 60_000)
@@ -82,6 +83,7 @@ export function StockInsights({ symbol, market, evidence }: { symbol: string; ma
     <h3>수급 · 기업 분석 · 공시</h3>
     <SegmentTabs label="종목 심화 정보" items={[
       { label: '투자자별 수급', content: <Flows symbol={symbol} market={market} /> },
+      ...(market === 'KR' ? [{ label: '청산·수급 충격', content: <FlowShockPanel symbol={symbol} /> }] : []),
       { label: '기업 분석 8항목', content: <><Analysis symbol={symbol} market={market} />{evidence}</> },
       ...(market === 'US' ? [{ label: '미국 공시(SEC)', content: <UsFilingsPanel symbol={symbol} /> }] : []),
     ]} />
