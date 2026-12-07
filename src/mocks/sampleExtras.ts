@@ -135,10 +135,11 @@ export function sampleExtras(route: string, q: URLSearchParams, _method: string,
     const last = annual.at(-1)!, prev = annual.at(-2)!
     const interim = kr ? { year: '2026', period: 'q3', fiscalEnd: '2026-09-30', scope: 'CFS', trailingReason: null, metrics: ['revenue', 'operatingIncome'].map((id, index) => ({
       id, currency: 'KRW', quarter: String(70e12 / (index * 7 + 1)), yearToDate: String(210e12 / (index * 7 + 1)), yearOverYearPercent: 6.5 - index, trailingTwelveMonths: String(290e12 / (index * 7 + 1)) })) } : undefined
-    return json({ interim, symbol: analysis[2], market, currency: kr ? 'KRW' : 'USD', asOf: iso(lastSession()), collectedAt: now(),
+    return json({ interim, annualYear: '2025', symbol: analysis[2], market, currency: kr ? 'KRW' : 'USD', asOf: iso(lastSession()), collectedAt: now(),
       sources: [kr ? { name: 'OPEN DART (SAMPLE)', url: 'https://opendart.fss.or.kr/' } : { name: 'SEC EDGAR (SAMPLE)', url: 'https://www.sec.gov/edgar' }],
       annual,
       valuation: { per: 14.2, pbr: 1.3, psr: 1.1, fairLow: kr ? 68000 : 212, fairHigh: kr ? 84000 : 258, price: kr ? 72400 : 236.4,
+        ttmPer: 13.1, ttmPsr: 1.05, marketDate: iso(lastSession()),
         basis: '샘플: 동종업종 PER 12~16배 가정 (실제 평가 아님)' },
       questions: [
         q(1, '무엇으로 돈을 버는가?', 'partial', '사업부문별 매출 비중 (샘플).', [{ label: '주력 부문', value: '반도체·IT 제품 62%' }, { label: '두 번째 부문', value: '서비스·기타 25%' }], '부문별 원문 주석 확보 전 일부만 표시'),

@@ -23,6 +23,16 @@ const isDay = (value: unknown): value is string => typeof value === 'string' && 
 const dayMs = 86_400_000
 const maxCalendarGap = 10 // KR holiday clusters (Chuseok/Lunar New Year) stay below this; a longer gap is reported, not repaired.
 
+// Trading dates are the provider's exchange-local dates. The UTC `time` of a KST-midnight bar is the previous day and
+// must never be used as the date. Today's KR bar can still move until the after-market closes (20:00 KST), so it is
+// left out until 20:05; this margin is this project's conservative rule, not a documented provider guarantee.
+export function confirmedDailyBars<T extends { tradingDate?: string }>(bars: readonly T[], now = Date.now()): T[] {
+  const local = new Date(now + 9 * 3_600_000).toISOString()
+  const today = local.slice(0, 10), settled = local.slice(11, 16) >= '20:05'
+  return bars.filter(bar => isDay(bar.tradingDate) && (bar.tradingDate < today || bar.tradingDate === today && settled))
+    .sort((a, b) => a.tradingDate!.localeCompare(b.tradingDate!))
+}
+
 function clean(response: TossCandleResponse | null | undefined) {
   const byDate = new Map<string, DailyOhlcvBar>()
   let rejected = 0
@@ -37,10 +47,12 @@ function clean(response: TossCandleResponse | null | undefined) {
 }
 
 export function buildTossHistory(adjustedResponse: TossCandleResponse | null | undefined, rawResponse: TossCandleResponse | null | undefined,
-  { currency = 'KRW', timeZone = 'Asia/Seoul', requested = 800 }: { currency?: 'KRW' | 'USD'; timeZone?: string; requested?: number } = {}): TossHistoryResult {
+  { currency = 'KRW', timeZone = 'Asia/Seoul', requested = 800, now = Date.now() }: { currency?: 'KRW' | 'USD'; timeZone?: string; requested?: number; now?: number } = {}): TossHistoryResult {
   const notes: string[] = []
-  const adjusted = clean(adjustedResponse)
-  const raw = clean(rawResponse)
+  const settled = (response: TossCandleResponse | null | undefined) => response && timeZone === 'Asia/Seoul'
+    ? { ...response, bars: [...confirmedDailyBars(response.bars ?? [], now), ...(response.bars ?? []).filter(bar => !isDay(bar.tradingDate))] } : response
+  const adjusted = clean(settled(adjustedResponse))
+  const raw = clean(settled(rawResponse))
   if (adjustedResponse?.adjusted === false) notes.push('adjusted-flag-mismatch')
   if (rawResponse && rawResponse.adjusted === true) notes.push('raw-flag-mismatch')
   if (adjusted.rejected) notes.push(`rejected-bars:${adjusted.rejected}`)

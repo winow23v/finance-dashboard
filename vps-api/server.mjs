@@ -360,9 +360,11 @@ export async function buildApp({
   }
 
   let fundamentalsProvider
+  let marketDateFor
   const readFinancials = dart.readCachedFinancials ?? dart.collectFinancials?.readCached
   if (membership && readFinancials && memberKrx?.cachedMarketObservation) {
-    const readMarket = createIssuerMarketReader(memberKrx, issuerCoverage)
+    const readMarket = createIssuerMarketReader(memberKrx, issuerCoverage,
+      async (symbol, date) => (await readFinancials(symbol, date)).shareholder?.shares ?? null)
     const baseFundamentals = createFundamentalsProvider({ readFinancials, readMarket })
     // Both the fundamentals route and the analysis route read through this wrapper (after the admin gate), so viewing
     // either registers the collection. Registration is deduplicated by the queue and can never fail the read itself.
@@ -392,11 +394,16 @@ export async function buildApp({
       },
     }, request => fundamentals(request.params.symbol, request.query.asOf))
     fundamentalsProvider = fundamentals
+    // The newest KRX trading date actually collected for this issue: valuation needs a same-date market cap.
+    marketDateFor = async symbol => {
+      const issue = await memberKrx.cachedIssue?.(symbol)
+      return issue ? (await memberKrx.cachedMarketObservation(issue))?.tradingDate ?? null : null
+    }
   }
 
   if (membership) {
     // Admin-only, like the fundamentals it is derived from, until the redistribution scope is reviewed.
-    const analysis = createAnalysisProvider({ fundamentals: fundamentalsProvider, sec })
+    const analysis = createAnalysisProvider({ fundamentals: fundamentalsProvider, sec, marketDate: marketDateFor })
     app.get('/api/v1/financials/:market/:symbol/analysis', {
       config: { access: 'admin' },
       schema: { querystring: noQuery, params: { type: 'object', additionalProperties: false, required: ['market', 'symbol'],

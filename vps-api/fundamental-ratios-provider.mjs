@@ -1,4 +1,4 @@
-import { dartOpeningDate, fullAnnualPeriod } from './dart-accounts-provider.mjs'
+import { dartOpeningDate, fullAnnualPeriod, incomePeriodFor } from './dart-accounts-provider.mjs'
 import { isDay } from './public-provider.mjs'
 
 export const fundamentalFormulaVersion = '1'
@@ -222,7 +222,7 @@ function freeCashFlow(report) {
 }
 
 function annualIncomePeriod(report, operand) {
-  const period = report.incomePeriods?.[operand.row?.statement]
+  const period = incomePeriodFor(report.incomePeriods, operand.row?.statement)
   return fullAnnualPeriod(period?.current) && period.current.end === report.fiscalEnd ? period : null
 }
 
@@ -270,9 +270,10 @@ function calculate(report, issuer, sector) {
   const sourceDate = dartOpeningDate(opening.row?.original?.name)
   const expectedStart = annualIncomePeriod(report, net)?.current.start
   const dateMismatch = [sourceDate, opening.row?.asOf].some(date => date !== undefined && date !== expectedStart)
-  const verifiedOpening = dateMismatch
-    ? invalid('unverified', 'opening-equity-date-mismatch', opening.evidence) : opening
   const closing = account(report, basis.closing)
+  // Without an opening row in the equity statement, the same filing's prior year-end balance is the opening balance.
+  const verifiedOpening = dateMismatch ? invalid('unverified', 'opening-equity-date-mismatch', opening.evidence)
+    : opening.reason === 'account-not-provided' ? account(report, basis.closing, 'previous') : opening
   const marketAmount = issuer && decimal(issuer.value)
   const cap = issuer?.status === 'success' && !marketAmount
     ? invalid('not-calculable', 'issuer-cap-precision-limit', issuer.evidence)

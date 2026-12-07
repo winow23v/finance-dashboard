@@ -1,5 +1,6 @@
 import { usePublicData } from '../services/usePublicData'
 import { codeReason, compactShares } from '../services/insights'
+import { confirmedDailyBars } from '../services/tossHistory'
 import { diagnoseFlowShock, shockStateLabels, type ShockInput } from '../services/flowShock'
 import { LoadingSkeleton } from './LoadingSkeleton'
 
@@ -10,7 +11,7 @@ const rowsOf = <T,>(value: unknown): Rows<T> => {
   if (!record || !Array.isArray(record.rows) || typeof record.source !== 'string' || typeof record.collectedAt !== 'string') throw new Error('Invalid Toss rows')
   return record as Rows<T>
 }
-type CandleResponse = { bars: { time: string; close: number; volume: number | null }[]; adjusted: boolean; source: string }
+type CandleResponse = { bars: { time: string; tradingDate?: string; close: number; volume: number | null }[]; adjusted: boolean; source: string }
 const parseCandles = (value: unknown): CandleResponse => {
   const record = value as CandleResponse | null
   if (!record || !Array.isArray(record.bars)) throw new Error('Invalid candles')
@@ -37,7 +38,7 @@ export function FlowShockPanel({ symbol }: { symbol: string }) {
     <p>수급 충격 진단에 필요한 토스증권 데이터를 불러오지 못했습니다.</p>
     <small>{codeReason(failed.errorCode, '토스증권 연동 대기 — 소유자 로그인과 서버 설정이 필요합니다. 임의 데이터는 만들지 않습니다.')}</small>
   </div>
-  const bars = candles!.data!.bars.filter(bar => bar.volume !== null).map(bar => ({ date: bar.time.slice(0, 10), close: bar.close, volume: bar.volume as number }))
+  const bars = confirmedDailyBars(candles!.data!.bars).filter(bar => bar.volume !== null).map(bar => ({ date: bar.tradingDate!, close: bar.close, volume: bar.volume as number }))
   const input: ShockInput = {
     bars,
     flows: flows!.data!.rows.filter(row => row.foreign !== null && row.institution !== null).map(row => ({ tradingDate: row.tradingDate, foreign: row.foreign!, institution: row.institution!, status: row.status })),
@@ -50,6 +51,7 @@ export function FlowShockPanel({ symbol }: { symbol: string }) {
   const fmt = (value: number | null | undefined, suffix = '') => value === null || value === undefined ? '—' : `${value.toLocaleString('ko-KR', { maximumFractionDigits: 2 })}${suffix}`
   return <>
     <p className="heatmap-meta">출처 토스증권 Open API(소유자 전용) · 일봉 {candles!.data!.adjusted ? '수정주가' : '미수정 원본'} · 규칙 기반 진단이며 확률·점수는 제공하지 않습니다.</p>
+    <p className="heatmap-meta">가격 기준일 {bars.at(-1)?.date ?? '—'} (확정 일봉) · 수급 기준일 {input.flows.filter(row => row.status !== 'provisional').at(-1)?.tradingDate ?? '—'} (확정치)</p>
     <p className="shock-state" data-state={result.state} role="status"><strong>진단 상태: {shockStateLabels[result.state]}</strong>
       <span> · 평가 {result.evaluated}/{result.signals.length}개 중 해당 {result.triggered}개</span></p>
     {result.state === 'unknown' && <p className="heatmap-meta" role="note">평가 가능한 지표가 부족해 판단하지 않습니다(정상으로 간주하지 않음).</p>}
@@ -57,7 +59,7 @@ export function FlowShockPanel({ symbol }: { symbol: string }) {
       <thead><tr><th scope="col">신호</th><th scope="col">상태</th><th scope="col">측정값</th><th scope="col">기준</th><th scope="col">기준일</th></tr></thead>
       <tbody>{result.signals.map(signal => <tr key={signal.id} data-signal={signal.state}>
         <th scope="row">{signal.label}<small className="sr-only"> ({signal.basis})</small></th><td>{stateText[signal.state]}</td>
-        <td>{fmt(signal.value)}</td><td>{signal.threshold}</td><td>{signal.asOf ?? '—'}</td></tr>)}</tbody></table>
+        <td>{signal.value === null ? '—' : signal.unit === '주' ? compactShares(signal.value) : fmt(signal.value, signal.unit)}</td><td>{signal.threshold}</td><td>{signal.asOf ?? '—'}</td></tr>)}</tbody></table>
     <h4>공매도 · 대차 · 신용 (서로 다른 지표)</h4>
     <table className="data-table"><caption className="sr-only">공매도 대차 신용 최신값</caption>
       <thead><tr><th scope="col">구분</th><th scope="col">최신값</th><th scope="col">기준일</th></tr></thead>

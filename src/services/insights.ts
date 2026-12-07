@@ -30,8 +30,11 @@ export type AnnualPoint = { year: string; revenue: number | null; operatingIncom
 export type CompanyAnalysis = {
   symbol: string; market: 'KR' | 'US'; currency: 'KRW' | 'USD'; asOf: string; collectedAt: string
   sources: { name: string; url: string }[]; questions: AnalysisQuestion[]; annual: AnnualPoint[]
-  valuation: { per: number | null; pbr: number | null; psr: number | null; fairLow: number | null; fairHigh: number | null; price: number | null; basis: string } | null
+  valuation: { per: number | null; pbr: number | null; psr: number | null; fairLow: number | null; fairHigh: number | null; price: number | null; basis: string
+    ttmPer?: number | null; ttmPsr?: number | null; marketDate?: string | null; reason?: string | null } | null
   interim?: InterimResult
+  interimStatus?: string
+  annualYear?: string | null
 }
 export type InterimResult = {
   year: string; period: 'q1' | 'half' | 'q3'; fiscalEnd: string | null; scope: 'CFS' | 'OFS'; trailingReason: string | null
@@ -75,7 +78,8 @@ export function compactMoney(value: number, currency: 'KRW' | 'USD') {
   const sign = value < 0 ? '-' : ''
   if (currency === 'KRW') {
     if (abs >= 1e12) return sign + (abs / 1e12).toLocaleString('ko-KR', { maximumFractionDigits: 2 }) + '조원'
-    return sign + Math.round(abs / 1e8).toLocaleString('ko-KR') + '억원'
+    if (abs >= 1e8) return sign + Math.round(abs / 1e8).toLocaleString('ko-KR') + '억원'
+    return sign + Math.round(abs).toLocaleString('ko-KR') + '원'
   }
   return sign + '$' + new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(abs)
 }

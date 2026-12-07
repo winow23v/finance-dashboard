@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { dartFiscalDates, prepareDartAccounts } from './dart-accounts-provider.mjs'
 import { classifyPeriodicReport, interimCodes, kstDay } from './dart-filing-watch-provider.mjs'
 import { buildInterim } from './dart-interim-provider.mjs'
+import { parseDividends, parseShareCounts, parseTreasury } from './dart-shareholder-provider.mjs'
 import { isDay, ProviderError } from './public-provider.mjs'
 
 const sample = new Map([
@@ -132,6 +133,7 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
   const requests = []
   const annualPath = (symbol, year) => join(root, symbol + '-' + (Number(year) % 3) + '.json')
   const interimPath = symbol => join(root, symbol + '-interim.json')
+  const extrasPath = symbol => join(root, symbol + '-extras.json')
   async function request(path, params, kind = 'statement') {
     for (let attempt = 0; ; attempt++) {
       const now = clock()
@@ -267,6 +269,16 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
         return { mapping, years: results, progress: { status: 'partial', failedYear: 'interim', reason: error.code, kind } }
       }
     }
+    try {
+      await collectExtras(symbol, corpCode, mapping, results, expired)
+    } catch (error) {
+      // Share counts and dividends are supplementary: only a spent budget stops the queue; other errors retry next time.
+      if (!(error instanceof ProviderError)) throw error
+      if (['DART_FINANCIAL_BUDGET_EXHAUSTED', 'DART_PROVIDER_LIMITED'].includes(error.code)) {
+        await filingState?.save()
+        return { mapping, years: results, progress: { status: 'partial', failedYear: 'extras', reason: error.code, kind } }
+      }
+    }
     // Filings this collection does not cover (older years, unsupported periods) back off and eventually stop.
     filingState?.defer(corpCode)
     await filingState?.save()
@@ -293,6 +305,29 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
     filingState?.settle(corpCode, target.year, target.reportCode, statement.receipt?.id)
     if (statement.status !== 'available' && saved?.statement.status === 'available') return
     await saveSnapshot(interimPath(symbol), { version, corpCode, year: target.year, savedAt: clock(), mapping, statement })
+  }
+
+  // Share counts follow the newest periodic report; dividends and treasury stock follow the newest annual report.
+  // Nothing is requested again while those receipts are unchanged.
+  async function collectExtras(symbol, corpCode, mapping, annual, expired) {
+    const latest = annual.filter(report => report.status === 'available' && report.receipt?.id)
+      .sort((a, b) => b.year.localeCompare(a.year))[0]
+    if (!latest) return
+    const thisYear = Number(kstDay(clock()).slice(0, 4))
+    const stored = await read(interimPath(symbol), [String(thisYear), String(thisYear - 1)])
+    const interim = stored?.corpCode === corpCode && stored.statement.fiscalEnd > latest.fiscalEnd ? stored.statement : null
+    const newest = interim ?? latest
+    const previous = await read(extrasPath(symbol), [String(thisYear), String(thisYear - 1), String(thisYear - 2), String(thisYear - 3)])
+    const saved = previous?.corpCode === corpCode && !expired(previous) ? previous.statement : null
+    const sameAnnual = saved?.annualReceipt === latest.receipt.id
+    if (sameAnnual && saved.sharesReceipt === newest.receipt?.id) return
+    const params = report => ({ corp_code: corpCode, bsns_year: report.year, reprt_code: report.reportCode })
+    const shares = parseShareCounts(await request('stockTotqySttus.json', params(newest), 'shares'), corpCode)
+    const dividends = sameAnnual ? saved.dividends : parseDividends(await request('alotMatter.json', params(latest), 'shareholder'), corpCode, latest.year)
+    const treasury = sameAnnual ? saved.treasury : parseTreasury(await request('tesstkAcqsDspsSttus.json', params(latest), 'shareholder'), corpCode, latest.year)
+    await saveSnapshot(extrasPath(symbol), { version, corpCode, year: latest.year, savedAt: clock(), mapping,
+      statement: { year: latest.year, status: 'available', accounts: [], annualReceipt: latest.receipt.id,
+        sharesReceipt: newest.receipt?.id ?? null, shares, dividends, treasury } })
   }
 
   const run = async symbol => {
@@ -338,9 +373,23 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
     const years = verified.map(saved => ({ ...saved.statement, issuerCorpCode: saved.corpCode, sourceVersion: saved.version, snapshotStale: stale(saved) }))
     // An interim report is dropped once an annual report covering the same or a later period is stored.
     const superseded = years.some(report => report.status === 'available' && report.fiscalEnd >= savedInterim?.statement.fiscalEnd)
-    const interim = !superseded && savedInterim && sameIssue(savedInterim) && savedInterim.corpCode === candidate.corpCode &&
-      savedInterim.statement.receipt?.filedAt <= evaluationDate ? buildInterim(savedInterim.statement, years) : null
-    return { mapping: candidate.mapping, years, ...(interim && { interim }) }
+    // Every case without an interim block says why, so the screen can explain it.
+    const filedAt = savedInterim?.statement.receipt?.filedAt
+    const missing = !savedInterim ? 'not-collected'
+      : !sameIssue(savedInterim) || savedInterim.corpCode !== candidate.corpCode ? 'identity-unverified'
+        : savedInterim.statement.status !== 'available' ? savedInterim.statement.reason ?? 'no-newer-interim-report'
+          : superseded ? 'superseded-by-annual' : !filedAt ? 'filing-date-unverified'
+            : filedAt > evaluationDate ? 'filed-after-evaluation-date' : null
+    const interim = missing ? null : buildInterim(savedInterim.statement, years)
+    const interimStatus = missing ?? (interim?.metrics.length ? null : 'no-income-accounts')
+    const evaluationYear = Number(evaluationDate.slice(0, 4))
+    const extras = await read(extrasPath(symbol), [0, 1, 2, 3].map(offset => String(evaluationYear - offset)))
+    const asOf = item => item && item.publishedOn <= evaluationDate ? item : null
+    const shareholder = extras && sameIssue(extras) && extras.corpCode === candidate.corpCode ? {
+      shares: asOf(extras.statement.shares) && { ...extras.statement.shares, corpCode: extras.corpCode },
+      dividends: asOf(extras.statement.dividends), treasury: asOf(extras.statement.treasury) } : null
+    return { mapping: candidate.mapping, years, ...(interim && !interimStatus && { interim }),
+      ...(interimStatus && { interimStatus }), ...(shareholder && { shareholder }) }
   }
 
   // Issuers that already have cached statements: the set the filing scan watches.

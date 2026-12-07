@@ -27,6 +27,17 @@ const describe = ({ saved }) => ({
   status: saved.statement?.status ?? saved.error ?? 'invalid', reason: saved.statement?.reason ?? null, scope: saved.statement?.scope ?? null,
   receipt: saved.statement?.receipt?.id ?? null, fiscalEnd: saved.statement?.fiscalEnd ?? null, savedAt: iso(saved.savedAt),
 })
+// Evidence for annual period checks: which statement carries income, and which statements have a fiscal period.
+const periodEvidence = ({ saved }) => ({
+  incomeStatements: [...new Set((saved.statement?.accounts ?? []).filter(row => ['revenue', 'netIncome', 'parentNetIncome'].includes(row.id) && row.original).map(row => row.statement))],
+  periodStatements: Object.keys(saved.statement?.incomePeriods ?? {}),
+})
+const extras = Object.fromEntries((await Promise.all(files.flatMap(name => {
+  const match = /^([0-9A-Z]{6})-extras\.json$/.exec(name)
+  return match ? [json(name).then(saved => [match[1], saved])] : []
+}))))
+const describeExtras = saved => saved ? { shares: saved.statement?.shares ?? null, dividends: Boolean(saved.statement?.dividends),
+  treasury: Boolean(saved.statement?.treasury), savedAt: iso(saved.savedAt) } : null
 const annual = snapshots.filter(item => !item.interim), interim = snapshots.filter(item => item.interim)
 const available = list => list.filter(item => item.saved.statement?.status === 'available')
 const symbolCount = list => new Set(list.map(item => item.symbol)).size
@@ -46,10 +57,11 @@ console.log(JSON.stringify({
     lastScanComplete: filings.lastScanComplete ?? null, changedReports: reports.length, applied: reports.filter(item => item.status === 'applied').length,
     pending: reports.filter(item => item.status === 'pending').length, unapplied: reports.filter(item => item.status === 'unapplied').length },
   annualSymbols: symbolCount(available(annual)), interimSymbols: symbolCount(available(interim)),
-  interimChecked: interim.length, unreadableSnapshots: snapshots.filter(item => item.saved.error).map(item => item.file),
+  interimChecked: interim.length, extrasSymbols: Object.keys(extras).length, unreadableSnapshots: snapshots.filter(item => item.saved.error).map(item => item.file),
   latestInterim: latestInterim ? { year: latestInterim.year, period: latestInterim.period, fiscalEnd: latestInterim.fiscalEnd } : null,
   interim: interimRows,
   targets: targets.map(symbol => ({ symbol, queue: queue.items?.[symbol] ?? null,
-    snapshots: annual.filter(item => item.symbol === symbol).map(item => ({ ...describe(item), mapping: item.saved.mapping?.status ?? null })),
+    snapshots: annual.filter(item => item.symbol === symbol).map(item => ({ ...describe(item), ...periodEvidence(item), mapping: item.saved.mapping?.status ?? null })),
+    extras: describeExtras(extras[symbol]),
     interim: interimRows.find(row => row.symbol === symbol) ?? null })),
 }, null, 1))
