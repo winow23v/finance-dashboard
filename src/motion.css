@@ -1,0 +1,104 @@
+/* UI polish + motion layer. Loaded after styles.css; transform/opacity only. */
+:root { --ease-out: cubic-bezier(.2, .7, .2, 1); --t-fade: 160ms; --t-slide: 220ms; --t-scale: 180ms; }
+
+/* ---- Fade in: runs when a node mounts (page entry, data arrival), not on value updates ---- */
+@keyframes fd-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fd-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes fd-slide-x { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+@keyframes fd-slide-up { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+@keyframes fd-scale { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes fd-reveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes fd-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+
+#main-content > :not(.sample-banner) { animation: fd-rise var(--t-fade) var(--ease-out) both; }
+.panel > :is(ul, table, dl, form, .state, .chart-body) { animation: fd-fade var(--t-fade) ease-out both; }
+
+/* ---- Stagger: first appearance only (mount), capped at 8 steps of 40ms ---- */
+:is(.overview-quotes, .provider-cards, .stock-list) > :nth-child(-n + 8) { animation: fd-rise var(--t-fade) var(--ease-out) both; animation-delay: calc(var(--i, 0) * 40ms); }
+.overview-quotes > :nth-child(2) { --i: 1; } .overview-quotes > :nth-child(3) { --i: 2; } .overview-quotes > :nth-child(4) { --i: 3; }
+.overview-quotes > :nth-child(5) { --i: 4; } .overview-quotes > :nth-child(6) { --i: 5; } .overview-quotes > :nth-child(7) { --i: 6; } .overview-quotes > :nth-child(8) { --i: 7; }
+.stock-list > :nth-child(2) { --i: 1; } .stock-list > :nth-child(3) { --i: 2; } .stock-list > :nth-child(4) { --i: 3; }
+.stock-list > :nth-child(5) { --i: 4; } .stock-list > :nth-child(6) { --i: 5; }
+
+/* ---- Slide in: drawer, scale in: dialogs ---- */
+#mobile-menu[open] { animation: fd-slide-x var(--t-slide) var(--ease-out) both; }
+#mobile-menu::backdrop, .command-dialog::backdrop { animation: fd-fade var(--t-fade) ease-out both; }
+dialog[open]:not(#mobile-menu):not(.command-dialog) { animation: fd-scale var(--t-scale) var(--ease-out) both; }
+/* Search morphs out of the header trigger instead of popping in. */
+@keyframes fd-morph { from { opacity: .4; clip-path: inset(0 0 calc(100% - 52px) 40% round 14px); transform: translateY(-6px); }
+  to { opacity: 1; clip-path: inset(0 0 0 0 round 14px); transform: none; } }
+.command-dialog[open] { animation: fd-morph 240ms var(--ease-out) both; }
+.admin-nav { margin-bottom: 12px; }
+
+/* ---- Sticky header: compact, safe-area aware ---- */
+.topbar { padding-top: env(safe-area-inset-top); backdrop-filter: saturate(1.2) blur(8px); }
+@media (max-width: 780px) {
+  .app { --header-height: 48px; }
+  .topbar { min-height: calc(var(--header-height) + env(safe-area-inset-top)); padding-inline: max(10px, env(safe-area-inset-left)) max(10px, env(safe-area-inset-right)); }
+  .top-actions { gap: 0; }
+  .top-actions .icon-button { width: 44px; height: 44px; border-color: transparent; background: transparent; }
+  .top-actions .icon-button:active { background: var(--control); }
+  .command-trigger-label { display: none; }
+  .brand-icon { width: 26px; height: 26px; }
+  .brand-name { font-size: .8125rem; }
+  .command-dialog { width: calc(100vw - 16px); max-width: none; margin-top: max(8px, env(safe-area-inset-top)); }
+  /* scroll offset so headings are not hidden under the sticky header */
+  html { scroll-padding-top: calc(var(--header-height) + env(safe-area-inset-top) + 8px); }
+}
+@keyframes fd-spin { to { transform: rotate(360deg); } }
+
+/* ---- Index / FX / economy cards: compact 2-up on phones, swipe with proximity snap ---- */
+@media (max-width: 780px) {
+  .index-carousel .overview-quotes, .market-overview .overview-quotes { scroll-snap-type: x proximity; gap: 8px; }
+  .overview-quotes::after, .index-carousel .overview-quotes::after { display: none; }
+  .overview-quotes .index-slide { flex: 0 0 calc(50% - 4px); scroll-snap-align: start; }
+  .overview-quotes .compact-market-quote { padding: 10px 12px; gap: 2px; min-height: 0; }
+  .overview-quotes .compact-market-quote strong { font-size: 1.05rem; }
+  .index-carousel-controls { display: none; }
+}
+@media (min-width: 781px) {
+  .index-carousel .overview-quotes { scroll-snap-type: x proximity; }
+}
+
+/* ---- Bottom navigation: compact, safe-area, clear active state ---- */
+@media (max-width: 780px) {
+  .mobile-navigation :is(a, button) { min-height: 52px; font-size: .6875rem; transition: color var(--t-fade), background-color var(--t-fade); }
+  .mobile-navigation .navigation-icon { transition: transform var(--t-fade) var(--ease-out); }
+  .mobile-navigation :is([aria-current], .mobile-menu-active) .navigation-icon { transform: translateY(-1px) scale(1.08); }
+  .workspace { padding-bottom: calc(52px + 12px + env(safe-area-inset-bottom)); }
+}
+
+/* ---- Admin: grouped menu, provider cards (accordion) ---- */
+.admin-group { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+.nav-group-label { display: block; padding: 4px 16px; color: var(--muted); font-size: .6875rem; letter-spacing: .06em; }
+.rail-collapsed .nav-group-label { display: none; }
+.provider-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.provider-cards > li { border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--panel, transparent); }
+.provider-cards summary { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; padding: 12px; min-height: 44px; cursor: pointer; list-style: none; }
+.provider-cards summary::-webkit-details-marker { display: none; }
+.provider-name { font-weight: 700; }
+.provider-badge { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); font-size: .75rem; font-weight: 650; white-space: nowrap; }
+.provider-badge[data-tone="ok"] { color: var(--down, #1f9d6b); border-color: currentColor; }
+.provider-badge[data-tone="warn"] { color: #c98a00; border-color: currentColor; }
+.provider-badge[data-tone="bad"] { color: #d6453d; border-color: currentColor; }
+.provider-badge[data-tone="idle"] { color: var(--muted); }
+.provider-brief { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; font-size: .75rem; color: var(--muted); }
+.provider-brief div { display: flex; gap: 6px; } .provider-brief dd { margin: 0; color: var(--text); }
+.provider-cards details > dl { margin: 0; padding: 0 12px 12px; animation: fd-fade var(--t-fade) ease-out both; }
+.provider-cards details[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+
+/* ---- Stock detail: sticky section anchors ---- */
+.stock-anchors { position: sticky; top: calc(var(--header-height) + env(safe-area-inset-top)); z-index: 4; display: flex; gap: 6px; overflow-x: auto; padding: 6px 0; background: var(--bg, var(--sidebar)); scrollbar-width: none; scroll-snap-type: x proximity; }
+.stock-anchors button { flex: none; min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: .8125rem; scroll-snap-align: start; transition: background-color var(--t-fade), color var(--t-fade); }
+.stock-anchors button:hover, .stock-anchors button:focus-visible { background: var(--control); color: var(--text); }
+:is(.stock-identity, .stock-history, .technical-summary, .stock-fundamentals, .stock-insights) { scroll-margin-top: calc(var(--header-height) + env(safe-area-inset-top) + 56px); }
+
+/* ---- Chart first paint: left-to-right mask reveal, once on mount ---- */
+.chart-body { animation: fd-reveal 420ms var(--ease-out) both; }
+
+/* ---- Skeleton shimmer ---- */
+.loading-skeleton i { background-image: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text) 9%, transparent), transparent); background-size: 60% 100%; background-repeat: no-repeat; animation: fd-shimmer 1.3s linear infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
