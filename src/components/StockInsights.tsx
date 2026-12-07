@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, type ReactNode } from 'react'
 import { createRequestCache } from '../services/requestCache'
 import { usePublicData } from '../services/usePublicData'
 import { codeReason, compactMoney, parseAnalysis, parseFlows, parseUsFilings, type CompanyAnalysis, type InvestorFlows, type UsFilings } from '../services/insights'
@@ -72,12 +72,13 @@ export function UsFilingsPanel({ symbol }: { symbol: string }) {
   </>
 }
 
-export function StockInsights({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
+// `evidence` is the formula/receipt-level fundamentals panel (PR #41); it is nested here so the page shows one finance section.
+export function StockInsights({ symbol, market, evidence }: { symbol: string; market: 'KR' | 'US'; evidence?: ReactNode }) {
   return <section className="technical-detail-group stock-insights" aria-label="수급·재무·공시">
     <h3>수급 · 기업 분석 · 공시</h3>
     <SegmentTabs label="종목 심화 정보" items={[
       { label: '투자자별 수급', content: <Flows symbol={symbol} market={market} /> },
-      { label: '기업 분석 8항목', content: <Analysis symbol={symbol} market={market} /> },
+      { label: '기업 분석 8항목', content: <><Analysis symbol={symbol} market={market} />{evidence}</> },
       ...(market === 'US' ? [{ label: '미국 공시(SEC)', content: <UsFilingsPanel symbol={symbol} /> }] : []),
     ]} />
   </section>

@@ -23,8 +23,8 @@ const messages = {
   unsupported: '지원되는 미국 상장 종목을 확인할 수 없습니다.',
 }
 
-export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResult }: {
-  symbol: string; indexId?: string; stock?: { name: string; meta: string; actions: ReactNode }; refresh?: number; onRefreshResult?: (key: string, failed: boolean) => void
+export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResult, evidence }: {
+  evidence?: ReactNode; symbol: string; indexId?: string; stock?: { name: string; meta: string; actions: ReactNode }; refresh?: number; onRefreshResult?: (key: string, failed: boolean) => void
 }) {
   const [state, setState] = useState<{ data: Awaited<ReturnType<typeof getUsAnalysis>> } | { error: string }>()
   const [requestedAt, setRequestedAt] = useState<number>()
@@ -141,7 +141,7 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
               </> },
             ]} />
           </section>}
-          {!indexId && <StockInsights key={'insights' + symbol} symbol={symbol} market="US" />}
+          {!indexId && <StockInsights key={'insights' + symbol} symbol={symbol} market="US" evidence={evidence} />}
       </>}
   </section>
 }

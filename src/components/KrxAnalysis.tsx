@@ -43,7 +43,7 @@ const historyFreshness = {
   unavailable: '최신 시세 확인 불가',
 }
 
-export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult }: { symbol: string; actions: ReactNode; refresh?: number; onRefreshResult?: (key: string, failed: boolean) => void }) {
+export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evidence }: { evidence?: ReactNode; symbol: string; actions: ReactNode; refresh?: number; onRefreshResult?: (key: string, failed: boolean) => void }) {
   const [result, setResult] = useState<{ data: Analysis } | { message: string }>()
   const [listing, setListing] = useState<{ symbol: string; data: KrxStocks }>()
   const [revision, retry] = useState(0)
@@ -165,7 +165,7 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult }: {
               </> },
             ]} />
           </section>
-          <StockInsights key={'insights' + symbol} symbol={symbol} market="KR" />
+          <StockInsights key={'insights' + symbol} symbol={symbol} market="KR" evidence={evidence} />
           <StockDisclosures key={symbol} symbol={symbol} />
           {data.coverage ? <p className="heatmap-meta">
             일봉 {data.coverage.availableSessions} / {data.coverage.requestedSessions}거래일
