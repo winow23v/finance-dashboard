@@ -22,7 +22,7 @@ export function FundamentalMetrics({ data }: { data: Fundamentals }) {
         <dt>{definition.label}</dt>
         <dd>
           <strong title={metric.value ?? undefined}>{formatFundamentalValue(metric)}</strong>
-          {metric.status === 'stale' && metric.value !== null && <span className="detail-attention">갱신 지연</span>}
+          {metric.status === 'stale' && metric.value !== null && <span className="detail-attention">갱신 지연 · 이전 자료</span>}
           {own && <small>{own}</small>}
           <details className="fundamental-basis"><summary>산출 근거</summary>
             <small>{definition.calculation}</small>
