@@ -1,8 +1,9 @@
 import { lazy, Suspense, type ReactNode } from 'react'
 import { createRequestCache } from '../services/requestCache'
 import { usePublicData } from '../services/usePublicData'
-import { codeReason, compactMoney, compactShares, parseAnalysis, parseFlows, parseUsFilings, type CompanyAnalysis, type InvestorFlows, type UsFilings } from '../services/insights'
+import { codeReason, compactMoney, compactShares, parseAnalysis, parseFlows, parseUsFilings, type CompanyAnalysis, type InterimResult, type InvestorFlows, type UsFilings } from '../services/insights'
 import { LoadingSkeleton } from './LoadingSkeleton'
+import { financialPercent } from '../services/financialNumbers'
 import { SegmentTabs } from './SegmentTabs'
 import { FlowShockPanel } from './FlowShockPanel'
 
@@ -42,6 +43,25 @@ function Flows({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
   </>
 }
 
+const interimLabels: Record<string, string> = { revenue: '매출', operatingIncome: '영업이익', netIncome: '순이익', parentNetIncome: '지배주주 순이익' }
+const periodLabels = { q1: '1분기', half: '반기', q3: '3분기' }
+const trailingReasons: Record<string, string> = { 'interim-period-unverified': '분기 회계기간 미확인', 'preceding-annual-report-unavailable': '직전 사업보고서 미확보', 'consolidation-scope-differs': '연결·별도 기준 불일치' }
+function InterimTable({ interim }: { interim: InterimResult }) {
+  const amount = (value: string | null, currency: string) => value === null || (currency !== 'KRW' && currency !== 'USD') ? '산출 불가' : compactMoney(Number(value), currency)
+  return <section aria-label="최근 분기 실적">
+    <h4>{interim.year}년 {periodLabels[interim.period]} 실적 <small>({interim.scope === 'CFS' ? '연결' : '별도'} · {interim.fiscalEnd ?? '기준일 미확인'})</small></h4>
+    <table className="data-table interim-table"><thead><tr><th scope="col">항목</th><th scope="col">해당 3개월</th><th scope="col">누적</th><th scope="col">전년 동기 대비</th><th scope="col">최근 12개월</th></tr></thead>
+      <tbody>{interim.metrics.map(row => <tr key={row.id}><th scope="row">{interimLabels[row.id] ?? row.id}</th>
+        <td>{amount(row.quarter, row.currency)}</td><td>{amount(row.yearToDate, row.currency)}</td>
+        <td>{row.yearOverYearPercent === null ? '산출 불가' : financialPercent(row.yearOverYearPercent, true)}</td>
+        <td>{amount(row.trailingTwelveMonths, row.currency)}</td></tr>)}</tbody></table>
+    <div className="interim-cards">{interim.metrics.map(row => <article key={row.id} className="flow-card"><h5>{interimLabels[row.id] ?? row.id}</h5>
+      <dl><div><dt>해당 3개월</dt><dd>{amount(row.quarter, row.currency)}</dd></div><div><dt>누적</dt><dd>{amount(row.yearToDate, row.currency)}</dd></div>
+        <div><dt>전년 동기 대비</dt><dd>{row.yearOverYearPercent === null ? '산출 불가' : financialPercent(row.yearOverYearPercent, true)}</dd></div>
+        <div><dt>최근 12개월</dt><dd>{amount(row.trailingTwelveMonths, row.currency)}</dd></div></dl></article>)}</div>
+    {interim.trailingReason && <small className="detail-attention">최근 12개월 산출 불가: {trailingReasons[interim.trailingReason] ?? interim.trailingReason}</small>}
+  </section>
+}
 function Analysis({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
   const result = usePublicData(`/api/v1/financials/${market.toLowerCase()}/${encodeURIComponent(symbol)}/analysis`, 0, parseAnalysis, 15_000, false, analysisCache)
   if (!result) return <LoadingSkeleton message="기업 분석을 불러오는 중입니다." shape="detail" />
@@ -53,6 +73,7 @@ function Analysis({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
   return <>
     <p className="heatmap-meta">기준일 {data.asOf} · 출처 {data.sources.map(source => <a key={source.url} href={source.url}>{source.name}</a>)} · 투자 권유가 아닌 참고 정보입니다.</p>
     {data.annual.length > 0 && <Suspense fallback={<LoadingSkeleton message="차트를 준비하는 중입니다." shape="chart" />}><InsightCharts kind="annual" rows={data.annual} currency={data.currency} /></Suspense>}
+    {data.interim && <InterimTable interim={data.interim} />}
     {data.valuation && <dl className="stock-detail-fields">
       {([['PER', data.valuation.per], ['PBR', data.valuation.pbr], ['PSR', data.valuation.psr]] as const).map(([name, value]) =>
         <div key={name}><dt>{name}</dt><dd>{value === null ? '산출 불가' : value.toFixed(2) + '배'}</dd></div>)}

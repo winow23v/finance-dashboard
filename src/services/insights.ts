@@ -31,6 +31,20 @@ export type CompanyAnalysis = {
   symbol: string; market: 'KR' | 'US'; currency: 'KRW' | 'USD'; asOf: string; collectedAt: string
   sources: { name: string; url: string }[]; questions: AnalysisQuestion[]; annual: AnnualPoint[]
   valuation: { per: number | null; pbr: number | null; psr: number | null; fairLow: number | null; fairHigh: number | null; price: number | null; basis: string } | null
+  interim?: InterimResult
+}
+export type InterimResult = {
+  year: string; period: 'q1' | 'half' | 'q3'; fiscalEnd: string | null; scope: 'CFS' | 'OFS'; trailingReason: string | null
+  metrics: { id: string; currency: string; quarter: string | null; yearToDate: string | null; yearOverYearPercent: number | null; trailingTwelveMonths: string | null }[]
+}
+// The interim block is optional: a malformed one is dropped without hiding the rest of the analysis.
+function validInterim(value: unknown): value is InterimResult {
+  const text = (item: unknown) => item === null || typeof item === 'string' && /^-?\d+(?:\.\d+)?$/.test(item)
+  return isRecord(value) && typeof value.year === 'string' && ['q1', 'half', 'q3'].includes(value.period as string)
+    && ['CFS', 'OFS'].includes(value.scope as string) && (value.fiscalEnd === null || dateText(value.fiscalEnd))
+    && (value.trailingReason === null || typeof value.trailingReason === 'string') && Array.isArray(value.metrics)
+    && value.metrics.every(row => isRecord(row) && typeof row.id === 'string' && typeof row.currency === 'string'
+      && [row.quarter, row.yearToDate, row.trailingTwelveMonths].every(text) && (row.yearOverYearPercent === null || isNumber(row.yearOverYearPercent)))
 }
 export function parseAnalysis(value: unknown): CompanyAnalysis {
   if (!isRecord(value) || !dateText(value.asOf) || typeof value.collectedAt !== 'string' || !Array.isArray(value.questions) || !Array.isArray(value.annual)
@@ -41,7 +55,8 @@ export function parseAnalysis(value: unknown): CompanyAnalysis {
     || !value.annual.every(row => isRecord(row) && typeof row.year === 'string' && [row.revenue, row.operatingIncome, row.netIncome, row.freeCashFlow].every(item => item === null || isNumber(item)))) {
     throw new Error('Invalid company analysis')
   }
-  return value as unknown as CompanyAnalysis
+  const analysis = value as unknown as CompanyAnalysis
+  return validInterim(value.interim) ? analysis : { ...analysis, interim: undefined }
 }
 
 export type UsFiling = { id: string; form: string; title: string; filedAt: string; url: string }

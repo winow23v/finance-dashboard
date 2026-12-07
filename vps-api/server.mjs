@@ -347,11 +347,11 @@ export async function buildApp({
     const queue = dart.collectionQueue
     const symbolParams = { type: 'object', additionalProperties: false, required: ['symbol'], properties: { symbol: { type: 'string', pattern: '^[0-9A-Z]{6}$' } } }
     app.addHook('onReady', async () => { await dart.startCollection().catch(() => app.log.warn('DART collection queue restore failed')) })
-    app.addHook('preClose', async () => { await queue.stop() })
+    app.addHook('preClose', async () => { await (dart.stopCollection?.() ?? queue.stop()) })
     app.post('/api/v1/financials/kr/:symbol/enqueue', { config: { access: 'admin' }, schema: { params: symbolParams, querystring: { type: 'object', additionalProperties: false,
       properties: { priority: { enum: ['watchlist', 'viewed', 'index', 'other'], default: 'other' } } } } },
     request => queue.enqueue(request.params.symbol, request.query.priority))
-    app.get('/api/v1/financials/kr/collection/status', { config: { access: 'admin' }, schema: { querystring: noQuery } }, () => queue.status())
+    app.get('/api/v1/financials/kr/collection/status', { config: { access: 'admin' }, schema: { querystring: noQuery } }, () => ({ ...queue.status(), filingCheck: dart.filingStatus?.() ?? null }))
     if (memberKrx?.listIssues) {
       // Candidate registry only. Never written to disk by the API and never loadable as the live registry.
       app.get('/api/v1/financials/kr/issuer-candidates', { config: { access: 'admin' }, schema: { querystring: noQuery } }, async () =>
@@ -424,6 +424,10 @@ export async function buildApp({
     const { items } = request.body
     const krx = krxFor(request)
     const symbols = [...new Set(items.filter(item => item.market === 'KR').map(item => item.symbol))]
+    // The owner's watchlist feeds the existing collection queue (deduplicated there). Other members never spend the budget.
+    if (dart.collectionQueue && membership.isAdmin(request.memberUser?.id)) {
+      for (const symbol of symbols) dart.collectionQueue.enqueue(symbol, 'watchlist')
+    }
     const domestic = krx && symbols.length ? await Promise.allSettled(['KOSPI', 'KOSDAQ'].map(market =>
       krx.stocks({ market, symbols }))) : []
     const stocks = domestic.flatMap(result => result.status === 'fulfilled' ? result.value.items : [])
@@ -718,7 +722,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       providerHealth,
       memberFred: configureMemberFred(),
       ...((process.env.DART_FINANCIAL_SAMPLE === '1' || process.env.FINANCE_STORAGE_SYNC === '1') && memberKrx && {
-        dart: createDartProvider({ issueFor: (symbol, date) => memberKrx.cachedIssue(symbol, date),
+        dart: createDartProvider({ issueFor: (symbol, date) => memberKrx.cachedIssue(symbol, date), listIssues: () => memberKrx.listIssues(),
           financialCollectionEnabled: process.env.DART_FINANCIAL_SAMPLE === '1' }),
       }),
       localKrx: krx,

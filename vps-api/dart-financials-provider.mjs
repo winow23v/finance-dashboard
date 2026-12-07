@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, open, rename, unlink } from 'node:fs/promises'
+import { mkdir, open, readdir, rename, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { dartFiscalDates, prepareDartAccounts } from './dart-accounts-provider.mjs'
+import { classifyPeriodicReport, interimCodes, kstDay } from './dart-filing-watch-provider.mjs'
+import { buildInterim } from './dart-interim-provider.mjs'
 import { isDay, ProviderError } from './public-provider.mjs'
 
 const sample = new Map([
@@ -11,8 +13,12 @@ const sample = new Map([
 const version = 1
 const maxFileBytes = 128 * 1024
 const dayMs = 86_400_000
-const reportCode = '11011'
-const period = 'annual'
+const annualCode = '11011'
+// Unchanged filings are not re-collected daily. These are the backstops when filing checks cannot confirm freshness.
+const unconfirmedMs = 30 * dayMs
+const maximumAgeMs = 180 * dayMs
+const staleMs = 14 * dayMs
+const sectorTtlMs = 180 * dayMs
 
 export function dartIssueMapping(issue, companies, observedAt) {
   const matches = issue ? companies.filter(company => company.ticker === issue.symbol) : []
@@ -120,16 +126,18 @@ export function sectorFromIndustryCode(code) {
   return ['64', '65', '66'].includes(code.trim().slice(0, 2)) ? 'financial-insurance' : 'non-financial'
 }
 
-export function createDartFinancialCollector({ root, issueFor, catalog, requestRows, requestCompany, budget, clock, source, cacheFs, logCacheError }) {
+export function createDartFinancialCollector({ root, issueFor, catalog, requestRows, requestCompany, budget, clock, source, cacheFs, logCacheError, filings: filingState }) {
   const { prepare, read, saveSnapshot } = financialCache(root, cacheFs, logCacheError)
   let running
   const requests = []
-  async function request(path, params) {
+  const annualPath = (symbol, year) => join(root, symbol + '-' + (Number(year) % 3) + '.json')
+  const interimPath = symbol => join(root, symbol + '-interim.json')
+  async function request(path, params, kind = 'statement') {
     for (let attempt = 0; ; attempt++) {
       const now = clock()
       while (requests.length && now - requests[0] >= dayMs) requests.shift()
       // A persistent budget (if supplied) replaces the in-memory counter so a restart cannot reset the project's own daily limit.
-      if (budget ? !budget.take(now) : requests.length >= 100) throw new ProviderError(503, 'DART_FINANCIAL_BUDGET_EXHAUSTED')
+      if (budget ? !budget.take(now, attempt ? 'retry' : kind) : requests.length >= 100) throw new ProviderError(503, 'DART_FINANCIAL_BUDGET_EXHAUSTED')
       if (!budget) requests.push(now)
       try {
         return await requestRows(path, params)
@@ -140,7 +148,12 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
     }
   }
 
-  async function collectYear(corpCode, stockCode, year) {
+  // One filing index per issuer replaces a metadata lookup per report.
+  const filingIndex = (corpCode, year) => request('list.json', { corp_code: corpCode, bgn_de: (year - 3) + '0101',
+    end_de: kstDay(clock()).replaceAll('-', ''), pblntf_ty: 'A', last_reprt_at: 'N', page_count: '100' }, 'filing-index')
+
+  async function collectReport(corpCode, stockCode, year, reportCode, indexRows) {
+    const period = reportCode === annualCode ? 'annual' : interimCodes[reportCode]
     const params = { corp_code: corpCode, bsns_year: year, reprt_code: reportCode }
     let scope = 'CFS'
     let rows = await request('fnlttSinglAcntAll.json', { ...params, fs_div: scope })
@@ -155,11 +168,13 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
     const prepared = prepareDartAccounts(rows, { corpCode, year, period, reportCode, scope })
     const hint = dayFromReceipt(prepared.receipt)
     const compact = hint?.replaceAll('-', '')
-    const filings = hint ? await request('list.json', { corp_code: corpCode, bgn_de: compact, end_de: compact,
-      pblntf_ty: 'A', last_reprt_at: 'N', page_count: '100' }) : []
+    const index = await indexRows()
+    const listed = index.some(row => row?.rcept_no === prepared.receipt)
+    const filings = listed ? index : hint ? await request('list.json', { corp_code: corpCode, bgn_de: compact, end_de: compact,
+      pblntf_ty: 'A', last_reprt_at: 'N', page_count: '100' }, 'filing-index') : []
     const filing = filings.find(row => row?.rcept_no === prepared.receipt && row.corp_code === corpCode &&
       typeof row.rcept_dt === 'string' && /^\d{8}$/.test(row.rcept_dt) && dayFromReceipt(row.rcept_dt) === hint)
-    const particulars = await request('fnlttSinglAcnt.json', params)
+    const particulars = await request('fnlttSinglAcnt.json', params, 'period')
     const { fiscalEnd, incomePeriods } = dartFiscalDates(particulars, { receipt: prepared.receipt, stockCode, year, reportCode, scope })
     const normalized = prepared.normalize({ fiscalEnd, incomePeriods })
     const name = typeof filing?.report_nm === 'string' ? filing.report_nm : null
@@ -171,56 +186,113 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
       reason: !filing || !fiscalEnd ? 'report-metadata-incomplete' : null }
   }
 
+  const sameListing = (saved, corpCode, issue) => saved?.corpCode === corpCode && clock() >= saved.savedAt &&
+    (!saved.mapping || (saved.mapping.issue?.isin === issue.isin && saved.mapping.issue?.market === issue.market &&
+    saved.mapping.issue?.shareClass === issue.shareClass))
+
   async function collect(symbol, years) {
     const cached = new Map()
     // Preflight the cache first so a broken cache never dispatches provider requests.
     await prepare()
-    for (const year of years) {
-      const path = join(root, symbol + '-' + (Number(year) % 3) + '.json')
-      cached.set(year, await read(path, year))
-    }
+    await filingState?.load()
+    for (const year of years) cached.set(year, await read(annualPath(symbol, year), year))
     const issue = await issueFor(symbol)
     const mapping = dartIssueMapping(issue, issue ? await catalog() : [], new Date(clock()).toISOString())
     // Only an exact KRX-stock-code to DART-corp-code mapping may be collected; nothing else is guessed.
     if (!mapping.issuer) return { mapping, years: [], progress: { status: 'identity-only' } }
     const { corpCode } = mapping.issuer
-    if (requestCompany && !mapping.sectorEvidence && !sample.has(symbol)) {
-      // One request per issuer; skipped when every year is served from fresh cache.
-      const fresh = years.every(year => { const saved = cached.get(year); return saved?.corpCode === corpCode && clock() >= saved.savedAt && clock() - saved.savedAt < dayMs })
-      if (!fresh) {
-        try {
-          if (budget ? !budget.take(clock()) : false) throw new ProviderError(503, 'DART_FINANCIAL_BUDGET_EXHAUSTED')
-          const company = await requestCompany(corpCode)
-          const sector = sectorFromIndustryCode(company?.induty_code)
-          if (sector) { mapping.sector = sector; mapping.sectorEvidence = { source: 'OPEN DART company.json induty_code', code: String(company.induty_code).trim(), collectedAt: new Date(clock()).toISOString() } }
-        } catch (error) {
-          if (error?.code === 'DART_FINANCIAL_BUDGET_EXHAUSTED') throw error
-          // Classification stays at the existing (possibly null) value; sector-dependent metrics remain unverified.
-        }
+    const usable = year => sameListing(cached.get(year), corpCode, issue) ? cached.get(year) : null
+    const initial = !years.some(usable)
+    const confirmed = filingState?.healthy() ?? false
+    const expired = saved => clock() - saved.savedAt >= (confirmed ? maximumAgeMs : unconfirmedMs)
+    const due = (year, code) => filingState?.due(corpCode, year, code) ?? false
+    // The newest business year is requested only once its annual report is known to exist (or on first collection),
+    // so a new calendar year never overwrites the oldest valid slot with an empty result.
+    const wanted = new Set(years.filter(year => {
+      const saved = usable(year)
+      if (saved) return due(year, annualCode) || expired(saved)
+      return initial || year !== years[0] || due(year, annualCode) || !confirmed
+    }))
+    const savedInterim = await read(interimPath(symbol), [String(Number(years[0]) + 1), years[0], '0'])
+    const interim = sameListing(savedInterim, corpCode, issue) ? savedInterim : null
+    const interimDue = Object.keys(interimCodes).some(code => [String(Number(years[0]) + 1), years[0]].some(year => due(year, code)))
+    const interimWanted = !interim || interimDue || expired(interim)
+    const kind = initial ? 'initial' : [...wanted].some(year => due(year, annualCode)) || interimDue ? 'filing' : wanted.size || interimWanted ? 'fallback' : 'cached'
+
+    const previousSector = years.map(year => cached.get(year)).find(saved => saved?.corpCode === corpCode && saved.mapping?.sectorEvidence)?.mapping
+    if (previousSector && clock() - Date.parse(previousSector.sectorEvidence.collectedAt) < sectorTtlMs) {
+      mapping.sector = previousSector.sector; mapping.sectorEvidence = previousSector.sectorEvidence
+    } else if (requestCompany && !sample.has(symbol) && wanted.size) {
+      try {
+        if (budget && !budget.take(clock(), 'company')) throw new ProviderError(503, 'DART_FINANCIAL_BUDGET_EXHAUSTED')
+        const company = await requestCompany(corpCode)
+        const sector = sectorFromIndustryCode(company?.induty_code)
+        if (sector) { mapping.sector = sector; mapping.sectorEvidence = { source: 'OPEN DART company.json induty_code', code: String(company.induty_code).trim(), collectedAt: new Date(clock()).toISOString() } }
+      } catch (error) {
+        if (error?.code === 'DART_FINANCIAL_BUDGET_EXHAUSTED') throw error
+        // Classification stays at the existing (possibly null) value; sector-dependent metrics remain unverified.
       }
     }
+
     const results = []
+    let index
+    const indexRows = async () => index ??= await filingIndex(corpCode, Number(years[0]) + 1)
     for (const year of years) {
-      const path = join(root, symbol + '-' + (Number(year) % 3) + '.json')
-      const saved = cached.get(year)
-      // Keep fresh snapshots on the existing TTL. Opening-equity normalization
-      // applies when an explicit collection refreshes the source rows.
-      if (saved?.corpCode === corpCode && clock() >= saved.savedAt && clock() - saved.savedAt < dayMs &&
-          (!saved.mapping || (saved.mapping.issue?.isin === issue.isin && saved.mapping.issue?.market === issue.market &&
-          saved.mapping.issue?.shareClass === issue.shareClass))) {
-        results.push({ ...saved.statement, cache: 'hit' })
+      const saved = usable(year)
+      if (!wanted.has(year)) {
+        if (saved) results.push({ ...saved.statement, cache: 'hit' })
         continue
       }
       try {
-        const statement = await collectYear(corpCode, symbol, year)
-        await saveSnapshot(path, { version, corpCode, year, savedAt: clock(), mapping, statement })
-        results.push({ ...statement, cache: 'updated' })
+        const statement = await collectReport(corpCode, symbol, year, annualCode, indexRows)
+        const existing = await read(annualPath(symbol, year), [String(year), String(Number(year) - 3)])
+        // An empty answer never replaces a stored statement (this year's or the older one sharing the slot).
+        if (statement.status === 'available' || existing?.statement.status !== 'available')
+          await saveSnapshot(annualPath(symbol, year), { version, corpCode, year, savedAt: clock(), mapping, statement })
+        filingState?.settle(corpCode, year, annualCode, statement.receipt?.id)
+        results.push(statement.status !== 'available' && saved?.statement.status === 'available'
+          ? { ...saved.statement, cache: 'hit' } : { ...statement, cache: 'updated' })
       } catch (error) {
+        await filingState?.save()
         if (!(error instanceof ProviderError) || !results.length) throw error
-        return { mapping, years: results, progress: { status: 'partial', failedYear: year, reason: error.code } }
+        return { mapping, years: results, progress: { status: 'partial', failedYear: year, reason: error.code, kind } }
       }
     }
-    return { mapping, years: results, progress: { status: 'complete' } }
+    if (interimWanted) {
+      try {
+        await collectInterim(symbol, corpCode, mapping, results, indexRows, interim)
+      } catch (error) {
+        await filingState?.save()
+        if (!(error instanceof ProviderError)) throw error
+        return { mapping, years: results, progress: { status: 'partial', failedYear: 'interim', reason: error.code, kind } }
+      }
+    }
+    // Filings this collection does not cover (older years, unsupported periods) back off and eventually stop.
+    filingState?.defer(corpCode)
+    await filingState?.save()
+    return { mapping, years: results, progress: { status: 'complete', kind } }
+  }
+
+  // Only the newest interim report that follows the newest annual report is stored, in its own file.
+  async function collectInterim(symbol, corpCode, mapping, annual, indexRows, saved) {
+    const index = await indexRows()
+    const month = annual.find(report => report.fiscalEnd)?.fiscalEnd.slice(5, 7)
+    const latestAnnual = annual.filter(report => report.status === 'available').map(report => report.year).sort().at(-1)
+    const order = { '11013': 1, '11012': 2, '11014': 3 }
+    const target = index.flatMap(row => {
+      const report = classifyPeriodicReport(row?.report_nm, month)
+      return report && report.reportCode !== annualCode && report.year > (latestAnnual ?? '9999') ? [report] : []
+    }).sort((a, b) => b.year.localeCompare(a.year) || order[b.reportCode] - order[a.reportCode])[0]
+    if (!target) {
+      // Remember that nothing was available, so the next view does not ask again.
+      await saveSnapshot(interimPath(symbol), { version, corpCode, year: '0', savedAt: clock(), mapping,
+        statement: { year: '0', status: 'not-provided', accounts: [], reason: month === '12' ? 'no-newer-interim-report' : 'fiscal-year-end-unsupported' } })
+      return
+    }
+    const statement = await collectReport(corpCode, symbol, target.year, target.reportCode, indexRows)
+    filingState?.settle(corpCode, target.year, target.reportCode, statement.receipt?.id)
+    if (statement.status !== 'available' && saved?.statement.status === 'available') return
+    await saveSnapshot(interimPath(symbol), { version, corpCode, year: target.year, savedAt: clock(), mapping, statement })
   }
 
   const run = async symbol => {
@@ -240,7 +312,8 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
     for (let slot = 0; slot < 3; slot++) {
       const path = join(root, symbol + '-' + slot + '.json')
       const fileYear = Number(evaluationDate.slice(0, 4))
-      const expected = [fileYear, fileYear - 1, fileYear - 2, fileYear - 3]
+      // Includes the fourth year back: it stays in its slot until the new year's annual report is filed.
+      const expected = [fileYear, fileYear - 1, fileYear - 2, fileYear - 3, fileYear - 4]
       // The rolling cache has three slots. Validate the envelope before using any contents.
       const saved = await read(path, expected.filter(year => year % 3 === slot).map(String))
       if (saved) snapshots.push(saved)
@@ -257,8 +330,39 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
     if (verified.some(saved => saved.corpCode !== candidate.corpCode)) return {
       mapping: { ...dartIssueMapping(currentIssue, [], null), reason: 'conflicting-snapshot-issuers' }, years: [],
     }
-    return { mapping: candidate.mapping, years: verified.map(saved => ({ ...saved.statement, issuerCorpCode: saved.corpCode, sourceVersion: saved.version,
-      snapshotStale: clock() - saved.savedAt >= dayMs })) }
+    await filingState?.load()
+    const savedInterim = await read(interimPath(symbol), [evaluationDate.slice(0, 4), String(Number(evaluationDate.slice(0, 4)) - 1)])
+    // Stale means a newer filing is waiting, or neither a collection nor a filing check has confirmed it recently.
+    const stale = saved => (filingState?.entry(saved.corpCode, saved.year, annualCode)?.status === 'pending') ||
+      clock() - Math.max(saved.savedAt, filingState?.lastSuccessAt ?? 0) >= staleMs
+    const years = verified.map(saved => ({ ...saved.statement, issuerCorpCode: saved.corpCode, sourceVersion: saved.version, snapshotStale: stale(saved) }))
+    // An interim report is dropped once an annual report covering the same or a later period is stored.
+    const superseded = years.some(report => report.status === 'available' && report.fiscalEnd >= savedInterim?.statement.fiscalEnd)
+    const interim = !superseded && savedInterim && sameIssue(savedInterim) && savedInterim.corpCode === candidate.corpCode &&
+      savedInterim.statement.receipt?.filedAt <= evaluationDate ? buildInterim(savedInterim.statement, years) : null
+    return { mapping: candidate.mapping, years, ...(interim && { interim }) }
+  }
+
+  // Issuers that already have cached statements: the set the filing scan watches.
+  run.tracked = async () => {
+    await prepare()
+    const out = new Map()
+    for (const name of await (cacheFs?.readdir ?? readdir)(root)) {
+      const match = /^([0-9A-Z]{6})-(?:[0-2]|interim)\.json$/.exec(name)
+      if (!match) continue
+      let saved
+      for (let offset = 0; offset < 5 && !saved; offset++) {
+        const year = Number(kstDay(clock()).slice(0, 4)) - offset
+        saved = await read(join(root, name), [String(year), '0'])
+      }
+      if (!saved || saved.mapping?.status !== 'exact-code') continue
+      const item = out.get(saved.corpCode) ?? { symbol: match[1], fiscalMonth: '12', receipts: {}, savedAt: saved.savedAt }
+      if (saved.statement.fiscalEnd && !name.endsWith('interim.json')) item.fiscalMonth = saved.statement.fiscalEnd.slice(5, 7)
+      if (saved.statement.receipt?.id) item.receipts[saved.year + '|' + saved.statement.reportCode] = saved.statement.receipt.id
+      item.savedAt = Math.min(item.savedAt, saved.savedAt)
+      out.set(saved.corpCode, item)
+    }
+    return out
   }
   return run
 

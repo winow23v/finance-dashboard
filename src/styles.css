@@ -1519,3 +1519,7 @@ span.chart-body { display: block; }
 /* `.data-table { display: block }` above would otherwise re-show the wide flow table next to the phone cards. */
 @media (max-width: 640px) { .data-table.flow-table { display: none; } }
 .sector-view { padding-inline: 12px; }
+/* Interim results: five columns do not fit a phone, so each metric becomes a card. */
+.interim-cards { display: none; }
+.interim-cards h5 { margin: 0 0 6px; }
+@media (max-width: 640px) { .data-table.interim-table { display: none; } .interim-cards { display: grid; gap: 8px; margin: 8px 0; } }

@@ -164,7 +164,7 @@ test('collects three annual slots sequentially, resumes after failure, and reuse
   const collect = createDartFinancialCollector(options)
   const [partial, duplicate] = await Promise.all([collect('005930'), collect('005930')])
   assert.deepEqual(partial, duplicate)
-  assert.deepEqual(partial.progress, { status: 'partial', failedYear: '2024', reason: 'DART_PROVIDER_LIMITED' })
+  assert.deepEqual(partial.progress, { status: 'partial', failedYear: '2024', reason: 'DART_PROVIDER_LIMITED', kind: 'initial' })
   assert.equal(partial.years[0].receipt.amendment, 'amended')
   assert.equal(partial.years[0].receipt.filedAt, '2026-04-01')
   assert.equal(partial.years[0].fiscalEnd, '2025-12-31')
@@ -177,7 +177,7 @@ test('collects three annual slots sequentially, resumes after failure, and reuse
     ['2025', 'CFS', 'available', 'hit'], ['2024', 'OFS', 'available', 'updated'], ['2023', null, 'not-provided', 'updated'],
   ])
   assert.ok(!calls.some(call => call[1] === '2025'))
-  assert.deepEqual((await readdir(root)).sort(), ['005930-0.json', '005930-1.json', '005930-2.json'])
+  assert.deepEqual((await readdir(root)).sort(), ['005930-0.json', '005930-1.json', '005930-2.json', '005930-interim.json'])
   calls.length = 0
   await createDartFinancialCollector(options)('005930')
   assert.equal(calls.length, 0)
@@ -195,9 +195,9 @@ test('creates a private cache and saves private snapshots with no temporary file
   assert.equal((await collect('005930')).progress.status, 'complete')
   assert.equal((await stat(root)).mode & 0o777, 0o700)
   const files = await readdir(root)
-  assert.equal(files.length, 3)
+  assert.equal(files.length, 4)
   for (const name of files) {
-    assert.match(name, /^005930-[012]\.json$/)
+    assert.match(name, /^005930-(?:[012]|interim)\.json$/)
     assert.equal((await stat(join(root, name))).mode & 0o777, 0o600)
   }
 })
