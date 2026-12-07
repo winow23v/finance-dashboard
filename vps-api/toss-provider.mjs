@@ -59,6 +59,7 @@ export function createTossProvider({
   const configured = Boolean(clientId && clientSecret)
   const state = { token: null, expiresAt: 0, pendingToken: null, authOk: null, lastSuccess: null, lastError: null, lastResponseMs: null,
     rateLimit: new Map(), failures: 0, openUntil: 0, requests: 0 }
+  let stream = { state: 'not-enabled', subscriptions: 0 }
   const nextSlot = new Map()
   const cache = new Map()
   const inflight = new Map()
@@ -167,16 +168,20 @@ export function createTossProvider({
   const api = {
     get enabled() { return enabled },
     get configured() { return configured },
+    // Internal use by the WebSocket manager only; never serialised into an HTTP response.
+    async accessToken() { ready(); return token() },
+    async refreshToken() { ready(); state.token = null; return token(true) },
+    setStreamStatus(value) { stream = value },
     status() {
       const rate = Object.fromEntries([...state.rateLimit].map(([group, value]) => [group, { limit: value.limit, remaining: value.remaining }]))
       return {
         enabled, configured, readOnly: true,
         auth: !enabled || !configured ? 'not-configured' : state.authOk === null ? 'unknown' : state.authOk ? 'ok' : 'failed',
         rest: !enabled || !configured ? 'disabled' : state.lastError && !state.lastSuccess ? 'error' : state.lastSuccess ? (state.lastError ? 'degraded' : 'ok') : 'idle',
-        websocket: 'not-implemented', subscriptions: 0,
+        websocket: stream.state, subscriptions: stream.subscriptions, stream,
         lastSuccessAt: state.lastSuccess, lastErrorCode: state.lastError, responseMs: state.lastResponseMs, rateLimit: rate,
         circuitOpen: clock() < state.openUntil, requests: state.requests,
-        features: ['quotes', 'candles-1m-1d', 'investor-trading-kr', 'short-selling-kr', 'credit-trades-kr', 'securities-lending-kr',
+        features: ['quotes', ...(stream.state === 'not-enabled' ? [] : ['realtime-trade', 'realtime-orderbook']), 'candles-1m-1d', 'investor-trading-kr', 'short-selling-kr', 'credit-trades-kr', 'securities-lending-kr',
           'market-indicators-kr', 'sectors', 'rankings', 'market-calendar'],
       }
     },

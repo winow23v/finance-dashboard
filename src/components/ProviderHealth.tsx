@@ -36,7 +36,7 @@ function parseToss(value: unknown): TossStatus {
   return value as unknown as TossStatus
 }
 const tossLabels: Record<string, string> = { ok: '정상', failed: '실패', unknown: '미확인', 'not-configured': '미설정', disabled: '비활성', error: '오류',
-  degraded: '일부 오류', idle: '대기(호출 없음)', 'not-implemented': '미구현' }
+  degraded: '일부 오류', idle: '대기(호출 없음)', 'not-implemented': '미구현', 'not-enabled': '비활성(기본)', connected: '연결됨', connecting: '연결 중', reconnecting: '재연결 중' }
 function TossCard({ revision }: { revision: number }) {
   const result = usePublicData('/api/v1/toss/status', revision, parseToss, 10_000)
   if (!result) return <li><LoadingSkeleton message="토스증권 상태를 불러오는 중입니다." shape="rows" /></li>

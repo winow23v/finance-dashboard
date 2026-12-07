@@ -1426,3 +1426,5 @@ span.chart-body { display: block; }
 .us-movers th[scope=row]{white-space:normal;overflow-wrap:anywhere;width:55%}
 .us-movers td{width:22%;font-variant-numeric:tabular-nums}
 .us-movers th[scope=row] small{display:block;color:var(--muted)}
+.live-quote{margin:8px 0;padding:8px 12px;border-radius:8px;border:1px solid var(--line);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.live-quote[data-live="false"]{border-style:dashed}

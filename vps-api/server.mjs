@@ -24,6 +24,7 @@ import { configureMemberKrx, createKrxProvider } from './krx-provider.mjs'
 import { createAnalysisProvider } from './analysis-provider.mjs'
 import { configureSec } from './edgar-provider.mjs'
 import { aggregateMinutes, configureToss } from './toss-provider.mjs'
+import { configureTossStream } from './toss-stream-provider.mjs'
 import { createUsOverview } from './us-overview-provider.mjs'
 import { configureTrends, trendKeywordPattern, trendPeriods } from './trends-provider.mjs'
 
@@ -78,6 +79,7 @@ export async function buildApp({
   sec,
   trends,
   toss,
+  tossStream,
   cache = createMarketCache(),
   logger = true,
   ociMonitorStatus,
@@ -527,6 +529,16 @@ export async function buildApp({
       request => guard(async () => ({ symbol: request.params.symbol, source: 'Toss Securities Open API', collectedAt: new Date().toISOString(),
         rows: await toss[method](request.params.symbol, { count: request.query.count }) })))
     }
+    // Live prices: one backend socket serves every browser. The call registers interest (20 s lease) and returns the latest frames.
+    if (tossStream) app.get('/api/v1/toss/stream/latest', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false, properties: {
+      v: { type: 'string', pattern: '^[A-Za-z0-9-]{8,40}$' },
+      focus: { type: 'string', pattern: '^[A-Za-z0-9]{1,12}(,[A-Za-z0-9]{1,12}){0,4}$' },
+      watch: { type: 'string', pattern: '^[A-Za-z0-9]{1,12}(,[A-Za-z0-9]{1,12}){0,19}$' } } } } }, request => {
+      const split = value => value ? value.split(',') : []
+      const focus = split(request.query.focus), watch = split(request.query.watch)
+      tossStream.watch(request.query.v ?? request.memberUser?.id ?? 'owner', { focus, watch })
+      return { asOf: new Date().toISOString(), source: 'Toss Securities Open API', stream: tossStream.status(), quotes: tossStream.read([...focus, ...watch]) }
+    })
     app.get('/api/v1/toss/kr/indicators', { config: owner, schema: { querystring: noQuery } },
       () => guard(async () => ({ source: 'Toss Securities Open API', collectedAt: new Date().toISOString(), indicators: await toss.indicators(['KOSPI', 'KOSDAQ']) })))
     app.get('/api/v1/toss/sectors/rankings', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false, properties: {
@@ -684,7 +696,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       memberKrx,
       memberUs,
       sec: configureSec(),
-      toss: privateFred ? undefined : configureToss(),
+      ...(privateFred ? {} : (() => { const toss = configureToss(); return { toss, tossStream: configureTossStream(toss) } })()),
       trends: configureTrends(),
       localIndexResearch: research || krx ? createIndexSnapshot(research?.createResearchProvider(), krx) : undefined,
     })

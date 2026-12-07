@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { aggregateMinutes, configureToss, createTossProvider, tossEndpointAllowed, tossConfig } from './toss-provider.mjs'
 import { buildApp } from './server.mjs'
+import { createTossStream } from './toss-stream-provider.mjs'
 
 const SECRET = 'mock-secret-value-123'
 const ok = result => Response.json({ result })
@@ -153,7 +154,7 @@ test('Toss routes require the owner account: unauthenticated 401, ordinary appro
   assert.equal(quotes.headers['cache-control'], 'no-store')
   const status = (await app.inject({ url: '/api/v1/toss/status', headers })).json()
   assert.equal(status.readOnly, true)
-  assert.equal(status.websocket, 'not-implemented')
+  assert.equal(status.websocket, 'not-enabled')
   assert.ok(!JSON.stringify(status).includes(SECRET))
   assert.equal((await app.inject({ url: '/api/v1/toss/quotes?symbols=..%2Forders', headers })).statusCode, 400)
   // No order/account route exists at all.
@@ -192,4 +193,28 @@ test('KR minute buckets stay aligned to 09:00 even when NXT pre-market bars exis
   const rows = aggregateMinutes([kst('08:55'), kst('09:00'), kst('09:14'), kst('09:15')], 15, { timeZone: 'Asia/Seoul', now: Date.parse('2026-12-07T12:00:00+09:00') })
   assert.deepEqual(rows.map(row => row.time.slice(11, 16)), ['23:45', '00:00', '00:15'])  // 08:45, 09:00, 09:15 KST in UTC
   assert.equal(rows[1].count, 2)
+})
+
+test('live stream route is owner-only, no-store, registers a lease and exposes no token', async t => {
+  const { toss } = harness()
+  const sockets = []
+  class Fake { constructor(url, options) { sockets.push({ url, options }) } send() {} close() {} }
+  const tossStream = createTossStream({ provider: toss, enabled: true, WebSocketImpl: Fake })
+  let owner = false
+  const membership = { verify: token => token === 'a.b.c' ? { id: 'u1' } : null, read: () => ({ status: 'approved' }), isAdmin: () => owner }
+  const app = await buildApp({ logger: false, membership, toss, tossStream })
+  t.after(() => app.close())
+  const headers = { authorization: 'Bearer a.b.c' }
+  const url = '/api/v1/toss/stream/latest?v=device-abcdef12&focus=005930&watch=AAPL,MSFT'
+  assert.equal((await app.inject({ url })).statusCode, 401)
+  assert.equal((await app.inject({ url, headers })).statusCode, 403)
+  assert.equal(sockets.length, 0)                       // a non-owner never causes a Toss connection
+  owner = true
+  const ok2 = await app.inject({ url, headers })
+  assert.equal(ok2.statusCode, 200); assert.equal(ok2.headers['cache-control'], 'no-store')
+  assert.equal(ok2.json().quotes.length, 3)
+  assert.ok(!JSON.stringify(ok2.json()).includes('tok-')); assert.ok(!JSON.stringify(ok2.json()).includes(SECRET))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(sockets.length, 1); assert.equal(sockets[0].url, 'wss://openapi-ws.tossinvest.com/ws/v1')
+  assert.equal((await app.inject({ url: '/api/v1/toss/stream/latest?focus=..%2Forders', headers })).statusCode, 400)
 })
