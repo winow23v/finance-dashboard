@@ -37,6 +37,8 @@ const number = value => {
   const parsed = Number(value)
   return Number.isFinite(parsed) ? parsed : null
 }
+// Official ratio fields are decimal fractions (0.0179 = 1.79%); every `*Percent`/`*Rate` we expose is already in percent.
+const percent = value => { const n = number(value); return n === null ? null : Math.round(n * 1e8) / 1e6 }
 const iso = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null
 const day = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null
 
@@ -198,9 +200,12 @@ export function createTossProvider({
         const result = await cached(`c:${code}:${interval}:${adjusted}:${before ?? ''}`, interval === '1d' ? 60_000 : 5000,
           () => request('/api/v1/candles', { symbol: code, interval, adjusted, count: Math.min(200, want - seen.size + (seen.size ? 1 : 0)), before }))
         for (const bar of result.candles ?? []) {
-          const time = iso(bar.timestamp); const close = number(bar.closePrice)
-          if (!time || close === null || seen.has(time)) continue
-          seen.set(time, { time, open: number(bar.openPrice), high: number(bar.highPrice), low: number(bar.lowPrice), close, volume: number(bar.volume), currency: bar.currency ?? null })
+          // 1m timestamps are the bar END (window [t-1m, t)); expose the bar START. 1d timestamps are the exchange-local trading date at midnight.
+          const stamp = iso(bar.timestamp); const close = number(bar.closePrice)
+          if (!stamp || close === null) continue
+          const time = interval === '1m' ? new Date(Date.parse(stamp) - 60_000).toISOString() : stamp
+          if (seen.has(time)) continue
+          seen.set(time, { time, tradingDate: interval === '1d' ? day(bar.timestamp) : undefined, open: number(bar.openPrice), high: number(bar.highPrice), low: number(bar.lowPrice), close, volume: number(bar.volume), currency: bar.currency ?? null })
         }
         if (!result.nextBefore || !(result.candles?.length)) break
         before = result.nextBefore
@@ -219,7 +224,7 @@ export function createTossProvider({
         // A same-day record has no individual / other-corporation figures: provisional until the evening update.
         status: record.individual == null ? 'provisional' : 'confirmed',
         foreign: net(record.foreigner), institution: net(record.institution), individual: net(record.individual), otherCorporation: net(record.otherCorporation),
-        foreignerHoldingRate: number(record.foreignerHolding?.holdingRate ?? record.foreignerHolding?.ratio),
+        foreignerHoldingPercent: percent(record.foreignerHolding?.holdingRate ?? record.foreignerHolding?.ratio),
       })).filter(row => row.tradingDate).sort((a, b) => a.tradingDate.localeCompare(b.tradingDate))
     },
     async shortSelling(symbol, { count = 60 } = {}) {
@@ -227,14 +232,14 @@ export function createTossProvider({
       const result = await cached(`ss:${code}:${count}`, 300_000, () => request(`/api/v1/stocks/${code}/short-selling`, { count: Math.min(count, 100) }))
       return (result.records ?? []).map(record => ({
         tradingDate: day(record.date), updatedAt: iso(record.updatedAt), volume: number(record.shortSellingVolume), amount: number(record.shortSellingAmount),
-        volumeRate: number(record.shortSellingVolumeRate), amountRate: number(record.shortSellingAmountRate),
+        volumeRate: percent(record.shortSellingVolumeRate), amountRate: percent(record.shortSellingAmountRate),
       })).filter(row => row.tradingDate).sort((a, b) => a.tradingDate.localeCompare(b.tradingDate))
     },
     async creditTrades(symbol, { count = 60 } = {}) {
       const code = checkSymbol(symbol)
       const result = await cached(`ct:${code}:${count}`, 300_000, () => request(`/api/v1/stocks/${code}/credit-trades`, { count: Math.min(count, 100) }))
       const detail = value => value ? { newQuantity: number(value.newQuantity), returnQuantity: number(value.returnQuantity), balanceQuantity: number(value.balanceQuantity),
-        balanceRate: number(value.balanceRate), tradingRate: number(value.tradingRate) } : null
+        balanceRate: percent(value.balanceRate), tradingRate: percent(value.tradingRate) } : null
       return (result.records ?? []).map(record => ({ tradingDate: day(record.date), updatedAt: iso(record.updatedAt), marginLoan: detail(record.marginLoan), stockLoan: detail(record.stockLoan) }))
         .filter(row => row.tradingDate).sort((a, b) => a.tradingDate.localeCompare(b.tradingDate))
     },
@@ -268,13 +273,14 @@ export function createTossProvider({
     // ---- Toss-classified sectors (not official industry indices) ----
     async sectorRankings({ market = 'KR', duration = '1d', type = 'TOP_GAINERS' } = {}) {
       const result = await cached(`sr:${market}:${duration}:${type}`, 60_000, () => request('/api/v1/sectors/rankings', { type, marketCountry: market, duration }))
-      return (result.rankings ?? []).map(row => ({ rank: row.rank, sectorId: String(row.sectorId), name: row.name, changePercent: number(row.changeRate),
-        tradingAmount: number(row.tradingAmount), marketCapitalization: number(row.marketCapitalization), currency: row.currency ?? null }))
+      return (result.rankings ?? []).map(row => ({ rank: row.rank, sectorId: String(row.sectorId), name: row.name, changePercent: percent(row.changeRate),
+        // Official docs: amounts are KRW-converted values even for US sectors.
+        tradingAmount: number(row.tradingAmount), marketCapitalization: number(row.marketCapitalization), currency: row.currency ?? null, convertedToKrw: market === 'US' }))
     },
     async rankings({ market = 'KR', duration = 'realtime', type = 'MARKET_TRADING_AMOUNT', count = 20 } = {}) {
       const result = await cached(`rk:${market}:${duration}:${type}:${count}`, 15_000, () => request('/api/v1/rankings', { type, marketCountry: market, duration, count: Math.min(count, 100) }))
       return { rankedAt: iso(result.rankedAt), rankings: (result.rankings ?? []).map(row => ({ rank: row.rank, symbol: row.symbol, currency: row.currency ?? null,
-        price: number(row.price?.lastPrice ?? row.price?.price), changePercent: number(row.price?.changeRate), tradingVolume: number(row.tradingVolume), tradingAmount: number(row.tradingAmount) })) }
+        price: number(row.price?.lastPrice ?? row.price?.price), changePercent: percent(row.price?.changeRate), tradingVolume: number(row.tradingVolume), tradingAmount: number(row.tradingAmount) })) }
     },
     async calendar(market) {
       if (!['KR', 'US'].includes(market)) fail(400, 'TOSS_INVALID_MARKET')
@@ -290,17 +296,19 @@ export function configureToss(env = process.env) {
 }
 
 // ---- Minute aggregation from 1m bars (the API only offers 1m and 1d) ----
-// Buckets are anchored to the first bar of each local trading day so sessions that open at :30 (US regular) align correctly.
-export function aggregateMinutes(bars, minutes, { timeZone = 'Asia/Seoul', now = Date.now() } = {}) {
+// Input bars carry their START time. Buckets are aligned to the regular-session open (anchor, minutes after local midnight:
+// KR 09:00 = 540, US 09:30 = 570) so pre/after-market bars (merged KRX+NXT / extended US) never shift regular-session buckets.
+export const sessionAnchor = { 'Asia/Seoul': 540, 'America/New_York': 570 }
+export function aggregateMinutes(bars, minutes, { timeZone = 'Asia/Seoul', now = Date.now(), anchor = sessionAnchor[timeZone] ?? 0 } = {}) {
   if (![5, 15, 30, 60].includes(minutes)) throw new ProviderError(400, 'TOSS_UNSUPPORTED_INTERVAL')
-  const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
-  const anchors = new Map()
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' })
   const buckets = new Map()
   for (const bar of [...bars].sort((a, b) => a.time.localeCompare(b.time))) {
     const t = Date.parse(bar.time)
-    const key = dayKey.format(t)
-    if (!anchors.has(key)) anchors.set(key, t)
-    const start = anchors.get(key) + Math.floor((t - anchors.get(key)) / (minutes * 60_000)) * minutes * 60_000
+    const [hour, minute] = parts.format(t).split(':').map(Number)
+    const local = hour * 60 + minute
+    const bucketLocal = anchor + Math.floor((local - anchor) / minutes) * minutes
+    const start = t - (local - bucketLocal) * 60_000 - (t % 60_000)
     const bucket = buckets.get(start)
     if (!bucket) buckets.set(start, { time: new Date(start).toISOString(), open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: bar.volume ?? 0, count: 1 })
     else {
@@ -308,6 +316,6 @@ export function aggregateMinutes(bars, minutes, { timeZone = 'Asia/Seoul', now =
       bucket.close = bar.close; bucket.volume += bar.volume ?? 0; bucket.count++
     }
   }
-  // A bucket whose window has not ended yet is provisional.
+  // A bucket whose window has not ended yet is provisional; gaps are left empty, never filled.
   return [...buckets.entries()].sort(([a], [b]) => a - b).map(([start, bucket]) => ({ ...bucket, confirmed: now >= start + minutes * 60_000 }))
 }

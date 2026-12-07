@@ -99,7 +99,7 @@ test('minute aggregation anchors to each session open, sums volume and marks the
   const minute = (hhmm, price, volume = 10) => ({ time: `2026-12-07T${hhmm}:00.000Z`, open: price, high: price + 1, low: price - 1, close: price + 0.5, volume })
   // US-style session opening at :30 -> 60-minute buckets must start at :30, not on the hour.
   const bars = [minute('14:30', 100), minute('14:31', 101), minute('15:00', 102), minute('15:29', 103), minute('15:30', 104)]
-  const hourly = aggregateMinutes(bars, 60, { timeZone: 'UTC', now: Date.parse('2026-12-07T15:45:00Z') })
+  const hourly = aggregateMinutes(bars, 60, { timeZone: 'UTC', anchor: 570, now: Date.parse('2026-12-07T15:45:00Z') })
   assert.deepEqual(hourly.map(row => row.time), ['2026-12-07T14:30:00.000Z', '2026-12-07T15:30:00.000Z'])
   assert.equal(hourly[0].volume, 40)
   assert.equal(hourly[0].open, 100)
@@ -115,8 +115,8 @@ test('KR trading-trend normalizers keep units, mark provisional rows and keep sh
     if (path.endsWith('/investor-trading')) return ok({ nextUntil: null, records: [
       { date: '2026-12-07', updatedAt: '2026-12-07T05:00:00Z', individual: null, foreigner: { buyVolume: '10', sellVolume: '4', netBuyVolume: '6' }, institution: { netBuyVolume: '-3' }, otherCorporation: null },
       { date: '2026-12-04', updatedAt: '2026-12-04T10:00:00Z', individual: { netBuyVolume: '-5' }, foreigner: { netBuyVolume: '2' }, institution: { netBuyVolume: '3' }, otherCorporation: { netBuyVolume: '0' } }] })
-    if (path.endsWith('/short-selling')) return ok({ records: [{ date: '2026-12-04', updatedAt: '2026-12-04T10:00:00Z', shortSellingVolume: '100', shortSellingAmount: '5000000', shortSellingVolumeRate: '1.5', shortSellingAmountRate: null }] })
-    if (path.endsWith('/credit-trades')) return ok({ records: [{ date: '2026-12-04', updatedAt: 'x', marginLoan: { newQuantity: '1', returnQuantity: '2', balanceQuantity: '30', balanceRate: '0.5', tradingRate: '0.1' }, stockLoan: null }] })
+    if (path.endsWith('/short-selling')) return ok({ records: [{ date: '2026-12-04', updatedAt: '2026-12-04T10:00:00Z', shortSellingVolume: '100', shortSellingAmount: '5000000', shortSellingVolumeRate: '0.015', shortSellingAmountRate: null }] })
+    if (path.endsWith('/credit-trades')) return ok({ records: [{ date: '2026-12-04', updatedAt: 'x', marginLoan: { newQuantity: '1', returnQuantity: '2', balanceQuantity: '30', balanceRate: '0.005', tradingRate: '0.001' }, stockLoan: null }] })
     if (path.endsWith('/securities-lending')) return ok({ records: [{ date: '2026-12-04', updatedAt: 'x', executionQuantity: '5', repaymentQuantity: '4', balanceQuantity: '900', balanceAmount: '90000' }] })
     return ok([])
   } })
@@ -167,4 +167,29 @@ test('without a Toss provider the existing KR flows and sectors routes keep thei
   const headers = { authorization: 'Bearer a.b.c' }
   assert.equal((await app.inject({ url: '/api/v1/market/kr/sectors', headers })).json().code, 'KRX_SECTORS_UNSUPPORTED')
   assert.equal((await app.inject({ url: '/api/v1/toss/status', headers })).statusCode, 404)
+})
+
+test('official ratio fields are decimal fractions and are exposed as percent; 1m stamps are bar END times', async () => {
+  const { toss } = harness({ api: path => {
+    if (path === '/api/v1/candles') return ok({ nextBefore: null, candles: [
+      { timestamp: '2026-12-07T09:01:00+09:00', openPrice: '10', highPrice: '11', lowPrice: '9', closePrice: '10', volume: '5', currency: 'KRW' },
+      { timestamp: '2026-12-07T00:00:00+09:00', openPrice: '10', highPrice: '11', lowPrice: '9', closePrice: '10', volume: '5', currency: 'KRW' }] })
+    if (path === '/api/v1/sectors/rankings') return ok({ rankings: [{ rank: 1, sectorId: '1', name: 'x', changeRate: '0.0179', tradingAmount: '1', marketCapitalization: '2', currency: 'KRW' }] })
+    return ok({ records: [{ date: '2026-12-04', updatedAt: 'x', shortSellingVolume: '1', shortSellingAmount: '2', shortSellingVolumeRate: '0.03215', shortSellingAmountRate: '0.0318' }] })
+  } })
+  const minute = await toss.candles('005930', { interval: '1m', count: 5 })
+  assert.equal(minute.bars.at(-1).time, '2025-12-07T00:00:00.000Z'.replace('2025', '2026').replace('T00:00', 'T00:00'))
+  const daily = await toss.candles('005930', { interval: '1d', count: 5 })
+  assert.ok(daily.bars.every(bar => bar.tradingDate === '2026-12-07'))
+  const [row] = await toss.sectorRankings({ market: 'US' })
+  assert.equal(row.changePercent, 1.79); assert.equal(row.convertedToKrw, true)
+  const [short] = await toss.shortSelling('005930')
+  assert.equal(short.volumeRate, 3.215); assert.equal(short.amountRate, 3.18)
+})
+
+test('KR minute buckets stay aligned to 09:00 even when NXT pre-market bars exist', () => {
+  const kst = hhmm => ({ time: `2026-12-07T${hhmm}:00+09:00`, open: 1, high: 1, low: 1, close: 1, volume: 1 })
+  const rows = aggregateMinutes([kst('08:55'), kst('09:00'), kst('09:14'), kst('09:15')], 15, { timeZone: 'Asia/Seoul', now: Date.parse('2026-12-07T12:00:00+09:00') })
+  assert.deepEqual(rows.map(row => row.time.slice(11, 16)), ['23:45', '00:00', '00:15'])  // 08:45, 09:00, 09:15 KST in UTC
+  assert.equal(rows[1].count, 2)
 })
