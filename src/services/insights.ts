@@ -5,13 +5,16 @@ import { isNumber, isRecord } from './apiFinanceService'
 
 const dateText = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)
 
-export type FlowRow = { tradingDate: string; foreign: number; institution: number; individual: number }
-export type InvestorFlows = { symbol: string; source: string; collectedAt: string; currency: 'KRW'; rows: FlowRow[] }
+export type FlowRow = { tradingDate: string; foreign: number; institution: number; individual: number; status?: 'provisional' | 'confirmed' }
+// `unit` is 'shares' for share-count flows (Toss) and absent/'KRW' for amounts.
+export type InvestorFlows = { symbol: string; source: string; collectedAt: string; currency: 'KRW'; unit?: 'shares' | 'KRW'; rows: FlowRow[] }
 export function parseFlows(value: unknown): InvestorFlows {
   if (!isRecord(value) || typeof value.source !== 'string' || typeof value.collectedAt !== 'string' || !Array.isArray(value.rows)
-    || !value.rows.every(row => isRecord(row) && dateText(row.tradingDate) && isNumber(row.foreign) && isNumber(row.institution) && isNumber(row.individual))) {
+    || !value.rows.every(row => isRecord(row) && dateText(row.tradingDate) && isNumber(row.foreign) && isNumber(row.institution) && (row.individual === null || isNumber(row.individual)))) {
     throw new Error('Invalid investor flows')
   }
+  // A provisional same-day record has no individual figure; treat it as 0 in sums and mark the row.
+  for (const row of value.rows as FlowRow[]) if ((row.individual as unknown) === null) { row.individual = 0; row.status = 'provisional' }
   return value as unknown as InvestorFlows
 }
 
@@ -47,6 +50,12 @@ export function parseUsFilings(value: unknown): UsFilings {
   return value as unknown as UsFilings
 }
 
+export function compactShares(value: number) {
+  const abs = Math.abs(value)
+  const sign = value < 0 ? '-' : ''
+  return sign + (abs >= 1e6 ? (abs / 1e6).toLocaleString('ko-KR', { maximumFractionDigits: 2 }) + '백만주' : abs >= 1e4 ? Math.round(abs / 1e4).toLocaleString('ko-KR') + '만주' : abs.toLocaleString('ko-KR') + '주')
+}
+
 export function compactMoney(value: number, currency: 'KRW' | 'USD') {
   const abs = Math.abs(value)
   const sign = value < 0 ? '-' : ''
@@ -68,6 +77,14 @@ const codeReasons: Record<string, string> = {
   SEC_NOT_CONFIGURED: 'SEC EDGAR 연동 설정 대기 (운영자 연락처 설정 필요)',
   SEC_RATE_LIMITED: 'SEC 요청 한도 — 잠시 후 다시 시도하세요',
   SEC_ISSUER_NOT_FOUND: 'SEC에 등록된 발행사를 찾지 못했습니다',
+  TOSS_DISABLED: '토스증권 Open API가 서버에서 비활성화되어 있습니다 (TOSS_API_ENABLED)',
+  TOSS_NOT_CONFIGURED: '토스증권 Open API 인증정보가 서버에 설정되지 않았습니다',
+  TOSS_AUTH_FAILED: '토스증권 인증에 실패했습니다 (키 확인 필요)',
+  TOSS_FORBIDDEN: '토스증권이 요청을 거부했습니다 (서버 송신 IP 등록 확인 필요)',
+  TOSS_RATE_LIMITED: '토스증권 요청 한도 — 잠시 후 다시 시도하세요',
+  TOSS_UNAVAILABLE: '토스증권 API 응답 오류',
+  TOSS_CIRCUIT_OPEN: '토스증권 API 오류가 반복되어 잠시 호출을 중단했습니다',
+  TOSS_CONNECTION_ERROR: '토스증권 API에 연결하지 못했습니다',
   US_MARKET_NOT_CONFIGURED: '미국 시장 수집기가 연결되어 있지 않습니다',
 }
 export const codeReason = (code: string | undefined, fallback: string) => (code && codeReasons[code]) || fallback

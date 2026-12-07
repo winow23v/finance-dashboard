@@ -1,0 +1,313 @@
+// Toss Securities Open API adapter (read-only market data). Personal-use, owner-only; disabled unless
+// TOSS_API_ENABLED=1 and credentials are configured on the API server. Verified against openapi.json 1.2.32.
+// - OAuth2 client credentials; one valid token per client, so issuance is single-flight.
+// - Only an allowlist of GET market-data paths is callable. No account, order or conditional-order path exists here.
+// - Secrets, tokens and response bodies are never logged or placed in error messages.
+import { ProviderError } from './public-provider.mjs'
+
+const baseUrl = 'https://openapi.tossinvest.com'
+const symbolPattern = /^[A-Za-z0-9.-]{1,16}$/
+
+// Rate Limits Group -> requests per second (official table). We run at ~70% of the limit.
+const groups = {
+  AUTH: 5, STOCK: 5, STOCK_TRADING_TREND: 10, MARKET_INFO: 3, MARKET_DATA: 15, MARKET_DATA_CHART: 20,
+  RANKING: 5, MARKET_INDICATOR_PRICE: 10, MARKET_INDICATOR: 10, MARKET_INDICATOR_CHART: 5, SECTOR: 5, SECTOR_RANKING: 5,
+}
+// The complete read-only allowlist. Anything else is rejected before a request is built.
+const allowlist = [
+  [/^\/api\/v1\/prices$/, 'MARKET_DATA'],
+  [/^\/api\/v1\/candles$/, 'MARKET_DATA_CHART'],
+  [/^\/api\/v1\/stocks$/, 'STOCK'],
+  [/^\/api\/v1\/stocks\/[A-Za-z0-9.-]{1,16}\/(?:investor-trading|program-trades|short-selling|credit-trades|securities-lending)$/, 'STOCK_TRADING_TREND'],
+  [/^\/api\/v1\/exchange-rate$/, 'MARKET_INFO'],
+  [/^\/api\/v1\/market-calendar\/(?:KR|US)$/, 'MARKET_INFO'],
+  [/^\/api\/v1\/rankings$/, 'RANKING'],
+  [/^\/api\/v1\/market-indicators\/prices$/, 'MARKET_INDICATOR_PRICE'],
+  [/^\/api\/v1\/market-indicators\/[A-Z0-9_]{1,16}\/candles$/, 'MARKET_INDICATOR_CHART'],
+  [/^\/api\/v1\/market-indicators\/[A-Z0-9_]{1,16}\/investor-trading$/, 'MARKET_INDICATOR'],
+  [/^\/api\/v1\/sectors$/, 'SECTOR'],
+  [/^\/api\/v1\/sectors\/rankings$/, 'SECTOR_RANKING'],
+  [/^\/api\/v1\/sectors\/[0-9]{1,10}\/(?:stocks|etfs)$/, 'SECTOR'],
+]
+export const tossEndpointAllowed = path => allowlist.some(([pattern]) => pattern.test(path))
+const groupFor = path => allowlist.find(([pattern]) => pattern.test(path))?.[1]
+
+const number = value => {
+  if (value === null || value === undefined || value === '') return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+const iso = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null
+const day = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null
+
+export function tossConfig(env = process.env) {
+  const enabled = env.TOSS_API_ENABLED === '1'
+  const clientId = env.TOSS_CLIENT_ID?.trim()
+  const clientSecret = env.TOSS_CLIENT_SECRET?.trim()
+  const timeoutMs = Math.min(Math.max(Number(env.TOSS_REQUEST_TIMEOUT_MS) || 8000, 1000), 30_000)
+  // Optional scale-down of the built-in limits, e.g. TOSS_RATE_LIMIT=0.5. Never above the official limits.
+  const scale = Math.min(Math.max(Number(env.TOSS_RATE_LIMIT) || 0.7, 0.1), 1)
+  return { enabled, configured: Boolean(clientId && clientSecret), clientId, clientSecret, timeoutMs, scale }
+}
+
+export function createTossProvider({
+  clientId, clientSecret, enabled = true, fetchImpl = fetch, clock = Date.now, timeoutMs = 8000, scale = 0.7,
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+} = {}) {
+  const configured = Boolean(clientId && clientSecret)
+  const state = { token: null, expiresAt: 0, pendingToken: null, authOk: null, lastSuccess: null, lastError: null, lastResponseMs: null,
+    rateLimit: new Map(), failures: 0, openUntil: 0, requests: 0 }
+  const nextSlot = new Map()
+  const cache = new Map()
+  const inflight = new Map()
+
+  const fail = (status, code) => { throw new ProviderError(status, code) }
+  const ready = () => {
+    if (!enabled) fail(503, 'TOSS_DISABLED')
+    if (!configured) fail(503, 'TOSS_NOT_CONFIGURED')
+  }
+
+  async function pace(group) {
+    const gap = Math.ceil(1000 / Math.max(groups[group] * scale, 0.5))
+    const now = clock()
+    const slot = Math.max(nextSlot.get(group) ?? 0, now)
+    nextSlot.set(group, slot + gap)
+    if (slot > now) await sleep(slot - now)
+  }
+
+  async function issueToken() {
+    await pace('AUTH')
+    const body = new URLSearchParams({ grant_type: 'client_credentials', client_id: clientId, client_secret: clientSecret })
+    let response
+    try {
+      response = await fetchImpl(baseUrl + '/oauth2/token', { method: 'POST', body, redirect: 'error',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) })
+    } catch { state.authOk = false; state.lastError = 'TOSS_CONNECTION_ERROR'; fail(503, 'TOSS_CONNECTION_ERROR') }
+    if (!response.ok) {
+      state.authOk = false
+      const code = response.status === 403 ? 'TOSS_FORBIDDEN' : response.status === 429 ? 'TOSS_RATE_LIMITED' : response.status >= 500 ? 'TOSS_UNAVAILABLE' : 'TOSS_AUTH_FAILED'
+      state.lastError = code
+      fail(503, code)
+    }
+    const data = await response.json().catch(() => null)
+    if (typeof data?.access_token !== 'string' || !(Number(data.expires_in) > 0)) { state.authOk = false; state.lastError = 'TOSS_INVALID_RESPONSE'; fail(503, 'TOSS_INVALID_RESPONSE') }
+    state.token = data.access_token
+    // Refresh one minute early so a request never starts with a nearly expired token.
+    state.expiresAt = clock() + Number(data.expires_in) * 1000 - 60_000
+    state.authOk = true
+    return state.token
+  }
+
+  // Single-flight: concurrent callers share one issuance (a new token invalidates the previous one).
+  function token(force = false) {
+    if (!force && state.token && clock() < state.expiresAt) return Promise.resolve(state.token)
+    state.pendingToken ??= issueToken().finally(() => { state.pendingToken = null })
+    return state.pendingToken
+  }
+
+  async function request(path, query = {}, attempt = 0, refreshed = false) {
+    ready()
+    const group = groupFor(path)
+    if (!group) fail(500, 'TOSS_ENDPOINT_NOT_ALLOWED')
+    if (clock() < state.openUntil) fail(503, 'TOSS_CIRCUIT_OPEN')
+    const blockedUntil = state.rateLimit.get(group)?.blockedUntil ?? 0
+    if (blockedUntil > clock()) await sleep(blockedUntil - clock())
+    const accessToken = await token()
+    await pace(group)
+    const url = new URL(baseUrl + path)
+    for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== null) url.searchParams.set(key, String(value))
+    const started = clock()
+    state.requests++
+    let response
+    try {
+      response = await fetchImpl(url, { redirect: 'error', headers: { authorization: 'Bearer ' + accessToken, accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) })
+    } catch {
+      return failure('TOSS_CONNECTION_ERROR', 503)
+    }
+    state.lastResponseMs = clock() - started
+    state.rateLimit.set(group, { limit: number(response.headers.get('x-ratelimit-limit')), remaining: number(response.headers.get('x-ratelimit-remaining')), blockedUntil: 0 })
+    if (response.status === 401 && !refreshed) { state.token = null; await token(true); return request(path, query, attempt, true) }
+    if (response.status === 401) return failure('TOSS_AUTH_FAILED', 503, false)
+    if (response.status === 403) return failure('TOSS_FORBIDDEN', 503, false) // typically an unregistered egress IP
+    if (response.status === 429) {
+      const retry = Math.min(Math.max(number(response.headers.get('retry-after')) ?? 2 ** attempt, 1), 30)
+      state.rateLimit.get(group).blockedUntil = clock() + retry * 1000
+      if (attempt < 2) { await sleep(retry * 1000 + Math.floor(Math.random() * 250)); return request(path, query, attempt + 1, refreshed) }
+      return failure('TOSS_RATE_LIMITED', 503, false)
+    }
+    if (response.status >= 500) return failure('TOSS_UNAVAILABLE', 503)
+    if (!response.ok) { await response.text().catch(() => ''); return failure('TOSS_BAD_REQUEST', response.status === 404 ? 404 : 400, false) }
+    const data = await response.json().catch(() => null)
+    if (!data || typeof data !== 'object' || !('result' in data)) return failure('TOSS_INVALID_RESPONSE', 503)
+    state.failures = 0
+    state.lastSuccess = new Date(clock()).toISOString()
+    state.lastError = null
+    return data.result
+  }
+  function failure(code, status, countTowardCircuit = true) {
+    state.lastError = code
+    if (countTowardCircuit && ++state.failures >= 5) state.openUntil = clock() + 30_000
+    fail(status, code)
+  }
+
+  // Short TTL cache + in-flight de-duplication.
+  function cached(key, ttl, load) {
+    const hit = cache.get(key)
+    if (hit && hit.expires > clock()) return Promise.resolve(hit.value)
+    if (inflight.has(key)) return inflight.get(key)
+    const promise = load().then(value => { cache.set(key, { value, expires: clock() + ttl }); if (cache.size > 500) cache.delete(cache.keys().next().value); return value })
+      .finally(() => inflight.delete(key))
+    inflight.set(key, promise)
+    return promise
+  }
+  const checkSymbol = symbol => { if (!symbolPattern.test(symbol ?? '')) fail(400, 'TOSS_INVALID_SYMBOL'); return symbol.toUpperCase() }
+
+  const api = {
+    get enabled() { return enabled },
+    get configured() { return configured },
+    status() {
+      const rate = Object.fromEntries([...state.rateLimit].map(([group, value]) => [group, { limit: value.limit, remaining: value.remaining }]))
+      return {
+        enabled, configured, readOnly: true,
+        auth: !enabled || !configured ? 'not-configured' : state.authOk === null ? 'unknown' : state.authOk ? 'ok' : 'failed',
+        rest: !enabled || !configured ? 'disabled' : state.lastError && !state.lastSuccess ? 'error' : state.lastSuccess ? (state.lastError ? 'degraded' : 'ok') : 'idle',
+        websocket: 'not-implemented', subscriptions: 0,
+        lastSuccessAt: state.lastSuccess, lastErrorCode: state.lastError, responseMs: state.lastResponseMs, rateLimit: rate,
+        circuitOpen: clock() < state.openUntil, requests: state.requests,
+        features: ['quotes', 'candles-1m-1d', 'investor-trading-kr', 'short-selling-kr', 'credit-trades-kr', 'securities-lending-kr',
+          'market-indicators-kr', 'sectors', 'rankings', 'market-calendar'],
+      }
+    },
+
+    // ---- Market data ----
+    async quotes(symbols) {
+      const list = [...new Set(symbols.map(checkSymbol))]
+      if (!list.length || list.length > 200) fail(400, 'TOSS_INVALID_SYMBOL')
+      const rows = await cached('q:' + list.join(), 3000, () => request('/api/v1/prices', { symbols: list.join(',') }))
+      return rows.map(row => ({ symbol: row.symbol, price: number(row.lastPrice), currency: row.currency ?? null, observedAt: iso(row.timestamp), kind: 'last-trade' }))
+    },
+
+    // Candles newest-first from the API, paginated by nextBefore; returned oldest-first, de-duplicated.
+    async candles(symbol, { interval = '1d', adjusted = false, count = 200 } = {}) {
+      const code = checkSymbol(symbol)
+      if (!['1m', '1d'].includes(interval)) fail(400, 'TOSS_UNSUPPORTED_INTERVAL')
+      const want = Math.min(Math.max(Math.trunc(count) || 200, 1), 1000)
+      const seen = new Map()
+      let before
+      for (let page = 0; page < 6 && seen.size < want; page++) {
+        const result = await cached(`c:${code}:${interval}:${adjusted}:${before ?? ''}`, interval === '1d' ? 60_000 : 5000,
+          () => request('/api/v1/candles', { symbol: code, interval, adjusted, count: Math.min(200, want - seen.size + (seen.size ? 1 : 0)), before }))
+        for (const bar of result.candles ?? []) {
+          const time = iso(bar.timestamp); const close = number(bar.closePrice)
+          if (!time || close === null || seen.has(time)) continue
+          seen.set(time, { time, open: number(bar.openPrice), high: number(bar.highPrice), low: number(bar.lowPrice), close, volume: number(bar.volume), currency: bar.currency ?? null })
+        }
+        if (!result.nextBefore || !(result.candles?.length)) break
+        before = result.nextBefore
+      }
+      const bars = [...seen.values()].sort((a, b) => a.time.localeCompare(b.time)).slice(-want)
+      return { symbol: code, interval, adjusted, bars, complete: bars.length >= want, source: 'Toss Securities Open API' }
+    },
+
+    // ---- KR-only trading trends (shares/KRW as documented per endpoint) ----
+    async investorTrading(symbol, { count = 60 } = {}) {
+      const code = checkSymbol(symbol)
+      const result = await cached(`it:${code}:${count}`, 60_000, () => request(`/api/v1/stocks/${code}/investor-trading`, { count: Math.min(count, 100) }))
+      const net = value => number(value?.netBuyVolume)
+      return (result.records ?? []).map(record => ({
+        tradingDate: day(record.date), updatedAt: iso(record.updatedAt),
+        // A same-day record has no individual / other-corporation figures: provisional until the evening update.
+        status: record.individual == null ? 'provisional' : 'confirmed',
+        foreign: net(record.foreigner), institution: net(record.institution), individual: net(record.individual), otherCorporation: net(record.otherCorporation),
+        foreignerHoldingRate: number(record.foreignerHolding?.holdingRate ?? record.foreignerHolding?.ratio),
+      })).filter(row => row.tradingDate).sort((a, b) => a.tradingDate.localeCompare(b.tradingDate))
+    },
+    async shortSelling(symbol, { count = 60 } = {}) {
+      const code = checkSymbol(symbol)
+      const result = await cached(`ss:${code}:${count}`, 300_000, () => request(`/api/v1/stocks/${code}/short-selling`, { count: Math.min(count, 100) }))
+      return (result.records ?? []).map(record => ({
+        tradingDate: day(record.date), updatedAt: iso(record.updatedAt), volume: number(record.shortSellingVolume), amount: number(record.shortSellingAmount),
+        volumeRate: number(record.shortSellingVolumeRate), amountRate: number(record.shortSellingAmountRate),
+      })).filter(row => row.tradingDate).sort((a, b) => a.tradingDate.localeCompare(b.tradingDate))
+    },
+    async creditTrades(symbol, { count = 60 } = {}) {
+      const code = checkSymbol(symbol)
+      const result = await cached(`ct:${code}:${count}`, 300_000, () => request(`/api/v1/stocks/${code}/credit-trades`, { count: Math.min(count, 100) }))
+      const detail = value => value ? { newQuantity: number(value.newQuantity), returnQuantity: number(value.returnQuantity), balanceQuantity: number(value.balanceQuantity),
+        balanceRate: number(value.balanceRate), tradingRate: number(value.tradingRate) } : null
+      return (result.records ?? []).map(record => ({ tradingDate: day(record.date), updatedAt: iso(record.updatedAt), marginLoan: detail(record.marginLoan), stockLoan: detail(record.stockLoan) }))
+        .filter(row => row.tradingDate).sort((a, b) => a.tradingDate.localeCompare(b.tradingDate))
+    },
+    async securitiesLending(symbol, { count = 60 } = {}) {
+      const code = checkSymbol(symbol)
+      const result = await cached(`sl:${code}:${count}`, 300_000, () => request(`/api/v1/stocks/${code}/securities-lending`, { count: Math.min(count, 100) }))
+      return (result.records ?? []).map(record => ({ tradingDate: day(record.date), updatedAt: iso(record.updatedAt), executionQuantity: number(record.executionQuantity),
+        repaymentQuantity: number(record.repaymentQuantity), balanceQuantity: number(record.balanceQuantity), balanceAmount: number(record.balanceAmount) }))
+        .filter(row => row.tradingDate).sort((a, b) => a.tradingDate.localeCompare(b.tradingDate))
+    },
+
+    // ---- Market indicators (KOSPI, KOSDAQ and KR government bonds only) ----
+    async indicators(symbols = ['KOSPI', 'KOSDAQ']) {
+      const list = symbols.map(String)
+      if (!list.every(symbol => /^(?:KOSPI|KOSDAQ|KR_BOND_(?:2|3|5|10|20|30)Y)$/.test(symbol))) fail(400, 'TOSS_UNSUPPORTED_SYMBOL')
+      const rows = await cached('mi:' + list.join(), 5000, () => request('/api/v1/market-indicators/prices', { symbols: list.join(',') }))
+      return rows.map(row => ({ symbol: row.symbol, value: number(row.lastPrice), observedAt: iso(row.timestamp) }))
+    },
+
+    // Market-wide investor trading amounts (KRW) for KOSPI / KOSDAQ. Latest record may be provisional.
+    async marketInvestorTrading(symbol) {
+      if (!['KOSPI', 'KOSDAQ'].includes(symbol)) fail(400, 'TOSS_UNSUPPORTED_SYMBOL')
+      const result = await cached('mit:' + symbol, 60_000, () => request(`/api/v1/market-indicators/${symbol}/investor-trading`, { interval: '1d', count: 1 }))
+      const record = result.records?.[0]
+      if (!record) return null
+      const net = value => value ? (number(value.buyAmount) ?? 0) - (number(value.sellAmount) ?? 0) : null
+      return { tradingDate: day(record.date), updatedAt: iso(record.updatedAt), foreign: net(record.foreigner), institution: net(record.institution),
+        individual: net(record.individual), otherCorporation: net(record.otherCorporation) }
+    },
+
+    // ---- Toss-classified sectors (not official industry indices) ----
+    async sectorRankings({ market = 'KR', duration = '1d', type = 'TOP_GAINERS' } = {}) {
+      const result = await cached(`sr:${market}:${duration}:${type}`, 60_000, () => request('/api/v1/sectors/rankings', { type, marketCountry: market, duration }))
+      return (result.rankings ?? []).map(row => ({ rank: row.rank, sectorId: String(row.sectorId), name: row.name, changePercent: number(row.changeRate),
+        tradingAmount: number(row.tradingAmount), marketCapitalization: number(row.marketCapitalization), currency: row.currency ?? null }))
+    },
+    async rankings({ market = 'KR', duration = 'realtime', type = 'MARKET_TRADING_AMOUNT', count = 20 } = {}) {
+      const result = await cached(`rk:${market}:${duration}:${type}:${count}`, 15_000, () => request('/api/v1/rankings', { type, marketCountry: market, duration, count: Math.min(count, 100) }))
+      return { rankedAt: iso(result.rankedAt), rankings: (result.rankings ?? []).map(row => ({ rank: row.rank, symbol: row.symbol, currency: row.currency ?? null,
+        price: number(row.price?.lastPrice ?? row.price?.price), changePercent: number(row.price?.changeRate), tradingVolume: number(row.tradingVolume), tradingAmount: number(row.tradingAmount) })) }
+    },
+    async calendar(market) {
+      if (!['KR', 'US'].includes(market)) fail(400, 'TOSS_INVALID_MARKET')
+      return cached('cal:' + market, 300_000, () => request('/api/v1/market-calendar/' + market))
+    },
+  }
+  return api
+}
+
+export function configureToss(env = process.env) {
+  const config = tossConfig(env)
+  return createTossProvider({ clientId: config.clientId, clientSecret: config.clientSecret, enabled: config.enabled, timeoutMs: config.timeoutMs, scale: config.scale })
+}
+
+// ---- Minute aggregation from 1m bars (the API only offers 1m and 1d) ----
+// Buckets are anchored to the first bar of each local trading day so sessions that open at :30 (US regular) align correctly.
+export function aggregateMinutes(bars, minutes, { timeZone = 'Asia/Seoul', now = Date.now() } = {}) {
+  if (![5, 15, 30, 60].includes(minutes)) throw new ProviderError(400, 'TOSS_UNSUPPORTED_INTERVAL')
+  const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+  const anchors = new Map()
+  const buckets = new Map()
+  for (const bar of [...bars].sort((a, b) => a.time.localeCompare(b.time))) {
+    const t = Date.parse(bar.time)
+    const key = dayKey.format(t)
+    if (!anchors.has(key)) anchors.set(key, t)
+    const start = anchors.get(key) + Math.floor((t - anchors.get(key)) / (minutes * 60_000)) * minutes * 60_000
+    const bucket = buckets.get(start)
+    if (!bucket) buckets.set(start, { time: new Date(start).toISOString(), open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: bar.volume ?? 0, count: 1 })
+    else {
+      bucket.high = Math.max(bucket.high, bar.high); bucket.low = Math.min(bucket.low, bar.low)
+      bucket.close = bar.close; bucket.volume += bar.volume ?? 0; bucket.count++
+    }
+  }
+  // A bucket whose window has not ended yet is provisional.
+  return [...buckets.entries()].sort(([a], [b]) => a - b).map(([start, bucket]) => ({ ...bucket, confirmed: now >= start + minutes * 60_000 }))
+}

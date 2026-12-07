@@ -10,7 +10,7 @@ import { UsFilingsPanel, Unconnected } from './StockInsights'
 
 type Flow = { foreign: number; institution: number; individual: number }
 type KrSectors = { source: string; tradingDate: string; collectedAt: string; flows: Record<'KOSPI' | 'KOSDAQ', Flow>
-  sectors: { name: string; market: 'KOSPI' | 'KOSDAQ'; changePercent: number; turnover: number }[] }
+  sectors: { name: string; market: string; changePercent: number; turnover: number }[] }
 const cache = createRequestCache<KrSectors>(2, 60_000)
 const flowOk = (value: unknown) => isRecord(value) && [value.foreign, value.institution, value.individual].every(isNumber)
 function parse(value: unknown): KrSectors {

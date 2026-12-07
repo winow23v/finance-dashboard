@@ -130,7 +130,7 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
           <KrxAfterHoursStatus details={data.afterHours} />
           <TechnicalSummary analysis={analysis!} history={data.history} tick={tick}
             chart={<Suspense fallback={<LoadingSkeleton message="가격 차트를 준비하는 중입니다." shape="chart" />}>
-              <StockHistoryChart history={data.history} />
+              <StockHistoryChart history={data.history} symbol={symbol} />
             </Suspense>} />
           <section className="technical-detail-group technical-tabs" aria-label="기술적 지표 상세">
             <h3>기술적 지표 상세</h3>

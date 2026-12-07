@@ -1,7 +1,7 @@
 import { lazy, Suspense, type ReactNode } from 'react'
 import { createRequestCache } from '../services/requestCache'
 import { usePublicData } from '../services/usePublicData'
-import { codeReason, compactMoney, parseAnalysis, parseFlows, parseUsFilings, type CompanyAnalysis, type InvestorFlows, type UsFilings } from '../services/insights'
+import { codeReason, compactMoney, compactShares, parseAnalysis, parseFlows, parseUsFilings, type CompanyAnalysis, type InvestorFlows, type UsFilings } from '../services/insights'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { SegmentTabs } from './SegmentTabs'
 
@@ -25,15 +25,19 @@ function Flows({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
   if (!result.data) return <Unconnected what="외국인·기관·개인 수급" reason={codeReason(result.errorCode, "투자자별 매매동향 공급원 확인 전 (임의 생성 안 함)")} />
   const rows = result.data.rows
   const sum = (key: 'foreign' | 'institution' | 'individual', days: number) => rows.slice(-days).reduce((total, row) => total + row[key], 0)
+  const shares = result.data.unit === 'shares'
+  const format = (value: number) => shares ? compactShares(value) : compactMoney(value, 'KRW')
+  const provisional = rows.at(-1)?.status === 'provisional'
   const label = { foreign: '외국인', institution: '기관', individual: '개인' } as const
   return <>
-    <p className="heatmap-meta">순매수 금액(원) · 출처 {result.data.source} · 수집 <time dateTime={result.data.collectedAt}>{result.data.collectedAt.slice(0, 16).replace('T', ' ')}</time></p>
+    <p className="heatmap-meta">{shares ? '순매수 수량(주)' : '순매수 금액(원)'} · 출처 {result.data.source} · 수집 <time dateTime={result.data.collectedAt}>{result.data.collectedAt.slice(0, 16).replace('T', ' ')}</time></p>
     <table className="data-table"><caption className="sr-only">투자자별 순매수 합계</caption>
       <thead><tr><th scope="col">구분</th><th scope="col">최근 1일</th><th scope="col">5일</th><th scope="col">20일</th></tr></thead>
       <tbody>{(Object.keys(label) as (keyof typeof label)[]).map(key => <tr key={key}><th scope="row">{label[key]}</th>
         {[1, 5, 20].map(days => { const value = sum(key, days); return <td key={days} className={value > 0 ? 'rise' : value < 0 ? 'fall' : undefined}>
-          {value > 0 ? '순매수 ' : value < 0 ? '순매도 ' : ''}{compactMoney(Math.abs(value), 'KRW')}</td> })}</tr>)}</tbody></table>
-    <Suspense fallback={<LoadingSkeleton message="차트를 준비하는 중입니다." shape="chart" />}><InsightCharts kind="flows" rows={rows} /></Suspense>
+          {value > 0 ? '순매수 ' : value < 0 ? '순매도 ' : ''}{format(Math.abs(value))}</td> })}</tr>)}</tbody></table>
+    {provisional && <p className="heatmap-meta" role="note">최신 거래일은 장중 잠정치입니다. 개인·기타법인은 확정 전이라 0으로 표시되며 저녁 확정 후 갱신됩니다.</p>}
+    <Suspense fallback={<LoadingSkeleton message="차트를 준비하는 중입니다." shape="chart" />}><InsightCharts kind="flows" rows={rows} unit={shares ? 'shares' : 'KRW'} /></Suspense>
   </>
 }
 

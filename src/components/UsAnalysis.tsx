@@ -64,7 +64,7 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
   const returns = useMemo(() => history && indicators ? calculatePriceReturns(history) : {}, [history, indicators])
   const priceHistory = data && data.status !== 'unavailable' ? <SegmentTabs label="시세 데이터" items={[
           ...(history ? [{ label: '차트', content: <Suspense fallback={<LoadingSkeleton message="가격 차트를 준비하는 중입니다." shape="chart" />}>
-          <StockHistoryChart history={history} />
+          <StockHistoryChart history={history} symbol={symbol} />
         </Suspense> }] : []),
           { label: '표', content:
           <div className="us-history-scroll chart-data-scroll" tabIndex={0} role="region" aria-label="최근 20거래일 시세 표">
