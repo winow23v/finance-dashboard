@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -69,7 +69,7 @@ async function setup(t, krx = memberKrx()) {
   const readMarket = createIssuerMarketReader(krx, [], async (symbol, date) => (await collect.readCached(symbol, date)).shareholder?.shares ?? null)
   const fundamentals = createFundamentalsProvider({ readFinancials: collect.readCached, readMarket, clock })
   const analysis = createAnalysisProvider({ fundamentals, marketDate: async () => tradingDate, clock })
-  return { collect, calls, analysis: async () => {
+  return { root, collect, calls, analysis: async () => {
     const data = JSON.parse(JSON.stringify(await analysis('kr', issue.symbol)))
     if (process.env.ANALYSIS_DUMP && data.interim) await writeFile(process.env.ANALYSIS_DUMP, JSON.stringify(data))
     return data
@@ -111,11 +111,36 @@ test('a share count that no longer matches KRX keeps valuation unavailable with 
   assert.match(data.valuation.reason, /주식수/)
 })
 
-test('an uncollected interim report is explained instead of silently dropped', async t => {
+test('nothing collected yields no interim block and no annual series', async t => {
   const { analysis } = await setup(t)
   const data = await analysis()
   assert.equal(data.interim, undefined)
   assert.equal(data.annual.length, 0)
+})
+
+const rewrite = async (root, name, change) => {
+  const path = join(root, issue.symbol + name)
+  const saved = JSON.parse(await readFile(path, 'utf8'))
+  change(saved.statement)
+  await writeFile(path, JSON.stringify(saved))
+}
+
+test('a stored interim report that cannot be shown carries its reason to the response', async t => {
+  const { root, collect, analysis } = await setup(t)
+  await collect(issue.symbol)
+  await rewrite(root, '-interim.json', statement => { statement.receipt.filedAt = null })
+  const data = await analysis()
+  assert.equal(data.interim, undefined)
+  assert.equal(data.interimStatus, 'filing-date-unverified')
+})
+
+test('without a verified annual period, no income-based multiple is shown', async t => {
+  const { root, collect, analysis } = await setup(t)
+  await collect(issue.symbol)
+  for (const year of ['2025', '2024', '2023']) await rewrite(root, `-${Number(year) % 3}.json`, statement => { statement.incomePeriods = {} })
+  const { valuation } = await analysis()
+  assert.deepEqual([valuation.per, valuation.psr, valuation.ttmPer, valuation.ttmPsr], [null, null, null, null])
+  assert.equal(valuation.pbr, 5400 / 1000)
 })
 
 test('shareholder rows: unknown classes and labels stay unavailable', () => {

@@ -221,6 +221,11 @@ function freeCashFlow(report) {
   return { ...success(text(value), evidence), amount: value, currency: operands[0].currency }
 }
 
+export const hasAnnualPeriod = (report, id) => {
+  const row = report?.accounts.find(item => item.id === id)
+  return Boolean(row && annualIncomePeriod(report, { row }))
+}
+
 function annualIncomePeriod(report, operand) {
   const period = incomePeriodFor(report.incomePeriods, operand.row?.statement)
   return fullAnnualPeriod(period?.current) && period.current.end === report.fiscalEnd ? period : null
