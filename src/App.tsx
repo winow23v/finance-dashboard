@@ -423,7 +423,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           </section>}
         </> : stock ?
           <StockDetail revision={request} onRefreshResult={onRefreshResult} refreshing={refreshing} refreshLabel={refreshLabel} onRefresh={refresh} refreshDisabled={refreshDisabled} favoriteDisabled={blocked || !!member && !isWatchlistSymbol(stock)} listing={stock} saved={watchlist.some(item => favoriteKey(item) === favoriteKey(stock))}
-            onToggle={() => toggle(stock)} usQuote={isApi && stock.market === 'US'} liveQuote={isApi && stock.market === 'KR' && stock.exchange === 'XKRX'} />
+            onToggle={() => toggle(stock)} fundamentalAccess={member?.admin ? 'admin' : member ? 'member' : 'guest'} usQuote={isApi && stock.market === 'US'} liveQuote={isApi && stock.market === 'KR' && stock.exchange === 'XKRX'} />
           : index ? <section className="panel stock-detail" aria-label="지수 상세">
             <div className="section-heading"><h2>지수 추이</h2>
               <a href={index.market === 'KR' ? '#domestic' : '#global'}>시장으로 돌아가기</a>
