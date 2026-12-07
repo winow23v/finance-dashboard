@@ -1421,6 +1421,9 @@ span.chart-body { display: block; }
 .shock-state{margin:8px 0;padding:8px 12px;border-radius:8px;border:1px solid var(--border,#d0d7de)}
 .shock-state[data-state="watch"]{border-color:#b8860b}.shock-state[data-state="caution"]{border-color:#d9822b}.shock-state[data-state="danger"]{border-color:#d1242f}
 .stock-insights .data-table{display:block;max-width:100%;overflow-x:auto}
+.data-table tr[data-signal=triggered] > *{background:color-mix(in srgb,#d9822b 16%,transparent)}
+.data-table tr[data-signal=triggered] > th{box-shadow:inset 3px 0 0 #d9822b}
+.analysis-evidence{margin-top:6px;color:var(--muted);font-size:.8rem}.analysis-evidence summary{cursor:pointer}.analysis-evidence ul{margin:4px 0 0;padding-left:18px}.analysis-evidence p{margin:4px 0 0}
 /* Overseas movers: long names wrap inside the first column instead of widening the page on phones. */
 .us-movers{table-layout:fixed}
 .us-movers th[scope=row]{white-space:normal;overflow-wrap:anywhere;width:55%}

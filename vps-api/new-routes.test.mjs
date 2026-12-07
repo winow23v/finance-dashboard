@@ -24,7 +24,8 @@ test('KR analysis maps existing calculations, withholds unsupported answers, and
   assert.equal(byId(4).status, 'unavailable')
   assert.match(byId(4).reason, /중복/)
   for (const id of [1, 6, 8]) assert.equal(byId(id).status, 'unavailable')
-  assert.deepEqual(analysis.valuation, { per: 9.5, pbr: 1.2, psr: null, fairLow: null, fairHigh: null, price: null, basis: analysis.valuation.basis })
+  assert.deepEqual(analysis.valuation, { per: 9.5, pbr: 1.2, psr: null, ttmPer: null, ttmPsr: null, marketDate: null, reason: null,
+    fairLow: null, fairHigh: null, price: null, basis: analysis.valuation.basis })
   assert.deepEqual(analysis.annual, [{ year: '2025', revenue: 3e14, operatingIncome: 3e13, netIncome: 2.5e13, freeCashFlow: null }])
 })
 

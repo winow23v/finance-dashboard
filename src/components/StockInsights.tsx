@@ -46,21 +46,50 @@ function Flows({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
 const interimLabels: Record<string, string> = { revenue: '매출', operatingIncome: '영업이익', netIncome: '순이익', parentNetIncome: '지배주주 순이익' }
 const periodLabels = { q1: '1분기', half: '반기', q3: '3분기' }
 const trailingReasons: Record<string, string> = { 'interim-period-unverified': '분기 회계기간 미확인', 'preceding-annual-report-unavailable': '직전 사업보고서 미확보', 'consolidation-scope-differs': '연결·별도 기준 불일치' }
-function InterimTable({ interim }: { interim: InterimResult }) {
+const interimReasons: Record<string, string> = {
+  'not-collected': '이 종목의 분기 보고서를 아직 수집하지 않았습니다. 조회하면 수집 대기열에 등록됩니다.',
+  'no-newer-interim-report': '직전 사업보고서 이후의 분기·반기 보고서가 없습니다.', 'fiscal-year-end-unsupported': '12월 결산이 아닌 법인은 분기 실적을 지원하지 않습니다.',
+  'superseded-by-annual': '사업보고서가 공시되어 이전 분기 자료는 사용하지 않습니다.', 'filing-date-unverified': '분기 보고서의 접수일을 확인하지 못했습니다.',
+  'filed-after-evaluation-date': '분기 보고서가 평가 기준일 이후에 접수되었습니다.', 'identity-unverified': '저장된 분기 자료의 종목 식별이 현재와 일치하지 않습니다.',
+  'no-income-accounts': '분기 보고서에서 손익 계정을 확인하지 못했습니다.', 'no-report': '분기 재무제표가 제공되지 않았습니다.',
+}
+function InterimTable({ interim, mode }: { interim: InterimResult; mode: 'quarter' | 'ttm' }) {
   const amount = (value: string | null, currency: string) => value === null || (currency !== 'KRW' && currency !== 'USD') ? '산출 불가' : compactMoney(Number(value), currency)
-  return <section aria-label="최근 분기 실적">
-    <h4>{interim.year}년 {periodLabels[interim.period]} 실적 <small>({interim.scope === 'CFS' ? '연결' : '별도'} · {interim.fiscalEnd ?? '기준일 미확인'})</small></h4>
-    <table className="data-table interim-table"><thead><tr><th scope="col">항목</th><th scope="col">해당 3개월</th><th scope="col">누적</th><th scope="col">전년 동기 대비</th><th scope="col">최근 12개월</th></tr></thead>
-      <tbody>{interim.metrics.map(row => <tr key={row.id}><th scope="row">{interimLabels[row.id] ?? row.id}</th>
-        <td>{amount(row.quarter, row.currency)}</td><td>{amount(row.yearToDate, row.currency)}</td>
-        <td>{row.yearOverYearPercent === null ? '산출 불가' : financialPercent(row.yearOverYearPercent, true)}</td>
-        <td>{amount(row.trailingTwelveMonths, row.currency)}</td></tr>)}</tbody></table>
+  const columns: [string, (row: InterimResult['metrics'][number]) => string][] = mode === 'ttm'
+    ? [['최근 12개월', row => amount(row.trailingTwelveMonths, row.currency)]]
+    : [['해당 3개월', row => amount(row.quarter, row.currency)], ['누적', row => amount(row.yearToDate, row.currency)],
+      ['전년 동기 대비', row => row.yearOverYearPercent === null ? '산출 불가' : financialPercent(row.yearOverYearPercent, true)]]
+  return <section aria-label={mode === 'ttm' ? '최근 12개월 실적' : '최근 분기 실적'}>
+    <h4>{interim.year}년 {periodLabels[interim.period]} {mode === 'ttm' ? '기준 최근 12개월' : '실적'} <small>({interim.scope === 'CFS' ? '연결' : '별도'} · {interim.fiscalEnd ?? '기준일 미확인'})</small></h4>
+    <table className="data-table interim-table"><thead><tr><th scope="col">항목</th>{columns.map(([name]) => <th key={name} scope="col">{name}</th>)}</tr></thead>
+      <tbody>{interim.metrics.map(row => <tr key={row.id}><th scope="row">{interimLabels[row.id] ?? row.id}</th>{columns.map(([name, value]) => <td key={name}>{value(row)}</td>)}</tr>)}</tbody></table>
     <div className="interim-cards">{interim.metrics.map(row => <article key={row.id} className="flow-card"><h5>{interimLabels[row.id] ?? row.id}</h5>
-      <dl><div><dt>해당 3개월</dt><dd>{amount(row.quarter, row.currency)}</dd></div><div><dt>누적</dt><dd>{amount(row.yearToDate, row.currency)}</dd></div>
-        <div><dt>전년 동기 대비</dt><dd>{row.yearOverYearPercent === null ? '산출 불가' : financialPercent(row.yearOverYearPercent, true)}</dd></div>
-        <div><dt>최근 12개월</dt><dd>{amount(row.trailingTwelveMonths, row.currency)}</dd></div></dl></article>)}</div>
-    {interim.trailingReason && <small className="detail-attention">최근 12개월 산출 불가: {trailingReasons[interim.trailingReason] ?? interim.trailingReason}</small>}
+      <dl>{columns.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value(row)}</dd></div>)}</dl></article>)}</div>
+    {mode === 'ttm' && interim.trailingReason && <small className="detail-attention">최근 12개월 산출 불가: {trailingReasons[interim.trailingReason] ?? interim.trailingReason}</small>}
   </section>
+}
+function Multiples({ items, note }: { items: [string, number | null | undefined][]; note: string }) {
+  return <><dl className="stock-detail-fields">{items.map(([name, value]) =>
+    <div key={name}><dt>{name}</dt><dd>{typeof value === 'number' ? value.toFixed(2) + '배' : '산출 불가'}</dd></div>)}</dl><p className="heatmap-meta">{note}</p></>
+}
+function Periods({ data }: { data: CompanyAnalysis }) {
+  const valuation = data.valuation
+  const marketNote = valuation?.marketDate ? `시가총액 기준일 ${valuation.marketDate}` : valuation?.reason ? `밸류에이션 산출 불가: ${valuation.reason}` : '시가총액 검증 전'
+  const annual = <>
+    {data.annual.length > 0 && <Suspense fallback={<LoadingSkeleton message="차트를 준비하는 중입니다." shape="chart" />}><InsightCharts kind="annual" rows={data.annual} currency={data.currency} /></Suspense>}
+    {valuation && <Multiples items={[['PER', valuation.per], ['PBR', valuation.pbr], ['PSR', valuation.psr]]}
+      note={`${data.annualYear ? data.annualYear + '년 ' : ''}연간 사업보고서 기준${data.market === 'KR' ? ' · ' + marketNote : ''}`} />}
+    {valuation && <p className="heatmap-meta">적정 가치 범위: {valuation.fairLow === null || valuation.fairHigh === null ? '산출 불가'
+      : `${valuation.fairLow.toLocaleString()} ~ ${valuation.fairHigh.toLocaleString()} ${data.currency}`} — {valuation.basis}</p>}
+  </>
+  if (data.market !== 'KR') return annual
+  const missing = <p className="state" role="status">{interimReasons[data.interimStatus ?? ''] ?? '분기 재무 자료가 없습니다.'}</p>
+  return <SegmentTabs label="재무 기준기간" items={[
+    { label: '연간', content: annual },
+    { label: '분기', content: data.interim ? <InterimTable interim={data.interim} mode="quarter" /> : missing },
+    { label: 'TTM', content: data.interim ? <><InterimTable interim={data.interim} mode="ttm" />
+      <Multiples items={[['TTM PER', valuation?.ttmPer], ['TTM PSR', valuation?.ttmPsr]]} note={marketNote} /></> : missing },
+  ]} />
 }
 function Analysis({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
   const result = usePublicData(`/api/v1/financials/${market.toLowerCase()}/${encodeURIComponent(symbol)}/analysis`, 0, parseAnalysis, 15_000, false, analysisCache)
@@ -71,23 +100,26 @@ function Analysis({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
   </>
   const data = result.data
   return <>
-    <p className="heatmap-meta">기준일 {data.asOf} · 출처 {data.sources.map(source => <a key={source.url} href={source.url}>{source.name}</a>)} · 투자 권유가 아닌 참고 정보입니다.</p>
-    {data.annual.length > 0 && <Suspense fallback={<LoadingSkeleton message="차트를 준비하는 중입니다." shape="chart" />}><InsightCharts kind="annual" rows={data.annual} currency={data.currency} /></Suspense>}
-    {data.interim && <InterimTable interim={data.interim} />}
-    {data.valuation && <dl className="stock-detail-fields">
-      {([['PER', data.valuation.per], ['PBR', data.valuation.pbr], ['PSR', data.valuation.psr]] as const).map(([name, value]) =>
-        <div key={name}><dt>{name}</dt><dd>{value === null ? '산출 불가' : value.toFixed(2) + '배'}</dd></div>)}
-      <div><dt>적정 가치 범위</dt><dd>{data.valuation.fairLow === null || data.valuation.fairHigh === null ? '산출 불가'
-        : `${data.valuation.fairLow.toLocaleString()} ~ ${data.valuation.fairHigh.toLocaleString()} ${data.currency}`}<small>{data.valuation.basis}</small></dd></div>
-    </dl>}
-    <ol className="analysis-questions">{data.questions.map(question => <li key={question.id} data-status={question.status}>
-      <h4>{question.id}. {question.title}</h4>
-      <p>{question.summary}</p>
-      {question.metrics.length > 0 && <dl className="stock-detail-fields">{question.metrics.map(metric => <div key={metric.label}>
-        <dt>{metric.label}</dt><dd>{metric.value}{metric.note && <small>{metric.note}</small>}</dd></div>)}</dl>}
-      {question.reason && <small className="detail-attention">산출 불가 사유: {question.reason}</small>}
-      {market === 'KR' && question.id === 8 && <FlowShockPanel symbol={symbol} />}
-    </li>)}</ol>
+    <p className="heatmap-meta">기준일 {data.asOf} · 출처 {data.sources.map((source, index) => <span key={source.url}>{index > 0 && ' · '}<a href={source.url}>{source.name}</a></span>)} · 투자 권유가 아닌 참고 정보입니다.</p>
+    <Periods data={data} />
+    {data.market === 'KR' && <p className="heatmap-meta">아래 8항목은 연간 사업보고서 기준입니다(8번 제외).</p>}
+    <ol className="analysis-questions">{data.questions.map(question => {
+      // Question 8 is answered by the owner-only panel; the public "unavailable" notice would contradict it.
+      const diagnosis = market === 'KR' && question.id === 8
+      const notes = question.metrics.filter(metric => metric.note)
+      return <li key={question.id} data-status={diagnosis ? 'partial' : question.status}>
+        <h4>{question.id}. {question.title}</h4>
+        <p>{diagnosis ? '소유자 계정 전용 진단입니다. 공개 분석에는 수급·신용·공매도 데이터를 사용하지 않습니다.' : question.summary}</p>
+        {question.metrics.length > 0 && <dl className="stock-detail-fields">{question.metrics.map(metric => <div key={metric.label}>
+          <dt>{metric.label}</dt><dd>{metric.value}</dd></div>)}</dl>}
+        {!diagnosis && (question.reason || notes.length > 0) && <details className="analysis-evidence">
+          <summary>{question.reason ? '산출 불가 사유' : '산출 근거'}</summary>
+          {question.reason && <p>{question.reason}</p>}
+          {notes.length > 0 && <ul>{notes.map(metric => <li key={metric.label}>{metric.label}: {metric.note}</li>)}</ul>}
+        </details>}
+        {diagnosis && <FlowShockPanel symbol={symbol} />}
+      </li>
+    })}</ol>
   </>
 }
 

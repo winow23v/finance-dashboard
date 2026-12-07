@@ -2,7 +2,7 @@
 // the threshold it was compared with and whether enough data existed. No probability or composite score is produced.
 // A triggered signal is a risk indication only; it never asserts forced liquidation or margin calls.
 export type ShockState = 'normal' | 'watch' | 'caution' | 'danger' | 'unknown'
-export type ShockSignal = { id: string; label: string; state: 'ok' | 'triggered' | 'unknown'; value: number | null; threshold: string; basis: string; asOf: string | null }
+export type ShockSignal = { id: string; label: string; state: 'ok' | 'triggered' | 'unknown'; value: number | null; unit: string; threshold: string; basis: string; asOf: string | null }
 export type ShockInput = {
   bars: { date: string; close: number; volume: number }[]            // oldest first, confirmed daily bars (raw or adjusted, consistent)
   flows: { tradingDate: string; foreign: number; institution: number; status?: 'provisional' | 'confirmed' }[]
@@ -10,6 +10,8 @@ export type ShockInput = {
   lending?: { tradingDate: string; balanceQuantity: number | null }[]
   credit?: { tradingDate: string; balanceQuantity: number | null }[]
 }
+const units: Record<string, string> = { 'dual-sell': '일', 'foreign-cum': '주', 'institution-cum': '주', 'volume-drop': '배', 'below-ma20': '%', 'below-ma60': '%',
+  'support-break': '%', stretch: '%', drawdown: '%', volatility: '배', 'short-ratio': '%p', 'lending-up': '%', 'credit-up-price-down': '%', 'price-flow-divergence': '주' }
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
 const mean = (values: number[]) => values.length ? sum(values) / values.length : null
 const pct = (from: number, to: number) => from ? (to - from) / from * 100 : null
@@ -20,7 +22,7 @@ export function diagnoseFlowShock(input: ShockInput): { state: ShockState; trigg
   const confirmedFlows = flows.filter(row => row.status !== 'provisional')
   const signals: ShockSignal[] = []
   const add = (id: string, label: string, value: number | null, threshold: string, basis: string, asOf: string | null, test: (value: number) => boolean) =>
-    signals.push({ id, label, value, threshold, basis, asOf, state: value === null || !Number.isFinite(value) ? 'unknown' : test(value) ? 'triggered' : 'ok' })
+    signals.push({ id, label, value, unit: units[id] ?? '', threshold, basis, asOf, state: value === null || !Number.isFinite(value) ? 'unknown' : test(value) ? 'triggered' : 'ok' })
 
   const f5 = confirmedFlows.slice(-5), f20 = confirmedFlows.slice(-20)
   const both = f5.length === 5 ? f5.filter(row => row.foreign < 0 && row.institution < 0).length : null

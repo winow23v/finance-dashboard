@@ -20,16 +20,18 @@ export default function InsightCharts(props: Props) {
         <Bar dataKey="individual" name="개인" fill="var(--muted)" isAnimationActive={false} />
       </BarChart></ResponsiveContainer></div>
   }
-  const { currency } = props
-  return <div className="stock-volume-plot insight-chart" role="img" aria-label="연간 매출·이익·현금흐름 추이">
-    <ResponsiveContainer width="100%" height={240}><BarChart data={props.rows} margin={{ top: 6, right: 8, left: 0, bottom: 8 }}>
+  const { currency, rows } = props
+  // Revenue is usually an order of magnitude above profit and cash flow, so they get separate scales.
+  const chart = (label: string, series: [keyof AnnualPoint, string, string][]) => <div className="stock-volume-plot insight-chart" role="img" aria-label={label}>
+    <ResponsiveContainer width="100%" height={240}><BarChart data={rows} margin={{ top: 6, right: 8, left: 0, bottom: 8 }}>
       <CartesianGrid stroke="var(--line)" strokeDasharray="4 5" vertical={false} />
       <XAxis dataKey="year" tick={tick} tickLine={false} axisLine={false} />
       <YAxis orientation="right" width={64} tick={tick} tickFormatter={(value: number) => compactMoney(value, currency)} tickLine={false} axisLine={false} />
       <Tooltip {...tooltipStyle} formatter={(value) => compactMoney(Number(value), currency)} /><Legend wrapperStyle={{ paddingTop: 8 }} />
-      <Bar dataKey="revenue" name="매출액" fill="var(--blue)" isAnimationActive={false} />
-      <Bar dataKey="operatingIncome" name="영업이익" fill="var(--green)" isAnimationActive={false} />
-      <Bar dataKey="netIncome" name="순이익" fill="var(--favorite)" isAnimationActive={false} />
-      <Bar dataKey="freeCashFlow" name="잉여현금흐름" fill="var(--muted)" isAnimationActive={false} />
+      {series.map(([key, name, fill]) => <Bar key={key} dataKey={key} name={name} fill={fill} isAnimationActive={false} />)}
     </BarChart></ResponsiveContainer></div>
+  return <>
+    {chart('연간 매출액 추이', [['revenue', '매출액', 'var(--blue)']])}
+    {chart('연간 이익·현금흐름 추이', [['operatingIncome', '영업이익', 'var(--green)'], ['netIncome', '순이익', 'var(--favorite)'], ['freeCashFlow', '잉여현금흐름', 'var(--muted)']])}
+  </>
 }

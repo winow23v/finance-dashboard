@@ -176,8 +176,9 @@ test('collects three annual slots sequentially, resumes after failure, and reuse
   assert.deepEqual(resumed.years.map(({ year, scope, status, cache }) => [year, scope, status, cache]), [
     ['2025', 'CFS', 'available', 'hit'], ['2024', 'OFS', 'available', 'updated'], ['2023', null, 'not-provided', 'updated'],
   ])
-  assert.ok(!calls.some(call => call[1] === '2025'))
-  assert.deepEqual((await readdir(root)).sort(), ['005930-0.json', '005930-1.json', '005930-2.json', '005930-interim.json'])
+  // The stored 2025 statement is not requested again; only the supplementary share and dividend rows are, once.
+  assert.deepEqual(calls.filter(call => call[1] === '2025').map(call => call[0]), ['stockTotqySttus.json', 'alotMatter.json', 'tesstkAcqsDspsSttus.json'])
+  assert.deepEqual((await readdir(root)).sort(), ['005930-0.json', '005930-1.json', '005930-2.json', '005930-extras.json', '005930-interim.json'])
   calls.length = 0
   await createDartFinancialCollector(options)('005930')
   assert.equal(calls.length, 0)

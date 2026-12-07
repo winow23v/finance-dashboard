@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildTossHistory, intradayIndicators } from './tossHistory.ts'
+import { buildTossHistory, confirmedDailyBars, intradayIndicators } from './tossHistory.ts'
 import { calculateTechnicalIndicators, ohlcvQuality } from './technicalIndicators.ts'
 
 const days = n => Array.from({ length: n }, (_, i) => new Date(Date.UTC(2024, 0, 1) + i * 86_400_000).toISOString().slice(0, 10))
@@ -65,4 +65,15 @@ test('intraday indicators exclude the unconfirmed last bar', () => {
   assert.equal(result.ema[100], null)
   assert.equal(result.obv, 580)
   assert.equal(intradayIndicators(bars, 15, now + 20 * 60_000).unconfirmedAt, null)
+})
+
+test('daily bars use the exchange trading date and drop the unsettled day', () => {
+  // KST midnight Monday is Sunday in UTC; the label must stay Monday.
+  const bar = tradingDate => ({ tradingDate, time: new Date(tradingDate + 'T00:00:00+09:00').toISOString() })
+  const bars = ['2026-12-04', '2026-12-07'].map(bar)
+  assert.equal(bars[1].time.slice(0, 10), '2026-12-06')
+  const dates = now => confirmedDailyBars(bars, Date.parse(now)).map(item => item.tradingDate)
+  assert.deepEqual(dates('2026-12-07T14:00:00+09:00'), ['2026-12-04'])
+  assert.deepEqual(dates('2026-12-07T20:05:00+09:00'), ['2026-12-04', '2026-12-07'])
+  assert.deepEqual(dates('2026-12-08T08:00:00+09:00'), ['2026-12-04', '2026-12-07'])
 })
