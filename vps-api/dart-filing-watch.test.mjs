@@ -188,3 +188,52 @@ test('on a filing-deadline day a few tracked issuers are checked one by one inst
   assert.deepEqual(queued, ['000002'])
   assert.ok(state.status().healthy)
 })
+
+// Four issuers on a 20-page day switch to per-issuer checks; the second issuer has three pages.
+function paged({ failAt, limit = 100 } = {}) {
+  const issuers = new Map(['1', '2', '3', '4'].map(id => ['9999000' + id, { symbol: '00000' + id, fiscalMonth: '12', receipts: {} }]))
+  const calls = [], queued = [], state = createFilingState({})
+  state.cursor = '2026-11-10'
+  const budget = createPersistentBudget({ limit })
+  const filing = (corp_code, rcept_no, year) => ({ corp_code, rcept_no, rcept_dt: rcept_no.slice(0, 8), report_nm: `[기재정정]사업보고서 (${year}.12)` })
+  const control = { failAt }
+  const watcher = createFilingWatcher({ state, tracked: async () => issuers, enqueue: value => queued.push(value), clock: () => Date.parse('2026-11-16T00:00Z'),
+    requestPage: async params => {
+      if (!budget.take(Date.now(), 'filing-scan')) throw new ProviderError(503, 'DART_FINANCIAL_BUDGET_EXHAUSTED')
+      const corp = params.corp_code ?? 'all', page = params.page_no
+      calls.push(corp + ':' + page)
+      if (control.failAt === corp + ':' + page) throw new ProviderError(503, 'DART_UPSTREAM_TRANSIENT')
+      if (corp === 'all') return { totalPage: 20, rows: [] }
+      if (corp !== '99990002') return { totalPage: 1, rows: [] }
+      return { totalPage: 3, rows: [filing(corp, '2026111' + page + '000001', 2022 + Number(page))] }
+    } })
+  return { watcher, state, calls, queued, control }
+}
+
+test('per-issuer checks read every page before the scan counts as complete', async () => {
+  const scan = paged()
+  assert.equal((await scan.watcher.run()).complete, true)
+  assert.deepEqual(scan.calls, ['all:1', '99990001:1', '99990002:1', '99990002:2', '99990002:3', '99990003:1', '99990004:1'])
+  assert.equal(scan.state.status().filings.pending, 3)
+  assert.equal(scan.state.cursor, '2026-11-16')
+})
+
+test('a failure on a later page keeps the cursor and the next run reads it again without duplicates', async () => {
+  const scan = paged({ failAt: '99990002:3' })
+  await assert.rejects(scan.watcher.run(), { code: 'DART_UPSTREAM_TRANSIENT' })
+  assert.deepEqual([scan.state.cursor, scan.state.lastSuccessAt, scan.state.status().lastScanComplete], ['2026-11-10', null, false])
+  assert.equal(scan.state.status().filings.pending, 2)
+  assert.deepEqual(scan.queued, ['000002'])
+  scan.control.failAt = undefined; scan.calls.length = 0
+  await scan.watcher.run()
+  assert.ok(scan.calls.includes('99990002:3'))
+  assert.equal(scan.state.status().filings.pending, 3)
+  assert.deepEqual([scan.state.cursor, scan.state.status().lastScanComplete], ['2026-11-16', true])
+})
+
+test('an exhausted budget in the middle of the pages never completes the scan', async () => {
+  const scan = paged({ limit: 4 })
+  await assert.rejects(scan.watcher.run(), { code: 'DART_FINANCIAL_BUDGET_EXHAUSTED' })
+  assert.deepEqual([scan.state.cursor, scan.state.lastSuccessAt, scan.state.status().lastScanComplete], ['2026-11-10', null, false])
+  assert.equal(scan.calls.length, 4)
+})

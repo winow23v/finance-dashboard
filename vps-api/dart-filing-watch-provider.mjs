@@ -36,6 +36,7 @@ export function createFilingState({ store, clock = Date.now, onError = () => {} 
     set cursor(value) { state.cursor = value },
     get lastSuccessAt() { return state.lastSuccessAt },
     succeeded() { state.lastSuccessAt = clock() },
+    attempted(complete) { state.lastAttemptAt = clock(); state.lastScanComplete = complete },
     healthy: () => state.lastSuccessAt !== null && clock() - state.lastSuccessAt < healthyMs,
     entry,
     // Returns true only for a receipt newer than anything seen for that issuer, year and report type.
@@ -68,6 +69,7 @@ export function createFilingState({ store, clock = Date.now, onError = () => {} 
       const counts = { pending: 0, applied: 0, unapplied: 0 }
       for (const reports of Object.values(state.corps)) for (const item of Object.values(reports)) counts[item.status] += 1
       return { checkedThrough: state.cursor, lastSuccessAt: state.lastSuccessAt ? new Date(state.lastSuccessAt).toISOString() : null,
+        lastAttemptAt: state.lastAttemptAt ? new Date(state.lastAttemptAt).toISOString() : null, lastScanComplete: state.lastScanComplete ?? null,
         healthy: this.healthy(), filings: counts }
     },
   }
@@ -101,9 +103,20 @@ export function createFilingWatcher({ state, tracked, requestPage, enqueue, cloc
         const { rows, totalPage } = await requestPage({ ...query, page_no: String(page) })
         record(rows)
         // Filing-deadline days have many pages. With few tracked issuers, asking per issuer is cheaper.
-        if (page === 1 && totalPage > issuers.size + 1) {
-          for (const corpCode of issuers.keys()) record((await requestPage({ ...query, corp_code: corpCode, page_no: '1' })).rows)
-          complete = true
+        if (page === 1 && totalPage > issuers.size + 1 && issuers.size < maxPages) {
+          // Every page of every issuer must be read. A failure or a cut-off leaves the cursor where it was,
+          // so the next run reads the same range again; receipts already recorded are not recorded twice.
+          let truncated = false
+          for (const corpCode of issuers.keys()) {
+            let pages = 1
+            for (let next = 1; next <= pages; next++) {
+              if (next > maxPages) { truncated = true; break }
+              const result = await requestPage({ ...query, corp_code: corpCode, page_no: String(next) })
+              record(result.rows)
+              pages = result.totalPage
+            }
+          }
+          complete = !truncated
           break
         }
         const last = dashed(rows.at(-1)?.rcept_dt)
@@ -112,6 +125,7 @@ export function createFilingWatcher({ state, tracked, requestPage, enqueue, cloc
       }
       if (complete) { state.cursor = today; state.succeeded() }
     } finally {
+      state.attempted(complete)
       await state.save()
       // Anything already recorded as changed is queued even when a later page failed.
       for (const corpCode of state.pendingCorps()) {
