@@ -138,6 +138,7 @@ function smoothed(values: readonly number[], period: number, alpha: number): num
   return result
 }
 
+export const exponentialAverage = (values: readonly number[], period: number) => ema(values, period)
 const ema = (values: readonly number[], period: number) => smoothed(values, period, 2 / (period + 1))
 const wilder = (values: readonly number[]) => smoothed(values, wilderPeriod, 1 / wilderPeriod).at(-1)
 const latest = (values: number[]) => values.at(-1) ?? null
@@ -321,13 +322,13 @@ export function technicalDivergences(history: MarketDailyHistory, settings?: Div
   }).sort((a, b) => a.confirmedDate.localeCompare(b.confirmedDate))
 }
 
-function rsiSeries(changes: readonly number[]) {
+export function rsiSeries(changes: readonly number[]) {
   const gain = smoothed(changes.map(delta => Math.max(delta, 0)), wilderPeriod, 1 / wilderPeriod)
   const loss = smoothed(changes.map(delta => Math.max(-delta, 0)), wilderPeriod, 1 / wilderPeriod)
   return gain.map((up, index) => loss[index] === 0 ? (up === 0 ? 50 : 100) : 100 - 100 / (1 + up / loss[index]))
 }
 
-function macdSeriesFor(closes: readonly number[]) {
+export function macdSeriesFor(closes: readonly number[]) {
   const fast = ema(closes, 12)
   const line = ema(closes, 26).map((slow, index) => fast[index + 14] - slow)
   return { line, signal: ema(line, 9) }

@@ -45,7 +45,10 @@ function Flows({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
 function Analysis({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
   const result = usePublicData(`/api/v1/financials/${market.toLowerCase()}/${encodeURIComponent(symbol)}/analysis`, 0, parseAnalysis, 15_000, false, analysisCache)
   if (!result) return <LoadingSkeleton message="기업 분석을 불러오는 중입니다." shape="detail" />
-  if (!result.data) return <Unconnected what="기업 재무·투자 분석" reason={codeReason(result.errorCode, market === 'KR' ? '재무 분석 API 미배포 또는 공시 재무 자료 미수집' : '미국 재무 공급원(SEC XBRL) 미연결')} />
+  if (!result.data) return <>
+    <Unconnected what="기업 재무·투자 분석" reason={codeReason(result.errorCode, market === 'KR' ? '재무 분석 API 미배포 또는 공시 재무 자료 미수집' : '미국 재무 공급원(SEC XBRL) 미연결')} />
+    {market === 'KR' && <section aria-label="8. 포지션 청산·수급 충격"><h4>8. 포지션 청산·수급 충격 진단</h4><FlowShockPanel symbol={symbol} /></section>}
+  </>
   const data = result.data
   return <>
     <p className="heatmap-meta">기준일 {data.asOf} · 출처 {data.sources.map(source => <a key={source.url} href={source.url}>{source.name}</a>)} · 투자 권유가 아닌 참고 정보입니다.</p>
@@ -62,6 +65,7 @@ function Analysis({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
       {question.metrics.length > 0 && <dl className="stock-detail-fields">{question.metrics.map(metric => <div key={metric.label}>
         <dt>{metric.label}</dt><dd>{metric.value}{metric.note && <small>{metric.note}</small>}</dd></div>)}</dl>}
       {question.reason && <small className="detail-attention">산출 불가 사유: {question.reason}</small>}
+      {market === 'KR' && question.id === 8 && <FlowShockPanel symbol={symbol} />}
     </li>)}</ol>
   </>
 }
@@ -83,7 +87,6 @@ export function StockInsights({ symbol, market, evidence }: { symbol: string; ma
     <h3>수급 · 기업 분석 · 공시</h3>
     <SegmentTabs label="종목 심화 정보" items={[
       { label: '투자자별 수급', content: <Flows symbol={symbol} market={market} /> },
-      ...(market === 'KR' ? [{ label: '청산·수급 충격', content: <FlowShockPanel symbol={symbol} /> }] : []),
       { label: '기업 분석 8항목', content: <><Analysis symbol={symbol} market={market} />{evidence}</> },
       ...(market === 'US' ? [{ label: '미국 공시(SEC)', content: <UsFilingsPanel symbol={symbol} /> }] : []),
     ]} />
