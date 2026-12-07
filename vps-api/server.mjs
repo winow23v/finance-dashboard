@@ -23,6 +23,8 @@ import { configureMemberUsMarket, usTickerSchema } from './us-market-provider.mj
 import { configureMemberKrx, createKrxProvider } from './krx-provider.mjs'
 import { createAnalysisProvider } from './analysis-provider.mjs'
 import { configureSec } from './edgar-provider.mjs'
+import { aggregateMinutes, configureToss } from './toss-provider.mjs'
+import { configureTossStream } from './toss-stream-provider.mjs'
 import { createUsOverview } from './us-overview-provider.mjs'
 import { configureTrends, trendKeywordPattern, trendPeriods } from './trends-provider.mjs'
 
@@ -76,6 +78,8 @@ export async function buildApp({
   memberUs,
   sec,
   trends,
+  toss,
+  tossStream,
   cache = createMarketCache(),
   logger = true,
   ociMonitorStatus,
@@ -458,7 +462,17 @@ export async function buildApp({
     const krx = krxFor(request)
     // The configured KRX service set (index, daily trades, listings) has no industry or investor-type data.
     // A provider exposing `sectors()` is used when approved; otherwise this reports why it is unavailable.
-    if (typeof krx?.sectors !== 'function') return reply.code(503).send({ code: 'KRX_SECTORS_UNSUPPORTED' })
+    if (typeof krx?.sectors !== 'function') {
+      if (toss?.enabled && toss.configured && membership?.isAdmin(request.memberUser?.id)) {
+        const [rows, kospi, kosdaq] = await Promise.all([toss.sectorRankings({ market: 'KR', duration: '1d', type: 'MARKET_TRADING_AMOUNT' }),
+          toss.marketInvestorTrading('KOSPI'), toss.marketInvestorTrading('KOSDAQ')])
+        const flow = value => ({ foreign: value?.foreign ?? 0, institution: value?.institution ?? 0, individual: value?.individual ?? 0 })
+        return { source: 'Toss Securities (sectors: Toss classification, not an official industry index)', collectedAt: new Date().toISOString(),
+          tradingDate: kospi?.tradingDate ?? new Date().toISOString().slice(0, 10), flows: { KOSPI: flow(kospi), KOSDAQ: flow(kosdaq) },
+          sectors: rows.filter(row => row.changePercent !== null).map(row => ({ name: row.name, market: 'TOSS', changePercent: row.changePercent, turnover: row.tradingAmount ?? 0 })) }
+      }
+      return reply.code(503).send({ code: 'KRX_SECTORS_UNSUPPORTED' })
+    }
     return krx.sectors()
   })
 
@@ -467,7 +481,13 @@ export async function buildApp({
       properties: { symbol: { type: 'string', pattern: '^[0-9A-Z]{6}$' } } } },
   }, async (request, reply) => {
     const krx = krxFor(request)
-    if (typeof krx?.investorFlows !== 'function') return reply.code(503).send({ code: 'INVESTOR_FLOWS_UNSUPPORTED' })
+    if (typeof krx?.investorFlows !== 'function') {
+      if (toss?.enabled && toss.configured && membership?.isAdmin(request.memberUser?.id)) {
+        const rows = await toss.investorTrading(request.params.symbol, { count: 60 })
+        return { symbol: request.params.symbol, source: 'Toss Securities Open API', collectedAt: new Date().toISOString(), unit: 'shares', currency: 'KRW', rows }
+      }
+      return reply.code(503).send({ code: 'INVESTOR_FLOWS_UNSUPPORTED' })
+    }
     return krx.investorFlows(request.params.symbol)
   })
 
@@ -476,6 +496,64 @@ export async function buildApp({
     if (!usOverview) return reply.code(503).send({ code: 'US_MARKET_NOT_CONFIGURED' })
     return sendMarket(reply, 'us-overview', policies.snapshot, () => usOverview().then(data => ({ data, asOf: null })))
   })
+
+  // ---- Toss Securities Open API (personal use, owner-only, read-only) ----
+  // Every route requires the configured owner/admin account; Toss data is never served to other members.
+  if (membership && toss) {
+    const owner = { access: 'admin' }
+    const symbolParam = { type: 'object', required: ['symbol'], properties: { symbol: { type: 'string', pattern: '^[A-Za-z0-9.-]{1,16}$' } } }
+    const countQuery = { type: 'object', additionalProperties: false, properties: { count: { type: 'integer', minimum: 1, maximum: 100, default: 60 } } }
+    const guard = async load => {
+      try { return await load() } catch (error) {
+        if (error instanceof ProviderError) throw error
+        throw new ProviderError(502, 'TOSS_INVALID_RESPONSE')
+      }
+    }
+    app.get('/api/v1/toss/status', { config: owner, schema: { querystring: noQuery } }, () => toss.status())
+    app.get('/api/v1/toss/quotes', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false, required: ['symbols'],
+      properties: { symbols: { type: 'string', pattern: '^[A-Za-z0-9.-]{1,16}(,[A-Za-z0-9.-]{1,16}){0,49}$' } } } } },
+    request => guard(async () => ({ asOf: new Date().toISOString(), source: 'Toss Securities Open API', quotes: await toss.quotes(request.query.symbols.split(',')) })))
+    app.get('/api/v1/toss/candles/:symbol', { config: owner, schema: { params: symbolParam, querystring: { type: 'object', additionalProperties: false, properties: {
+      interval: { enum: ['1m', '5m', '15m', '30m', '60m', '1d'], default: '1d' }, adjusted: { type: 'boolean', default: false },
+      count: { type: 'integer', minimum: 1, maximum: 800, default: 200 }, tz: { enum: ['Asia/Seoul', 'America/New_York'], default: 'Asia/Seoul' } } } } },
+    request => guard(async () => {
+      const { interval, adjusted, count, tz } = request.query
+      if (interval === '1d' || interval === '1m') return toss.candles(request.params.symbol, { interval, adjusted, count })
+      const minutes = Number.parseInt(interval, 10)
+      const raw = await toss.candles(request.params.symbol, { interval: '1m', adjusted, count: Math.min(800, count * minutes) })
+      return { ...raw, interval, aggregatedFrom: '1m', bars: aggregateMinutes(raw.bars, minutes, { timeZone: tz }).slice(-count) }
+    }))
+    for (const [name, method] of [['investor-trading', 'investorTrading'], ['short-selling', 'shortSelling'], ['credit-trades', 'creditTrades'], ['securities-lending', 'securitiesLending']]) {
+      app.get('/api/v1/toss/kr/stocks/:symbol/' + name, { config: owner, schema: { params: { type: 'object', required: ['symbol'],
+        properties: { symbol: { type: 'string', pattern: '^[0-9A-Z]{6}$' } } }, querystring: countQuery } },
+      request => guard(async () => ({ symbol: request.params.symbol, source: 'Toss Securities Open API', collectedAt: new Date().toISOString(),
+        rows: await toss[method](request.params.symbol, { count: request.query.count }) })))
+    }
+    // Live prices: one backend socket serves every browser. The call registers interest (20 s lease) and returns the latest frames.
+    if (tossStream) app.get('/api/v1/toss/stream/latest', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false, properties: {
+      v: { type: 'string', pattern: '^[A-Za-z0-9-]{8,40}$' },
+      focus: { type: 'string', pattern: '^[A-Za-z0-9]{1,12}(,[A-Za-z0-9]{1,12}){0,4}$' },
+      watch: { type: 'string', pattern: '^[A-Za-z0-9]{1,12}(,[A-Za-z0-9]{1,12}){0,19}$' } } } } }, request => {
+      const split = value => value ? value.split(',') : []
+      const focus = split(request.query.focus), watch = split(request.query.watch)
+      tossStream.watch(request.query.v ?? request.memberUser?.id ?? 'owner', { focus, watch })
+      return { asOf: new Date().toISOString(), source: 'Toss Securities Open API', stream: tossStream.status(), quotes: tossStream.read([...focus, ...watch]) }
+    })
+    app.get('/api/v1/toss/kr/indicators', { config: owner, schema: { querystring: noQuery } },
+      () => guard(async () => ({ source: 'Toss Securities Open API', collectedAt: new Date().toISOString(), indicators: await toss.indicators(['KOSPI', 'KOSDAQ']) })))
+    app.get('/api/v1/toss/sectors/rankings', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false, properties: {
+      market: { enum: ['KR', 'US'], default: 'KR' }, duration: { enum: ['1d', '1w', '1mo', '3mo', '6mo', '1y'], default: '1d' },
+      type: { enum: ['TOP_GAINERS', 'MARKET_TRADING_AMOUNT'], default: 'TOP_GAINERS' } } } } },
+    request => guard(async () => ({ source: 'Toss Securities sector classification (not an official industry index)', collectedAt: new Date().toISOString(),
+      sectors: await toss.sectorRankings(request.query) })))
+    app.get('/api/v1/toss/rankings', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false, properties: {
+      market: { enum: ['KR', 'US'], default: 'KR' }, duration: { enum: ['realtime', '1d', '1w', '1mo'], default: 'realtime' },
+      type: { enum: ['MARKET_TRADING_AMOUNT', 'MARKET_TRADING_VOLUME', 'TOP_GAINERS', 'TOP_LOSERS'], default: 'MARKET_TRADING_AMOUNT' },
+      count: { type: 'integer', minimum: 1, maximum: 100, default: 20 } } } } },
+    request => guard(async () => ({ source: 'Toss Securities Open API', ...(await toss.rankings(request.query)) })))
+    app.get('/api/v1/toss/calendar/:market', { config: owner, schema: { querystring: noQuery, params: { type: 'object', required: ['market'], properties: { market: { enum: ['KR', 'US'] } } } } },
+      request => guard(() => toss.calendar(request.params.market)))
+  }
 
   app.get('/api/v1/trends', {
     schema: { querystring: { type: 'object', additionalProperties: false, required: ['keyword'], properties: {
@@ -618,6 +696,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       memberKrx,
       memberUs,
       sec: configureSec(),
+      ...(privateFred ? {} : (() => { const toss = configureToss(); return { toss, tossStream: configureTossStream(toss) } })()),
       trends: configureTrends(),
       localIndexResearch: research || krx ? createIndexSnapshot(research?.createResearchProvider(), krx) : undefined,
     })

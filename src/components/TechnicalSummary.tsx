@@ -37,6 +37,10 @@ function ZoneList({ zones, label, display, condition }: {
 
 const direction = (value: number) => value > 0 ? '상승' : value < 0 ? '하락' : '보합'
 
+const kstFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+// Server timestamps are UTC instants; show them converted to KST instead of labelling the UTC text with a zone name.
+const kstText = (value: string) => Number.isFinite(Date.parse(value)) ? kstFormat.format(new Date(value)) + ' KST' : '시각 확인 불가'
+
 export function TechnicalSummary({ analysis, history, index, tick, chart }: {
   analysis: TechnicalAnalysis; history: MarketDailyHistory; index?: boolean; tick?: PriceDisplay['tick']; chart?: ReactNode
 }) {
@@ -65,7 +69,7 @@ export function TechnicalSummary({ analysis, history, index, tick, chart }: {
         <h2>기술적 분석 요약</h2>
         <small><time dateTime={tradingDate}>{tradingDate}</time> 확정 일봉 · {basis}{history.adjustment !== 'unadjusted' && history.adjustmentVerification !== 'verified' && ' (공급자 표기·검증 미완료)'}{source.simulated && ' · 테스트 자료'}{stale && ' · 갱신 지연'}</small>
       </div>
-      {collectedAt && <p className="heatmap-meta">수집 시각 <time dateTime={collectedAt}>{collectedAt}</time> · {quality.timeZone}</p>}
+      {collectedAt && <p className="heatmap-meta">수집 시각 <time dateTime={collectedAt} title={'UTC ' + collectedAt}>{kstText(collectedAt)}</time></p>}
       <p className={quality.signalStatus === 'normal' ? 'heatmap-meta' : 'detail-attention'} role="status">{technicalQualityMessage(quality)}</p>
       {!!quality.discontinuities.length && <p className="detail-attention">
         가격 연속성 확인 필요 · {quality.discontinuities.join(', ')} · 이동평균, 모멘텀, 변동성 및 가격 구간에 영향을 줄 수 있습니다.

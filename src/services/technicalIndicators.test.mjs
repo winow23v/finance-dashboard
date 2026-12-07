@@ -553,3 +553,10 @@ test('index histories preserve reported volume and distinguish all-zero placehol
   assert.equal(analyze(placeholder).volume.unavailable, 'provider-volume-unavailable')
   assert.equal(hasAnalysisVolume(placeholder, false), true)
 })
+
+test('OBV accumulates signed volume', () => {
+  const result = calculateTechnicalIndicators(history(ramp(220)))
+  // rising series: every day adds its volume (101..319)
+  assert.equal(result.obv.value, Array.from({ length: 219 }, (_, i) => 101 + i).reduce((a, b) => a + b, 0))
+  assert.equal(result.obv.direction20, 1)
+})

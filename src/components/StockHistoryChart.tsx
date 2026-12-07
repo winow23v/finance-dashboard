@@ -2,6 +2,10 @@ import { FinancialTooltip } from './FinancialTooltip'
 import { financialAxis, financialNumber, shareVolumeAxis } from '../services/financialNumbers'
 import { ChartNoAxesCombined } from 'lucide-react'
 import { useEffect, useId, useMemo, useState } from 'react'
+import { LoadingSkeleton } from './LoadingSkeleton'
+import { isNumber, isRecord } from '../services/apiFinanceService'
+import { usePublicData } from '../services/usePublicData'
+import { codeReason } from '../services/insights'
 import { Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { formatAnalysisPrice, formatVolume } from '../services/analysisPrices'
 import { monthlyBars, ohlcvQuality, periodBars, technicalChartSeries, technicalQualityMessage, weeklyBars } from '../services/technicalIndicators'
@@ -38,7 +42,7 @@ const axisTick = { fill: 'var(--muted)', fontSize: 11 }
 const grid = { stroke: 'var(--line)', strokeDasharray: '4 5', vertical: false }
 const margin = { top: 6, right: 10, left: 4, bottom: 0 }
 
-export default function StockHistoryChart({ history }: { history: MarketDailyHistory }) {
+export default function StockHistoryChart({ history, symbol }: { history: MarketDailyHistory; symbol?: string }) {
   const [frame, setFrame] = useState<'day' | 'week' | 'month' | 'minute'>('day')
   const [includeOpen, setIncludeOpen] = useState(false)
   const weekly = frame === 'week' || frame === 'month' // aggregated frames share the weekly layout
@@ -82,7 +86,7 @@ export default function StockHistoryChart({ history }: { history: MarketDailyHis
           onClick={() => setPeriod(days)}>{weekly ? unitCount(days) + (frame === 'month' ? '개월' : '주') : days + '일'}</button>)}
       </div>}
     </div>
-    {frame === 'minute' ? <MinuteChartPanel currency={currency} /> : <>
+    {frame === 'minute' ? <MinuteChartPanel currency={currency} symbol={symbol} timeZone={history.timeZone} /> : <>
     {(quality.signalStatus !== 'normal' || !quality.volumeComparable) && <p className="detail-attention" role="status">{technicalQualityMessage(quality)}</p>}
     {excludedWeeks > 0 && <p className="detail-attention" role="status">가격 기준이 섞인 {unit}봉 {excludedWeeks}개는 집계에서 제외했습니다.</p>}
     <p className="stock-history-range">{points.length ? <>
@@ -189,32 +193,45 @@ export default function StockHistoryChart({ history }: { history: MarketDailyHis
   </section>
 }
 
-const intervals = [1, 5, 15, 60]
-function MinuteChartPanel({ currency }: { currency: 'KRW' | 'USD' }) {
+const intervals = [1, 5, 15, 30, 60]
+type MinuteBar = { time: string; close: number; volume: number | null; confirmed?: boolean }
+function parseMinutes(value: unknown): { bars: MinuteBar[]; source: string } {
+  if (!isRecord(value) || !Array.isArray(value.bars) || !value.bars.every(bar => isRecord(bar) && typeof bar.time === 'string' && isNumber(bar.close))) throw new Error('Invalid minute bars')
+  return { bars: value.bars as MinuteBar[], source: typeof value.source === 'string' ? value.source : 'Toss Securities Open API' }
+}
+function MinuteChartPanel({ currency, symbol, timeZone }: { currency: 'KRW' | 'USD'; symbol?: string; timeZone: string }) {
   const [interval, setInterval] = useState(5)
-  const [sample, setSample] = useState<{ time: string; close: number; volume: number }[]>([])
+  const sampleMode = import.meta.env.VITE_DATA_MODE === 'sample'
+  const [sample, setSample] = useState<MinuteBar[]>([])
   useEffect(() => {
     // Sample intraday bars exist only in sample builds; this branch is removed from production bundles.
     if (import.meta.env.VITE_DATA_MODE !== 'sample') return
     void import('../mocks/sampleApi').then(({ makeIntraday }) => setSample(makeIntraday(currency, interval)))
   }, [currency, interval])
+  // Owner-only Toss minute bars (served only when the API has the Toss provider enabled and the signed-in user is the owner).
+  const tz = timeZone === 'America/New_York' ? 'America/New_York' : 'Asia/Seoul'
+  const live = usePublicData(!sampleMode && symbol ? `/api/v1/toss/candles/${encodeURIComponent(symbol)}?interval=${interval}m&count=120&tz=${tz}` : undefined, 0, parseMinutes, 15_000)
+  const bars = sampleMode ? sample : live?.data?.bars ?? []
+  const clock = new Intl.DateTimeFormat('ko-KR', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  const chartData = bars.map(bar => ({ ...bar, label: clock.format(new Date(bar.time)) }))
   return <div className="minute-panel">
     <div className="periods" role="group" aria-label="분봉 간격">
-      {intervals.map(value => <button type="button" key={value} aria-pressed={interval === value}
-        disabled={import.meta.env.VITE_DATA_MODE !== 'sample'} onClick={() => setInterval(value)}>{value}분</button>)}
+      {intervals.map(value => <button type="button" key={value} aria-pressed={interval === value} onClick={() => setInterval(value)}>{value}분</button>)}
     </div>
-    {import.meta.env.VITE_DATA_MODE === 'sample' && sample.length > 0 ? <>
-      <p className="sample-banner" role="note">샘플 분봉 — 가상 데이터입니다.</p>
+    {chartData.length > 0 ? <>
+      {sampleMode ? <p className="sample-banner" role="note">샘플 분봉 — 가상 데이터입니다.</p>
+        : <p className="stock-history-range">출처 {live?.data?.source} · {timeZone === 'America/New_York' ? '미국 동부' : '한국'} 시각 · 마지막 봉{chartData.at(-1)?.confirmed === false ? '은 진행 중(미확정)' : ' 확정'} · 수정주가 미적용</p>}
       <div className="stock-price-plot"><ResponsiveContainer width="100%" height={220}>
-        <ComposedChart data={sample} margin={margin}><CartesianGrid {...grid} />
-          <XAxis dataKey="time" interval="preserveStartEnd" tick={axisTick} tickLine={false} axisLine={false} />
+        <ComposedChart data={chartData} margin={margin}><CartesianGrid {...grid} />
+          <XAxis dataKey="label" interval="preserveStartEnd" tick={axisTick} tickLine={false} axisLine={false} />
           <YAxis yAxisId="p" orientation="right" width={56} domain={['auto', 'auto']} tick={axisTick} tickLine={false} axisLine={false} />
           <Tooltip /><Line yAxisId="p" dataKey="close" name="종가" stroke="var(--accent)" dot={false} isAnimationActive={false} />
         </ComposedChart></ResponsiveContainer></div>
-    </> : <div className="state" role="status" data-state="unavailable">
-      <p>분봉 데이터를 제공하지 못합니다.</p>
-      <small>사유: 분봉을 허용·재배포할 수 있는 공급자가 아직 연결되지 않았습니다. 일봉·주봉·월봉은 정상 제공됩니다.</small>
-    </div>}
+    </> : !sampleMode && live === undefined && symbol ? <LoadingSkeleton message="분봉을 불러오는 중입니다." shape="chart" />
+      : <div className="state" role="status" data-state="unavailable">
+        <p>분봉 데이터를 제공하지 못합니다.</p>
+        <small>사유: {codeReason(live?.errorCode, '분봉 공급자(토스증권 Open API)가 아직 연결되지 않았습니다.')} 일봉·주봉·월봉은 정상 제공됩니다.</small>
+      </div>}
   </div>
 }
 
