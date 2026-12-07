@@ -42,7 +42,7 @@ export default function StockHistoryChart({ history }: { history: MarketDailyHis
   const [frame, setFrame] = useState<'day' | 'week' | 'month' | 'minute'>('day')
   const weekly = frame === 'week' || frame === 'month' // aggregated frames share the weekly layout
   const unit = frame === 'month' ? '월' : '주'
-  const perUnit = frame === 'month' ? 21 : 5
+  const unitCount = (days: number) => frame === 'month' ? ({ 20: 6, 60: 12, 120: 24 } as Record<number, number>)[days] : Math.ceil(days / 5)
   const [period, setPeriod] = useState<(typeof periods)[number]>(60)
   const [priceView, setPriceView] = useState<'close' | 'candle'>('close')
   const [momentum, setMomentum] = useState<'off' | 'rsi' | 'macd'>('off')
@@ -57,7 +57,7 @@ export default function StockHistoryChart({ history }: { history: MarketDailyHis
   const series = useMemo(() => technicalChartSeries(history), [history])
   const weeklySeries = useMemo(() => weekly
     ? technicalChartSeries({ ...history, bars: (frame === 'month' ? completedMonthlyBars : completedWeeklyBars)(history) }, false) : [], [history, weekly, frame])
-  const points = weekly ? weeklySeries.slice(-Math.ceil(period / perUnit)) : series.slice(-period)
+  const points = weekly ? weeklySeries.slice(-unitCount(period)) : series.slice(-period)
   const hasVolume = points.some(point => point.volume > 0)
   const visibleAverages = averages.filter(({ key }) => selected.has(key) && points.some(point => point[key] !== null))
   const momentumAvailable = points.some(point => momentum === 'rsi' ? point.rsi !== null : point.histogram !== null)
@@ -78,7 +78,7 @@ export default function StockHistoryChart({ history }: { history: MarketDailyHis
       </div>}
       {bars.length > 0 && <div className="periods" role="group" aria-label="차트 기간">
         {periods.map(days => <button type="button" key={days} aria-pressed={period === days}
-          onClick={() => setPeriod(days)}>{weekly ? Math.ceil(days / perUnit) + unit : days + '일'}</button>)}
+          onClick={() => setPeriod(days)}>{weekly ? unitCount(days) + (frame === 'month' ? '개월' : '주') : days + '일'}</button>)}
       </div>}
     </div>
     {frame === 'minute' ? <MinuteChartPanel currency={currency} /> : <>

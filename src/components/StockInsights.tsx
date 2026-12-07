@@ -11,7 +11,7 @@ const analysisCache = createRequestCache<CompanyAnalysis>(12, 10 * 60_000)
 const filingCache = createRequestCache<UsFilings>(12, 5 * 60_000)
 
 // Separates screen implementation from live data connection so a missing provider never hides the layout.
-function Unconnected({ what, reason }: { what: string; reason: string }) {
+export function Unconnected({ what, reason }: { what: string; reason: string }) {
   return <div className="state insight-unconnected" role="status" data-state="unavailable">
     <p>{what} 데이터를 아직 불러오지 못합니다.</p>
     <small>화면 구현: 완료 · 실데이터 연동: 대기 — {reason}</small>
@@ -61,7 +61,7 @@ function Analysis({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
   </>
 }
 
-function UsFilingsPanel({ symbol }: { symbol: string }) {
+export function UsFilingsPanel({ symbol }: { symbol: string }) {
   const result = usePublicData(`/api/v1/disclosures/us?symbol=${encodeURIComponent(symbol)}`, 0, parseUsFilings, 15_000, false, filingCache)
   if (!result) return <LoadingSkeleton message="SEC 공시를 불러오는 중입니다." shape="rows" />
   if (!result.data) return <Unconnected what="미국 기업 공시 (SEC EDGAR)" reason="SEC 공시 API 미배포" />

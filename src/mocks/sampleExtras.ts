@@ -72,6 +72,25 @@ export function sampleExtras(route: string, q: URLSearchParams, _method: string,
     return json({ companies: found, total: found.length })
   }
 
+  if (route === '/api/v1/market/us/overview') {
+    const random = seeded(hashSeed('usov' + new Date().toISOString().slice(0, 10)))
+    const sectors = [['xlk', '기술', 'XLK'], ['xlf', '금융', 'XLF'], ['xle', '에너지', 'XLE'], ['xlv', '헬스케어', 'XLV'], ['xly', '경기소비재', 'XLY'],
+      ['xlp', '필수소비재', 'XLP'], ['xli', '산업재', 'XLI'], ['xlu', '유틸리티', 'XLU'], ['xlc', '커뮤니케이션', 'XLC']]
+      .map(([id, name, etf]) => ({ id, name, etf, changePercent: Math.round((random() - 0.45) * 400) / 100 }))
+    return json({ source: 'SAMPLE (가상 데이터)', collectedAt: now(),
+      sessionData: { premarket: { status: 'unavailable', reason: '프리마켓 시세 공급자 미연동' }, regular: { status: 'available' }, afterhours: { status: 'unavailable', reason: '애프터마켓 시세 공급자 미연동' } },
+      vix: { value: 14.6, change: -0.4, changePercent: -2.67, observedAt: now() }, sectors,
+      movers: usStocks.slice(0, 6).map(stock => ({ symbol: stock.symbol, name: stock.name, price: stock.price, changePercent: Math.round((random() - 0.45) * 600) / 100, volume: stock.vol })) })
+  }
+
+  if (route === '/api/v1/market/kr/sectors') {
+    const random = seeded(hashSeed('krsec' + iso(lastSession())))
+    const names = [['반도체', 'KOSPI'], ['자동차', 'KOSPI'], ['금융', 'KOSPI'], ['화학', 'KOSPI'], ['바이오', 'KOSDAQ'], ['2차전지', 'KOSDAQ'], ['IT 서비스', 'KOSDAQ']] as const
+    const flow = () => { const foreign = Math.round((random() - 0.5) * 8e11), institution = Math.round((random() - 0.5) * 6e11); return { foreign, institution, individual: -(foreign + institution) } }
+    return json({ source: 'SAMPLE (가상 업종·수급)', tradingDate: iso(lastSession()), collectedAt: now(), flows: { KOSPI: flow(), KOSDAQ: flow() },
+      sectors: names.map(([name, market]) => ({ name, market, changePercent: Math.round((random() - 0.45) * 500) / 100, turnover: Math.round((0.5 + random() * 4) * 1e12) })) })
+  }
+
   const flows = route.match(/^\/api\/v1\/market\/kr\/stocks\/([0-9A-Z]{6})\/flows$/)
   if (flows) {
     const random = seeded(hashSeed('flow' + flows[1]))

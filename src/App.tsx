@@ -22,6 +22,8 @@ import { StockDetail } from './components/StockDetail'
 import { KrxStocks, krxStateLabels } from './components/KrxStocks'
 import { KrxHeatmap, KrxMovers, krxOverviewReason } from './components/KrxMarketOverview'
 import { MarketHeatmap } from './components/MarketHeatmap'
+import { UsMarketPanel } from './components/UsMarketPanel'
+import { KrSectorsFlows, UsDisclosures } from './components/MarketExtras'
 import { Watchlist } from './components/Watchlist'
 import { useWatchlist } from './storage/useWatchlist'
 import { favoriteKey, isWatchlistSymbol } from './services/watchlist'
@@ -233,7 +235,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const market = tab === 'domestic' ? 'KR' : tab === 'global' ? 'US' : undefined
   const isMarket = tab === 'overview' || market !== undefined
   const showKrxOverview = isMarket && market !== 'US'
-  const indices = useMarketEntry(isApi && overview ? tab : undefined, request,
+  const indices = useMarketEntry(isApi && (overview || market === 'US') ? tab : undefined, request,
     getMarketIndices, assessIndices, '시장지수 조회 실패', 'indices', onRefreshResult, resolveIndexSnapshot)
   const krx = useMarketEntry(isApi && showKrxOverview ? tab : undefined, request,
     getKrxOverview, assessKrx, 'KRX 조회 실패', 'krx', onRefreshResult)
@@ -475,6 +477,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
             </div>
           </> : <>
             {market === 'KR' && <>
+              {isApi && <KrSectorsFlows />}
               {isApi && <KrxStocks {...watchlistProps} />}
               <KrxMovers data={isApi ? krxOverview?.display : null}
                 message={isApi ? krxOverview?.lastCheck.message : 'KRX 공급자 미연결'} />
@@ -483,6 +486,9 @@ export function App({ member, signOut, accountBusy, accountError }: {
               <Watchlist key={'watchlist:' + tab} {...watchlistProps} market="KR" />
             </>}
             {market === 'US' && <>
+              <section className="panel" aria-label="미국 주요 지수"><div className="panel-heading"><h2>미국 주요 지수</h2></div>
+                <div className="index-grid">{marketIndices.filter(index => index.market === 'US').map(index => <MarketQuote key={index.id} {...quoteProps(index)} />)}</div></section>
+              <UsMarketPanel />
               <Watchlist key={'watchlist:' + tab} {...watchlistProps} market="US" />
               <MarketHeatmap market="US" favorites={watchlist} />
             </>}
@@ -496,6 +502,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         </Suspense>
         </>}
         {isApi && <div hidden={tab !== 'companies'}><Disclosures revision={dartRevision} visible={tab === 'companies'} onRefreshReady={setDartReady} onRefreshResult={onRefreshResult} /></div>}
+        {isApi && tab === 'companies' && <UsDisclosures />}
         {(economyPage || visitedEconomy || (overview && !isApi)) && (isApi || snapshot) &&
           <div className="economy-stack" hidden={!economyPage && !(overview && !isApi)}>
           {isApi && <KoreaEconomy revision={economyRevision} visible={economyPage} onRefreshReady={setEcosReady} onRefreshResult={onRefreshResult} />}
