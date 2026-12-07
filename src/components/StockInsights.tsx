@@ -23,7 +23,7 @@ function Flows({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
   const result = usePublicData(market === 'KR' ? `/api/v1/market/kr/stocks/${encodeURIComponent(symbol)}/flows` : undefined, 0, parseFlows, 15_000, false, flowCache)
   if (market === 'US') return <p className="state" role="status">미국 종목은 일별 투자자별 순매수 통계가 공개되지 않습니다. 기관 보유 현황(13F)은 분기 지연 자료라 별도 제공 대상입니다.</p>
   if (!result) return <LoadingSkeleton message="투자자별 수급을 불러오는 중입니다." shape="chart" />
-  if (!result.data) return <Unconnected what="외국인·기관·개인 수급" reason={codeReason(result.errorCode, "투자자별 매매동향 공급원 확인 전 (임의 생성 안 함)")} />
+  if (!result.data) return <Unconnected what="외국인·기관·개인 수급" reason={codeReason(result.errorCode, "투자자별 수급 응답을 받지 못했거나 형식이 맞지 않습니다. 소유자 계정으로 로그인했고 토스 연동이 켜져 있는지 확인하세요 (임의 데이터는 만들지 않습니다).")} />
   const rows = result.data.rows
   const sum = (key: 'foreign' | 'institution' | 'individual', days: number) => rows.slice(-days).reduce((total, row) => total + row[key], 0)
   const shares = result.data.unit === 'shares'

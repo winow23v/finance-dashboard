@@ -3,33 +3,44 @@ import { fundamentalDefinitions, fundamentalReason, formatFundamentalValue, fund
   getStockFundamentals, type FundamentalAccess, type Fundamentals } from '../services/fundamentals'
 import { memberDataEpoch } from '../services/memberTransport'
 
+const kstFull = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const kst = (iso: string) => Number.isFinite(Date.parse(iso)) ? kstFull.format(new Date(iso)) + ' KST' : iso
+
 export function FundamentalMetrics({ data }: { data: Fundamentals }) {
+  // A reason shared by several metrics (e.g. the whole DART mapping is unverified) is shown once on top, not under every tile.
+  const reasons = new Map<string, number>()
+  for (const metric of data.metrics) { const reason = fundamentalReason(metric); if (reason) reasons.set(reason, (reasons.get(reason) ?? 0) + 1) }
+  const common = [...reasons].filter(([, count]) => count > 1 && count >= Math.ceil(data.metrics.length / 2)).map(([reason]) => reason)
   return <>
     <p className="heatmap-meta">연간 결산 기준 · TTM·분기 지표 미제공 · 평가 기준일 <time dateTime={data.evaluationDate}>{data.evaluationDate}</time></p>
-    <dl className="fundamental-metrics">{data.metrics.map(metric => {
+    {common.length > 0 && <div className="notice" role="note"><strong>공통 확인 필요</strong><ul>{common.map(reason => <li key={reason}>{reason}</li>)}</ul></div>}
+    <dl className="fundamental-metrics compact">{data.metrics.map(metric => {
       const definition = fundamentalDefinitions[metric.id]
       const reason = fundamentalReason(metric)
-      return <div key={metric.id}>
+      const own = reason && !common.includes(reason) ? reason : null
+      return <div key={metric.id} className="fundamental-tile" data-empty={metric.value === null}>
         <dt>{definition.label}</dt>
         <dd>
           <strong title={metric.value ?? undefined}>{formatFundamentalValue(metric)}</strong>
-          {metric.status === 'stale' && metric.value !== null && <span className="detail-attention">갱신 지연 · 이전 자료</span>}
-          {reason && <small>{reason}</small>}
-          <small>{metric.fiscalEnd ? <>결산일 <time dateTime={metric.fiscalEnd}>{metric.fiscalEnd}</time> · 연간</> : '결산 기준일 미확인'}
-            {' · '}{metric.scope === 'CFS' ? '연결' : metric.scope === 'OFS' ? '별도' : '연결·별도 미확인'}</small>
-          <small>{definition.calculation}</small>
-          {['per', 'pbr', 'roe'].includes(metric.id) && <small>{metric.basis === 'consolidated-parent-attributable'
-            ? '지배주주 귀속 순이익·자본 기준' : metric.basis === 'separate-entity-net-income-and-equity' ? '별도 기업 순이익·자본 기준' : '귀속 기준 미확인'}</small>}
-          {metric.marketDate && <small>시가총액 기준일 <time dateTime={metric.marketDate}>{metric.marketDate}</time></small>}
-          <small>출처 {metric.sources.financial ? <a href={metric.sources.financial.url}>{metric.sources.financial.name}</a> : '재무 출처 미확인'}
-            {metric.sources.market.length > 0 && ' · ' + metric.sources.market.join(', ')}</small>
-          {metric.receipt && <small><a href={'https://dart.fss.or.kr/dsaf001/main.do?rcpNo=' + metric.receipt.id}>근거 공시</a>
-            {' · '}공표일 <time dateTime={metric.receipt.filedAt}>{metric.receipt.filedAt}</time></small>}
-          <small>재무 수집 {metric.sources.financialCollectedAt ? <time dateTime={metric.sources.financialCollectedAt}>{metric.sources.financialCollectedAt}</time> : '미확인'}</small>
+          {metric.status === 'stale' && metric.value !== null && <span className="detail-attention">갱신 지연</span>}
+          {own && <small>{own}</small>}
+          <details className="fundamental-basis"><summary>산출 근거</summary>
+            <small>{definition.calculation}</small>
+            <small>{metric.fiscalEnd ? <>결산일 <time dateTime={metric.fiscalEnd}>{metric.fiscalEnd}</time> · 연간</> : '결산 기준일 미확인'}
+              {' · '}{metric.scope === 'CFS' ? '연결' : metric.scope === 'OFS' ? '별도' : '연결·별도 미확인'}</small>
+            {['per', 'pbr', 'roe'].includes(metric.id) && <small>{metric.basis === 'consolidated-parent-attributable'
+              ? '지배주주 귀속 순이익·자본 기준' : metric.basis === 'separate-entity-net-income-and-equity' ? '별도 기업 순이익·자본 기준' : '귀속 기준 미확인'}</small>}
+            {metric.marketDate && <small>시가총액 기준일 <time dateTime={metric.marketDate}>{metric.marketDate}</time></small>}
+            <small>출처 {metric.sources.financial ? <a href={metric.sources.financial.url}>{metric.sources.financial.name}</a> : '재무 출처 미확인'}
+              {metric.sources.market.length > 0 && <> <span aria-hidden="true">·</span> {metric.sources.market.join(' · ')}</>}</small>
+            {metric.receipt && <small><a href={'https://dart.fss.or.kr/dsaf001/main.do?rcpNo=' + metric.receipt.id}>근거 공시</a>
+              {' · '}공표일 <time dateTime={metric.receipt.filedAt}>{metric.receipt.filedAt}</time></small>}
+            <small>재무 수집 {metric.sources.financialCollectedAt ? <time dateTime={metric.sources.financialCollectedAt}>{kst(metric.sources.financialCollectedAt)}</time> : '미확인'}</small>
+          </details>
         </dd>
       </div>
     })}</dl>
-    <p className="heatmap-meta">계산 시각 <time dateTime={data.calculatedAt}>{data.calculatedAt}</time> · 계산 기준 {data.version}</p>
+    <p className="heatmap-meta">계산 시각 <time dateTime={data.calculatedAt}>{kst(data.calculatedAt)}</time> · 계산 기준 {data.version}</p>
   </>
 }
 

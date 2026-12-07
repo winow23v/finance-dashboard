@@ -924,7 +924,7 @@ export function createKrxProvider({
       if (mappingReported.get(market) !== signature) {
         mappingReported.set(market, signature)
         log({ event: 'krx-name-mapping', market, tradingDate: date, listingDate: data?.date ?? null,
-          total: eligible.length, mapped, failed: eligible.length - mapped, sameDateNameConflicts,
+          collectedAt: state.data.collectedAt ?? null, total: eligible.length, mapped, failed: eligible.length - mapped, sameDateNameConflicts,
           mappingRate: eligible.length ? mapped / eligible.length : null, named, codeOnly: eligible.length - named })
       }
       return result

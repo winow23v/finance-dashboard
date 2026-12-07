@@ -219,3 +219,17 @@ test('repeated unreadable yfinance snapshots count without collector metadata', 
   assert.equal(health.snapshot().providers.find(row => row.provider === 'yfinance').consecutiveFailures, 2)
   assert.deepEqual(health.snapshot().alerts.events.map(event => event.kind), ['incident'])
 })
+
+test('KRX name-mapping evidence replaces "Not Yet Collected" after a restart and is reported separately from collection', () => {
+  const health = createProviderHealth({ clock: () => Date.parse('2026-12-07T06:00:00Z'), configured: { krx: true } })
+  assert.equal(health.snapshot().providers.find(row => row.provider === 'krx').status, 'Not Yet Collected')
+  health.krx({ event: 'krx-name-mapping', market: 'KOSPI', tradingDate: '2026-12-04', collectedAt: '2026-12-04T09:00:00.000Z', total: 910, mapped: 910 })
+  health.krx({ event: 'krx-name-mapping', market: 'KOSDAQ', tradingDate: '2026-12-04', total: 1750, mapped: 1750 })
+  const row = health.snapshot().providers.find(item => item.provider === 'krx')
+  assert.equal(row.status, 'Healthy'); assert.equal(row.observationDate, '2026-12-04'); assert.equal(row.usedCache, true)
+  assert.deepEqual([row.nameMapping.KOSPI.mapped, row.nameMapping.KOSDAQ.total], [910, 1750])
+  // A later real collection failure is not masked by mapping evidence.
+  health.krx({ event: 'krx-collection', endpoint: 'sto/stk_bydd_trd', result: 'error', code: 'KRX_UNAVAILABLE', latestDate: '2026-12-04', at: '2026-12-07T06:00:00Z' })
+  health.krx({ event: 'krx-name-mapping', market: 'KOSPI', tradingDate: '2026-12-04', total: 910, mapped: 910 })
+  assert.notEqual(health.snapshot().providers.find(item => item.provider === 'krx').status, 'Healthy')
+})
