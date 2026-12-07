@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { createRequestCache } from '../services/requestCache'
 import { usePublicData } from '../services/usePublicData'
-import { compactMoney, parseAnalysis, parseFlows, parseUsFilings, type CompanyAnalysis, type InvestorFlows, type UsFilings } from '../services/insights'
+import { codeReason, compactMoney, parseAnalysis, parseFlows, parseUsFilings, type CompanyAnalysis, type InvestorFlows, type UsFilings } from '../services/insights'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { SegmentTabs } from './SegmentTabs'
 
@@ -22,7 +22,7 @@ function Flows({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
   const result = usePublicData(market === 'KR' ? `/api/v1/market/kr/stocks/${encodeURIComponent(symbol)}/flows` : undefined, 0, parseFlows, 15_000, false, flowCache)
   if (market === 'US') return <p className="state" role="status">미국 종목은 일별 투자자별 순매수 통계가 공개되지 않습니다. 기관 보유 현황(13F)은 분기 지연 자료라 별도 제공 대상입니다.</p>
   if (!result) return <LoadingSkeleton message="투자자별 수급을 불러오는 중입니다." shape="chart" />
-  if (!result.data) return <Unconnected what="외국인·기관·개인 수급" reason="투자자별 매매동향 공급원·재배포 승인 확인 전 (임의 생성 안 함)" />
+  if (!result.data) return <Unconnected what="외국인·기관·개인 수급" reason={codeReason(result.errorCode, "투자자별 매매동향 공급원 확인 전 (임의 생성 안 함)")} />
   const rows = result.data.rows
   const sum = (key: 'foreign' | 'institution' | 'individual', days: number) => rows.slice(-days).reduce((total, row) => total + row[key], 0)
   const label = { foreign: '외국인', institution: '기관', individual: '개인' } as const
@@ -40,7 +40,7 @@ function Flows({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
 function Analysis({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
   const result = usePublicData(`/api/v1/financials/${market.toLowerCase()}/${encodeURIComponent(symbol)}/analysis`, 0, parseAnalysis, 15_000, false, analysisCache)
   if (!result) return <LoadingSkeleton message="기업 분석을 불러오는 중입니다." shape="detail" />
-  if (!result.data) return <Unconnected what="기업 재무·투자 분석" reason={market === 'KR' ? '재무 분석 API 미배포 (OPEN DART 연간 재무는 PR #41 재무비율 패널 참고)' : '미국 재무 공급원(SEC XBRL) 미연결'} />
+  if (!result.data) return <Unconnected what="기업 재무·투자 분석" reason={codeReason(result.errorCode, market === 'KR' ? '재무 분석 API 미배포 또는 공시 재무 자료 미수집' : '미국 재무 공급원(SEC XBRL) 미연결')} />
   const data = result.data
   return <>
     <p className="heatmap-meta">기준일 {data.asOf} · 출처 {data.sources.map(source => <a key={source.url} href={source.url}>{source.name}</a>)} · 투자 권유가 아닌 참고 정보입니다.</p>
@@ -64,7 +64,7 @@ function Analysis({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
 export function UsFilingsPanel({ symbol }: { symbol: string }) {
   const result = usePublicData(`/api/v1/disclosures/us?symbol=${encodeURIComponent(symbol)}`, 0, parseUsFilings, 15_000, false, filingCache)
   if (!result) return <LoadingSkeleton message="SEC 공시를 불러오는 중입니다." shape="rows" />
-  if (!result.data) return <Unconnected what="미국 기업 공시 (SEC EDGAR)" reason="SEC 공시 API 미배포" />
+  if (!result.data) return <Unconnected what="미국 기업 공시 (SEC EDGAR)" reason={codeReason(result.errorCode, "SEC 공시 API 미배포")} />
   return <>
     <p className="heatmap-meta">출처 {result.data.source}{result.data.nextEarnings && <> · 다음 실적 발표 예정 <time dateTime={result.data.nextEarnings}>{result.data.nextEarnings}</time></>}</p>
     <ul className="disclosure-list">{result.data.filings.map(filing => <li key={filing.id}>

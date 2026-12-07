@@ -3,6 +3,7 @@ import { Clock } from 'lucide-react'
 import { isNumber, isRecord } from '../services/apiFinanceService'
 import { createRequestCache } from '../services/requestCache'
 import { usePublicData } from '../services/usePublicData'
+import { codeReason } from '../services/insights'
 import { usSession } from '../services/usSession'
 import { stockHref } from '../services/marketListings'
 import { financialNumber, financialPercent } from '../services/financialNumbers'
@@ -43,7 +44,7 @@ export function UsMarketPanel() {
     {!result ? <LoadingSkeleton message="미국 시장 지표를 불러오는 중입니다." shape="rows" />
       : !data ? <div className="state insight-unconnected" role="status" data-state="unavailable">
         <p>VIX·업종별 동향·주요 종목 데이터를 아직 불러오지 못합니다.</p>
-        <small>화면 구현: 완료 · 실데이터 연동: 대기 — 미국 시장 요약 API 미배포. 지수·종목 일봉은 아래와 종목 상세에서 확인하세요.</small></div>
+        <small>화면 구현: 완료 · 실데이터 연동: 대기 — {codeReason(result.errorCode, '미국 시장 요약 API 미배포')}. 지수·종목 일봉은 종목 상세에서 확인하세요.</small></div>
       : <>
         <dl className="stock-detail-fields">
           <div><dt>VIX (변동성지수)</dt><dd>{data.vix ? <>{financialNumber(data.vix.value)}<small className={data.vix.change > 0 ? 'rise' : 'fall'}>{financialNumber(data.vix.change, 2, true)} ({financialPercent(data.vix.changePercent, true)})</small></> : '미제공'}</dd></div>

@@ -21,6 +21,9 @@ import { ProviderError } from './public-provider.mjs'
 import { createIndexSnapshot, marketIndices } from './market-index-provider.mjs'
 import { configureMemberUsMarket, usTickerSchema } from './us-market-provider.mjs'
 import { configureMemberKrx, createKrxProvider } from './krx-provider.mjs'
+import { createAnalysisProvider } from './analysis-provider.mjs'
+import { configureSec } from './sec-provider.mjs'
+import { createUsOverview } from './us-overview-provider.mjs'
 
 const periods = ['1D', '1W', '1M', '3M', '1Y']
 const policies = {
@@ -70,6 +73,7 @@ export async function buildApp({
   localKrx,
   memberKrx,
   memberUs,
+  sec,
   cache = createMarketCache(),
   logger = true,
   ociMonitorStatus,
@@ -358,6 +362,14 @@ export async function buildApp({
           properties: { asOf: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } } },
       },
     }, request => fundamentals(request.params.symbol, request.query.asOf))
+    // Same access policy as the fundamentals it is derived from (admin only until review of redistribution scope).
+    const analysis = createAnalysisProvider({ fundamentals })
+    app.get('/api/v1/financials/:market/:symbol/analysis', {
+      config: { access: 'admin' },
+      schema: { querystring: noQuery, params: { type: 'object', additionalProperties: false, required: ['market', 'symbol'],
+        properties: { market: { enum: ['kr', 'us'] }, symbol: { type: 'string', pattern: '^[0-9A-Z]{1,10}(?:-[A-Z0-9]{1,5})?$' } } } },
+    }, (request, reply) => request.params.market === 'kr' && !/^[0-9A-Z]{6}$/.test(request.params.symbol)
+      ? reply.code(400).send({ code: 'INVALID_KR_SYMBOL' }) : analysis(request.params.market, request.params.symbol))
   }
 
   app.get('/api/v1/market/snapshot', {
@@ -433,6 +445,36 @@ export async function buildApp({
     const krx = krxFor(request)
     if (!krx) return reply.code(503).send({ code: 'KRX_LOCAL_PROVIDER_DISABLED' })
     return krx.overview()
+  })
+
+  app.get('/api/v1/market/kr/sectors', { schema: { querystring: noQuery } }, async (request, reply) => {
+    const krx = krxFor(request)
+    // The configured KRX service set (index, daily trades, listings) has no industry or investor-type data.
+    // A provider exposing `sectors()` is used when approved; otherwise this reports why it is unavailable.
+    if (typeof krx?.sectors !== 'function') return reply.code(503).send({ code: 'KRX_SECTORS_UNSUPPORTED' })
+    return krx.sectors()
+  })
+
+  app.get('/api/v1/market/kr/stocks/:symbol/flows', {
+    schema: { querystring: noQuery, params: { type: 'object', required: ['symbol'],
+      properties: { symbol: { type: 'string', pattern: '^[0-9A-Z]{6}$' } } } },
+  }, async (request, reply) => {
+    const krx = krxFor(request)
+    if (typeof krx?.investorFlows !== 'function') return reply.code(503).send({ code: 'INVESTOR_FLOWS_UNSUPPORTED' })
+    return krx.investorFlows(request.params.symbol)
+  })
+
+  const usOverview = memberUs && createUsOverview({ memberUs })
+  app.get('/api/v1/market/us/overview', { schema: { querystring: noQuery } }, async (request, reply) => {
+    if (!usOverview) return reply.code(503).send({ code: 'US_MARKET_NOT_CONFIGURED' })
+    return sendMarket(reply, 'us-overview', policies.snapshot, () => usOverview().then(data => ({ data, asOf: null })))
+  })
+
+  app.get('/api/v1/disclosures/us', {
+    schema: { querystring: { type: 'object', additionalProperties: false, required: ['symbol'], properties: { symbol: usTickerSchema } } },
+  }, async (request, reply) => {
+    if (!sec) return reply.code(503).send({ code: 'SEC_NOT_CONFIGURED' })
+    return sec.filings(request.query.symbol)
   })
 
   const usStockSchema = {
@@ -560,6 +602,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       localKrx: krx,
       memberKrx,
       memberUs,
+      sec: configureSec(),
       localIndexResearch: research || krx ? createIndexSnapshot(research?.createResearchProvider(), krx) : undefined,
     })
     const collector = memberKrx ?? krx

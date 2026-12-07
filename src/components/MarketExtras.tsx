@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { isNumber, isRecord } from '../services/apiFinanceService'
 import { createRequestCache } from '../services/requestCache'
 import { usePublicData } from '../services/usePublicData'
-import { compactMoney } from '../services/insights'
+import { codeReason, compactMoney } from '../services/insights'
 import { marketListings } from '../services/marketListings'
 import { financialPercent } from '../services/financialNumbers'
 import { LoadingSkeleton } from './LoadingSkeleton'
@@ -24,7 +24,7 @@ export function KrSectorsFlows() {
   return <section className="panel" aria-label="업종별 등락과 시장 수급">
     <div className="panel-heading"><h2>업종별 등락 · 시장 수급</h2></div>
     {!result ? <LoadingSkeleton message="업종·수급 데이터를 불러오는 중입니다." shape="rows" />
-      : !result.data ? <Unconnected what="국내 업종별 등락·투자자별 수급" reason="공식 업종 분류·투자자별 매매동향 공급원 연동 전" />
+      : !result.data ? <Unconnected what="국내 업종별 등락·투자자별 수급" reason={codeReason(result.errorCode, "공식 업종 분류·투자자별 매매동향 공급원 연동 전")} />
         : <>
           <table className="data-table"><caption className="sr-only">시장별 투자자 순매수</caption>
             <thead><tr><th scope="col">시장</th><th scope="col">외국인</th><th scope="col">기관</th><th scope="col">개인</th></tr></thead>
