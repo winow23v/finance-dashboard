@@ -104,7 +104,7 @@ export function ProviderHealth({ revision = 0 }: { revision?: number }) {
             <div><dt>캐시 사용</dt><dd>{row.usedCache === true ? '사용' : row.usedCache === false ? '미사용' : '—'}</dd></div>
             <div><dt>최근 오류 · HTTP</dt><dd>{field(row.errorCode)} · {field(row.httpStatus)}</dd></div>
             <div><dt>재시도 · 연속 실패</dt><dd>{field(row.retries)} · {field(row.consecutiveFailures)}</dd></div>
-            {row.provider === 'krx' && isRecord(row.nameMapping) && <div><dt>종목명 매핑 (KRX 상장목록, DART 공시기업 매핑과 별개)</dt><dd>{Object.entries(row.nameMapping).map(([market, value]) => isRecord(value) ? `${market} ${field(value.mapped)}/${field(value.total)}` : '').join(' · ')}</dd></div>}
+            {row.provider === 'krx' && isRecord(row.nameMapping) && <div><dt>종목명 매핑 (캐시 상장목록 일치만 확인 · 신규 수집 성공 아님 · DART 공시기업 매핑과 별개)</dt><dd>{Object.entries(row.nameMapping).map(([market, value]) => isRecord(value) ? `${market} ${field(value.mapped)}/${field(value.total)}` : '').join(' · ')}</dd></div>}
             <div><dt>내부 상태 코드</dt><dd>{row.status}</dd></div>
           </dl>
         </details>

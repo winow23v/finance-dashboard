@@ -287,3 +287,14 @@ test('uses retained date-matched KRX snapshots when the latest cache has advance
   const noCatalog = createIssuerMarketReader(newProvider(), [evidence])
   assert.equal((await noCatalog(common.symbol, date)).coverage.status, 'unverified')
 })
+
+test('reports expired, unregistered, and conflicting registry states as distinct reasons', async () => {
+  const reason = async entries => (await createIssuerMarketReader(krx(), entries)(common.symbol, date)).coverage.reason
+  assert.equal(await reason([]), 'issuer-not-registered')
+  assert.equal(await reason([{ ...evidence, validThrough: '2026-11-26' }]), 'issuer-validation-expired')
+  assert.equal(await reason([{ ...evidence, gdrTreatment: undefined }]), 'issuer-evidence-incomplete')
+  assert.equal(await reason([evidence, { ...evidence, corpCode: '00010001' }]), 'issuer-evidence-incomplete')
+  const financials = { mapping: { status: 'exact-code', issue: common, issueAsOf: date, issuer: { corpCode: evidence.corpCode } }, years: [] }
+  const expired = await createIssuerMarketReader(krx(), [{ ...evidence, validThrough: '2026-11-26' }])(common.symbol, date)
+  assert.equal(calculateFundamentals({ financials, market: expired, evaluationDate: date }).market.issuer.coverageReason, 'issuer-validation-expired')
+})

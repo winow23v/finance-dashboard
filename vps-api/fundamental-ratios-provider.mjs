@@ -105,7 +105,7 @@ function aggregateMarket(market, mapping, date) {
     return { issue: primary, issuer: result('unverified', 'issuer-mapping-unverified') }
   if (!currency) return { issue: primary, issuer: result('unverified', 'market-currency-unverified') }
   if (!verifiedCoverage || !Array.isArray(coverage.issues) || !coverage.issues.length)
-    return { issue: primary, issuer: result('partial-coverage', 'issuer-issue-set-unverified') }
+    return { issue: primary, issuer: result('partial-coverage', 'issuer-issue-set-unverified', { coverageReason: coverage?.reason ?? null }) }
   const expected = new Map()
   const seenIsins = new Set()
   const seenSymbols = new Set()

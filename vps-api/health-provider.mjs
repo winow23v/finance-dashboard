@@ -128,16 +128,11 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
     },
     krx(entry) {
       // Name mapping (KRX listing catalogue -> trade rows) is separate from DART's corp_code mapping and from endpoint collection.
-      // The event proves cached KRX data was served, so a freshly restarted service must not keep reporting "Not Yet Collected".
+      // It proves only that a cached catalogue was matched. It is NOT a collection result, so the provider status is left untouched.
       if (entry.event === 'krx-name-mapping' && (entry.market === 'KOSPI' || entry.market === 'KOSDAQ')) {
         const total = Number.isInteger(entry.total) ? entry.total : null, mapped = Number.isInteger(entry.mapped) ? entry.mapped : null
         krxNameMapping.set(entry.market, { tradingDate: isDay(entry.tradingDate) ? entry.tradingDate : null, total, mapped,
           at: new Date(clock()).toISOString() })
-        const row = rows.get('krx')
-        if (row && row.status === idle) {
-          record('krx', 'Healthy', { attemptedAt: null, succeededAt: timestamp(entry.collectedAt), errorCode: null,
-            observationDate: isDay(entry.tradingDate) ? entry.tradingDate : null, usedCache: true, responseMs: null, httpStatus: null, retries: 0 }, false)
-        }
         return
       }
       if (entry.event !== 'krx-collection' || !krxCollectionEndpoints.includes(entry.endpoint)) return
