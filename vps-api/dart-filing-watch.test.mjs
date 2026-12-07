@@ -174,3 +174,17 @@ test('only the owner watchlist registers symbols in the collection queue', async
   assert.equal((await app.inject(request)).statusCode, 200)
   assert.deepEqual(queued, [['006340', 'watchlist']])
 })
+
+test('on a filing-deadline day a few tracked issuers are checked one by one instead of paging everything', async () => {
+  const issuers = new Map(['1', '2', '3', '4'].map(id => ['9999000' + id, { symbol: '00000' + id, fiscalMonth: '12', receipts: {} }]))
+  const calls = [], queued = []
+  const state = createFilingState({})
+  await createFilingWatcher({ state, tracked: async () => issuers, enqueue: value => queued.push(value), requestPage: async params => {
+    calls.push(params.corp_code ?? 'all')
+    return { totalPage: params.corp_code ? 1 : 20, rows: params.corp_code === '99990002'
+      ? [{ corp_code: '99990002', rcept_no: '20261114000002', rcept_dt: '20261114', report_nm: '분기보고서 (2026.09)' }] : [] }
+  } }).run()
+  assert.equal(calls.length, 5)
+  assert.deepEqual(queued, ['000002'])
+  assert.ok(state.status().healthy)
+})

@@ -85,17 +85,26 @@ export function createFilingWatcher({ state, tracked, requestPage, enqueue, cloc
     let begin = isDay(state.cursor) ? state.cursor : kstDay(Math.min(clock(), ...[...issuers.values()].map(item => item.savedAt ?? clock())))
     if (begin < earliest) { begin = earliest; onEvent({ event: 'filing-scan-gap' }) }
     let scanned = 0, changed = 0, complete = false
+    const record = rows => {
+      scanned += rows.length
+      for (const row of rows) {
+        const issuer = issuers.get(row?.corp_code)
+        if (!issuer || !/^\d{14}$/.test(row.rcept_no ?? '')) continue
+        const report = classifyPeriodicReport(row.report_nm, issuer.fiscalMonth)
+        if (report && state.observe(row.corp_code, report, row.rcept_no, issuer.receipts[report.year + '|' + report.reportCode])) changed++
+      }
+    }
+    const query = { bgn_de: compact(begin), end_de: compact(today), pblntf_ty: 'A', last_reprt_at: 'N', sort: 'date', sort_mth: 'asc', page_count: '100' }
     try {
       // Ascending by receipt date: every finished page lets the cursor advance without skipping anything.
       for (let page = 1; page <= maxPages; page++) {
-        const { rows, totalPage } = await requestPage({ bgn_de: compact(begin), end_de: compact(today), pblntf_ty: 'A',
-          last_reprt_at: 'N', sort: 'date', sort_mth: 'asc', page_no: String(page), page_count: '100' })
-        scanned += rows.length
-        for (const row of rows) {
-          const issuer = issuers.get(row?.corp_code)
-          if (!issuer || !/^\d{14}$/.test(row.rcept_no ?? '')) continue
-          const report = classifyPeriodicReport(row.report_nm, issuer.fiscalMonth)
-          if (report && state.observe(row.corp_code, report, row.rcept_no, issuer.receipts[report.year + '|' + report.reportCode])) changed++
+        const { rows, totalPage } = await requestPage({ ...query, page_no: String(page) })
+        record(rows)
+        // Filing-deadline days have many pages. With few tracked issuers, asking per issuer is cheaper.
+        if (page === 1 && totalPage > issuers.size + 1) {
+          for (const corpCode of issuers.keys()) record((await requestPage({ ...query, corp_code: corpCode, page_no: '1' })).rows)
+          complete = true
+          break
         }
         const last = dashed(rows.at(-1)?.rcept_dt)
         if (isDay(last) && last > (state.cursor ?? '')) state.cursor = last

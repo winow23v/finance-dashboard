@@ -336,7 +336,9 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
     const stale = saved => (filingState?.entry(saved.corpCode, saved.year, annualCode)?.status === 'pending') ||
       clock() - Math.max(saved.savedAt, filingState?.lastSuccessAt ?? 0) >= staleMs
     const years = verified.map(saved => ({ ...saved.statement, issuerCorpCode: saved.corpCode, sourceVersion: saved.version, snapshotStale: stale(saved) }))
-    const interim = savedInterim && sameIssue(savedInterim) && savedInterim.corpCode === candidate.corpCode &&
+    // An interim report is dropped once an annual report covering the same or a later period is stored.
+    const superseded = years.some(report => report.status === 'available' && report.fiscalEnd >= savedInterim?.statement.fiscalEnd)
+    const interim = !superseded && savedInterim && sameIssue(savedInterim) && savedInterim.corpCode === candidate.corpCode &&
       savedInterim.statement.receipt?.filedAt <= evaluationDate ? buildInterim(savedInterim.statement, years) : null
     return { mapping: candidate.mapping, years, ...(interim && { interim }) }
   }

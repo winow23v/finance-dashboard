@@ -50,11 +50,15 @@ function InterimTable({ interim }: { interim: InterimResult }) {
   const amount = (value: string | null, currency: string) => value === null || (currency !== 'KRW' && currency !== 'USD') ? '산출 불가' : compactMoney(Number(value), currency)
   return <section aria-label="최근 분기 실적">
     <h4>{interim.year}년 {periodLabels[interim.period]} 실적 <small>({interim.scope === 'CFS' ? '연결' : '별도'} · {interim.fiscalEnd ?? '기준일 미확인'})</small></h4>
-    <table className="data-table"><thead><tr><th scope="col">항목</th><th scope="col">해당 3개월</th><th scope="col">누적</th><th scope="col">전년 동기 대비</th><th scope="col">최근 12개월</th></tr></thead>
+    <table className="data-table interim-table"><thead><tr><th scope="col">항목</th><th scope="col">해당 3개월</th><th scope="col">누적</th><th scope="col">전년 동기 대비</th><th scope="col">최근 12개월</th></tr></thead>
       <tbody>{interim.metrics.map(row => <tr key={row.id}><th scope="row">{interimLabels[row.id] ?? row.id}</th>
         <td>{amount(row.quarter, row.currency)}</td><td>{amount(row.yearToDate, row.currency)}</td>
         <td>{row.yearOverYearPercent === null ? '산출 불가' : financialPercent(row.yearOverYearPercent, true)}</td>
         <td>{amount(row.trailingTwelveMonths, row.currency)}</td></tr>)}</tbody></table>
+    <div className="interim-cards">{interim.metrics.map(row => <article key={row.id} className="flow-card"><h5>{interimLabels[row.id] ?? row.id}</h5>
+      <dl><div><dt>해당 3개월</dt><dd>{amount(row.quarter, row.currency)}</dd></div><div><dt>누적</dt><dd>{amount(row.yearToDate, row.currency)}</dd></div>
+        <div><dt>전년 동기 대비</dt><dd>{row.yearOverYearPercent === null ? '산출 불가' : financialPercent(row.yearOverYearPercent, true)}</dd></div>
+        <div><dt>최근 12개월</dt><dd>{amount(row.trailingTwelveMonths, row.currency)}</dd></div></dl></article>)}</div>
     {interim.trailingReason && <small className="detail-attention">최근 12개월 산출 불가: {trailingReasons[interim.trailingReason] ?? interim.trailingReason}</small>}
   </section>
 }
