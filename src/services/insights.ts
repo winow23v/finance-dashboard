@@ -2,6 +2,7 @@
 // The matching server routes are not deployed yet: until they are, requests 404 and the UI shows an
 // explicit "not connected" state. Sample builds serve fixtures from src/mocks (dev/preview only).
 import { isNumber, isRecord } from './apiFinanceService'
+import { compactShares } from './financialNumbers'
 
 const dateText = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)
 
@@ -52,11 +53,7 @@ export function parseUsFilings(value: unknown): UsFilings {
   return value as unknown as UsFilings
 }
 
-export function compactShares(value: number) {
-  const abs = Math.abs(value)
-  const sign = value < 0 ? '-' : ''
-  return sign + (abs >= 1e6 ? (abs / 1e6).toLocaleString('ko-KR', { maximumFractionDigits: 2 }) + '백만주' : abs >= 1e4 ? Math.round(abs / 1e4).toLocaleString('ko-KR') + '만주' : abs.toLocaleString('ko-KR') + '주')
-}
+export { compactShares }
 
 export function compactMoney(value: number, currency: 'KRW' | 'USD') {
   const abs = Math.abs(value)

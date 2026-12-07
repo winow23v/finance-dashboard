@@ -83,6 +83,14 @@ export function sampleExtras(route: string, q: URLSearchParams, _method: string,
       movers: usStocks.slice(0, 6).map(stock => ({ symbol: stock.symbol, name: stock.name, price: stock.price, changePercent: Math.round((random() - 0.45) * 600) / 100, volume: stock.vol })) })
   }
 
+  if (route === '/api/v1/toss/kr/indicators') return json({ source: 'SAMPLE', collectedAt: now(),
+    indicators: [{ symbol: 'KOSPI', value: 2591.4, observedAt: now() }, { symbol: 'KOSDAQ', value: 745.2, observedAt: now() }] })
+  if (route === '/api/v1/toss/rankings') {
+    const sign = q.get('type') === 'TOP_LOSERS' ? -1 : 1
+    return json({ source: 'SAMPLE', rankedAt: now(), rankings: krStocks.slice(0, Number(q.get('count') ?? 20)).map((stock, index) => ({
+      rank: index + 1, symbol: stock.symbol, name: stock.name, listedMarket: stock.market, price: stock.price,
+      changePercent: sign * (8 - index), tradingVolume: stock.vol, tradingAmount: stock.vol * stock.price })) })
+  }
   if (route === '/api/v1/market/kr/sectors') {
     const random = seeded(hashSeed('krsec' + iso(lastSession())))
     const names = [['반도체', 'KOSPI'], ['자동차', 'KOSPI'], ['금융', 'KOSPI'], ['화학', 'KOSPI'], ['바이오', 'KOSDAQ'], ['2차전지', 'KOSDAQ'], ['IT 서비스', 'KOSDAQ']] as const

@@ -218,3 +218,16 @@ test('live stream route is owner-only, no-store, registers a lease and exposes n
   assert.equal(sockets.length, 1); assert.equal(sockets[0].url, 'wss://openapi-ws.tossinvest.com/ws/v1')
   assert.equal((await app.inject({ url: '/api/v1/toss/stream/latest?focus=..%2Forders', headers })).statusCode, 400)
 })
+
+test('KR rankings take names from cached KRX listings and leave unknown symbols unnamed', async t => {
+  const { toss } = harness({ api: () => ok({ rankedAt: '2026-12-07T06:30:00Z', rankings: [
+    { rank: 1, symbol: '005930', currency: 'KRW', price: { lastPrice: '72400', changeRate: '0.01' } },
+    { rank: 2, symbol: '999999', currency: 'KRW', price: { lastPrice: '100', changeRate: '0.02' } }] }) })
+  const membership = { verify: () => ({ id: 'u1' }), read: () => ({ status: 'approved' }), isAdmin: () => true }
+  const memberKrx = { listIssues: async () => [{ symbol: '005930', name: '삼성전자', market: 'KOSPI' }] }
+  const app = await buildApp({ logger: false, membership, toss, memberKrx })
+  t.after(() => app.close())
+  const response = await app.inject({ url: '/api/v1/toss/rankings?type=TOP_GAINERS&duration=1d', headers: { authorization: 'Bearer a.b.c' } })
+  assert.equal(response.statusCode, 200)
+  assert.deepEqual(response.json().rankings.map(row => [row.symbol, row.name, row.listedMarket]), [['005930', '삼성전자', 'KOSPI'], ['999999', null, null]])
+})

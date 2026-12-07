@@ -35,7 +35,7 @@ function Flows({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
     <table className="data-table"><caption className="sr-only">투자자별 순매수 합계</caption>
       <thead><tr><th scope="col">구분</th><th scope="col">최근 1일</th><th scope="col">5일</th><th scope="col">20일</th></tr></thead>
       <tbody>{(Object.keys(label) as (keyof typeof label)[]).map(key => <tr key={key}><th scope="row">{label[key]}</th>
-        {[1, 5, 20].map(days => { const value = sum(key, days); return <td key={days} className={value > 0 ? 'rise' : value < 0 ? 'fall' : undefined}>
+        {[1, 5, 20].map(days => { const value = sum(key, days); return <td key={days} className={value > 0 ? 'net-buy' : value < 0 ? 'net-sell' : undefined}>
           {value > 0 ? '순매수 ' : value < 0 ? '순매도 ' : ''}{format(Math.abs(value))}</td> })}</tr>)}</tbody></table>
     {provisional && <p className="heatmap-meta" role="note">최신 거래일은 장중 잠정치입니다. 개인·기타법인은 확정 전이라 0으로 표시되며 저녁 확정 후 갱신됩니다.</p>}
     <Suspense fallback={<LoadingSkeleton message="차트를 준비하는 중입니다." shape="chart" />}><InsightCharts kind="flows" rows={rows} unit={shares ? 'shares' : 'KRW'} /></Suspense>

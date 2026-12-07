@@ -5,7 +5,8 @@ import { financialPercent } from '../services/financialNumbers'
 
 const views: [SectorView, string][] = [['gainers', '상승 10'], ['losers', '하락 10'], ['turnover', '거래대금 10'], ['all', '전체']]
 
-export function SectorBars({ rows, label, turnoverCurrency }: { rows: SectorRow[]; label: string; turnoverCurrency?: 'KRW' }) {
+export function SectorBars({ rows, label, turnoverCurrency, domestic }: { rows: SectorRow[]; label: string; turnoverCurrency?: 'KRW'; domestic?: boolean }) {
+  const [up, down] = domestic ? ['krx-up', 'krx-down'] : ['rise', 'fall']
   const [view, setView] = useState<SectorView>('gainers')
   const [query, setQuery] = useState('')
   const available = turnoverCurrency ? views : views.filter(([key]) => key !== 'turnover')
@@ -23,8 +24,8 @@ export function SectorBars({ rows, label, turnoverCurrency }: { rows: SectorRow[
         const half = barHalf(row.changePercent, scale)
         return <li key={row.id}>
           <span>{row.name} <small>{[row.note, turnoverCurrency && row.turnover !== undefined ? `거래대금 ${compactMoney(row.turnover, turnoverCurrency)}` : null].filter(Boolean).join(' · ')}</small></span>
-          <span className="bar" aria-hidden="true"><i style={{ width: half + '%', [row.changePercent >= 0 ? 'left' : 'right']: '50%' }} className={row.changePercent >= 0 ? 'rise-bg' : 'fall-bg'} /></span>
-          <b className={row.changePercent > 0 ? 'rise' : row.changePercent < 0 ? 'fall' : undefined}>{financialPercent(row.changePercent, true)}</b></li>
+          <span className="bar" aria-hidden="true"><i style={{ width: half + '%', [row.changePercent >= 0 ? 'left' : 'right']: '50%' }} className={(row.changePercent >= 0 ? up : down) + '-bg'} /></span>
+          <b className={row.changePercent > 0 ? up : row.changePercent < 0 ? down : undefined}>{financialPercent(row.changePercent, true)}</b></li>
       })}</ul>}
   </div>
 }

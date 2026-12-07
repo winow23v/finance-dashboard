@@ -30,11 +30,11 @@ export function KrSectorsFlows() {
             <thead><tr><th scope="col">시장</th><th scope="col">외국인</th><th scope="col">기관</th><th scope="col">개인</th></tr></thead>
             <tbody>{(['KOSPI', 'KOSDAQ'] as const).map(market => <tr key={market}><th scope="row">{market}</th>
               {(['foreign', 'institution', 'individual'] as const).map(key => { const value = result.data!.flows[market][key]
-                return <td key={key} className={value >= 0 ? 'rise' : 'fall'}>{value >= 0 ? '순매수 ' : '순매도 '}{compactMoney(Math.abs(value), 'KRW')}</td> })}</tr>)}</tbody></table>
+                return <td key={key} className={value >= 0 ? 'net-buy' : 'net-sell'}>{value >= 0 ? '순매수 ' : '순매도 '}{compactMoney(Math.abs(value), 'KRW')}</td> })}</tr>)}</tbody></table>
           <div className="flow-cards">{(['KOSPI', 'KOSDAQ'] as const).map(market => <article key={market} className="flow-card"><h3>{market}</h3>
             <dl>{(['foreign', 'institution', 'individual'] as const).map(key => { const value = result.data!.flows[market][key]
-              return <div key={key}><dt>{{ foreign: '외국인', institution: '기관', individual: '개인' }[key]}</dt><dd className={value >= 0 ? 'rise' : 'fall'}>{value >= 0 ? '순매수 ' : '순매도 '}{compactMoney(Math.abs(value), 'KRW')}</dd></div> })}</dl></article>)}</div>
-          <SectorBars label="업종별 등락률" turnoverCurrency="KRW" rows={result.data.sectors.map(sector => ({ id: sector.market + sector.name, name: sector.name, note: sector.market, changePercent: sector.changePercent, turnover: sector.turnover }))} />
+              return <div key={key}><dt>{{ foreign: '외국인', institution: '기관', individual: '개인' }[key]}</dt><dd className={value >= 0 ? 'net-buy' : 'net-sell'}>{value >= 0 ? '순매수 ' : '순매도 '}{compactMoney(Math.abs(value), 'KRW')}</dd></div> })}</dl></article>)}</div>
+          <SectorBars domestic label="업종별 등락률" turnoverCurrency="KRW" rows={result.data.sectors.map(sector => ({ id: sector.market + sector.name, name: sector.name, note: sector.market, changePercent: sector.changePercent, turnover: sector.turnover }))} />
           <p className="heatmap-meta">기준일 {result.data.tradingDate} · 출처 {result.data.source}</p>
         </>}
   </section>

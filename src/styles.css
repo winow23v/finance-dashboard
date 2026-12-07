@@ -1468,7 +1468,6 @@ span.chart-body { display: block; }
 
 /* Investor-flow / annual charts: the generic .stock-volume-plot height (100-145px) clipped a 240px chart into the next section. */
 .insight-chart { height: 280px; margin-block: 8px 20px; overflow: hidden; position: relative; }
-.insight-chart .recharts-wrapper { max-width: 100%; }
 .insight-chart .recharts-tooltip-wrapper { z-index: 5; }
 .insight-chart .recharts-default-tooltip { background: var(--panel) !important; border-color: var(--line) !important; color: var(--text) !important; }
 .insight-chart + * { clear: both; }
@@ -1497,3 +1496,26 @@ span.chart-body { display: block; }
 .panel.stock-detail { grid-template-columns: minmax(0, 1fr); }
 .segment-tabs { grid-template-columns: minmax(0, 1fr); }
 .segment-tabs > * { min-width: 0; }
+
+/* Owner-only Toss market board */
+.toss-market { min-width: 0; padding: 12px; }
+.toss-market > .periods { margin: 8px 0; }
+.toss-index-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.toss-index-grid dt { font-size: var(--text-caption); color: var(--muted); }
+.toss-index-grid dd { margin: 0; overflow-wrap: anywhere; }
+.toss-index-grid strong { font-size: 1.15rem; }
+.toss-index-grid small { display: block; font-size: var(--text-caption); color: var(--muted); }
+.toss-rank-value { display: grid; justify-items: end; text-align: right; }
+.toss-market .mover-name { display: block; }
+.toss-market .stock-list { padding: 0; }
+/* Net buying/selling is a flow direction, not a price move: it never uses the price up/down colors. */
+:root { --net-buy: #c4b0ff; --flow-foreign: #6fd3d3; --flow-institution: #f2a6d6; }
+:root[data-theme="light"] { --net-buy: #5b3fa8; --flow-foreign: #0f6b73; --flow-institution: #92306f; }
+.net-buy { color: var(--net-buy); }
+.net-sell { color: var(--favorite); }
+/* Domestic sectors follow the domestic price colors regardless of the user's overseas color setting. */
+.sector-bars .krx-up-bg { background: var(--red); }
+.sector-bars .krx-down-bg { background: var(--blue); }
+/* `.data-table { display: block }` above would otherwise re-show the wide flow table next to the phone cards. */
+@media (max-width: 640px) { .data-table.flow-table { display: none; } }
+.sector-view { padding-inline: 12px; }

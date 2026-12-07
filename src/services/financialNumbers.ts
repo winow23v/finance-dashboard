@@ -50,3 +50,9 @@ export function financialAxis(value: number, digits: Precision = 2) {
   if (Math.abs(value) >= 10_000) return financialNumber(value / 10_000, 1) + '만'
   return financialNumber(value, digits)
 }
+
+export function compactShares(value: number) {
+  const abs = Math.abs(value)
+  const unit = (amount: number, suffix: string) => amount.toLocaleString('ko-KR', { maximumFractionDigits: 1 }) + suffix
+  return (value < 0 ? '-' : '') + (abs >= 1e8 ? unit(abs / 1e8, '억주') : abs >= 1e4 ? unit(abs / 1e4, '만주') : abs.toLocaleString('ko-KR') + '주')
+}
