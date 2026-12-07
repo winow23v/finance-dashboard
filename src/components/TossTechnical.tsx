@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import { getJson } from '../services/apiFinanceService'
-import { buildTossHistory, intradayIndicators, type IntradayIndicators, type TossCandleResponse, type TossHistoryResult } from '../services/tossHistory'
+import { useTossDaily } from '../services/useTossOwner'
+import { intradayIndicators, type IntradayIndicators, type TossCandleResponse } from '../services/tossHistory'
 import { calculateTechnicalIndicators, completedMonthlyBars, completedWeeklyBars, ohlcvQuality, technicalQualityMessage } from '../services/technicalIndicators'
 import type { MarketDailyHistory } from '../types/marketDataProvider'
 import { SegmentTabs } from './SegmentTabs'
 
 // Owner-only. Toss daily bars (adjusted series; unadjusted used as evidence only) feed the same indicator engine as KRX/US.
 // Nothing is rendered when the owner API is unavailable. The quality gates of the engine are not relaxed here.
-type State = { daily: TossHistoryResult; intraday: { result: IntradayIndicators; minutes: number } | null } | null
+type Intraday = { result: IntradayIndicators; minutes: number } | null
 const num = (value: number | null | undefined, digits = 2) => value === null || value === undefined || !Number.isFinite(value) ? 'N/A' : value.toLocaleString('ko-KR', { maximumFractionDigits: digits })
 
 function Table({ title, history, note }: { title: string; history: MarketDailyHistory; note?: string }) {
@@ -29,30 +30,21 @@ function Table({ title, history, note }: { title: string; history: MarketDailyHi
 const asHistory = (history: MarketDailyHistory, bars: MarketDailyHistory['bars']): MarketDailyHistory => ({ ...history, bars })
 
 export function TossTechnical({ symbol }: { symbol: string }) {
-  const [state, setState] = useState<State>(null)
+  // Daily bars come from the shared hook (one request for both the main analysis and this panel).
+  const { result: daily } = useTossDaily(symbol)
+  const [intraday, setIntraday] = useState<Intraday>(null)
   useEffect(() => {
     if (import.meta.env.VITE_DATA_MODE === 'sample') return
     const controller = new AbortController()
-    const path = (query: string) => `/api/v1/toss/candles/${encodeURIComponent(symbol)}?${query}`
-    void (async () => {
-      try {
-        const [adjusted, raw] = await Promise.all([
-          getJson(path('interval=1d&adjusted=true&count=800'), false, controller.signal, 25_000) as Promise<TossCandleResponse>,
-          getJson(path('interval=1d&adjusted=false&count=800'), false, controller.signal, 25_000) as Promise<TossCandleResponse>,
-        ])
-        const daily = buildTossHistory(adjusted, raw)
-        const minutes = await getJson(path('interval=15m&count=53&adjusted=true'), false, controller.signal, 25_000).then(
-          value => ({ result: intradayIndicators((value as TossCandleResponse).bars, 15), minutes: 15 }), () => null)
-        if (!controller.signal.aborted) setState({ daily, intraday: minutes })
-      } catch { if (!controller.signal.aborted) setState(null) }
-    })()
+    setIntraday(null)
+    void getJson(`/api/v1/toss/candles/${encodeURIComponent(symbol)}?interval=15m&count=53&adjusted=true`, false, controller.signal, 25_000).then(
+      value => { if (!controller.signal.aborted) setIntraday({ result: intradayIndicators((value as TossCandleResponse).bars, 15), minutes: 15 }) }, () => undefined)
     return () => controller.abort()
   }, [symbol])
-  if (!state) return null
-  const { daily, intraday } = state
+  if (!daily) return null
   const history = daily.history
   return <section className="technical-detail-group" aria-label="토스 일봉 기술적 분석">
-    <h3>토스 일봉 기술적 분석 <small>(소유자 전용 · 토스증권 Open API)</small></h3>
+    <h3>토스 보조 분석: 주봉 · 월봉 · 15분봉 <small>(소유자 전용 · 토스증권 Open API · 일봉 지표는 위 종합 분석에 통합)</small></h3>
     <p className="heatmap-meta">
       수정주가 일봉 {daily.received}/{daily.requested}개 수신{daily.shortfall ? ' · 요청 개수 미달(상장 기간 또는 공급자 한도), SMA 365/EMA 200은 데이터 부족 시 N/A' : ''}.
       {daily.basisChanges.length ? ` 가격 기준 변경 ${daily.basisChanges.map(item => `${item.tradingDate}(${item.kind}, ×${num(item.factor, 3)})`).join(', ')}.` : ' 수정/비수정 비교에서 가격 기준 변경이 관측되지 않았습니다(기업행위가 없다는 증명은 아님).'}
@@ -61,7 +53,6 @@ export function TossTechnical({ symbol }: { symbol: string }) {
     </p>
     {!history ? <p className="state">일봉이 부족하거나 검증에 실패해 지표를 계산하지 않았습니다 ({daily.notes.join(', ')}).</p> :
       <SegmentTabs label="토스 기술적 분석 주기" items={[
-        { label: '일봉', content: <Table title="일봉" history={history} /> },
         { label: '주봉', content: <Table title="주봉(확정 주만)" history={asHistory(history, completedWeeklyBars(history))} note="진행 중인 주는 제외합니다." /> },
         { label: '월봉', content: <Table title="월봉(확정 월만)" history={asHistory(history, completedMonthlyBars(history))} note="진행 중인 달은 제외합니다." /> },
         { label: '15분봉', content: !intraday ? <p className="state">15분봉을 불러오지 못했습니다.</p> : <div>
