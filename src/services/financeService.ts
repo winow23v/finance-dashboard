@@ -8,5 +8,7 @@ export interface FinanceService {
   getKeywordTrend(keyword: string, period: Period): Promise<SeriesPoint[]>
 }
 
-export const dataMode = import.meta.env.VITE_DATA_MODE === 'api' ? 'api' : 'mock'
-export const financeService: Pick<FinanceService, 'getPriceHistory' | 'getKeywordTrend'> = dataMode === 'api' ? apiFinanceService : mockFinanceService
+// 'sample' serves fixture responses through the same API client (dev/preview only; never set in production workflows).
+export const dataMode = import.meta.env.VITE_DATA_MODE === 'api' ? 'api' : import.meta.env.VITE_DATA_MODE === 'sample' ? 'sample' : 'mock'
+export const apiBacked = dataMode !== 'mock'
+export const financeService: Pick<FinanceService, 'getPriceHistory' | 'getKeywordTrend'> = apiBacked ? apiFinanceService : mockFinanceService

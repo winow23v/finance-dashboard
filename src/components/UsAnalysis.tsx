@@ -1,5 +1,6 @@
 import { financialNumber } from '../services/financialNumbers'
 import { invalidateStockHistory, readUsStockHistory } from '../services/stockHistoryCache'
+import { StockInsights } from './StockInsights'
 import { LoadingSkeleton } from "./LoadingSkeleton"
 import { SegmentTabs } from "./SegmentTabs"
 import { lazy, Suspense, useEffect, useRef, useMemo, useState, type ReactNode } from 'react'
@@ -140,6 +141,7 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
               </> },
             ]} />
           </section>}
+          {!indexId && <StockInsights key={'insights' + symbol} symbol={symbol} market="US" />}
       </>}
   </section>
 }

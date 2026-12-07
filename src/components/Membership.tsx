@@ -16,7 +16,7 @@ const statusMessage = {
 }
 
 export function Membership() {
-  return dataMode === 'api' ? <MemberGate /> : <App />
+  return dataMode === 'api' ? <MemberGate /> : <App />  // 'sample' and 'mock' bypass login; production builds use 'api'
 }
 
 function MemberGate() {

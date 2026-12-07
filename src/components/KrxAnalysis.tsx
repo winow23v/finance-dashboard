@@ -1,5 +1,6 @@
 import { financialNumber } from '../services/financialNumbers'
 import { invalidateStockHistory, readKrxStockHistory } from '../services/stockHistoryCache'
+import { StockInsights } from './StockInsights'
 import { LoadingSkeleton } from "./LoadingSkeleton"
 import { SegmentTabs } from "./SegmentTabs"
 import { Clock } from 'lucide-react'
@@ -164,6 +165,7 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult }: {
               </> },
             ]} />
           </section>
+          <StockInsights key={'insights' + symbol} symbol={symbol} market="KR" />
           <StockDisclosures key={symbol} symbol={symbol} />
           {data.coverage ? <p className="heatmap-meta">
             일봉 {data.coverage.availableSessions} / {data.coverage.requestedSessions}거래일

@@ -1373,3 +1373,5 @@ span.chart-body { display: block; }
   .index-carousel .overview-quotes::after { flex-basis: calc(15% - var(--space-control)); }
   .compact-quote-heading h3 a { min-height: 44px; }
 }
+
+.sample-banner{margin:0 0 12px;padding:8px 12px;border:1px dashed var(--favorite);border-radius:8px;color:var(--favorite);font-size:.85rem}

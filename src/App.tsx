@@ -6,7 +6,7 @@ import { CommandSearch } from "./components/CommandSearch"
 import { IndexCarousel } from "./components/IndexCarousel"
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeftRight, BarChart3, ChevronDown, FileSearch, LayoutDashboard, Menu, Moon, PanelLeftClose, PanelLeftOpen, RefreshCw, Settings, ShieldCheck, Star, Sun, TrendingUp, UserRound, X } from 'lucide-react'
-import { dataMode } from './services/financeService'
+import { apiBacked, dataMode } from './services/financeService'
 import { getKrxOverview, getMarketIndices } from './services/apiFinanceService'
 import { mockFinanceService } from './mocks/mockFinance'
 import type { MemberSession } from './services/membership'
@@ -34,7 +34,8 @@ import type { FinanceSnapshot, KrxOverview, MarketIndex } from './types/finance'
 
 const FxDashboard = lazy(() => import('./components/FxDashboard'))
 const HistoryChart = lazy(() => import('./components/HistoryChart'))
-const isApi = dataMode === 'api'
+const isApi = apiBacked
+const sampleMode = dataMode === 'sample'
 
 const tabs = [
   { id: 'overview', label: '시장 개요', icon: LayoutDashboard },
@@ -370,6 +371,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         <span className="brand-copy">
           <span className="brand-name">Finance Dashboard</span>
           {!isApi && <small className="brand-demo">DEMO 모드</small>}
+          {sampleMode && <small className="brand-demo">SAMPLE 데이터</small>}
         </span>
       </a>
       <span className="breadcrumb">{stock ? (stock.market === 'KR' ? '국내시장' : '해외시장')
@@ -405,6 +407,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
     <div className="workspace">
       <main id="main-content" ref={mainContent} className={overview ? 'market-overview' : market ? 'market-explorer'
         : economyPage ? 'economy-workspace' : tab === 'settings' ? 'settings-workspace' : undefined} tabIndex={-1}>
+        {sampleMode && <p className="sample-banner" role="note">샘플 데이터 미리보기 — 화면 확인용 가상 데이터이며 실제 시세·공시·재무가 아닙니다.</p>}
         {!stock && <div className="page-heading"><h1>{pageLabel}</h1></div>}
         {market && <nav className="periods market-switch" aria-label="시장 구분">
           {marketTabs.map(({ id, label }) => <a key={id} href={'#' + id}
