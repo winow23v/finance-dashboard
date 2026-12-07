@@ -8,7 +8,6 @@ const sample = new Map([
   ['005930', 'non-financial'],
   ['373220', 'non-financial'], ['263860', 'non-financial'], ['150900', 'non-financial'], ['001450', 'financial-insurance'],
 ])
-const preferredSamples = new Set(['005935'])
 const version = 1
 const maxFileBytes = 128 * 1024
 const dayMs = 86_400_000
@@ -115,7 +114,13 @@ function financialCache(root, cacheFs = { mkdir, open, rename, unlink },
 
 export const verifyDartFinancialCache = root => financialCache(root).prepare()
 
-export function createDartFinancialCollector({ root, issueFor, catalog, requestRows, clock, source, cacheFs, logCacheError }) {
+// KSIC division 64-66 is 금융 및 보험업. The code comes from OPEN DART company.json (induty_code), never from the ticker.
+export function sectorFromIndustryCode(code) {
+  if (typeof code !== 'string' || !/^\d{2,6}$/.test(code.trim())) return null
+  return ['64', '65', '66'].includes(code.trim().slice(0, 2)) ? 'financial-insurance' : 'non-financial'
+}
+
+export function createDartFinancialCollector({ root, issueFor, catalog, requestRows, requestCompany, budget, clock, source, cacheFs, logCacheError }) {
   const { prepare, read, saveSnapshot } = financialCache(root, cacheFs, logCacheError)
   let running
   const requests = []
@@ -123,8 +128,9 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
     for (let attempt = 0; ; attempt++) {
       const now = clock()
       while (requests.length && now - requests[0] >= dayMs) requests.shift()
-      if (requests.length >= 100) throw new ProviderError(503, 'DART_FINANCIAL_BUDGET_EXHAUSTED')
-      requests.push(now)
+      // A persistent budget (if supplied) replaces the in-memory counter so a restart cannot reset the project's own daily limit.
+      if (budget ? !budget.take(now) : requests.length >= 100) throw new ProviderError(503, 'DART_FINANCIAL_BUDGET_EXHAUSTED')
+      if (!budget) requests.push(now)
       try {
         return await requestRows(path, params)
       } catch (error) {
@@ -167,17 +173,32 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
 
   async function collect(symbol, years) {
     const cached = new Map()
-    if (sample.has(symbol)) {
-      await prepare()
-      for (const year of years) {
-        const path = join(root, symbol + '-' + (Number(year) % 3) + '.json')
-        cached.set(year, await read(path, year))
-      }
+    // Preflight the cache first so a broken cache never dispatches provider requests.
+    await prepare()
+    for (const year of years) {
+      const path = join(root, symbol + '-' + (Number(year) % 3) + '.json')
+      cached.set(year, await read(path, year))
     }
     const issue = await issueFor(symbol)
     const mapping = dartIssueMapping(issue, issue ? await catalog() : [], new Date(clock()).toISOString())
-    if (!mapping.issuer || !sample.has(symbol)) return { mapping, years: [], progress: { status: 'identity-only' } }
+    // Only an exact KRX-stock-code to DART-corp-code mapping may be collected; nothing else is guessed.
+    if (!mapping.issuer) return { mapping, years: [], progress: { status: 'identity-only' } }
     const { corpCode } = mapping.issuer
+    if (requestCompany && !mapping.sectorEvidence && !sample.has(symbol)) {
+      // One request per issuer; skipped when every year is served from fresh cache.
+      const fresh = years.every(year => { const saved = cached.get(year); return saved?.corpCode === corpCode && clock() >= saved.savedAt && clock() - saved.savedAt < dayMs })
+      if (!fresh) {
+        try {
+          if (budget ? !budget.take(clock()) : false) throw new ProviderError(503, 'DART_FINANCIAL_BUDGET_EXHAUSTED')
+          const company = await requestCompany(corpCode)
+          const sector = sectorFromIndustryCode(company?.induty_code)
+          if (sector) { mapping.sector = sector; mapping.sectorEvidence = { source: 'OPEN DART company.json induty_code', code: String(company.induty_code).trim(), collectedAt: new Date(clock()).toISOString() } }
+        } catch (error) {
+          if (error?.code === 'DART_FINANCIAL_BUDGET_EXHAUSTED') throw error
+          // Classification stays at the existing (possibly null) value; sector-dependent metrics remain unverified.
+        }
+      }
+    }
     const results = []
     for (const year of years) {
       const path = join(root, symbol + '-' + (Number(year) % 3) + '.json')
@@ -203,7 +224,6 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
   }
 
   const run = async symbol => {
-    if (!sample.has(symbol) && !preferredSamples.has(symbol)) throw new ProviderError(404, 'DART_FINANCIAL_SAMPLE_NOT_FOUND')
     if (running?.symbol === symbol) return running.promise
     if (running) throw new ProviderError(503, 'DART_FINANCIAL_COLLECTION_BUSY')
     const year = Number(new Date(clock() + 9 * 3600_000).toISOString().slice(0, 4))
@@ -214,7 +234,6 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
   }
 
   run.readCached = async (symbol, evaluationDate) => {
-    if (!sample.has(symbol) && !preferredSamples.has(symbol)) throw new ProviderError(404, 'DART_FINANCIAL_SAMPLE_NOT_FOUND')
     const currentIssue = await issueFor(symbol, evaluationDate)
     if (!currentIssue || !isDay(currentIssue.asOf) || currentIssue.asOf > evaluationDate) return { mapping: null, years: [] }
     const snapshots = []

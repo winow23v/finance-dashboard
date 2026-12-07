@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { createDartFinancialCollector } from './dart-financials-provider.mjs'
+import { createCollectionQueue, createPersistentBudget, storeIn } from './dart-collection-queue-provider.mjs'
 import { unzipSync } from 'fflate'
 import { XMLParser } from 'fast-xml-parser'
 import { createMarketCache, MarketError } from './market-cache.mjs'
@@ -186,12 +187,27 @@ export function createDartProvider({
       ...(financials.error && { financialsError: financials.error.code }) },
     { usedCache: catalogCached || filingsCached, attempted: !catalogCached || !filingsCached || Boolean(year) })
   }
+  query.catalogCompanies = async () => readCatalog()
   if (issueFor) {
+    // Project-internal budget (default 100 requests/day). It is separate from the provider's own official limit and survives restarts.
+    const stores = financialCollectionEnabled ? storeIn(financialRoot) : null
+    const budget = stores && createPersistentBudget({ limit: Number(process.env.DART_FINANCIAL_DAILY_BUDGET) > 0 ? Math.min(Number(process.env.DART_FINANCIAL_DAILY_BUDGET), 1000) : 100,
+      store: stores.budget, clock, onError: error => console.warn(JSON.stringify({ event: 'dart-budget-persist-error', osCode: error?.code ?? 'UNKNOWN' })) })
+    const requestCompany = async corpCode => {
+      const body = json(await request('company.json', { corp_code: corpCode }))
+      if (body?.status !== '000') throw new ProviderError(502, 'DART_PROVIDER_ERROR')
+      return body
+    }
     const financials = createDartFinancialCollector({
-      root: financialRoot, issueFor, catalog: readCatalog, requestRows, clock, source,
+      root: financialRoot, issueFor, catalog: readCatalog, requestRows, requestCompany, budget, clock, source,
     })
     query.readCachedFinancials = financials.readCached
-    if (financialCollectionEnabled) query.collectFinancials = financials
+    if (financialCollectionEnabled) {
+      query.collectFinancials = financials
+      query.collectionQueue = createCollectionQueue({ collect: financials, store: stores.queue, budget, clock,
+        onEvent: entry => console.warn(JSON.stringify({ ...entry, event: 'dart-' + entry.event })) })
+      query.startCollection = async () => { await budget.restore(); await query.collectionQueue.start() }
+    }
   }
   return query
 }

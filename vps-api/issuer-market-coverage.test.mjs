@@ -296,5 +296,7 @@ test('reports expired, unregistered, and conflicting registry states as distinct
   assert.equal(await reason([evidence, { ...evidence, corpCode: '00010001' }]), 'issuer-evidence-incomplete')
   const financials = { mapping: { status: 'exact-code', issue: common, issueAsOf: date, issuer: { corpCode: evidence.corpCode } }, years: [] }
   const expired = await createIssuerMarketReader(krx(), [{ ...evidence, validThrough: '2026-11-26' }])(common.symbol, date)
-  assert.equal(calculateFundamentals({ financials, market: expired, evaluationDate: date }).market.issuer.coverageReason, 'issuer-validation-expired')
+  const result = calculateFundamentals({ financials, market: expired, evaluationDate: date })
+  assert.equal(result.market.issuer.coverageReason, 'issuer-validation-expired')
+  assert.deepEqual(result.metrics.filter(metric => metric.coverageReason).map(metric => metric.id), ['per', 'pbr'])
 })

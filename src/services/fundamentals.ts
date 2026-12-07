@@ -20,7 +20,7 @@ export type FundamentalMetric = {
   scope: 'CFS' | 'OFS' | null; basis: string | null; formula: string; formulaVersion: string
   receipt: { id: string; filedAt: string; url?: string } | null
   sources: { financial: { name: string; url: string } | null; financialCollectedAt: string | null; market: string[] }
-  calculatedAt: string
+  calculatedAt: string; coverageReason?: string | null
 }
 export type Fundamentals = { version: '1'; mode: 'observed'; evaluationDate: string; calculatedAt: string; metrics: FundamentalMetric[] }
 
@@ -128,7 +128,17 @@ const reasons: Record<string, string> = {
   'duplicate-account': '원계정 중복', 'account-period-incompatible': '계정의 연간·시점 기간 불일치',
   'market-source-unverified': '시세 출처 미검증', 'verified-market-cap-inputs-unavailable': '시가총액 계산 근거 미확보',
 }
+const coverageReasons: Record<string, string> = {
+  'issuer-not-registered': '발행사 범위 등록 파일에 이 종목이 없습니다',
+  'issuer-validation-expired': '발행사 범위 검증 유효기간이 만료되었습니다(운영자 재검증 필요)',
+  'issuer-evidence-incomplete': '발행사 검증 근거(공시 접수번호·GDR 등)가 불완전하거나 충돌합니다',
+  'issuer-claim-conflict': '발행사 범위 등록이 다른 항목과 충돌합니다',
+  'listed-shares-changed-or-unverified': '상장주식수가 등록 시점과 달라졌거나 검증되지 않았습니다',
+  'market-observation-unavailable': '기준일 시세·종목 정보를 확인하지 못했습니다',
+}
 export function fundamentalReason(metric: FundamentalMetric) {
+  const detail = metric.coverageReason ? coverageReasons[metric.coverageReason] : null
+  if (detail && metric.reason === 'issuer-issue-set-unverified') return detail
   return metric.reason ? reasons[metric.reason] ?? '계산 근거 검증 미완료' : metric.status === 'success' ? null : '자료 또는 계산 근거 미확보'
 }
 
