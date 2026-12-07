@@ -22,7 +22,7 @@ import { createIndexSnapshot, marketIndices } from './market-index-provider.mjs'
 import { configureMemberUsMarket, usTickerSchema } from './us-market-provider.mjs'
 import { configureMemberKrx, createKrxProvider } from './krx-provider.mjs'
 import { createAnalysisProvider } from './analysis-provider.mjs'
-import { configureSec } from './sec-provider.mjs'
+import { configureSec } from './edgar-provider.mjs'
 import { createUsOverview } from './us-overview-provider.mjs'
 import { configureTrends, trendKeywordPattern, trendPeriods } from './trends-provider.mjs'
 

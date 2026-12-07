@@ -2,7 +2,7 @@
 // analysis contract. It performs no financial arithmetic of its own beyond unit presentation, and it
 // never invents valuation targets: fair-value ranges stay null without a documented basis.
 import { ProviderError } from './public-provider.mjs'
-import { buildUsAnalysis } from './sec-financials.mjs'
+import { buildUsAnalysis } from './edgar-financials-provider.mjs'
 
 const unavailable = () => { throw new ProviderError(503, 'KR_FINANCIALS_UNAVAILABLE') }
 
