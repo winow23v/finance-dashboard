@@ -46,11 +46,18 @@ export function TossTechnical({ symbol }: { symbol: string }) {
   return <section className="technical-detail-group" aria-label="토스 일봉 기술적 분석">
     <h3>토스 보조 분석: 주봉 · 월봉 · 15분봉 <small>(소유자 전용 · 토스증권 Open API · 일봉 지표는 위 종합 분석에 통합)</small></h3>
     <p className="heatmap-meta">
-      수정주가 일봉 {daily.received}/{daily.requested}개 수신{daily.shortfall ? ' · 요청 개수 미달(상장 기간 또는 공급자 한도), SMA 365/EMA 200은 데이터 부족 시 N/A' : ''}.
-      {daily.basisChanges.length ? ` 가격 기준 변경 ${daily.basisChanges.map(item => `${item.tradingDate}(${item.kind}, ×${num(item.factor, 3)})`).join(', ')}.` : ' 수정/비수정 비교에서 가격 기준 변경이 관측되지 않았습니다(기업행위가 없다는 증명은 아님).'}
-      {daily.gaps.length ? ` 연속성 경고: ${daily.gaps.map(gap => `${gap.from}~${gap.to}`).join(', ')}.` : ''}
-      {daily.volumeAdjustment === 'unknown' ? ' 거래량 조정 기준 미확인.' : ''}
+      수정주가 일봉 {daily.received}/{daily.requested}개{daily.shortfall ? ' · 요청 개수 미달' : ''}{history?.bars.at(-1) ? ` · 최신 ${history.bars.at(-1)!.tradingDate}` : ''}
     </p>
+    {/* Data-quality warnings stay visible; only the explanatory detail is folded. */}
+    {(daily.gaps.length > 0 || daily.volumeAdjustment === 'unknown' || daily.basisChanges.length > 0) && <p className="heatmap-meta" role="status">
+      {daily.gaps.length ? `연속성 경고: ${daily.gaps.map(gap => `${gap.from}~${gap.to}`).join(', ')}. ` : ''}
+      {daily.basisChanges.length ? `가격 기준 변경 ${daily.basisChanges.length}건. ` : ''}
+      {daily.volumeAdjustment === 'unknown' ? '거래량 조정 기준 미확인.' : ''}
+    </p>}
+    <details className="heatmap-meta"><summary>자료 기준·조정 상태</summary>
+      <p>{daily.shortfall ? '상장 기간 또는 공급자 한도로 요청보다 적게 수신했습니다. SMA 365/EMA 200은 데이터 부족 시 N/A입니다. ' : ''}
+        {daily.basisChanges.length ? `가격 기준 변경: ${daily.basisChanges.map(item => `${item.tradingDate}(${item.kind}, ×${num(item.factor, 3)})`).join(', ')}.` : '수정/비수정 비교에서 가격 기준 변경이 관측되지 않았습니다(기업행위가 없다는 증명은 아님).'}</p>
+    </details>
     {!history ? <p className="state">일봉이 부족하거나 검증에 실패해 지표를 계산하지 않았습니다 ({daily.notes.join(', ')}).</p> :
       <SegmentTabs label="토스 기술적 분석 주기" items={[
         { label: '주봉', content: <Table title="주봉(확정 주만)" history={asHistory(history, completedWeeklyBars(history))} note="진행 중인 주는 제외합니다." /> },

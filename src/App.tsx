@@ -24,6 +24,7 @@ import { StockDetail } from './components/StockDetail'
 import { KrxStocks, krxStateLabels } from './components/KrxStocks'
 import { KrxHeatmap, KrxMovers, krxOverviewReason } from './components/KrxMarketOverview'
 import { MarketHeatmap } from './components/MarketHeatmap'
+import { TossMarketBoard } from './components/TossMarketBoard'
 import { UsMarketPanel } from './components/UsMarketPanel'
 import { KrSectorsFlows, UsDisclosures } from './components/MarketExtras'
 import { Watchlist } from './components/Watchlist'
@@ -241,7 +242,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const market = tab === 'domestic' ? 'KR' : tab === 'global' ? 'US' : undefined
   const isMarket = tab === 'overview' || market !== undefined
   const showKrxOverview = isMarket && market !== 'US'
-  const indices = useMarketEntry(isApi && (overview || market === 'US') ? tab : undefined, request,
+  const indices = useMarketEntry(isApi && (overview || market !== undefined) ? tab : undefined, request,
     getMarketIndices, assessIndices, '시장지수 조회 실패', 'indices', onRefreshResult, resolveIndexSnapshot)
   const krx = useMarketEntry(isApi && showKrxOverview ? tab : undefined, request,
     getKrxOverview, assessKrx, 'KRX 조회 실패', 'krx', onRefreshResult)
@@ -251,6 +252,8 @@ export function App({ member, signOut, accountBusy, accountError }: {
     index, message: marketQuotes === null ? '지수 응답 없음' : undefined, quote: marketQuotes?.find(quote => quote.id === index.id),
     missing: !!marketQuotes && !marketQuotes.some(quote => quote.id === index.id),
   })
+  // Toss data is personal-use: only the owner account (or the fixture-only sample preview) renders or requests it.
+  const tossBoard = isApi && (sampleMode || !!member?.admin)
   const section = market ? 'market' : economyPage ? 'economy' : tab
 
   useEffect(() => {
@@ -479,6 +482,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {showKrxOverview && krxOverview?.lastValid && krxOverview.lastCheck.message && <p className="heatmap-meta" role="status">{krxOverview.lastCheck.message}</p>}
         {isMarket && <>
           {overview ? <>
+            {tossBoard && <TossMarketBoard revision={request} closes={marketQuotes ?? []} summary />}
             {!isApi && error && <p role="alert">데이터 갱신에 실패했습니다.</p>}
             <div className="overview-market-grid">
               <KrxMovers data={isApi ? krxOverview?.display : null}
@@ -488,6 +492,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
             </div>
           </> : <>
             {market === 'KR' && <>
+              {tossBoard && <TossMarketBoard revision={request} closes={marketQuotes ?? []} />}
               {isApi && <KrSectorsFlows />}
               {isApi && <KrxStocks {...watchlistProps} />}
               <KrxMovers data={isApi ? krxOverview?.display : null}

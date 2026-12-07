@@ -181,8 +181,9 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
           </section>
           <StockInsights key={'insights' + symbol} symbol={symbol} market="KR" evidence={evidence} />
           <StockDisclosures key={symbol} symbol={symbol} />
-          {data.coverage ? <p className="heatmap-meta">
-            일봉 {data.coverage.availableSessions} / {data.coverage.requestedSessions}거래일
+          {viaToss ? <p className="heatmap-meta">일봉 {bars.length}거래일 · 토스증권 수정주가 · 기준일 {bars.at(-1)?.tradingDate}</p>
+          : data.coverage ? <p className="heatmap-meta">
+            KRX 일봉 {data.coverage.availableSessions} / {data.coverage.requestedSessions}거래일
             {data.coverage.shortfallReason && ' · ' + historyShortfall[data.coverage.shortfallReason]}
             {data.stoppedAt && ' · 중단일 ' + data.stoppedAt}
             {!data.coverage.isLatest && ' · ' + historyFreshness[data.coverage.latestStatus]}

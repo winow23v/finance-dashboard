@@ -572,7 +572,14 @@ export async function buildApp({
       market: { enum: ['KR', 'US'], default: 'KR' }, duration: { enum: ['realtime', '1d', '1w', '1mo'], default: 'realtime' },
       type: { enum: ['MARKET_TRADING_AMOUNT', 'MARKET_TRADING_VOLUME', 'TOP_GAINERS', 'TOP_LOSERS'], default: 'MARKET_TRADING_AMOUNT' },
       count: { type: 'integer', minimum: 1, maximum: 100, default: 20 } } } } },
-    request => guard(async () => ({ source: 'Toss Securities Open API', ...(await toss.rankings(request.query)) })))
+    request => guard(async () => {
+      const result = await toss.rankings(request.query)
+      // Toss rankings carry symbols only. Names come from the cached KRX listings; an unknown symbol stays unnamed.
+      const issues = request.query.market === 'KR' ? await Promise.resolve(krxFor(request)?.listIssues?.()).catch(() => null) : null
+      const known = new Map((issues ?? []).map(issue => [issue.symbol, issue]))
+      return { source: 'Toss Securities Open API', ...result,
+        rankings: result.rankings.map(row => ({ ...row, name: known.get(row.symbol)?.name ?? null, listedMarket: known.get(row.symbol)?.market ?? null })) }
+    }))
     app.get('/api/v1/toss/calendar/:market', { config: owner, schema: { querystring: noQuery, params: { type: 'object', required: ['market'], properties: { market: { enum: ['KR', 'US'] } } } } },
       request => guard(() => toss.calendar(request.params.market)))
   }
