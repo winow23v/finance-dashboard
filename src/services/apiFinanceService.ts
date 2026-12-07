@@ -262,8 +262,10 @@ export const apiFinanceService: Pick<FinanceService, 'getPriceHistory' | 'getKey
     const byTime = new Map(points.map(point => [Date.parse(point.at), point]))
     return [...byTime].sort(([left], [right]) => left - right).map(([, point]) => point)
   },
-  async getKeywordTrend() {
-    return []
+  async getKeywordTrend(keyword: string, period: Period) {
+    if (period === '1D') return [] // the trend provider has daily resolution at best
+    const value = await getJson('/api/v1/trends?' + new URLSearchParams({ keyword, period }))
+    return parseRows(isRecord(value) ? value.points : undefined, isPoint, 'trends')
   },
 }
 

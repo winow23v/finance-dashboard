@@ -4,7 +4,7 @@ import { ChartNoAxesCombined } from 'lucide-react'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { formatAnalysisPrice, formatVolume } from '../services/analysisPrices'
-import { completedMonthlyBars, completedWeeklyBars, monthlyBars, ohlcvQuality, technicalChartSeries, technicalQualityMessage, weeklyBars } from '../services/technicalIndicators'
+import { monthlyBars, ohlcvQuality, periodBars, technicalChartSeries, technicalQualityMessage, weeklyBars } from '../services/technicalIndicators'
 import type { MarketDailyHistory } from '../types/marketDataProvider'
 
 const periods = [20, 60, 120] as const
@@ -40,6 +40,7 @@ const margin = { top: 6, right: 10, left: 4, bottom: 0 }
 
 export default function StockHistoryChart({ history }: { history: MarketDailyHistory }) {
   const [frame, setFrame] = useState<'day' | 'week' | 'month' | 'minute'>('day')
+  const [includeOpen, setIncludeOpen] = useState(false)
   const weekly = frame === 'week' || frame === 'month' // aggregated frames share the weekly layout
   const unit = frame === 'month' ? '월' : '주'
   const unitCount = (days: number) => frame === 'month' ? ({ 20: 6, 60: 12, 120: 24 } as Record<number, number>)[days] : Math.ceil(days / 5)
@@ -56,7 +57,7 @@ export default function StockHistoryChart({ history }: { history: MarketDailyHis
   const excludedWeeks = useMemo(() => weekly ? (frame === 'month' ? monthlyBars : weeklyBars)(history).filter(week => week.status === 'corporate-action-unverified').length : 0, [history, weekly, frame])
   const series = useMemo(() => technicalChartSeries(history), [history])
   const weeklySeries = useMemo(() => weekly
-    ? technicalChartSeries({ ...history, bars: (frame === 'month' ? completedMonthlyBars : completedWeeklyBars)(history) }, false) : [], [history, weekly, frame])
+    ? technicalChartSeries({ ...history, bars: periodBars(history, frame === 'month' ? 'month' : 'week', includeOpen) }, false) : [], [history, weekly, frame, includeOpen])
   const points = weekly ? weeklySeries.slice(-unitCount(period)) : series.slice(-period)
   const hasVolume = points.some(point => point.volume > 0)
   const visibleAverages = averages.filter(({ key }) => selected.has(key) && points.some(point => point[key] !== null))
@@ -91,7 +92,9 @@ export default function StockHistoryChart({ history }: { history: MarketDailyHis
     {points.length > 0 && history.completeness === 'missing-observations' && <p className="stock-history-range">
       수집된 일봉만 표시합니다. 일부 거래일의 관측값이 없습니다.
     </p>}
-    {weekly && points.length > 0 && <p className="stock-history-range">자료의 첫 {unit}과 마지막 {unit}을 제외했습니다. 일봉 지표는 일봉에서 확인할 수 있습니다.</p>}
+    {weekly && <label className="stock-history-range"><input type="checkbox" checked={includeOpen} onChange={event => setIncludeOpen(event.target.checked)} /> 진행 중인 최신 {unit}봉 포함 (미확정)</label>}
+    {weekly && includeOpen && points.length > 0 && <p className="detail-attention" role="status">마지막 {unit}봉({points.at(-1)?.tradingDate} 기준)은 아직 마감되지 않은 미확정 봉입니다. 이후 거래일에 값이 바뀔 수 있습니다.</p>}
+    {weekly && points.length > 0 && <p className="stock-history-range">자료의 첫 {unit}{includeOpen ? '은' : '과 마지막 ' + unit + '을'} 제외했습니다. 일봉 지표는 일봉에서 확인할 수 있습니다.</p>}
     {!weekly && points.length === 1 && <p className="state" role="status">일봉이 1개뿐이어서 가격 추이를 비교할 수 없습니다.</p>}
     {points.length > 0 && <>
       <div className="periods" role="group" aria-label="가격 차트 표시">

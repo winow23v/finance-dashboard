@@ -362,6 +362,11 @@ export function monthlyBars(history: MarketDailyHistory) { return aggregatedBars
 export function completedWeeklyBars(history: MarketDailyHistory): DailyOhlcvBar[] {
   return weeklyBars(history).filter(week => week.status === 'confirmed').map(week => week.bar)
 }
+// Optionally appends the still-open latest period; it is provisional until a later session closes it.
+export function periodBars(history: MarketDailyHistory, frame: 'week' | 'month', includeOpen: boolean): DailyOhlcvBar[] {
+  return (frame === 'month' ? monthlyBars : weeklyBars)(history)
+    .filter(item => item.status === 'confirmed' || (includeOpen && item.status === 'completion-unverified')).map(item => item.bar)
+}
 export function completedMonthlyBars(history: MarketDailyHistory): DailyOhlcvBar[] {
   return monthlyBars(history).filter(month => month.status === 'confirmed').map(month => month.bar)
 }

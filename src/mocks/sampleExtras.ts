@@ -91,6 +91,14 @@ export function sampleExtras(route: string, q: URLSearchParams, _method: string,
       sectors: names.map(([name, market]) => ({ name, market, changePercent: Math.round((random() - 0.45) * 500) / 100, turnover: Math.round((0.5 + random() * 4) * 1e12) })) })
   }
 
+  if (route === '/api/v1/trends') {
+    const period = q.get('period') ?? '1M', keyword = q.get('keyword') ?? ''
+    const count = ({ '1W': 7, '1M': 30, '3M': 90, '1Y': 52 } as Record<string, number>)[period] ?? 30
+    const random = seeded(hashSeed('trend' + keyword))
+    return json({ source: 'SAMPLE', keyword, period, collectedAt: now(), points: Array.from({ length: count }, (_, i) =>
+      ({ at: iso(new Date(Date.now() - (count - 1 - i) * (period === '1Y' ? 7 : 1) * 86_400_000)) + 'T00:00:00+09:00', value: Math.round(40 + random() * 55) })) })
+  }
+
   const flows = route.match(/^\/api\/v1\/market\/kr\/stocks\/([0-9A-Z]{6})\/flows$/)
   if (flows) {
     const random = seeded(hashSeed('flow' + flows[1]))

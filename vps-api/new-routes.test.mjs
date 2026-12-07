@@ -88,3 +88,23 @@ test('new market routes require approved membership and report explicit unavaila
   assert.equal(overview.json().sectors.length, 0)
   assert.equal((await app.inject({ url: '/api/v1/disclosures/us?symbol=bad!', headers })).statusCode, 400)
 })
+
+import { createTrendsProvider } from './trends-provider.mjs'
+test('trends provider validates the upstream response, caches per day, and the route reports missing configuration', async t => {
+  const calls = []
+  const fetchImpl = async (url, init) => { calls.push(JSON.parse(init.body)); return Response.json({ results: [{ data: [{ period: '2026-11-01', ratio: 55.5 }, { period: '2026-11-02', ratio: 100 }] }] }) }
+  const trends = createTrendsProvider({ id: 'id', secret: 'secret', fetchImpl, clock: () => Date.parse('2026-11-03T00:00:00Z') })
+  const first = await trends('반도체', '1M')
+  assert.equal(first.points.length, 2)
+  assert.equal(calls[0].timeUnit, 'date')
+  await trends('반도체', '1M')
+  assert.equal(calls.length, 1)
+  await assert.rejects(createTrendsProvider({ id: 'a', secret: 'b', fetchImpl: async () => Response.json({ results: [{ data: [{ period: 'x', ratio: 500 }] }] }) })('환율', '1W'), { code: 'TRENDS_INVALID_RESPONSE' })
+  await assert.rejects(trends('환율', '1D'), { code: 'UNSUPPORTED_TREND_PERIOD' })
+  const membership = { verify: token => token === 'a.b.c' ? { id: 'member' } : null, read: () => ({ status: 'approved' }), isAdmin: () => false }
+  const app = await buildApp({ logger: false, membership })
+  t.after(() => app.close())
+  const headers = { authorization: 'Bearer a.b.c' }
+  assert.equal((await app.inject({ url: '/api/v1/trends?keyword=%EB%B0%98%EB%8F%84%EC%B2%B4', headers })).json().code, 'TRENDS_NOT_CONFIGURED')
+  assert.equal((await app.inject({ url: '/api/v1/trends?keyword=a%3Bb', headers })).statusCode, 400)
+})

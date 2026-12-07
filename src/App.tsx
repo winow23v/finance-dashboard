@@ -5,7 +5,7 @@ import { LoadingSkeleton } from "./components/LoadingSkeleton"
 import { CommandSearch } from "./components/CommandSearch"
 import { IndexCarousel } from "./components/IndexCarousel"
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeftRight, BarChart3, ChevronDown, FileSearch, LayoutDashboard, Menu, Moon, PanelLeftClose, PanelLeftOpen, RefreshCw, Settings, ShieldCheck, Star, Sun, TrendingUp, UserRound, X } from 'lucide-react'
+import { ArrowLeftRight, BarChart3, ChevronDown, FileSearch, LayoutDashboard, Menu, Moon, PanelLeftClose, PanelLeftOpen, RefreshCw, Settings, ShieldCheck, Star, Sun, TrendingUp, UserRound, Wallet, X } from 'lucide-react'
 import { apiBacked, dataMode } from './services/financeService'
 import { getKrxOverview, getMarketIndices } from './services/apiFinanceService'
 import { mockFinanceService } from './mocks/mockFinance'
@@ -25,6 +25,7 @@ import { MarketHeatmap } from './components/MarketHeatmap'
 import { UsMarketPanel } from './components/UsMarketPanel'
 import { KrSectorsFlows, UsDisclosures } from './components/MarketExtras'
 import { Watchlist } from './components/Watchlist'
+import { Portfolio } from './components/Portfolio'
 import { useWatchlist } from './storage/useWatchlist'
 import { favoriteKey, isWatchlistSymbol } from './services/watchlist'
 import { ActivityNotice, WatchlistStatus } from './components/WatchlistStatus'
@@ -45,9 +46,11 @@ const tabs = [
   { id: 'companies', label: '기업 검색·공시', icon: FileSearch },
   { id: 'economy', label: '경제지표', icon: ArrowLeftRight },
   { id: 'watchlist', label: '관심종목', icon: Star },
+  { id: 'portfolio', label: '포트폴리오', icon: Wallet },
   { id: 'settings', label: '설정', icon: Settings },
 ] as const
 const memberAdminTab = { id: 'members', label: '회원 승인 관리', icon: ShieldCheck } as const
+const trendKeywords = ['반도체', '미국 금리', '환율', '코스피', '엔비디아', '배당주']
 const trends = { id: 'trends', label: '키워드 트렌드', icon: TrendingUp } as const
 const mobileTabs = [
   { ...tabs[0], label: '개요' }, tabs[1], { ...tabs[4], label: '관심' },
@@ -490,14 +493,15 @@ export function App({ member, signOut, accountBusy, accountError }: {
                 <div className="index-grid">{marketIndices.filter(index => index.market === 'US').map(index => <MarketQuote key={index.id} {...quoteProps(index)} />)}</div></section>
               <UsMarketPanel />
               <Watchlist key={'watchlist:' + tab} {...watchlistProps} market="US" />
-              <MarketHeatmap market="US" favorites={watchlist} />
+              {!isApi && <MarketHeatmap market="US" favorites={watchlist} />}
             </>}
           </>}
           {market === 'KR' && <a className="text-link" href="#companies">기업 검색·공시 보기</a>}
         </>}
+        {tab === 'portfolio' && <Portfolio live={isApi} storage={member ? 'account' : 'browser'} />}
         {tab === 'watchlist' && <Watchlist {...watchlistProps} standalone storage={member ? 'account' : 'browser'} />}
         {companyPage && !isApi && <p className="panel state">기업 공시 공급자 미연결</p>}
-        {tab === 'trends' && isApi && <p className="panel state">현재 API는 키워드 트렌드를 지원하지 않습니다.</p>}
+        {tab === 'trends' && isApi && <HistoryChart simulated={false} items={trendKeywords.map(name => ({ id: name, name }))} revision={revision} />}
         {snapshot && tab === 'trends' && <HistoryChart simulated items={snapshot.trendTopics.map(name => ({ id: name, name }))} revision={revision} />}
         </Suspense>
         </>}

@@ -49,6 +49,15 @@ export function UsMarketPanel() {
         <dl className="stock-detail-fields">
           <div><dt>VIX (변동성지수)</dt><dd>{data.vix ? <>{financialNumber(data.vix.value)}<small className={data.vix.change > 0 ? 'rise' : 'fall'}>{financialNumber(data.vix.change, 2, true)} ({financialPercent(data.vix.changePercent, true)})</small></> : '미제공'}</dd></div>
         </dl>
+        {data.sectors.length > 0 && <>
+          <h3>업종 히트맵</h3>
+          <p className="heatmap-meta">업종 ETF 등락률 기준 · 시가총액 가중이 아닌 동일 크기 타일입니다.</p>
+          <div className="us-heat" role="list">{data.sectors.map(sector => {
+            const strength = Math.min(1, Math.abs(sector.changePercent) / 3)
+            return <div role="listitem" key={sector.id} className="us-heat-tile"
+              style={{ background: `color-mix(in srgb, var(${sector.changePercent >= 0 ? '--up' : '--down'}) ${Math.round(15 + strength * 60)}%, var(--panel, transparent))` }}>
+              <strong>{sector.name}</strong><small>{sector.etf}</small><b>{financialPercent(sector.changePercent, true)}</b></div>
+          })}</div></>}
         <h3>업종별 동향 (업종 ETF 기준)</h3>
         <ul className="sector-bars">{[...data.sectors].sort((a, b) => b.changePercent - a.changePercent).map(sector => <li key={sector.id}>
           <span>{sector.name} <small>{sector.etf}</small></span>

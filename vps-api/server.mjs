@@ -24,6 +24,7 @@ import { configureMemberKrx, createKrxProvider } from './krx-provider.mjs'
 import { createAnalysisProvider } from './analysis-provider.mjs'
 import { configureSec } from './sec-provider.mjs'
 import { createUsOverview } from './us-overview-provider.mjs'
+import { configureTrends, trendKeywordPattern, trendPeriods } from './trends-provider.mjs'
 
 const periods = ['1D', '1W', '1M', '3M', '1Y']
 const policies = {
@@ -74,6 +75,7 @@ export async function buildApp({
   memberKrx,
   memberUs,
   sec,
+  trends,
   cache = createMarketCache(),
   logger = true,
   ociMonitorStatus,
@@ -470,6 +472,14 @@ export async function buildApp({
     return sendMarket(reply, 'us-overview', policies.snapshot, () => usOverview().then(data => ({ data, asOf: null })))
   })
 
+  app.get('/api/v1/trends', {
+    schema: { querystring: { type: 'object', additionalProperties: false, required: ['keyword'], properties: {
+      keyword: { type: 'string', pattern: trendKeywordPattern }, period: { enum: Object.keys(trendPeriods), default: '1M' } } } },
+  }, async (request, reply) => {
+    if (!trends) return reply.code(503).send({ code: 'TRENDS_NOT_CONFIGURED' })
+    return trends(request.query.keyword, request.query.period)
+  })
+
   app.get('/api/v1/disclosures/us', {
     schema: { querystring: { type: 'object', additionalProperties: false, required: ['symbol'], properties: { symbol: usTickerSchema } } },
   }, async (request, reply) => {
@@ -603,6 +613,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       memberKrx,
       memberUs,
       sec: configureSec(),
+      trends: configureTrends(),
       localIndexResearch: research || krx ? createIndexSnapshot(research?.createResearchProvider(), krx) : undefined,
     })
     const collector = memberKrx ?? krx
