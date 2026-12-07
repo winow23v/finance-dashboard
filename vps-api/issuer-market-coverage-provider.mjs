@@ -76,16 +76,22 @@ export function createIssuerMarketReader(memberKrx, registry = []) {
   return async (symbol, date) => {
     const primary = await memberKrx.cachedIssue(symbol, date)
     const observation = primary ? await memberKrx.cachedMarketObservation(primary, date) : null
-    const unavailable = {
-      currency: 'KRW', coverage: { status: 'unverified' }, issues: observation ? [observation] : [],
-    }
-    if (!primary || !observation || !isDay(date)) return unavailable
+    // `reason` keeps registry states apart so an expired claim is not confused with a missing issuer or a mapping failure.
+    const unavailable = (reason = 'market-observation-unavailable') => ({
+      currency: 'KRW', coverage: { status: 'unverified', reason }, issues: observation ? [observation] : [],
+    })
+    if (!primary || !observation || !isDay(date)) return unavailable()
+    const listing = registry.filter(entry => Array.isArray(entry?.issues) &&
+      entry.issues.some(issue => identity(issue) === identity(primary)))
+    if (!listing.length) return unavailable('issuer-not-registered')
     const active = registry.filter(entry => activeClaim(entry, date))
+    const current = listing.filter(entry => activeClaim(entry, date))
+    if (!current.length) return unavailable('issuer-validation-expired')
     const matches = active.filter(entry => validEvidence(entry) && completeIssueSet(entry) &&
       entry.issues.some(issue => identity(issue) === identity(primary)))
-    if (matches.length !== 1) return unavailable
+    if (matches.length !== 1) return unavailable('issuer-evidence-incomplete')
     const entry = matches[0]
-    if (hasConflictingClaim(entry, active)) return unavailable
+    if (hasConflictingClaim(entry, active)) return unavailable('issuer-claim-conflict')
     const observed = await Promise.all(entry.issues.map(async expected => {
       const main = expected.symbol === symbol
       const issue = main ? primary : await memberKrx.cachedIssue(expected.symbol, date)
@@ -95,7 +101,7 @@ export function createIssuerMarketReader(memberKrx, registry = []) {
           trade.listedSharesVerified !== true || trade.listedShares !== expected.listedShares) return null
       return { ...trade, corpCode: entry.corpCode, mappingStatus: 'verified' }
     }))
-    if (observed.some(issue => !issue)) return unavailable
+    if (observed.some(issue => !issue)) return unavailable('listed-shares-changed-or-unverified')
     const { corpCode, filing, evidenceAsOf, validFrom, validThrough, gdrTreatment } = entry
     return { currency: 'KRW', coverage: { status: 'verified', corpCode, asOf: date, issues: entry.issues,
       provenance: { filing: { receiptId: filing.receiptId, publishedOn: filing.publishedOn },

@@ -80,7 +80,7 @@ export function buildKrAnalysis(fundamentals, symbol) {
       question(5, '성장을 감당할 자금이 있는가?', ['debtRatio'], '총부채 ÷ 총자본입니다.'),
       { id: 6, title: '성과가 주주에게 돌아오는가?', summary: '배당·자사주 취득/소각 내역은 아직 수집하지 않습니다.', ...unsupported('배당·자사주 공시 데이터 미수집') },
       question(7, '현재 주가는 저평가인가, 적정 가치 범위는?', ['per', 'pbr'], '기준일 시가총액 대비 이익·자본입니다. 적정 가치 범위는 근거 모델이 없어 제공하지 않습니다.'),
-      { id: 8, title: '포지션 청산·수급 충격 위험은?', summary: '투자자별 포지션·신용잔고·공매도 데이터가 필요합니다.', ...unsupported('수급·신용·공매도 공급원 미확보') },
+      { id: 8, title: '포지션 청산·수급 충격 위험은?', summary: '투자자별 포지션·신용잔고·공매도 데이터가 필요합니다.', ...unsupported('공개 분석 API에는 수급·신용·공매도 데이터가 없습니다(토스 데이터는 소유자 전용). 소유자 로그인 시 아래 진단 패널에 표시됩니다') },
     ],
     annual: trend,
     valuation: { per: observed('per'), pbr: observed('pbr'), psr: null, fairLow: null, fairHigh: null, price: null,

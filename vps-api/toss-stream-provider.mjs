@@ -21,7 +21,7 @@ export function createTossStream({ provider, enabled = false, WebSocketImpl = gl
   const state = { phase: enabled ? 'idle' : 'not-enabled', socket: null, attempts: 0, connectedAt: null, lastFrameAt: null, lastError: null,
     reconnects: 0, resyncRequired: false, declared: [], rejected: [], timers: {}, token: null, lastDeclareAt: 0, wanted: '' }
 
-  const publish = () => provider.setStreamStatus?.({ state: state.phase, subscriptions: state.declared.length, rejected: state.rejected.length,
+  const publish = () => provider.setStreamStatus?.({ state: state.phase, phase: state.phase, viewers: views.size, subscriptions: state.declared.length, rejected: state.rejected.length,
     reconnects: state.reconnects, lastFrameAt: state.lastFrameAt ? new Date(state.lastFrameAt).toISOString() : null, lastError: state.lastError })
   const marketOf = symbol => /^[0-9]{5}[0-9A-Z]$/.test(symbol) ? 'kr' : 'us'
   const keyOf = symbol => `${marketOf(symbol)}:${symbol}`

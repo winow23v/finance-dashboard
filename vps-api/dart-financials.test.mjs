@@ -6,7 +6,7 @@ import { Writable } from 'node:stream'
 import { test } from 'node:test'
 import { zipSync, strToU8 } from 'fflate'
 import { normalizeDartAccounts } from './dart-accounts-provider.mjs'
-import { createDartFinancialCollector, dartIssueMapping } from './dart-financials-provider.mjs'
+import { createDartFinancialCollector, dartIssueMapping, sectorFromIndustryCode } from './dart-financials-provider.mjs'
 import { createDartProvider } from './dart-provider.mjs'
 import { createKrxProvider } from './krx-provider.mjs'
 import { ProviderError } from './public-provider.mjs'
@@ -182,7 +182,8 @@ test('collects three annual slots sequentially, resumes after failure, and reuse
   await createDartFinancialCollector(options)('005930')
   assert.equal(calls.length, 0)
 
-  await assert.rejects(collect('000660'), { code: 'DART_FINANCIAL_SAMPLE_NOT_FOUND' })
+  // The fixed allowlist is gone: a symbol without an exact DART mapping is identity-only, not a hard 404.
+  assert.equal((await collect('000660')).progress.status, 'identity-only')
 })
 
 test('creates a private cache and saves private snapshots with no temporary files left', async t => {
@@ -344,4 +345,11 @@ test('reads KRX listing identity from the existing snapshot without fetching tra
     symbol: '005935', market: 'KOSPI', name: '비식별 우선주', shareClass: '우선주', isin: 'KR7005931001', asOf: '2026-11-26',
   })
   assert.equal(await provider.cachedIssue('005930'), null)
+})
+
+test('sector comes from the KSIC code evidence, never from the ticker', () => {
+  assert.equal(sectorFromIndustryCode('64191'), 'financial-insurance')
+  assert.equal(sectorFromIndustryCode('66'), 'financial-insurance')
+  assert.equal(sectorFromIndustryCode('26110'), 'non-financial')
+  for (const bad of [undefined, '', 'abc', '1', null, 26110]) assert.equal(sectorFromIndustryCode(bad), null)
 })

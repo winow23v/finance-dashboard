@@ -1,3 +1,4 @@
+import { buildIssuerCandidates } from './issuer-candidates-provider.mjs'
 import { createIssuerMarketReader, loadIssuerCoverage } from './issuer-market-coverage-provider.mjs'
 import { createFinancialStorage } from './financial-storage-provider.mjs'
 import { createFundamentalsProvider } from './fundamentals-provider.mjs'
@@ -342,12 +343,33 @@ export async function buildApp({
       } },
     }, request => dart.collectFinancials(request.params.symbol))
   }
+  if (membership && dart.collectionQueue) {
+    const queue = dart.collectionQueue
+    const symbolParams = { type: 'object', additionalProperties: false, required: ['symbol'], properties: { symbol: { type: 'string', pattern: '^[0-9A-Z]{6}$' } } }
+    app.addHook('onReady', async () => { await dart.startCollection().catch(() => app.log.warn('DART collection queue restore failed')) })
+    app.addHook('preClose', async () => { await queue.stop() })
+    app.post('/api/v1/financials/kr/:symbol/enqueue', { config: { access: 'admin' }, schema: { params: symbolParams, querystring: { type: 'object', additionalProperties: false,
+      properties: { priority: { enum: ['watchlist', 'viewed', 'index', 'other'], default: 'other' } } } } },
+    request => queue.enqueue(request.params.symbol, request.query.priority))
+    app.get('/api/v1/financials/kr/collection/status', { config: { access: 'admin' }, schema: { querystring: noQuery } }, () => queue.status())
+    if (memberKrx?.listIssues) {
+      // Candidate registry only. Never written to disk by the API and never loadable as the live registry.
+      app.get('/api/v1/financials/kr/issuer-candidates', { config: { access: 'admin' }, schema: { querystring: noQuery } }, async () =>
+        buildIssuerCandidates({ krxIssues: await memberKrx.listIssues(), dartCompanies: await dart.catalogCompanies(), generatedAt: new Date().toISOString() }))
+    }
+  }
 
   let fundamentalsProvider
   const readFinancials = dart.readCachedFinancials ?? dart.collectFinancials?.readCached
   if (membership && readFinancials && memberKrx?.cachedMarketObservation) {
     const readMarket = createIssuerMarketReader(memberKrx, issuerCoverage)
-    const fundamentals = createFundamentalsProvider({ readFinancials, readMarket })
+    const baseFundamentals = createFundamentalsProvider({ readFinancials, readMarket })
+    // Both the fundamentals route and the analysis route read through this wrapper (after the admin gate), so viewing
+    // either registers the collection. Registration is deduplicated by the queue and can never fail the read itself.
+    const fundamentals = (symbol, date) => {
+      try { dart.collectionQueue?.enqueue(symbol, 'viewed') } catch { /* queue problems must not break the financial read */ }
+      return baseFundamentals(symbol, date)
+    }
     if (financialStorageEnabled && membership.stageFundamentals) {
       // Registry changes affect the live valuation only; snapshot publication retains its existing inputs.
       const sync = createFinancialStorage({ readFinancials, readMarket: createIssuerMarketReader(memberKrx),

@@ -5,14 +5,16 @@ import { isNumber, isRecord } from './apiFinanceService'
 
 const dateText = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)
 
-export type FlowRow = { tradingDate: string; foreign: number; institution: number; individual: number; status?: 'provisional' | 'confirmed' }
+export type FlowRow = { tradingDate: string; foreign: number; institution: number; individual: number; status?: 'provisional' | 'confirmed'; foreignMissing?: boolean }
 // `unit` is 'shares' for share-count flows (Toss) and absent/'KRW' for amounts.
 export type InvestorFlows = { symbol: string; source: string; collectedAt: string; currency: 'KRW'; unit?: 'shares' | 'KRW'; rows: FlowRow[] }
 export function parseFlows(value: unknown): InvestorFlows {
   if (!isRecord(value) || typeof value.source !== 'string' || typeof value.collectedAt !== 'string' || !Array.isArray(value.rows)
-    || !value.rows.every(row => isRecord(row) && dateText(row.tradingDate) && isNumber(row.foreign) && isNumber(row.institution) && (row.individual === null || isNumber(row.individual)))) {
+    || !value.rows.every(row => isRecord(row) && dateText(row.tradingDate) && (row.foreign === null || isNumber(row.foreign)) && (row.institution === null || isNumber(row.institution)) && (row.individual === null || isNumber(row.individual)))) {
     throw new Error('Invalid investor flows')
   }
+  // A missing (null) figure is never shown as a real zero: the row is marked provisional and dropped from sums by the consumers.
+  value.rows = (value.rows as Record<string, unknown>[]).filter(row => row.foreign !== null && row.institution !== null)
   // A provisional same-day record has no individual figure; treat it as 0 in sums and mark the row.
   for (const row of value.rows as FlowRow[]) if ((row.individual as unknown) === null) { row.individual = 0; row.status = 'provisional' }
   return value as unknown as InvestorFlows

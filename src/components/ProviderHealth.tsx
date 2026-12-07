@@ -29,7 +29,8 @@ function parse(value: unknown) {
     typeof row.status === 'string' && Object.hasOwn(statusView, row.status))
 }
 
-type TossStatus = { enabled: boolean; configured: boolean; auth: string; rest: string; websocket: string; subscriptions: number; lastSuccessAt: string | null
+type TossStream = { phase: string; subscriptions: number; reconnects: number; lastFrameAt: string | null; lastError: string | null; viewers?: number }
+type TossStatus = { stream?: TossStream; enabled: boolean; configured: boolean; auth: string; rest: string; websocket: string; subscriptions: number; lastSuccessAt: string | null
   lastErrorCode: string | null; responseMs: number | null; circuitOpen: boolean; rateLimit: Record<string, { limit: number | null; remaining: number | null }>; features: string[] }
 function parseToss(value: unknown): TossStatus {
   if (!isRecord(value) || typeof value.enabled !== 'boolean' || typeof value.auth !== 'string' || typeof value.rest !== 'string') throw new Error('Invalid Toss status')
@@ -37,26 +38,41 @@ function parseToss(value: unknown): TossStatus {
 }
 const tossLabels: Record<string, string> = { ok: '정상', failed: '실패', unknown: '미확인', 'not-configured': '미설정', disabled: '비활성', error: '오류',
   degraded: '일부 오류', idle: '대기(호출 없음)', 'not-implemented': '미구현', 'not-enabled': '비활성(기본)', connected: '연결됨', connecting: '연결 중', reconnecting: '재연결 중' }
-function TossCard({ revision }: { revision: number }) {
+function TossCards({ revision }: { revision: number }) {
   const result = usePublicData('/api/v1/toss/status', revision, parseToss, 10_000)
   if (!result) return <li><LoadingSkeleton message="토스증권 상태를 불러오는 중입니다." shape="rows" /></li>
   const row = result.data
   const tone = !row ? 'idle' : row.rest === 'ok' ? 'ok' : row.rest === 'degraded' ? 'warn' : row.rest === 'error' || row.auth === 'failed' ? 'bad' : 'idle'
-  return <li><details>
-    <summary><span className="provider-name">토스증권 Open API (개인용 · 조회 전용)</span>
-      <span className="provider-badge" data-tone={tone}>{row ? tossLabels[row.rest] ?? row.rest : '서버 미배포'}</span>
-      <dl className="provider-brief"><div><dt>최근 정상 수집</dt><dd>{formatTime(row?.lastSuccessAt)}</dd></div>
-        <div><dt>활성화</dt><dd>{row ? (row.enabled ? '켜짐' : '꺼짐') : '—'}</dd></div></dl></summary>
-    {row ? <dl className="stock-detail-fields">
-      <div><dt>인증</dt><dd>{tossLabels[row.auth] ?? row.auth}</dd></div>
-      <div><dt>REST</dt><dd>{tossLabels[row.rest] ?? row.rest}</dd></div>
-      <div><dt>WebSocket · 구독</dt><dd>{tossLabels[row.websocket] ?? row.websocket} · {row.subscriptions}</dd></div>
-      <div><dt>응답 시간 (ms)</dt><dd>{field(row.responseMs)}</dd></div>
-      <div><dt>최근 오류</dt><dd>{field(row.lastErrorCode)}{row.circuitOpen ? ' · 호출 일시 중단' : ''}</dd></div>
-      <div><dt>한도 잔여</dt><dd>{Object.entries(row.rateLimit).map(([group, value]) => `${group} ${field(value.remaining)}/${field(value.limit)}`).join(' · ') || '—'}</dd></div>
-      <div><dt>제공 기능</dt><dd>{row.features.join(', ')}</dd></div>
-    </dl> : <p className="state" role="status">{codeReason(result.errorCode, '이 서버에는 토스증권 모듈이 배포되지 않았습니다 (404).')}</p>}
-  </details></li>
+  const stream = row?.stream
+  // WebSocket state is the live service's own socket (not a smoke test): idle = enabled but nobody is watching, so no socket is open.
+  const wsTone = !stream ? 'idle' : stream.phase === 'connected' ? 'ok' : stream.phase === 'reconnecting' || stream.phase === 'connecting' ? 'warn' : stream.lastError ? 'bad' : 'idle'
+  const wsLabel = !stream ? '서버 미배포' : stream.phase === 'idle' ? '대기(시청 중인 화면 없음)' : tossLabels[stream.phase] ?? stream.phase
+  return <>
+    <li><details>
+      <summary><span className="provider-name">토스증권 REST (개인용 · 조회 전용)</span>
+        <span className="provider-badge" data-tone={tone}>{row ? tossLabels[row.rest] ?? row.rest : '서버 미배포'}</span>
+        <dl className="provider-brief"><div><dt>최근 정상 수집</dt><dd>{formatTime(row?.lastSuccessAt)}</dd></div>
+          <div><dt>활성화</dt><dd>{row ? (row.enabled ? '켜짐' : '꺼짐') : '—'}</dd></div></dl></summary>
+      {row ? <dl className="stock-detail-fields">
+        <div><dt>인증</dt><dd>{tossLabels[row.auth] ?? row.auth}</dd></div>
+        <div><dt>응답 시간 (ms)</dt><dd>{field(row.responseMs)}</dd></div>
+        <div><dt>최근 오류</dt><dd>{field(row.lastErrorCode)}{row.circuitOpen ? ' · 호출 일시 중단' : ''}</dd></div>
+        <div><dt>한도 잔여</dt><dd>{Object.entries(row.rateLimit).map(([group, value]) => `${group} ${field(value.remaining)}/${field(value.limit)}`).join(' · ') || '—'}</dd></div>
+        <div><dt>제공 기능</dt><dd>{row.features.join(', ')}</dd></div>
+      </dl> : <p className="state" role="status">{codeReason(result.errorCode, '이 서버에는 토스증권 모듈이 배포되지 않았습니다 (404).')}</p>}
+    </details></li>
+    <li><details>
+      <summary><span className="provider-name">토스증권 WebSocket (실시간 체결·호가)</span>
+        <span className="provider-badge" data-tone={wsTone}>{wsLabel}</span>
+        <dl className="provider-brief"><div><dt>마지막 수신</dt><dd>{formatTime(stream?.lastFrameAt)}</dd></div>
+          <div><dt>구독 종목</dt><dd>{stream ? stream.subscriptions : '—'}</dd></div></dl></summary>
+      {stream ? <dl className="stock-detail-fields">
+        <div><dt>재연결 횟수</dt><dd>{field(stream.reconnects)}</dd></div>
+        <div><dt>시청 중인 기기</dt><dd>{field(stream.viewers)}</dd></div>
+        <div><dt>최근 오류</dt><dd>{field(stream.lastError)}</dd></div>
+      </dl> : <p className="state" role="status">WebSocket 상태를 확인할 수 없습니다.</p>}
+    </details></li>
+  </>
 }
 
 export function ProviderHealth({ revision = 0 }: { revision?: number }) {
@@ -70,7 +86,7 @@ export function ProviderHealth({ revision = 0 }: { revision?: number }) {
       공급자 상태는 서버 메모리에만 유지되어 재시작하면 초기화되며, 화면에 표시되는 저장된 시세·환율 데이터와는 별개입니다.
       정상 수집이 확인되기 전에는 정상으로 표시하지 않습니다.
     </p>}
-    {result?.data ? <ul className="provider-cards"><TossCard revision={revision} />{result.data.map((row, index) => {
+    {result?.data ? <ul className="provider-cards"><TossCards revision={revision} />{result.data.map((row, index) => {
       const view = statusView[row.status]
       return <li key={row.provider} style={{ '--i': index } as React.CSSProperties}>
         <details>
@@ -88,6 +104,7 @@ export function ProviderHealth({ revision = 0 }: { revision?: number }) {
             <div><dt>캐시 사용</dt><dd>{row.usedCache === true ? '사용' : row.usedCache === false ? '미사용' : '—'}</dd></div>
             <div><dt>최근 오류 · HTTP</dt><dd>{field(row.errorCode)} · {field(row.httpStatus)}</dd></div>
             <div><dt>재시도 · 연속 실패</dt><dd>{field(row.retries)} · {field(row.consecutiveFailures)}</dd></div>
+            {row.provider === 'krx' && isRecord(row.nameMapping) && <div><dt>종목명 매핑 (캐시 상장목록 일치만 확인 · 신규 수집 성공 아님 · DART 공시기업 매핑과 별개)</dt><dd>{Object.entries(row.nameMapping).map(([market, value]) => isRecord(value) ? `${market} ${field(value.mapped)}/${field(value.total)}` : '').join(' · ')}</dd></div>}
             <div><dt>내부 상태 코드</dt><dd>{row.status}</dd></div>
           </dl>
         </details>

@@ -37,6 +37,7 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
   const incidents = new Map()
   const events = []
   const krxEndpoints = new Map()
+  const krxNameMapping = new Map()
   const usIndexObservations = new Map()
   const usStockObservations = new Map()
   const severity = [idle, 'Healthy', 'Not Configured', 'Degraded', 'Stale', 'Unavailable', 'Rate Limited']
@@ -126,6 +127,14 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
       }
     },
     krx(entry) {
+      // Name mapping (KRX listing catalogue -> trade rows) is separate from DART's corp_code mapping and from endpoint collection.
+      // It proves only that a cached catalogue was matched. It is NOT a collection result, so the provider status is left untouched.
+      if (entry.event === 'krx-name-mapping' && (entry.market === 'KOSPI' || entry.market === 'KOSDAQ')) {
+        const total = Number.isInteger(entry.total) ? entry.total : null, mapped = Number.isInteger(entry.mapped) ? entry.mapped : null
+        krxNameMapping.set(entry.market, { tradingDate: isDay(entry.tradingDate) ? entry.tradingDate : null, total, mapped,
+          at: new Date(clock()).toISOString() })
+        return
+      }
       if (entry.event !== 'krx-collection' || !krxCollectionEndpoints.includes(entry.endpoint)) return
       const code = safeCode(entry.code)
       const previous = krxEndpoints.get(entry.endpoint)
@@ -147,7 +156,7 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
       }, incidentStatuses.has(status) && !(missing && entry.pendingPublication))
     },
     snapshot() {
-      return { providers: [...rows.values()], alerts: { mode: 'test', events: [...events] } }
+      return { providers: [...rows.values()].map(row => row.provider === 'krx' && krxNameMapping.size ? { ...row, nameMapping: Object.fromEntries(krxNameMapping) } : row), alerts: { mode: 'test', events: [...events] } }
     },
   }
 }

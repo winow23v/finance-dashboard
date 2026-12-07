@@ -1,3 +1,4 @@
+import { SectorBars } from './SectorBars'
 import { useEffect, useState } from 'react'
 import { Clock } from 'lucide-react'
 import { isNumber, isRecord } from '../services/apiFinanceService'
@@ -59,10 +60,7 @@ export function UsMarketPanel() {
               <strong>{sector.name}</strong><small>{sector.etf}</small><b>{financialPercent(sector.changePercent, true)}</b></div>
           })}</div></>}
         <h3>업종별 동향 (업종 ETF 기준)</h3>
-        <ul className="sector-bars">{[...data.sectors].sort((a, b) => b.changePercent - a.changePercent).map(sector => <li key={sector.id}>
-          <span>{sector.name} <small>{sector.etf}</small></span>
-          <span className="bar"><i style={{ width: Math.min(100, Math.abs(sector.changePercent) * 25) + '%' }} className={sector.changePercent >= 0 ? 'rise-bg' : 'fall-bg'} /></span>
-          <b className={sector.changePercent >= 0 ? 'rise' : 'fall'}>{financialPercent(sector.changePercent, true)}</b></li>)}</ul>
+        <SectorBars label="미국 업종 ETF 등락률" rows={data.sectors.map(sector => ({ id: sector.id, name: sector.name, note: sector.etf, changePercent: sector.changePercent }))} />
         <h3>주요 종목</h3>
         <table className="data-table us-movers"><thead><tr><th scope="col">종목</th><th scope="col">가격(USD)</th><th scope="col">등락률</th></tr></thead>
           <tbody>{data.movers.map(row => <tr key={row.symbol}><th scope="row"><a href={stockHref({ market: 'US', exchange: 'XNAS', symbol: row.symbol })}>{row.name}</a> <small>{row.symbol}</small></th>

@@ -1428,3 +1428,40 @@ span.chart-body { display: block; }
 .us-movers th[scope=row] small{display:block;color:var(--muted)}
 .live-quote{margin:8px 0;padding:8px 12px;border-radius:8px;border:1px solid var(--line);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .live-quote[data-live="false"]{border-style:dashed}
+/* Diverging sector bars: 0% line in the centre, one shared scale. */
+.sector-bars.diverging .bar{position:relative;height:10px;background:var(--line)}
+.sector-bars.diverging .bar::after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:var(--muted,#888)}
+.sector-bars.diverging .bar i{position:absolute;top:0;bottom:0;height:auto}
+.sector-view>.periods{margin-bottom:8px;flex-wrap:wrap}
+.sector-search input{width:100%;box-sizing:border-box;margin-bottom:8px}
+/* Market flows: table on wide screens, per-market cards on phones (no horizontal scrolling). */
+.flow-cards{display:none}
+.flow-card{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.flow-card h3{margin:0 0 6px}
+.flow-card dl{margin:0;display:grid;gap:4px}.flow-card dl>div{display:flex;justify-content:space-between;gap:8px}.flow-card dt{color:var(--muted)}.flow-card dd{margin:0;font-variant-numeric:tabular-nums;text-align:right}
+@media (max-width:640px){.flow-table{display:none}.flow-cards{display:grid;gap:8px;margin:8px 16px}.sector-bars li{grid-template-columns:minmax(0,1fr) 72px}.sector-bars li .bar{grid-column:1 / -1;order:3}}
+/* Compact fundamentals: 2 columns on phones, 3+ on wide screens; basis folded into each tile. */
+.fundamental-metrics.compact{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0}
+@media (min-width:720px){.fundamental-metrics.compact{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}}
+.fundamental-tile{border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0}
+.fundamental-tile dt{font-size:.8rem;color:var(--muted)}
+.fundamental-tile dd{margin:2px 0 0;display:grid;gap:2px}
+.fundamental-tile strong{font-size:1.05rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.fundamental-tile[data-empty="true"] strong{color:var(--muted)}
+.fundamental-basis summary{cursor:pointer;font-size:.8rem;color:var(--muted)}
+.fundamental-basis small{display:block;overflow-wrap:anywhere}
+/* Portfolio form: search spans the full width; the grid below it never overlaps the picker. */
+.portfolio-form{grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
+@media (min-width:720px){.portfolio-form{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.portfolio-form-wide{grid-column:1 / -1;min-width:0}
+.portfolio-form input,.portfolio-form select{width:100%;min-width:0;box-sizing:border-box}
+.stock-picker{position:relative;display:grid;gap:6px}
+.stock-picker-field{display:grid;gap:4px;font-size:.85rem}
+.stock-picker-field input{width:100%;box-sizing:border-box;font-size:16px;min-height:44px}
+.stock-picker-selected{margin:0}
+.stock-picker-list{position:absolute;z-index:20;left:0;right:0;top:100%;margin:2px 0 0;padding:4px;list-style:none;max-height:min(50vh,320px);overflow-y:auto;background:var(--panel,#fff);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgb(0 0 0 / .2)}
+.stock-picker-list li{display:flex;justify-content:space-between;gap:8px;padding:10px;border-radius:8px;cursor:pointer;min-height:44px;align-items:center}
+.stock-picker-list li[aria-selected="true"]{background:color-mix(in srgb,var(--accent,#3b82f6) 18%,transparent)}
+.stock-picker-list small{color:var(--muted);white-space:nowrap}
+.stock-picker-empty{cursor:default}
+.portfolio-estimate{margin:0;font-variant-numeric:tabular-nums}

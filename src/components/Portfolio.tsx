@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Trash2 } from 'lucide-react'
 import { guestPreferences } from '../storage/guestStorage'
-import { buildHoldings, holdingKey, parseTransactions, totalsByCurrency, valueHoldings, type Side, type Transaction } from '../services/portfolio'
+import { buildHoldings, parseTransactions, totalsByCurrency, valueHoldings, type Side, type Transaction } from '../services/portfolio'
 import { readKrxStockHistory, readUsStockHistory } from '../services/stockHistoryCache'
-import { marketListings, stockHref } from '../services/marketListings'
+import { stockHref } from '../services/marketListings'
 import { financialNumber, financialPercent } from '../services/financialNumbers'
+import { StockPicker, type PickedStock } from './StockPicker'
 
 const storageKeyFor = (userId?: string) => userId ? `finance.portfolio.${userId}` : 'finance.portfolio'
 const money = (value: number, currency: 'KRW' | 'USD') => currency === 'KRW' ? Math.round(value).toLocaleString('ko-KR') + '원' : '$' + financialNumber(value, 2)
 const today = () => new Date().toISOString().slice(0, 10)
-const listings = marketListings.filter(entry => entry.listing.exchange !== 'ARCX' || entry.listing.market === 'US')
 let sequence = 0
 
 export function Portfolio({ live, storage, userId }: { live: boolean; storage: 'account' | 'browser'; userId?: string }) {
@@ -17,7 +17,8 @@ export function Portfolio({ live, storage, userId }: { live: boolean; storage: '
   const [transactions, setTransactions] = useState<Transaction[]>(() => parseTransactions(guestPreferences.load(storageKey)))
   const [saveError, setSaveError] = useState(false)
   const [prices, setPrices] = useState<Record<string, number | null>>({})
-  const [form, setForm] = useState({ listing: 0, side: 'buy' as Side, date: today(), quantity: '', price: '', fee: '' })
+  const [form, setForm] = useState({ side: 'buy' as Side, date: today(), quantity: '', price: '', fee: '' })
+  const [picked, setPicked] = useState<PickedStock | null>(null)
   const [message, setMessage] = useState('')
   const { holdings, errors } = useMemo(() => buildHoldings(transactions), [transactions])
 
@@ -38,12 +39,15 @@ export function Portfolio({ live, storage, userId }: { live: boolean; storage: '
   const totals = useMemo(() => totalsByCurrency(valued), [valued])
   const rise = (value: number) => value > 0 ? 'rise' : value < 0 ? 'fall' : undefined
 
+  const quantityValue = Number(form.quantity), priceValue = Number(form.price), feeValue = Number(form.fee || 0)
+  const estimate = form.quantity && form.price && quantityValue > 0 && priceValue >= 0 && feeValue >= 0
+    ? quantityValue * priceValue + (form.side === 'buy' ? feeValue : -feeValue) : null
+
   function submit(event: FormEvent) {
     event.preventDefault()
-    const entry = listings[form.listing].listing
-    const item = listings[form.listing]
-    const tx: Transaction = { id: 'tx' + Date.now() + '-' + sequence++, market: entry.market, exchange: entry.exchange, symbol: entry.symbol, name: item.name,
-      side: form.side, date: form.date, quantity: Number(form.quantity), price: Number(form.price), fee: Number(form.fee || 0), currency: item.currency }
+    if (!picked) { setMessage('종목을 검색해 선택해 주세요.'); return }
+    const tx: Transaction = { id: 'tx' + Date.now() + '-' + sequence++, market: picked.market, exchange: picked.exchange, symbol: picked.symbol, name: picked.name,
+      side: form.side, date: form.date, quantity: Number(form.quantity), price: Number(form.price), fee: Number(form.fee || 0), currency: picked.currency }
     const check = buildHoldings([...transactions, tx]).errors.find(error => error.id === tx.id)
     if (check) { setMessage(check.reason === 'oversell' ? '보유 수량보다 많이 매도할 수 없습니다.' : '수량·가격·수수료·날짜를 확인해 주세요.'); return }
     setMessage('')
@@ -73,14 +77,15 @@ export function Portfolio({ live, storage, userId }: { live: boolean; storage: '
           <td className={rise(row.returnPercent ?? 0)}>{row.returnPercent === null ? '-' : financialPercent(row.returnPercent, true)}</td></tr>)}</tbody></table></div>}
     <h3>거래 추가</h3>
     <form className="portfolio-form" onSubmit={submit}>
-      <label>종목<select value={form.listing} onChange={event => setForm({ ...form, listing: Number(event.target.value) })}>
-        {listings.map((entry, index) => <option key={holdingKey(entry.listing)} value={index}>{entry.name} ({entry.listing.symbol} · {entry.currency})</option>)}</select></label>
+      <div className="portfolio-form-wide"><StockPicker value={picked} onPick={setPicked} live={live} /></div>
       <label>구분<select value={form.side} onChange={event => setForm({ ...form, side: event.target.value as Side })}><option value="buy">매수</option><option value="sell">매도</option></select></label>
       <label>거래일<input type="date" required max={today()} value={form.date} onChange={event => setForm({ ...form, date: event.target.value })} /></label>
       <label>수량<input type="number" required min="0" step="any" inputMode="decimal" value={form.quantity} onChange={event => setForm({ ...form, quantity: event.target.value })} /></label>
       <label>단가<input type="number" required min="0" step="any" inputMode="decimal" value={form.price} onChange={event => setForm({ ...form, price: event.target.value })} /></label>
       <label>수수료<input type="number" min="0" step="any" inputMode="decimal" value={form.fee} onChange={event => setForm({ ...form, fee: event.target.value })} /></label>
-      <button className="button" type="submit">추가</button>
+      <p className="portfolio-estimate portfolio-form-wide" aria-live="polite">{estimate === null ? '수량과 단가를 입력하면 예상 거래 금액이 표시됩니다.'
+        : <>예상 거래 금액 <strong>{money(estimate, picked?.currency ?? 'KRW')}</strong> <small>({form.side === 'buy' ? '수량×단가+수수료' : '수량×단가−수수료'}, 기록용 계산)</small></>}</p>
+      <button className="button portfolio-form-wide" type="submit">추가</button>
     </form>
     {message && <p role="alert" className="detail-attention">{message}</p>}
     {errors.length > 0 && <p className="detail-attention" role="status">계산에서 제외된 거래 {errors.length}건 (보유 수량 초과 매도 또는 잘못된 값)</p>}

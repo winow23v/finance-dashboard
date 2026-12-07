@@ -924,7 +924,7 @@ export function createKrxProvider({
       if (mappingReported.get(market) !== signature) {
         mappingReported.set(market, signature)
         log({ event: 'krx-name-mapping', market, tradingDate: date, listingDate: data?.date ?? null,
-          total: eligible.length, mapped, failed: eligible.length - mapped, sameDateNameConflicts,
+          collectedAt: state.data.collectedAt ?? null, total: eligible.length, mapped, failed: eligible.length - mapped, sameDateNameConflicts,
           mappingRate: eligible.length ? mapped / eligible.length : null, named, codeOnly: eligible.length - named })
       }
       return result
@@ -1044,6 +1044,23 @@ export function createKrxProvider({
       return { symbol: issue.symbol, market: issue.market, isin: issue.isin, shareClass: issue.shareClass,
         tradingDate, close: trade.price, ...tradeValues(trade),
         listedSharesVerified: validTradeValue(trade.listedShares), source }
+    },
+    // Every cached listing with its same-date trade row's listed shares. Read-only; used to build issuer candidates.
+    async listIssues() {
+      const out = []
+      for (const market of markets) {
+        const [catalog, trades] = await Promise.all([readState(endpoint[market].listings), readState(endpoint[market].trades)])
+        const listing = catalog.data
+        if (!listing || !isDay(listing.date)) continue
+        const byCode = new Map((trades.data?.rows ?? []).map(row => [row.symbol, row]))
+        for (const row of listing.rows) {
+          const trade = byCode.get(row.symbol)
+          out.push({ market, symbol: row.symbol, isin: row.isin ?? null, shareClass: row.shareClass || null,
+            name: listingDisplayName(row.symbol, row), asOf: listing.date,
+            listedShares: trade && trades.data.date >= listing.date && validTradeValue(trade.listedShares) ? trade.listedShares : null })
+        }
+      }
+      return out
     },
     async cachedIssue(symbol, date) {
       if (date !== undefined && !isDay(date)) return null

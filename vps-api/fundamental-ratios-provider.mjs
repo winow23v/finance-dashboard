@@ -105,7 +105,7 @@ function aggregateMarket(market, mapping, date) {
     return { issue: primary, issuer: result('unverified', 'issuer-mapping-unverified') }
   if (!currency) return { issue: primary, issuer: result('unverified', 'market-currency-unverified') }
   if (!verifiedCoverage || !Array.isArray(coverage.issues) || !coverage.issues.length)
-    return { issue: primary, issuer: result('partial-coverage', 'issuer-issue-set-unverified') }
+    return { issue: primary, issuer: result('partial-coverage', 'issuer-issue-set-unverified', { coverageReason: coverage?.reason ?? null }) }
   const expected = new Map()
   const seenIsins = new Set()
   const seenSymbols = new Set()
@@ -398,8 +398,11 @@ export function calculateFundamentals({ evaluationDate, financials, market, mode
     status: mock && result.status === 'success' ? 'mock' : result.status })
   return { version: fundamentalFormulaVersion, evaluationDate, calculatedAt, mode, mapping,
     market: { currency: issuer.currency, issuer: publicCap(issuer), issue: publicCap(issue) },
-    metrics: ['per', 'pbr', 'roe', 'fcf', 'debtRatio', 'revenueGrowth', 'operatingMargin', 'fcfMargin'].map(id =>
-      publicMetric(id, values[id] ?? unavailableFor(latestYear ?? String(firstYear)), latest,
-        ['per', 'pbr'].includes(id) ? marketMetadata : null, calculatedAt, mock)),
+    metrics: ['per', 'pbr', 'roe', 'fcf', 'debtRatio', 'revenueGrowth', 'operatingMargin', 'fcfMargin'].map(id => {
+      const metric = publicMetric(id, values[id] ?? unavailableFor(latestYear ?? String(firstYear)), latest,
+        ['per', 'pbr'].includes(id) ? marketMetadata : null, calculatedAt, mock)
+      // Only valuation multiples depend on the issuer registry; say precisely which registry state blocked them.
+      return ['per', 'pbr'].includes(id) && metric.status !== 'success' && issuer.coverageReason ? { ...metric, coverageReason: issuer.coverageReason } : metric
+    }),
     trend }
 }
