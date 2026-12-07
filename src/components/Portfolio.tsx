@@ -6,13 +6,14 @@ import { readKrxStockHistory, readUsStockHistory } from '../services/stockHistor
 import { marketListings, stockHref } from '../services/marketListings'
 import { financialNumber, financialPercent } from '../services/financialNumbers'
 
-const storageKey = 'finance.portfolio'
+const storageKeyFor = (userId?: string) => userId ? `finance.portfolio.${userId}` : 'finance.portfolio'
 const money = (value: number, currency: 'KRW' | 'USD') => currency === 'KRW' ? Math.round(value).toLocaleString('ko-KR') + '원' : '$' + financialNumber(value, 2)
 const today = () => new Date().toISOString().slice(0, 10)
 const listings = marketListings.filter(entry => entry.listing.exchange !== 'ARCX' || entry.listing.market === 'US')
 let sequence = 0
 
-export function Portfolio({ live, storage }: { live: boolean; storage: 'account' | 'browser' }) {
+export function Portfolio({ live, storage, userId }: { live: boolean; storage: 'account' | 'browser'; userId?: string }) {
+  const storageKey = storageKeyFor(userId)
   const [transactions, setTransactions] = useState<Transaction[]>(() => parseTransactions(guestPreferences.load(storageKey)))
   const [saveError, setSaveError] = useState(false)
   const [prices, setPrices] = useState<Record<string, number | null>>({})
@@ -20,7 +21,7 @@ export function Portfolio({ live, storage }: { live: boolean; storage: 'account'
   const [message, setMessage] = useState('')
   const { holdings, errors } = useMemo(() => buildHoldings(transactions), [transactions])
 
-  useEffect(() => { setSaveError(!guestPreferences.save(storageKey, transactions)) }, [transactions])
+  useEffect(() => { setSaveError(!guestPreferences.save(storageKey, transactions)) }, [transactions, storageKey])
   useEffect(() => {
     if (!live) return
     let active = true
@@ -52,7 +53,7 @@ export function Portfolio({ live, storage }: { live: boolean; storage: 'account'
 
   return <section className="panel portfolio" aria-label="포트폴리오">
     <div className="panel-heading"><div><h2>포트폴리오</h2>
-      <p>{storage === 'account' ? '이 브라우저에만 저장됩니다 (계정 동기화는 DB 설계 승인 후 제공)' : '이 브라우저에 저장됩니다'} · 평균 매입단가는 이동평균법, 통화는 합산하지 않습니다.</p></div></div>
+      <p>{storage === 'account' ? '이 브라우저에만 저장됩니다 (계정별로 분리 저장되며 동기화는 후속 제공). 브라우저 데이터를 삭제하면 거래 기록이 사라집니다' : '이 브라우저에 저장됩니다 (브라우저 데이터를 삭제하면 기록이 사라집니다)'} · 평균 매입단가는 이동평균법, 통화는 합산하지 않습니다.</p></div></div>
     {saveError && <p className="detail-attention" role="alert">브라우저 저장소에 저장하지 못했습니다. 새로고침하면 입력이 사라질 수 있습니다.</p>}
     {totals.length > 0 && <div className="portfolio-totals">{totals.map(total => <dl key={total.currency} className="stock-detail-fields" aria-label={total.currency + ' 합계'}>
       <div><dt>{total.currency} 평가금액</dt><dd>{money(total.marketValue, total.currency)}<small>투자원금 {money(total.costBasis, total.currency)}</small></dd></div>

@@ -498,7 +498,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           </>}
           {market === 'KR' && <a className="text-link" href="#companies">기업 검색·공시 보기</a>}
         </>}
-        {tab === 'portfolio' && <Portfolio live={isApi} storage={member ? 'account' : 'browser'} />}
+        {tab === 'portfolio' && <Portfolio live={isApi} storage={member ? 'account' : 'browser'} userId={member?.userId} />}
         {tab === 'watchlist' && <Watchlist {...watchlistProps} standalone storage={member ? 'account' : 'browser'} />}
         {companyPage && !isApi && <p className="panel state">기업 공시 공급자 미연결</p>}
         {tab === 'trends' && isApi && <HistoryChart simulated={false} items={trendKeywords.map(name => ({ id: name, name }))} revision={revision} />}
