@@ -15,8 +15,8 @@ export default function InsightCharts(props: Props) {
         <XAxis dataKey="tradingDate" tick={tick} tickFormatter={(value: string) => value.slice(5)} interval="preserveStartEnd" tickLine={false} axisLine={false} />
         <YAxis orientation="right" width={64} tick={tick} tickFormatter={(value: number) => fmt(value)} tickLine={false} axisLine={false} />
         <Tooltip {...tooltipStyle} formatter={(value) => fmt(Number(value))} /><Legend wrapperStyle={{ paddingTop: 8 }} />
-        <Bar dataKey="foreign" name="외국인" fill="var(--blue)" isAnimationActive={false} />
-        <Bar dataKey="institution" name="기관" fill="var(--favorite)" isAnimationActive={false} />
+        <Bar dataKey="foreign" name="외국인" fill="var(--flow-foreign)" isAnimationActive={false} />
+        <Bar dataKey="institution" name="기관" fill="var(--flow-institution)" isAnimationActive={false} />
         <Bar dataKey="individual" name="개인" fill="var(--muted)" isAnimationActive={false} />
       </BarChart></ResponsiveContainer></div>
   }

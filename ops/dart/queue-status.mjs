@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // Read-only view of the persisted DART collection queue, request budget and saved financial snapshots.
 // Makes no network call and writes nothing. Run on the API server:
+// Deployed default when the variable is unset: /opt/finance-dashboard/vps-api/.dart-cache
 //   sudo bash -c 'set -a; . /etc/finance-dashboard/api.env; set +a; node ops/dart/queue-status.mjs "$DART_FINANCIAL_CACHE_DIR"'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const root = process.argv[2]
-if (!root) { console.error('usage: queue-status.mjs <DART_FINANCIAL_CACHE_DIR> [symbol ...]'); process.exit(2) }
+// Same default as the API when DART_FINANCIAL_CACHE_DIR is unset or empty. Pass the deployed path when run from a checkout.
+const root = process.argv[2] || fileURLToPath(new URL('../../vps-api/.dart-cache/', import.meta.url))
 // 대원전선, 두산에너빌리티, 지니언스, 파수, 현대해상
 const targets = process.argv.length > 3 ? process.argv.slice(3) : ['006340', '034020', '263860', '150900', '001450']
 const files = await readdir(root)

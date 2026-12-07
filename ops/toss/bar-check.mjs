@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// FALLBACK ONLY: this revokes the running service's Toss token (see NOTE below). Prefer opening, as the signed-in owner,
+//   /api/v1/toss/candles/005930?interval=1d&count=3&adjusted=true  and  ...?interval=15m&count=53&adjusted=true
 // Evidence for the daily-bar confirmation time (20:05 KST) and the real 15m bar count. Read-only market data.
 // Run it twice on one trading day (about 15:40 and 20:10 KST) and compare `daily`.
 // NOTE: Toss allows one valid token per client, so each run invalidates the running service's token once;

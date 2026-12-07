@@ -37,7 +37,8 @@ export function Portfolio({ live, storage, userId }: { live: boolean; storage: '
 
   const valued = useMemo(() => valueHoldings(holdings, prices), [holdings, prices])
   const totals = useMemo(() => totalsByCurrency(valued), [valued])
-  const rise = (value: number) => value > 0 ? 'rise' : value < 0 ? 'fall' : undefined
+  // Domestic (KRW) results use the domestic price colors; overseas ones keep the user's color setting.
+  const rise = (value: number, currency: string) => value > 0 ? (currency === 'KRW' ? 'krx-up' : 'rise') : value < 0 ? (currency === 'KRW' ? 'krx-down' : 'fall') : undefined
 
   const quantityValue = Number(form.quantity), priceValue = Number(form.price), feeValue = Number(form.fee || 0)
   const estimate = form.quantity && form.price && quantityValue > 0 && priceValue >= 0 && feeValue >= 0
@@ -61,8 +62,8 @@ export function Portfolio({ live, storage, userId }: { live: boolean; storage: '
     {saveError && <p className="detail-attention" role="alert">브라우저 저장소에 저장하지 못했습니다. 새로고침하면 입력이 사라질 수 있습니다.</p>}
     {totals.length > 0 && <div className="portfolio-totals">{totals.map(total => <dl key={total.currency} className="stock-detail-fields" aria-label={total.currency + ' 합계'}>
       <div><dt>{total.currency} 평가금액</dt><dd>{money(total.marketValue, total.currency)}<small>투자원금 {money(total.costBasis, total.currency)}</small></dd></div>
-      <div><dt>평가손익</dt><dd className={rise(total.unrealizedPnl)}>{money(total.unrealizedPnl, total.currency)}{total.returnPercent !== null && <small>{financialPercent(total.returnPercent, true)}</small>}</dd></div>
-      <div><dt>실현손익</dt><dd className={rise(total.realizedPnl)}>{money(total.realizedPnl, total.currency)}</dd></div>
+      <div><dt>평가손익</dt><dd className={rise(total.unrealizedPnl, total.currency)}>{money(total.unrealizedPnl, total.currency)}{total.returnPercent !== null && <small>{financialPercent(total.returnPercent, true)}</small>}</dd></div>
+      <div><dt>실현손익</dt><dd className={rise(total.realizedPnl, total.currency)}>{money(total.realizedPnl, total.currency)}</dd></div>
       {total.priced < total.open && <div><dt>시세 미확인</dt><dd>{total.open - total.priced}종목<small>합계에서 제외</small></dd></div>}
     </dl>)}</div>}
     <h3>보유 종목</h3>
@@ -73,8 +74,8 @@ export function Portfolio({ live, storage, userId }: { live: boolean; storage: '
           <td>{financialNumber(row.quantity, row.quantity % 1 ? 4 : 0)}</td><td>{money(row.averageCost, row.currency)}</td>
           <td>{row.price === null ? (live ? (row.key in prices ? '시세 미확인' : '조회 중') : '시세 미연결') : money(row.price, row.currency)}</td>
           <td>{row.marketValue === null ? '-' : money(row.marketValue, row.currency)}</td>
-          <td className={rise(row.unrealizedPnl ?? 0)}>{row.unrealizedPnl === null ? '-' : money(row.unrealizedPnl, row.currency)}</td>
-          <td className={rise(row.returnPercent ?? 0)}>{row.returnPercent === null ? '-' : financialPercent(row.returnPercent, true)}</td></tr>)}</tbody></table></div>}
+          <td className={rise(row.unrealizedPnl ?? 0, row.currency)}>{row.unrealizedPnl === null ? '-' : money(row.unrealizedPnl, row.currency)}</td>
+          <td className={rise(row.returnPercent ?? 0, row.currency)}>{row.returnPercent === null ? '-' : financialPercent(row.returnPercent, true)}</td></tr>)}</tbody></table></div>}
     <h3>거래 추가</h3>
     <form className="portfolio-form" onSubmit={submit}>
       <div className="portfolio-form-wide"><StockPicker value={picked} onPick={setPicked} live={live} /></div>
