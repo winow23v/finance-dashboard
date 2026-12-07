@@ -53,6 +53,14 @@ export function createSecProvider({ userAgent, fetchImpl = fetch, clock = Date.n
   }
 
   return {
+    async companyFacts(symbol) {
+      if (!tickerPattern.test(symbol)) throw new ProviderError(400, 'INVALID_US_TICKER')
+      return remember('facts:' + symbol, 6 * 3_600_000, async () => {
+        const company = await cikFor(symbol)
+        if (!company) throw new ProviderError(404, 'SEC_ISSUER_NOT_FOUND')
+        return throttled(() => getJson(`https://data.sec.gov/api/xbrl/companyfacts/CIK${String(company.cik).padStart(10, '0')}.json`))
+      })
+    },
     async filings(symbol) {
       if (!tickerPattern.test(symbol)) throw new ProviderError(400, 'INVALID_US_TICKER')
       return remember('filings:' + symbol, 10 * 60_000, async () => {

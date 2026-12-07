@@ -2,6 +2,9 @@
 // analysis contract. It performs no financial arithmetic of its own beyond unit presentation, and it
 // never invents valuation targets: fair-value ranges stay null without a documented basis.
 import { ProviderError } from './public-provider.mjs'
+import { buildUsAnalysis } from './sec-financials.mjs'
+
+const unavailable = () => { throw new ProviderError(503, 'KR_FINANCIALS_UNAVAILABLE') }
 
 const reasonText = {
   'account-not-provided': '공시에 해당 계정이 없습니다',
@@ -85,9 +88,12 @@ export function buildKrAnalysis(fundamentals, symbol) {
   }
 }
 
-export function createAnalysisProvider({ fundamentals }) {
+export function createAnalysisProvider({ fundamentals, sec }) {
   return async (market, symbol) => {
-    if (market !== 'kr') throw new ProviderError(503, 'US_FINANCIALS_UNAVAILABLE')
-    return buildKrAnalysis(await fundamentals(symbol), symbol)
+    if (market === 'kr') return fundamentals ? buildKrAnalysis(await fundamentals(symbol), symbol) : unavailable()
+    if (!sec) throw new ProviderError(503, 'SEC_NOT_CONFIGURED')
+    const analysis = buildUsAnalysis(await sec.companyFacts(symbol), symbol)
+    if (!analysis) throw new ProviderError(404, 'SEC_FINANCIALS_NOT_FOUND')
+    return analysis
   }
 }

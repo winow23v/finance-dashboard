@@ -339,6 +339,7 @@ export async function buildApp({
     }, request => dart.collectFinancials(request.params.symbol))
   }
 
+  let fundamentalsProvider
   const readFinancials = dart.readCachedFinancials ?? dart.collectFinancials?.readCached
   if (membership && readFinancials && memberKrx?.cachedMarketObservation) {
     const readMarket = createIssuerMarketReader(memberKrx, issuerCoverage)
@@ -364,8 +365,12 @@ export async function buildApp({
           properties: { asOf: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } } },
       },
     }, request => fundamentals(request.params.symbol, request.query.asOf))
-    // Same access policy as the fundamentals it is derived from (admin only until review of redistribution scope).
-    const analysis = createAnalysisProvider({ fundamentals })
+    fundamentalsProvider = fundamentals
+  }
+
+  if (membership) {
+    // Admin-only, like the fundamentals it is derived from, until the redistribution scope is reviewed.
+    const analysis = createAnalysisProvider({ fundamentals: fundamentalsProvider, sec })
     app.get('/api/v1/financials/:market/:symbol/analysis', {
       config: { access: 'admin' },
       schema: { querystring: noQuery, params: { type: 'object', additionalProperties: false, required: ['market', 'symbol'],

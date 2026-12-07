@@ -63,6 +63,8 @@ const codeReasons: Record<string, string> = {
   US_FINANCIALS_UNAVAILABLE: '미국 재무(SEC XBRL) 연동 전',
   KRX_SECTORS_UNSUPPORTED: 'KRX 업종 데이터 서비스가 연결되어 있지 않습니다',
   INVESTOR_FLOWS_UNSUPPORTED: 'KRX 투자자별 매매동향 서비스가 연결되어 있지 않습니다',
+  SEC_FINANCIALS_NOT_FOUND: 'SEC 10-K XBRL 재무 항목을 찾지 못했습니다',
+  KR_FINANCIALS_UNAVAILABLE: '국내 재무 자료 수집 설정이 꺼져 있습니다',
   SEC_NOT_CONFIGURED: 'SEC EDGAR 연동 설정 대기 (운영자 연락처 설정 필요)',
   SEC_RATE_LIMITED: 'SEC 요청 한도 — 잠시 후 다시 시도하세요',
   SEC_ISSUER_NOT_FOUND: 'SEC에 등록된 발행사를 찾지 못했습니다',
