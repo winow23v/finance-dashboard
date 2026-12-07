@@ -37,7 +37,7 @@ import type { FinanceSnapshot, KrxOverview, MarketIndex } from './types/finance'
 const FxDashboard = lazy(() => import('./components/FxDashboard'))
 const HistoryChart = lazy(() => import('./components/HistoryChart'))
 const isApi = apiBacked
-const sampleMode = dataMode === 'sample'
+const sampleMode = import.meta.env.VITE_DATA_MODE === 'sample' // literal so production builds drop the banner
 
 const tabs = [
   { id: 'overview', label: '시장 개요', icon: LayoutDashboard },
