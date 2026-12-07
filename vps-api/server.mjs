@@ -363,7 +363,13 @@ export async function buildApp({
   const readFinancials = dart.readCachedFinancials ?? dart.collectFinancials?.readCached
   if (membership && readFinancials && memberKrx?.cachedMarketObservation) {
     const readMarket = createIssuerMarketReader(memberKrx, issuerCoverage)
-    const fundamentals = createFundamentalsProvider({ readFinancials, readMarket })
+    const baseFundamentals = createFundamentalsProvider({ readFinancials, readMarket })
+    // Both the fundamentals route and the analysis route read through this wrapper (after the admin gate), so viewing
+    // either registers the collection. Registration is deduplicated by the queue and can never fail the read itself.
+    const fundamentals = (symbol, date) => {
+      try { dart.collectionQueue?.enqueue(symbol, 'viewed') } catch { /* queue problems must not break the financial read */ }
+      return baseFundamentals(symbol, date)
+    }
     if (financialStorageEnabled && membership.stageFundamentals) {
       // Registry changes affect the live valuation only; snapshot publication retains its existing inputs.
       const sync = createFinancialStorage({ readFinancials, readMarket: createIssuerMarketReader(memberKrx),
@@ -384,11 +390,7 @@ export async function buildApp({
         querystring: { type: 'object', additionalProperties: false,
           properties: { asOf: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } } },
       },
-    }, request => {
-      // Viewing a symbol queues its collection (deduplicated, rate-limited, budgeted). The response never waits for it.
-      dart.collectionQueue?.enqueue(request.params.symbol, 'viewed')
-      return fundamentals(request.params.symbol, request.query.asOf)
-    })
+    }, request => fundamentals(request.params.symbol, request.query.asOf))
     fundamentalsProvider = fundamentals
   }
 

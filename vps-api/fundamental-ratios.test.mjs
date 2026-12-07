@@ -455,3 +455,30 @@ test('registry valuation is admin-only and does not change storage sync inputs',
   assert.equal(staged.issuer_market_cap, null)
   assert.equal(staged.metrics.per.value, null)
 })
+
+test('fundamentals and analysis reads register one admin-gated viewed collection and survive queue failures', async t => {
+  const calls = []
+  let broken = false
+  const dart = async () => ({})
+  dart.readCachedFinancials = async () => ({ mapping: null, years: [] })
+  dart.collectionQueue = { enqueue: (symbol, priority) => { calls.push([symbol, priority]); if (broken) throw new Error('queue down') }, stop: async () => {}, status: () => ({}) }
+  dart.startCollection = async () => {}
+  const auth = { approved: false, admin: false }
+  const app = await buildApp({ dart, logger: false,
+    memberKrx: { cachedMarketObservation: async () => null, cachedIssue: async () => null },
+    membership: { verify: () => ({ id: 'fixture' }), read: () => ({ status: auth.approved ? 'approved' : 'pending' }), isAdmin: () => auth.admin } })
+  t.after(() => app.close())
+  const headers = { authorization: 'Bearer a.b.c' }
+  const urls = ['/api/v1/financials/kr/005930/fundamentals', '/api/v1/financials/kr/005930/analysis']
+  for (const url of urls) { await app.inject(url); await app.inject({ url, headers }) }
+  auth.approved = true
+  for (const url of urls) await app.inject({ url, headers })
+  assert.deepEqual(calls, [], 'unauthenticated, pending and non-admin requests never register collection')
+  auth.admin = true
+  const first = await app.inject({ url: urls[0], headers })
+  await app.inject({ url: urls[1], headers })
+  assert.deepEqual(calls, [['005930', 'viewed'], ['005930', 'viewed']])
+  broken = true
+  const afterFailure = await app.inject({ url: urls[0], headers })
+  assert.equal(afterFailure.statusCode, first.statusCode, 'a failing queue does not change the financial response')
+})
