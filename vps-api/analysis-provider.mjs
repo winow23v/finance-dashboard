@@ -83,6 +83,7 @@ export function buildKrAnalysis(fundamentals, symbol) {
       { id: 8, title: '포지션 청산·수급 충격 위험은?', summary: '투자자별 포지션·신용잔고·공매도 데이터가 필요합니다.', ...unsupported('공개 분석 API에는 수급·신용·공매도 데이터가 없습니다(토스 데이터는 소유자 전용). 소유자 로그인 시 아래 진단 패널에 표시됩니다') },
     ],
     annual: trend,
+    ...(fundamentals.interim && { interim: fundamentals.interim }),
     valuation: { per: observed('per'), pbr: observed('pbr'), psr: null, fairLow: null, fairHigh: null, price: null,
       basis: '근거 모델이 없어 적정 가치 범위를 제공하지 않습니다 (PER·PBR은 관측값).' },
   }

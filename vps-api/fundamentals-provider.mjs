@@ -16,7 +16,7 @@ export function createFundamentalsProvider({ readFinancials, readMarket, clock =
     const receipts = financials.years.map(report => [report.receipt?.id ?? '', report.scope ?? ''].join('/')).join(',')
     const key = [fundamentalFormulaVersion, symbol, financials.mapping?.issuer?.corpCode, evaluationDate, receipts, digest].join(':')
     const cached = await cache.get(key, { ttlMs: 5 * 60_000, staleAfterMs: 0 }, () => ({
-      data: calculateFundamentals(input, clock), asOf: null,
+      data: { ...calculateFundamentals(input, clock), ...(financials.interim && { interim: financials.interim }) }, asOf: null,
     }))
     return JSON.parse(cached.body)
   }

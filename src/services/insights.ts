@@ -31,6 +31,11 @@ export type CompanyAnalysis = {
   symbol: string; market: 'KR' | 'US'; currency: 'KRW' | 'USD'; asOf: string; collectedAt: string
   sources: { name: string; url: string }[]; questions: AnalysisQuestion[]; annual: AnnualPoint[]
   valuation: { per: number | null; pbr: number | null; psr: number | null; fairLow: number | null; fairHigh: number | null; price: number | null; basis: string } | null
+  interim?: InterimResult
+}
+export type InterimResult = {
+  year: string; period: 'q1' | 'half' | 'q3'; fiscalEnd: string | null; scope: 'CFS' | 'OFS'; trailingReason: string | null
+  metrics: { id: string; currency: string; quarter: string | null; yearToDate: string | null; yearOverYearPercent: number | null; trailingTwelveMonths: string | null }[]
 }
 export function parseAnalysis(value: unknown): CompanyAnalysis {
   if (!isRecord(value) || !dateText(value.asOf) || typeof value.collectedAt !== 'string' || !Array.isArray(value.questions) || !Array.isArray(value.annual)
