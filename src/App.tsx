@@ -5,12 +5,13 @@ import { LoadingSkeleton } from "./components/LoadingSkeleton"
 import { CommandSearch } from "./components/CommandSearch"
 import { IndexCarousel } from "./components/IndexCarousel"
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeftRight, BarChart3, ChevronDown, FileSearch, LayoutDashboard, Menu, Moon, PanelLeftClose, PanelLeftOpen, RefreshCw, Settings, ShieldCheck, Star, Sun, TrendingUp, UserRound, Wallet, X } from 'lucide-react'
+import { Activity, ArrowLeftRight, BarChart3, ChevronDown, FileSearch, LayoutDashboard, Menu, Moon, PanelLeftClose, PanelLeftOpen, RefreshCw, Settings, ShieldCheck, Star, Sun, TrendingUp, UserRound, Wallet, X } from 'lucide-react'
 import { apiBacked, dataMode } from './services/financeService'
 import { getKrxOverview, getMarketIndices } from './services/apiFinanceService'
 import { mockFinanceService } from './mocks/mockFinance'
 import type { MemberSession } from './services/membership'
 import { MemberAdmin } from './components/MemberAdmin'
+import { ProviderHealth } from './components/ProviderHealth'
 import { Disclosures } from './components/Disclosures'
 import { KoreaEconomy } from './components/KoreaEconomy'
 import { DataStatus } from './components/DataStatus'
@@ -50,6 +51,7 @@ const tabs = [
   { id: 'settings', label: '설정', icon: Settings },
 ] as const
 const memberAdminTab = { id: 'members', label: '회원 승인 관리', icon: ShieldCheck } as const
+const providersTab = { id: 'providers', label: '공급자 운영 상태', icon: Activity } as const
 const trendKeywords = ['반도체', '미국 금리', '환율', '코스피', '엔비디아', '배당주']
 const trends = { id: 'trends', label: '키워드 트렌드', icon: TrendingUp } as const
 const mobileTabs = [
@@ -61,7 +63,7 @@ const mobileQuery = '(max-width: 780px)'
 type Tab = typeof tabs[number]['id']
 const marketTabs = [{ id: 'domestic', label: '국내시장' }, { id: 'global', label: '해외시장' }] as const
 type MarketPage = typeof marketTabs[number]['id']
-type Page = Exclude<Tab, 'market'> | MarketPage | 'members' | 'trends' | 'economy/fx-settings' | `economy/fx/${string}` | InformationPage | `stock/${string}` | `index/${string}`
+type Page = Exclude<Tab, 'market'> | MarketPage | 'members' | 'providers' | 'trends' | 'economy/fx-settings' | `economy/fx/${string}` | InformationPage | `stock/${string}` | `index/${string}`
 
 const marketIndices: readonly { id: string; name: string; market: EquityMarket }[] = [
   { id: 'kospi', name: 'KOSPI', market: 'KR' }, { id: 'kosdaq', name: 'KOSDAQ', market: 'KR' },
@@ -148,7 +150,7 @@ function hashPage(defaultMarket: SettingsState['market']): Page | undefined {
   if (indexPage(hash)) return hash as `index/${string}`
   if (Object.hasOwn(informationPages, hash)) return hash as InformationPage
   if (/^economy\/fx\/[A-Z]{3}\/[A-Z]{3}$/.test(hash)) return hash as `economy/fx/${string}`
-  if (hash === 'members' || hash === 'trends' || hash === 'economy/fx-settings') return hash
+  if (hash === 'members' || hash === 'providers' || hash === 'trends' || hash === 'economy/fx-settings') return hash
   const route = tabs.find(item => item.id === hash)?.id
   return route === 'market' ? undefined : route
 }
@@ -340,11 +342,11 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const detailMarket = stock?.market ?? index?.market
   const navSection = detailMarket ? 'market' : section
   const information = Object.hasOwn(informationPages, tab) ? tab as InformationPage : undefined
-  const pageLabel = tab === 'members' ? '회원 승인 관리' : index?.name ?? current?.label ?? (information && informationPages[information])
+  const pageLabel = tab === 'members' ? '회원 승인 관리' : tab === 'providers' ? '공급자 운영 상태' : index?.name ?? current?.label ?? (information && informationPages[information])
   const fx = snapshot?.quotes.find(quote => quote.kind === 'fx')
   const watchlistProps = { selected: watchlist, onToggle: toggle, blocked, loading: sync?.status === 'loading' || sync?.failure === 'load', live: isApi }
   const navigationLinks = (
-    items: readonly (typeof tabs[number] | typeof trends | typeof memberAdminTab | typeof mobileTabs[number])[],
+    items: readonly (typeof tabs[number] | typeof trends | typeof memberAdminTab | typeof providersTab | typeof mobileTabs[number])[],
     beforeNavigate?: () => void,
   ) =>
     items.map(({ id, label, icon: Icon }) => <a key={id} href={'#' + id} title={label} aria-label={label}
@@ -383,7 +385,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         : <>워크스페이스 <span aria-hidden="true">/</span> <strong>{pageLabel}</strong></>}</span>
       <div className="top-actions">
         <CommandSearch entries={[
-          ...[...tabs, ...(!isApi || tab === 'trends' ? [trends] : []), ...(member?.admin ? [memberAdminTab] : [])]
+          ...[...tabs, ...(!isApi || tab === 'trends' ? [trends] : []), ...(member?.admin ? [memberAdminTab, providersTab] : [])]
             .map(item => ({ label: item.label, href: '#' + item.id, detail: '메뉴' })),
           ...marketTabs.map(({ id, label }) => ({ label, href: '#' + id, detail: '시장' })),
           ...marketIndices.map(item => ({ label: item.name, href: '#index/' + item.id, detail: marketNames[item.market] + ' 지수', keywords: item.id })),
@@ -406,7 +408,8 @@ export function App({ member, signOut, accountBusy, accountError }: {
         aria-label={collapsed ? '메뉴 펼치기' : '메뉴 접기'} title={collapsed ? '메뉴 펼치기' : '메뉴 접기'}
         onClick={() => setRailOverride(!collapsed)}><RailIcon size={18} aria-hidden="true" />
         <span>{collapsed ? '메뉴 펼치기' : '메뉴 접기'}</span></button>
-      <nav className="side-navigation" id="desktop-navigation" aria-label="주 메뉴">{navigationLinks(member?.admin ? [...tabs, memberAdminTab] : tabs)}</nav>
+      <nav className="side-navigation" id="desktop-navigation" aria-label="주 메뉴">{navigationLinks(tabs)}</nav>
+      {member?.admin && <nav className="side-navigation admin-group" aria-label="관리자 메뉴"><small className="nav-group-label">관리자</small>{navigationLinks([memberAdminTab, providersTab])}</nav>}
       {(!isApi || tab === 'trends') && <nav className="side-navigation" aria-label="추가 메뉴">{navigationLinks([trends])}</nav>}
     </aside>
     <div className="workspace">
@@ -515,6 +518,8 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {overview && <Watchlist {...watchlistProps} summary />}
         {tab === 'members' && (member?.admin ? <MemberAdmin userId={member.userId} />
           : <p className="panel state">관리자 전용 화면입니다.</p>)}
+        {tab === 'providers' && (member?.admin ? <ProviderHealth />
+          : <p className="panel state">관리자 전용 화면입니다.</p>)}
         {tab === 'settings' && <>
           {member && <section className="panel member-panel">
             <h2>회원 계정</h2>
@@ -575,7 +580,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           onClick={() => menuDialog.current?.close()}><X size={18} /></button>
       </div>
       <nav className="side-navigation" aria-label="전체 메뉴">{navigationLinks(
-        [...tabs, ...(!isApi ? [trends] : []), ...(member?.admin ? [memberAdminTab] : [])]
+        [...tabs, ...(!isApi ? [trends] : []), ...(member?.admin ? [memberAdminTab, providersTab] : [])]
           .filter(item => !mobileTabs.some(mobileTab => mobileTab.id === item.id)),
         closeMobileMenuForNavigation,
       )}</nav>
