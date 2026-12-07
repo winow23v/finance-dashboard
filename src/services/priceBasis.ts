@@ -1,0 +1,73 @@
+import type { MarketDailyHistory } from '../types/marketDataProvider'
+
+// Price-basis policy. Every price shown in the UI keeps its own basis; a basis is never silently replaced by another one.
+//  - integrated-trade : latest Toss WebSocket trade (KRX+NXT, venue/session not identifiable from the frame)
+//  - krx-close        : confirmed KRX regular-session close
+//  - toss-daily       : confirmed Toss daily bar (adjusted series)
+// Change rates are computed only against a reference close of a known trading date.
+
+const kstParts = (at: number | string | Date) => {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(at))
+  const get = (type: string) => parts.find(part => part.type === type)!.value
+  return { date: `${get('year')}-${get('month')}-${get('day')}`, minutes: Number(get('hour')) * 60 + Number(get('minute')) }
+}
+export const kstDate = (at: number | string | Date) => kstParts(at).date
+
+// NXT after-market closes at 20:00 KST. A daily bar of "today" is treated as unconfirmed until then (with a 5 min margin).
+const confirmedAfterMinutes = 20 * 60 + 5
+
+export type ConfirmedDaily = { history: MarketDailyHistory; excludedUnconfirmed: string | null }
+// Drops an in-progress daily bar. A bar dated before today (KST) is final; today's bar is final only after the session window.
+export function confirmedTossHistory(history: MarketDailyHistory, now: number | Date = Date.now()): ConfirmedDaily {
+  const last = history.bars.at(-1)
+  if (!last) return { history, excludedUnconfirmed: null }
+  const { date, minutes } = kstParts(now)
+  const unconfirmed = last.tradingDate > date || (last.tradingDate === date && minutes < confirmedAfterMinutes)
+  return unconfirmed ? { history: { ...history, bars: history.bars.slice(0, -1) }, excludedUnconfirmed: last.tradingDate } : { history, excludedUnconfirmed: null }
+}
+
+export type DailySelection = {
+  provider: 'krx' | 'toss'
+  history: MarketDailyHistory | null
+  reason: string
+  excludedUnconfirmed: string | null
+}
+// Toss replaces KRX as the single analysis series only when it has at least as many confirmed bars and is not older.
+// Series are never blended: the result is exactly one provider's history.
+export function selectDailyProvider({ krx, toss, now = Date.now() }: {
+  krx: MarketDailyHistory | null | undefined; toss: MarketDailyHistory | null | undefined; now?: number | Date
+}): DailySelection {
+  const confirmed = toss ? confirmedTossHistory(toss, now) : null
+  const candidate = confirmed?.history.bars.length ? confirmed : null
+  if (!candidate) return { provider: 'krx', history: krx ?? null, reason: toss ? 'toss-no-confirmed-bars' : 'toss-unavailable', excludedUnconfirmed: confirmed?.excludedUnconfirmed ?? null }
+  const tossLast = candidate.history.bars.at(-1)!.tradingDate
+  const krxLast = krx?.bars.at(-1)?.tradingDate
+  const longer = !krx || candidate.history.bars.length >= krx.bars.length
+  const fresh = !krxLast || tossLast >= krxLast
+  if (longer && fresh) return { provider: 'toss', history: candidate.history, reason: 'toss-longer-and-current', excludedUnconfirmed: candidate.excludedUnconfirmed }
+  return { provider: 'krx', history: krx ?? null, reason: !longer ? 'toss-shorter-than-krx' : 'toss-older-than-krx', excludedUnconfirmed: candidate.excludedUnconfirmed }
+}
+
+export type IntegratedChange = {
+  referencePrice: number | null
+  referenceDate: string | null
+  referenceKind: 'previous-close' | 'latest-close' | null
+  change: number | null
+  percent: number | null
+  tradeDate: string
+}
+// krx: the latest confirmed KRX close with its own change versus the previous close.
+// A trade on the close date is compared with the previous close (same-day move); a later trade is compared with that close.
+export function integratedChange(tradePrice: number, observedAt: string, krx: { price: number; change: number | null; tradingDate: string } | null | undefined): IntegratedChange {
+  const tradeDate = kstDate(observedAt)
+  const none = { referencePrice: null, referenceDate: null, referenceKind: null, change: null, percent: null, tradeDate }
+  if (!krx || !Number.isFinite(tradePrice) || tradePrice <= 0 || !(krx.price > 0)) return none
+  let reference: number, referenceKind: IntegratedChange['referenceKind'], referenceDate: string | null
+  if (tradeDate > krx.tradingDate) { reference = krx.price; referenceKind = 'latest-close'; referenceDate = krx.tradingDate }
+  else if (tradeDate === krx.tradingDate && krx.change !== null) { reference = krx.price - krx.change; referenceKind = 'previous-close'; referenceDate = null }
+  else return none
+  if (!(reference > 0)) return none
+  const change = tradePrice - reference
+  return { referencePrice: reference, referenceDate, referenceKind, change, percent: (change / reference) * 100, tradeDate }
+}

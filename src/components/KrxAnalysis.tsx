@@ -16,6 +16,9 @@ import { analyzeDailyHistory } from '../services/technicalAnalysis'
 import { TechnicalSummary } from './TechnicalSummary'
 import { confirmedKrxTick, formatAnalysisPrice, formatPercent } from '../services/analysisPrices'
 import type { KrxStocks } from '../types/finance'
+import { selectDailyProvider } from '../services/priceBasis'
+import { useTossDaily } from '../services/useTossOwner'
+import { LiveTossQuote } from './LiveTossQuote'
 
 const StockHistoryChart = lazy(() => import('./StockHistoryChart'))
 
@@ -82,17 +85,23 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
   }, [market, date, symbol])
   const tick = listing?.symbol === symbol && market && date ? confirmedKrxTick(listing.data, market, symbol, date) : undefined
   const quote = data?.quote
-  const history = data?.history
-  const aligned = history && quote && history.bars.at(-1)?.tradingDate === quote.tradingDate && quote.tradingDate === data?.latestDate
-  const stale = data?.usingPreviousClose === true || data?.coverage?.isLatest === false
-    || data?.reason === 'provider-error' || data?.reason === 'provider-not-configured' || data?.reason === 'not-published'
+  const toss = useTossDaily(symbol)
+  // One provider's series feeds the whole analysis (never blended). Toss replaces KRX only when it is longer and current;
+  // an in-progress Toss daily bar is excluded. Non-owners and failures fall back to KRX.
+  const selection = useMemo(() => selectDailyProvider({ krx: data?.history, toss: toss.result?.history }), [data?.history, toss.result])
+  const history = selection.history ?? undefined
+  const viaToss = selection.provider === 'toss' && !!history
+  const krxAligned = data?.history && quote && data.history.bars.at(-1)?.tradingDate === quote.tradingDate && quote.tradingDate === data?.latestDate
+  const aligned = viaToss ? true : krxAligned
+  const stale = !viaToss && (data?.usingPreviousClose === true || data?.coverage?.isLatest === false
+    || data?.reason === 'provider-error' || data?.reason === 'provider-not-configured' || data?.reason === 'not-published')
   const collectedAt = data?.collectedAt ?? null
   const analysis = useMemo(() => history ? analyzeDailyHistory(history, {
     market: 'KR', symbol, collectedAt, simulated: false, stale, aligned: !!aligned, volumeAvailable: true,
   }) : null, [history, symbol, collectedAt, stale, aligned])
   const indicator = analysis?.indicators ?? null
   const returns = useMemo(() => indicator && history ? calculatePriceReturns(history) : {}, [indicator, history])
-  const bars = data?.history.bars ?? []
+  const bars = history?.bars ?? []
   const lastClose = bars.at(-1)?.close
   const rsi = indicator?.rsi14
   const macd = indicator?.macd
@@ -127,10 +136,15 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
               {(data.usingPreviousClose || (data.reason && data.reason !== 'before-collection' && data.reason !== 'weekend')) && <span className="detail-attention">{data.usingPreviousClose ? "이전 정상 종가 사용" : data.reason && krxStateLabels[data.reason]}</span>}
             </div>
           </header>
+          <LiveTossQuote symbol={symbol} reference={quote ? { price: quote.price, change: quote.change, tradingDate: quote.tradingDate } : null} />
+          {toss.result && <p className="heatmap-meta provider-basis" data-provider={selection.provider}>
+            분석 기준 자료: {viaToss ? `토스증권 수정주가 일봉(소유자 전용) ${history!.bars.length}개 · 기준일 ${history!.bars.at(-1)?.tradingDate}` : `KRX 일봉 ${data.history.bars.length}개 · 토스 일봉은 ${selection.reason === 'toss-shorter-than-krx' ? '표본이 더 짧아' : selection.reason === 'toss-older-than-krx' ? '기준일이 더 오래되어' : '사용할 수 없어'} 대체하지 않음`}
+            {selection.excludedUnconfirmed && ` · 미확정 일봉(${selection.excludedUnconfirmed}) 제외`} · 두 공급자의 가격 계열은 섞지 않습니다.
+          </p>}
           <KrxAfterHoursStatus details={data.afterHours} />
-          <TechnicalSummary analysis={analysis!} history={data.history} tick={tick}
+          <TechnicalSummary analysis={analysis!} history={history ?? data.history} tick={tick}
             chart={<Suspense fallback={<LoadingSkeleton message="가격 차트를 준비하는 중입니다." shape="chart" />}>
-              <StockHistoryChart history={data.history} symbol={symbol} />
+              <StockHistoryChart history={history ?? data.history} symbol={symbol} />
             </Suspense>} />
           <section className="technical-detail-group technical-tabs" aria-label="기술적 지표 상세">
             <h3>기술적 지표 상세</h3>
@@ -156,7 +170,7 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
               </dl>
               </> },
               { label: '기간별 성과 · 1 / 3 / 6개월', content: <>
-              <p className="heatmap-meta">미수정 종가 수익률입니다. 분할 등 기업행위에 따른 가격 변동이 반영될 수 있습니다.</p>
+              <p className="heatmap-meta">{viaToss ? '토스 수정주가(분할 조정) 종가 수익률입니다. 배당 조정 여부는 공급자 표기만 확인됩니다.' : '미수정 종가 수익률입니다. 분할 등 기업행위에 따른 가격 변동이 반영될 수 있습니다.'}</p>
               <dl className="stock-detail-fields">
                 {[1, 3, 6].map(months => <div key={months}><dt>{months}개월</dt>
                   <dd>{returns[months] ? <>{returns[months].percent > 0 ? '+' : ''}{formatPercent(returns[months].percent)}

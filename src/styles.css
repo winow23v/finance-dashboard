@@ -1465,3 +1465,35 @@ span.chart-body { display: block; }
 .stock-picker-list small{color:var(--muted);white-space:nowrap}
 .stock-picker-empty{cursor:default}
 .portfolio-estimate{margin:0;font-variant-numeric:tabular-nums}
+
+/* Investor-flow / annual charts: the generic .stock-volume-plot height (100-145px) clipped a 240px chart into the next section. */
+.insight-chart { height: 280px; margin-block: 8px 20px; overflow: hidden; position: relative; }
+.insight-chart .recharts-wrapper { max-width: 100%; }
+.insight-chart .recharts-tooltip-wrapper { z-index: 5; }
+.insight-chart .recharts-default-tooltip { background: var(--panel) !important; border-color: var(--line) !important; color: var(--text) !important; }
+.insight-chart + * { clear: both; }
+
+/* Wide tables scroll inside themselves; they must not widen the page. */
+.data-table { display: block; max-width: 100%; overflow-x: auto; }
+.stock-detail > *, .stock-insights > *, .technical-detail-group > *, .analysis-quote > *, .scenario-price-cards > *, .stock-detail-fields > * { min-width: 0; max-width: 100%; }
+.live-quote, .provider-basis, .analysis-meta, .heatmap-meta { overflow-wrap: anywhere; }
+.provider-basis { margin-block: 6px; }
+.live-quote .change { margin-inline: 6px; white-space: nowrap; }
+.live-quote small { display: block; margin-top: 2px; color: var(--muted); }
+.stock-list .watch-row > .watch-live { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.watch-live[data-live="false"] { opacity: .8; }
+.watch-live small { color: var(--muted); overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .scenario-price-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
+  .technical-detail-group .segment-tabs, .technical-tabs [role="tablist"] { max-width: 100%; overflow-x: auto; }
+  .insight-chart { height: 260px; }
+}
+/* The single-column header grid sized to its min-content (433px) and was clipped by the page-level overflow-x: clip. */
+@container dashboard (max-width: 629.98px) {
+  .terminal-detail .analysis-quote, .terminal-detail .analysis-quote.us-analysis-quote:has(.stock-identity) { grid-template-columns: minmax(0, 1fr); }
+}
+.analysis-quote { grid-template-columns: minmax(0, 1fr); }
+.analysis-quote .stock-favorite, .analysis-quote .button { max-width: 100%; }
+.panel.stock-detail { grid-template-columns: minmax(0, 1fr); }
+.segment-tabs { grid-template-columns: minmax(0, 1fr); }
+.segment-tabs > * { min-width: 0; }
