@@ -214,11 +214,15 @@ test('administrators can filter and search and revoke approval back to pending',
   assert.deepEqual((await app.inject({ url: url + '?status=pending', headers: adminHeaders })).json().members.map(row => row.user_id), [other])
 })
 
-test('the removed US disclosures path returns no data', async t => {
+// The legacy free-text search path stays rejected. /api/v1/disclosures/us now exists only as the
+// symbol-based SEC filings route (covered in new-routes.test.mjs), so the old query shape returns no data.
+test('the legacy US disclosures search query returns no data', async t => {
   const { app } = await setup(t)
   const url = '/api/v1/disclosures/us?q=AAPL'
   assert.equal((await app.inject({ url })).statusCode, 401)
-  assert.equal((await app.inject({ url, headers: auth('other') })).statusCode, 404)
+  const legacy = await app.inject({ url, headers: auth('other') })
+  assert.equal(legacy.statusCode, 400)
+  assert.equal(legacy.json().filings, undefined)
 })
 
 

@@ -1,0 +1,192 @@
+// Development/preview only. Loaded exclusively when VITE_DATA_MODE=sample (see memberTransport.ts);
+// the dynamic import is dead-code-eliminated from api-mode (production) builds.
+// Responses mirror the real /api/v1 shapes so existing parsers and components run unchanged.
+import { sampleExtras } from './sampleExtras'
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+export function seeded(seed: number) {
+  let state = seed >>> 0
+  return () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 2 ** 32
+}
+export const hashSeed = (text: string) => [...text].reduce((sum, char) => Math.imul(sum, 31) + char.charCodeAt(0) >>> 0, 7)
+
+const iso = (date: Date) => date.toISOString().slice(0, 10)
+export function lastSession(from = new Date()) {
+  const day = new Date(Date.UTC(from.getFullYear(), from.getMonth(), from.getDate()))
+  while ([0, 6].includes(day.getUTCDay())) day.setUTCDate(day.getUTCDate() - 1)
+  return day
+}
+export function sessionDates(count: number) {
+  const dates: string[] = []
+  const day = lastSession()
+  while (dates.length < count) {
+    if (![0, 6].includes(day.getUTCDay())) dates.unshift(iso(day))
+    day.setUTCDate(day.getUTCDate() - 1)
+  }
+  return dates
+}
+
+export type Bar = { tradingDate: string; open: number; high: number; low: number; close: number; volume: number; turnover?: number }
+export function makeBars(key: string, last: number, count: number, volatility: number, baseVolume: number, integer: boolean): Bar[] {
+  const random = seeded(hashSeed(key))
+  const dates = sessionDates(count)
+  const round = (value: number) => integer ? Math.round(value / (last > 100_000 ? 100 : last > 10_000 ? 50 : 10)) * (last > 100_000 ? 100 : last > 10_000 ? 50 : 10) : Math.round(value * 100) / 100
+  // Walk backwards from the final close so the series ends at the sample price.
+  const closes = [last]
+  for (let index = 1; index < count; index++) closes.unshift(closes[0] / (1 + (random() - 0.48) * volatility))
+  return dates.map((tradingDate, index) => {
+    const close = round(closes[index])
+    const open = round(index ? closes[index - 1] : close * (1 + (random() - 0.5) * volatility))
+    const high = round(Math.max(open, close) * (1 + random() * volatility * 0.6))
+    const low = round(Math.min(open, close) * (1 - random() * volatility * 0.6))
+    const volume = Math.round(baseVolume * (0.6 + random() * 0.9))
+    return { tradingDate, open, high, low, close, volume, ...(integer ? { turnover: Math.round(volume * close) } : {}) }
+  })
+}
+const withChange = (bars: Bar[]) => {
+  const last = bars.at(-1)!
+  const previous = bars.at(-2)!.close
+  return { last, change: Math.round((last.close - previous) * 100) / 100, percent: Math.round((last.close - previous) / previous * 10000) / 100 }
+}
+
+export const krStocks = [
+  { symbol: '005930', name: '삼성전자', english: 'Samsung Electronics', market: 'KOSPI', price: 72400, shares: 5_919_637_922, vol: 14_000_000, vola: 0.014 },
+  { symbol: '000660', name: 'SK하이닉스', english: 'SK hynix', market: 'KOSPI', price: 189500, shares: 728_002_365, vol: 3_100_000, vola: 0.022 },
+  { symbol: '035420', name: 'NAVER', english: 'NAVER', market: 'KOSPI', price: 214500, shares: 164_263_395, vol: 620_000, vola: 0.018 },
+  { symbol: '005380', name: '현대차', english: 'Hyundai Motor', market: 'KOSPI', price: 248000, shares: 209_416_191, vol: 700_000, vola: 0.016 },
+  { symbol: '207940', name: '삼성바이오로직스', english: 'Samsung Biologics', market: 'KOSPI', price: 1012000, shares: 71_174_000, vol: 60_000, vola: 0.017 },
+  { symbol: '247540', name: '에코프로비엠', english: 'EcoPro BM', market: 'KOSDAQ', price: 142300, shares: 97_805_000, vol: 900_000, vola: 0.03 },
+  { symbol: '086520', name: '에코프로', english: 'EcoPro', market: 'KOSDAQ', price: 81200, shares: 267_000_000, vol: 1_800_000, vola: 0.032 },
+  { symbol: '196170', name: '알테오젠', english: 'Alteogen', market: 'KOSDAQ', price: 318500, shares: 53_000_000, vol: 420_000, vola: 0.028 },
+] as const
+export const usStocks = [
+  { symbol: 'AAPL', name: 'Apple', price: 236.4, vol: 52_000_000, vola: 0.014 },
+  { symbol: 'MSFT', name: 'Microsoft', price: 438.7, vol: 21_000_000, vola: 0.013 },
+  { symbol: 'NVDA', name: 'NVIDIA', price: 141.2, vol: 190_000_000, vola: 0.026 },
+  { symbol: 'GOOGL', name: 'Alphabet Class A', price: 174.9, vol: 28_000_000, vola: 0.016 },
+  { symbol: 'AMZN', name: 'Amazon', price: 212.3, vol: 38_000_000, vola: 0.017 },
+  { symbol: 'DELL', name: 'Dell Technologies', price: 128.6, vol: 6_000_000, vola: 0.024 },
+  { symbol: 'V', name: 'Visa', price: 311.8, vol: 6_500_000, vola: 0.011 },
+  { symbol: 'BRK-B', name: 'Berkshire Hathaway Class B', price: 468.2, vol: 4_200_000, vola: 0.009 },
+  { symbol: 'VOO', name: 'Vanguard S&P 500 ETF', price: 548.9, vol: 5_500_000, vola: 0.009 },
+  { symbol: 'SCHD', name: 'Schwab U.S. Dividend Equity ETF', price: 27.8, vol: 9_000_000, vola: 0.008 },
+] as const
+export const indices = [
+  { id: 'kospi', symbol: 'KS11', name: 'KOSPI', market: 'KR', price: 2584.12, vola: 0.008 },
+  { id: 'kosdaq', symbol: 'KQ11', name: 'KOSDAQ', market: 'KR', price: 742.55, vola: 0.011 },
+  { id: 'dow', symbol: 'DJI', name: 'Dow Jones Industrial Average', market: 'US', price: 44_210.3, vola: 0.007 },
+  { id: 'spx', symbol: 'SPX', name: 'S&P 500', market: 'US', price: 6_034.9, vola: 0.008 },
+  { id: 'nasdaq', symbol: 'IXIC', name: 'NASDAQ Composite', market: 'US', price: 19_480.6, vola: 0.011 },
+] as const
+
+const now = () => new Date().toISOString()
+const kr = (stock: typeof krStocks[number]) => {
+  const bars = makeBars('kr' + stock.symbol, stock.price, 420, stock.vola, stock.vol, true)
+  const { last, change, percent } = withChange(bars)
+  return { bars, last, change: Math.round(change), percent, tradingDate: last.tradingDate }
+}
+const krRow = (stock: typeof krStocks[number]) => {
+  const { last, percent } = kr(stock)
+  return { symbol: stock.symbol, name: stock.name, shortName: stock.name, mapped: true, market: stock.market, price: last.close, changePercent: percent,
+    volume: last.volume, turnover: Math.round(last.volume * last.close), marketCap: Math.round(stock.shares * last.close), listedShares: stock.shares }
+}
+
+function krxStatus(source = 'KRX OPEN API (SAMPLE)') { return { status: 'available', reason: null, collectedAt: now(), source } }
+
+export function sampleResponse(path: string, method: string): Response | undefined {
+  const url = new URL(path, 'https://sample.invalid')
+  const route = url.pathname
+  const q = url.searchParams
+
+  if (route === '/api/v1/market/snapshot') return json({ source: { label: 'SAMPLE', simulated: false }, quotes: indices.map(index => {
+    const bars = makeBars('ix' + index.id, index.price, 60, index.vola, 1, false)
+    const { last, change, percent } = withChange(bars)
+    return { id: index.id, symbol: index.symbol, name: index.name, market: index.market, status: 'available', price: last.close, change, changePercent: percent,
+      observedAt: now(), tradingDate: last.tradingDate, collectedAt: now(), source: 'SAMPLE' }
+  }) })
+
+  if (route === '/api/v1/market/kr/overview') {
+    const rows = krStocks.map(krRow)
+    const byMarket = (market: string) => rows.filter(row => row.market === market)
+    const sorted = (key: 'changePercent' | 'volume' | 'turnover', direction: 1 | -1) =>
+      [...rows].sort((left, right) => direction * ((right[key] ?? 0) - (left[key] ?? 0))).slice(0, 5)
+    return json({ source: 'KRX OPEN API', tradingDate: rows.length ? lastSession().toISOString().slice(0, 10) : null, collectedAt: now(), reason: null,
+      leaders: { advances: sorted('changePercent', 1), declines: sorted('changePercent', -1), volume: sorted('volume', 1), turnover: sorted('turnover', 1) },
+      tiles: rows, marketTiles: { KOSPI: byMarket('KOSPI'), KOSDAQ: byMarket('KOSDAQ') } })
+  }
+
+  if (route === '/api/v1/market/kr/stocks') {
+    const market = q.get('market') === 'KOSDAQ' ? 'KOSDAQ' : 'KOSPI'
+    const text = (q.get('q') ?? '').toLowerCase()
+    const symbol = q.get('symbol')
+    const items = krStocks.filter(stock => stock.market === market && (!symbol || stock.symbol === symbol)
+      && (!text || stock.name.toLowerCase().includes(text) || stock.symbol.includes(text) || stock.english.toLowerCase().includes(text)))
+      .map(stock => { const { last, change, percent, tradingDate } = kr(stock)
+        return { symbol: stock.symbol, name: stock.name, englishName: stock.english, market, listedOn: '1975-06-11', shareClass: '보통주',
+          quote: { price: last.close, change, changePercent: percent, volume: last.volume, tradingDate, turnover: Math.round(last.volume * last.close),
+            marketCap: Math.round(stock.shares * last.close), listedShares: stock.shares } } })
+    return json({ market, listingDate: iso(lastSession()), listings: krxStatus(), trades: { ...krxStatus(), tradingDate: iso(lastSession()) }, items })
+  }
+
+  const krHistory = route.match(/^\/api\/v1\/market\/kr\/stocks\/([0-9A-Z]{6})\/history$/)
+  if (krHistory) {
+    const stock = krStocks.find(item => item.symbol === krHistory[1])
+    if (!stock) return json({ code: 'KRX_LISTING_NOT_FOUND' }, 404)
+    const { bars, last, change, percent, tradingDate } = kr(stock)
+    return json({ symbol: stock.symbol, name: stock.name, fullName: stock.english, shareClass: '보통주', market: stock.market, source: 'KRX OPEN API', reason: null,
+      latestDate: tradingDate, collectedAt: now(), stoppedAt: null, stoppedReason: null,
+      quote: { price: last.close, change, changePercent: percent, volume: last.volume, tradingDate, turnover: Math.round(last.volume * last.close),
+        marketCap: Math.round(stock.shares * last.close), listedShares: stock.shares },
+      history: { currency: 'KRW', timeZone: 'Asia/Seoul', adjustment: 'unadjusted', completeness: 'complete', bars } })
+  }
+
+  const usHistory = route.match(/^\/api\/v1\/market\/us\/(stocks|indices)\/([^/]+)\/history$/)
+  if (usHistory) {
+    const id = decodeURIComponent(usHistory[2])
+    const index = usHistory[1] === 'indices'
+    const base = index ? indices.find(item => item.id === id) : usStocks.find(item => item.symbol === id)
+    if (!base) return json({ status: 'unavailable', reason: 'unsupported' })
+    const bars = makeBars('us' + id, base.price, 520, base.vola, 'vol' in base ? base.vol : 1, false)
+    const { last, change, percent } = withChange(bars)
+    return json({ status: 'available', reason: null, source: 'SAMPLE', collectedAt: now(), tradingDate: last.tradingDate, analysisStatus: 'available',
+      quote: { ...last, change, changePercent: percent },
+      history: { currency: 'USD', timeZone: 'America/New_York', adjustment: index ? 'unadjusted' : 'total-return-adjusted', completeness: 'complete', bars } })
+  }
+
+  if (route === '/api/v1/fx/latest') {
+    const date = iso(lastSession())
+    const base = { USD: 1, KRW: 1382.5, JPY: 150.2, EUR: 0.95, CNY: 7.26, GBP: 0.79, CHF: 0.88, AUD: 1.54, CAD: 1.41 } as Record<string, number>
+    const table = Object.fromEntries(Object.keys(base).map(from => [from, Object.fromEntries(Object.keys(base).filter(to => to !== from)
+      .map(to => [to, base[to] / base[from]]))]))
+    const rate = (b: string, quote: string) => ({ base: b, quote, unit: `${quote} / 1 ${b}`, kind: 'reference', rate: base[quote] / base[b], observationDate: date,
+      collectedAt: now(), status: 'published_today', calculated: b !== 'EUR' })
+    return json({ rates: [rate('USD', 'KRW'), rate('EUR', 'KRW'), rate('USD', 'JPY')],
+      reference: { kind: 'reference', observationDate: date, collectedAt: now(), status: 'published_today', rates: table } })
+  }
+  if (route === '/api/v1/fx/history') {
+    const [b, quote, period] = [q.get('base') ?? 'USD', q.get('quote') ?? 'KRW', q.get('period') ?? '1M']
+    const count = ({ '1W': 5, '1M': 21, '3M': 63, '1Y': 252 } as Record<string, number>)[period] ?? 21
+    const start = ({ 'USD/KRW': 1382.5, 'EUR/KRW': 1455.0, 'USD/JPY': 150.2 } as Record<string, number>)[`${b}/${quote}`] ?? 1
+    const points = makeBars(`fx${b}${quote}`, start, count, 0.004, 1, false)
+      .map(bar => ({ observationDate: bar.tradingDate, rate: bar.close }))
+    return json({ kind: 'reference', calculated: b !== 'EUR', base: b, quote, period, source: { name: 'Frankfurter (SAMPLE)', agency: 'ECB' }, points })
+  }
+
+  if (route === '/api/v1/session') return json({ userId: 'sample-user', email: 'sample@example.invalid', status: 'approved', admin: false })
+  if (route === '/api/v1/watchlist') return method === 'GET' ? json([]) : json({}, 204)
+  return sampleExtras(route, q, method, json)
+}
+
+export function makeIntraday(currency: 'KRW' | 'USD', interval: number) {
+  const random = seeded(hashSeed('intraday' + currency + interval))
+  const start = currency === 'KRW' ? 9 * 60 : 9 * 60 + 30
+  const length = currency === 'KRW' ? 390 : 390
+  let price = currency === 'KRW' ? 72_000 : 236
+  return Array.from({ length: Math.floor(length / interval) }, (_, index) => {
+    price *= 1 + (random() - 0.5) * 0.002 * Math.sqrt(interval)
+    const minute = start + index * interval
+    return { time: String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0'),
+      close: currency === 'KRW' ? Math.round(price / 100) * 100 : Math.round(price * 100) / 100, volume: Math.round(random() * 1e5) }
+  })
+}

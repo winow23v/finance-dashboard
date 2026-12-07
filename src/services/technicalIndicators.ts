@@ -326,34 +326,49 @@ function macdSeriesFor(closes: readonly number[]) {
   return { line, signal: ema(line, 9) }
 }
 
-export function weeklyBars(history: MarketDailyHistory) {
+type AggregationKey = (day: Date) => number
+
+function aggregatedBars(history: MarketDailyHistory, key: AggregationKey) {
   if (history.completeness !== 'complete' || !validBars(history)) return []
   const quality = ohlcvQuality(history)
   const affectedDates = new Set(quality.priceBreaks)
-  const affectedWeeks = new Set<number>()
-  const weeks = new Map<number, DailyOhlcvBar>()
+  const affected = new Set<number>()
+  const groups = new Map<number, DailyOhlcvBar>()
   for (const bar of history.bars) {
-    const day = new Date(bar.tradingDate)
-    const monday = day.getTime() - ((day.getUTCDay() + 6) % 7) * 86_400_000
-    if (affectedDates.has(bar.tradingDate)) affectedWeeks.add(monday)
-    const week = weeks.get(monday)
-    weeks.set(monday, week ? {
-      tradingDate: bar.tradingDate, open: week.open, high: Math.max(week.high, bar.high),
-      low: Math.min(week.low, bar.low), close: bar.close, volume: week.volume + bar.volume,
+    const id = key(new Date(bar.tradingDate))
+    if (affectedDates.has(bar.tradingDate)) affected.add(id)
+    const group = groups.get(id)
+    groups.set(id, group ? {
+      tradingDate: bar.tradingDate, open: group.open, high: Math.max(group.high, bar.high),
+      low: Math.min(group.low, bar.low), close: bar.close, volume: group.volume + bar.volume,
     } : { ...bar })
   }
-  // The range may begin midweek. The last observed week has no later session
+  // The range may begin mid-period. The last observed period has no later session
   // to establish that its collection window has ended.
-  const values = [...weeks.entries()]
-  return values.flatMap(([monday, bar], index) => Number.isSafeInteger(bar.volume) ? [{
-    bar, status: affectedWeeks.has(monday) ? 'corporate-action-unverified' as const
+  const values = [...groups.entries()]
+  return values.flatMap(([id, bar], index) => Number.isSafeInteger(bar.volume) ? [{
+    bar, status: affected.has(id) ? 'corporate-action-unverified' as const
       : index === values.length - 1 ? 'completion-unverified' as const
       : index === 0 ? 'range-start-unverified' as const : 'confirmed' as const,
   }] : [])
 }
 
+const weekKey: AggregationKey = day => day.getTime() - ((day.getUTCDay() + 6) % 7) * 86_400_000
+const monthKey: AggregationKey = day => day.getUTCFullYear() * 12 + day.getUTCMonth()
+
+export function weeklyBars(history: MarketDailyHistory) { return aggregatedBars(history, weekKey) }
+export function monthlyBars(history: MarketDailyHistory) { return aggregatedBars(history, monthKey) }
+
 export function completedWeeklyBars(history: MarketDailyHistory): DailyOhlcvBar[] {
   return weeklyBars(history).filter(week => week.status === 'confirmed').map(week => week.bar)
+}
+// Optionally appends the still-open latest period; it is provisional until a later session closes it.
+export function periodBars(history: MarketDailyHistory, frame: 'week' | 'month', includeOpen: boolean): DailyOhlcvBar[] {
+  return (frame === 'month' ? monthlyBars : weeklyBars)(history)
+    .filter(item => item.status === 'confirmed' || (includeOpen && item.status === 'completion-unverified')).map(item => item.bar)
+}
+export function completedMonthlyBars(history: MarketDailyHistory): DailyOhlcvBar[] {
+  return monthlyBars(history).filter(month => month.status === 'confirmed').map(month => month.bar)
 }
 
 export function technicalChartSeries(history: MarketDailyHistory, includeIndicators = true) {

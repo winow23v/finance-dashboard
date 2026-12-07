@@ -1,10 +1,10 @@
 import { FinancialTooltip } from './FinancialTooltip'
 import { financialAxis, financialNumber, shareVolumeAxis } from '../services/financialNumbers'
 import { ChartNoAxesCombined } from 'lucide-react'
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { formatAnalysisPrice, formatVolume } from '../services/analysisPrices'
-import { completedWeeklyBars, ohlcvQuality, technicalChartSeries, technicalQualityMessage, weeklyBars } from '../services/technicalIndicators'
+import { monthlyBars, ohlcvQuality, periodBars, technicalChartSeries, technicalQualityMessage, weeklyBars } from '../services/technicalIndicators'
 import type { MarketDailyHistory } from '../types/marketDataProvider'
 
 const periods = [20, 60, 120] as const
@@ -39,7 +39,11 @@ const grid = { stroke: 'var(--line)', strokeDasharray: '4 5', vertical: false }
 const margin = { top: 6, right: 10, left: 4, bottom: 0 }
 
 export default function StockHistoryChart({ history }: { history: MarketDailyHistory }) {
-  const [weekly, setWeekly] = useState(false)
+  const [frame, setFrame] = useState<'day' | 'week' | 'month' | 'minute'>('day')
+  const [includeOpen, setIncludeOpen] = useState(false)
+  const weekly = frame === 'week' || frame === 'month' // aggregated frames share the weekly layout
+  const unit = frame === 'month' ? '월' : '주'
+  const unitCount = (days: number) => frame === 'month' ? ({ 20: 6, 60: 12, 120: 24 } as Record<number, number>)[days] : Math.ceil(days / 5)
   const [period, setPeriod] = useState<(typeof periods)[number]>(60)
   const [priceView, setPriceView] = useState<'close' | 'candle'>('close')
   const [momentum, setMomentum] = useState<'off' | 'rsi' | 'macd'>('off')
@@ -50,11 +54,11 @@ export default function StockHistoryChart({ history }: { history: MarketDailyHis
   const basis = history.adjustment === 'total-return-adjusted' ? '배당·분할 조정 종가'
     : history.adjustment === 'split-adjusted' ? '분할 조정 종가' : history.adjustment === 'unknown' ? '조정 여부 미확인 종가' : '미수정 종가'
   const quality = useMemo(() => ohlcvQuality(history), [history])
-  const excludedWeeks = useMemo(() => weekly ? weeklyBars(history).filter(week => week.status === 'corporate-action-unverified').length : 0, [history, weekly])
+  const excludedWeeks = useMemo(() => weekly ? (frame === 'month' ? monthlyBars : weeklyBars)(history).filter(week => week.status === 'corporate-action-unverified').length : 0, [history, weekly, frame])
   const series = useMemo(() => technicalChartSeries(history), [history])
   const weeklySeries = useMemo(() => weekly
-    ? technicalChartSeries({ ...history, bars: completedWeeklyBars(history) }, false) : [], [history, weekly])
-  const points = weekly ? weeklySeries.slice(-Math.ceil(period / 5)) : series.slice(-period)
+    ? technicalChartSeries({ ...history, bars: periodBars(history, frame === 'month' ? 'month' : 'week', includeOpen) }, false) : [], [history, weekly, frame, includeOpen])
+  const points = weekly ? weeklySeries.slice(-unitCount(period)) : series.slice(-period)
   const hasVolume = points.some(point => point.volume > 0)
   const visibleAverages = averages.filter(({ key }) => selected.has(key) && points.some(point => point[key] !== null))
   const momentumAvailable = points.some(point => momentum === 'rsi' ? point.rsi !== null : point.histogram !== null)
@@ -68,24 +72,29 @@ export default function StockHistoryChart({ history }: { history: MarketDailyHis
       <div><h2 id={id}><ChartNoAxesCombined size={17} aria-hidden="true" /> 가격 추이</h2>
         <small>{basis}{history.adjustment !== 'unadjusted' && history.adjustmentVerification !== 'verified' && ' (공급자 표기·검증 미완료)'} · {currency}</small></div>
       {bars.length > 0 && <div className="periods" role="group" aria-label="봉 단위">
-        <button type="button" aria-pressed={!weekly} onClick={() => setWeekly(false)}>일봉</button>
-        <button type="button" aria-pressed={weekly} onClick={() => setWeekly(true)}>주봉</button>
+        <button type="button" aria-pressed={frame === 'day'} onClick={() => setFrame('day')}>일봉</button>
+        <button type="button" aria-pressed={frame === 'week'} onClick={() => setFrame('week')}>주봉</button>
+        <button type="button" aria-pressed={frame === 'month'} onClick={() => setFrame('month')}>월봉</button>
+        <button type="button" aria-pressed={frame === 'minute'} onClick={() => setFrame('minute')}>분봉</button>
       </div>}
       {bars.length > 0 && <div className="periods" role="group" aria-label="차트 기간">
         {periods.map(days => <button type="button" key={days} aria-pressed={period === days}
-          onClick={() => setPeriod(days)}>{weekly ? Math.ceil(days / 5) + '주' : days + '일'}</button>)}
+          onClick={() => setPeriod(days)}>{weekly ? unitCount(days) + (frame === 'month' ? '개월' : '주') : days + '일'}</button>)}
       </div>}
     </div>
+    {frame === 'minute' ? <MinuteChartPanel currency={currency} /> : <>
     {(quality.signalStatus !== 'normal' || !quality.volumeComparable) && <p className="detail-attention" role="status">{technicalQualityMessage(quality)}</p>}
-    {excludedWeeks > 0 && <p className="detail-attention" role="status">가격 기준이 섞인 주봉 {excludedWeeks}개는 집계에서 제외했습니다.</p>}
+    {excludedWeeks > 0 && <p className="detail-attention" role="status">가격 기준이 섞인 {unit}봉 {excludedWeeks}개는 집계에서 제외했습니다.</p>}
     <p className="stock-history-range">{points.length ? <>
-      {weekly ? `일봉에서 집계한 주봉 ${points.length}개 ·` : `확보한 일봉 ${bars.length}개 중 ${points.length}거래일 ·`} <time dateTime={points[0].tradingDate}>{points[0].tradingDate}</time>
+      {weekly ? `일봉에서 집계한 ${unit}봉 ${points.length}개 ·` : `확보한 일봉 ${bars.length}개 중 ${points.length}거래일 ·`} <time dateTime={points[0].tradingDate}>{points[0].tradingDate}</time>
       {' ~ '}<time dateTime={points.at(-1)?.tradingDate}>{points.at(-1)?.tradingDate}</time>
-    </> : weekly ? '집계할 수 있는 주봉이 없습니다.' : '유효한 일봉 데이터가 없습니다.'}</p>
+    </> : weekly ? `집계할 수 있는 ${unit}봉이 없습니다.` : '유효한 일봉 데이터가 없습니다.'}</p>
     {points.length > 0 && history.completeness === 'missing-observations' && <p className="stock-history-range">
       수집된 일봉만 표시합니다. 일부 거래일의 관측값이 없습니다.
     </p>}
-    {weekly && points.length > 0 && <p className="stock-history-range">자료의 첫 주와 마지막 주를 제외했습니다. 일봉 지표는 일봉에서 확인할 수 있습니다.</p>}
+    {weekly && <label className="stock-history-range"><input type="checkbox" checked={includeOpen} onChange={event => setIncludeOpen(event.target.checked)} /> 진행 중인 최신 {unit}봉 포함 (미확정)</label>}
+    {weekly && includeOpen && points.length > 0 && <p className="detail-attention" role="status">마지막 {unit}봉({points.at(-1)?.tradingDate} 기준)은 아직 마감되지 않은 미확정 봉입니다. 이후 거래일에 값이 바뀔 수 있습니다.</p>}
+    {weekly && points.length > 0 && <p className="stock-history-range">자료의 첫 {unit}{includeOpen ? '은' : '과 마지막 ' + unit + '을'} 제외했습니다. 일봉 지표는 일봉에서 확인할 수 있습니다.</p>}
     {!weekly && points.length === 1 && <p className="state" role="status">일봉이 1개뿐이어서 가격 추이를 비교할 수 없습니다.</p>}
     {points.length > 0 && <>
       <div className="periods" role="group" aria-label="가격 차트 표시">
@@ -113,7 +122,7 @@ export default function StockHistoryChart({ history }: { history: MarketDailyHis
             <Tooltip trigger={tooltipTrigger} isAnimationActive={false} wrapperClassName="terminal-chart-tooltip" allowEscapeViewBox={{ x: false, y: false }} content={props => <FinancialTooltip {...props} formatValue={value => Array.isArray(value)
                 ? value.map(price => formatAnalysisPrice(typeof price === 'number' ? price : null, currency)).join(' ~ ')
                 : formatAnalysisPrice(typeof value === 'number' ? value : null, currency)} />} />
-            {priceView === 'candle' ? <Bar dataKey="candleRange" name={weekly ? '주간 범위' : '일중 범위'} maxBarSize={12} fill="var(--muted)"
+            {priceView === 'candle' ? <Bar dataKey="candleRange" name={weekly ? unit + '간 범위' : '일중 범위'} maxBarSize={12} fill="var(--muted)"
               shape={<Candle domestic={currency === 'KRW'} />} isAnimationActive={false} /> :
               <Line dataKey="close" name={basis} stroke="var(--accent)" strokeWidth={2} dot={points.length === 1}
                 isAnimationActive={false} />}
@@ -140,7 +149,7 @@ export default function StockHistoryChart({ history }: { history: MarketDailyHis
         <summary>종가·거래량 데이터 표</summary>
         <div className="chart-data-scroll" tabIndex={0} role="region" aria-label="종가·거래량 데이터 표">
           <table>
-            <caption className="sr-only">{basis} ({currency}), 이동평균, 거래량 (주) · {points.length}{weekly ? '주' : '거래일'}</caption>
+            <caption className="sr-only">{basis} ({currency}), 이동평균, 거래량 (주) · {points.length}{weekly ? unit : '거래일'}</caption>
             <thead><tr><th scope="col">거래일</th><th scope="col">종가 ({currency})</th>
               {!weekly && <><th scope="col">SMA 20</th><th scope="col">SMA 50</th></>}<th scope="col">거래량 (주)</th></tr></thead>
             <tbody>{points.slice().reverse().map(point => <tr key={point.tradingDate}>
@@ -176,5 +185,36 @@ export default function StockHistoryChart({ history }: { history: MarketDailyHis
         </ResponsiveContainer>
       </div> : <p role="status" className="state">지표 산출 자료 부족</p>)}
     </>}
+    </>}
   </section>
 }
+
+const intervals = [1, 5, 15, 60]
+function MinuteChartPanel({ currency }: { currency: 'KRW' | 'USD' }) {
+  const [interval, setInterval] = useState(5)
+  const [sample, setSample] = useState<{ time: string; close: number; volume: number }[]>([])
+  useEffect(() => {
+    // Sample intraday bars exist only in sample builds; this branch is removed from production bundles.
+    if (import.meta.env.VITE_DATA_MODE !== 'sample') return
+    void import('../mocks/sampleApi').then(({ makeIntraday }) => setSample(makeIntraday(currency, interval)))
+  }, [currency, interval])
+  return <div className="minute-panel">
+    <div className="periods" role="group" aria-label="분봉 간격">
+      {intervals.map(value => <button type="button" key={value} aria-pressed={interval === value}
+        disabled={import.meta.env.VITE_DATA_MODE !== 'sample'} onClick={() => setInterval(value)}>{value}분</button>)}
+    </div>
+    {import.meta.env.VITE_DATA_MODE === 'sample' && sample.length > 0 ? <>
+      <p className="sample-banner" role="note">샘플 분봉 — 가상 데이터입니다.</p>
+      <div className="stock-price-plot"><ResponsiveContainer width="100%" height={220}>
+        <ComposedChart data={sample} margin={margin}><CartesianGrid {...grid} />
+          <XAxis dataKey="time" interval="preserveStartEnd" tick={axisTick} tickLine={false} axisLine={false} />
+          <YAxis yAxisId="p" orientation="right" width={56} domain={['auto', 'auto']} tick={axisTick} tickLine={false} axisLine={false} />
+          <Tooltip /><Line yAxisId="p" dataKey="close" name="종가" stroke="var(--accent)" dot={false} isAnimationActive={false} />
+        </ComposedChart></ResponsiveContainer></div>
+    </> : <div className="state" role="status" data-state="unavailable">
+      <p>분봉 데이터를 제공하지 못합니다.</p>
+      <small>사유: 분봉을 허용·재배포할 수 있는 공급자가 아직 연결되지 않았습니다. 일봉·주봉·월봉은 정상 제공됩니다.</small>
+    </div>}
+  </div>
+}
+
