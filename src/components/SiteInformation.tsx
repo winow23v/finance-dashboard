@@ -52,7 +52,7 @@ function DataSources() {
 }
 
 export function SiteInformation({ page }: { page: InformationPage }) {
-  return <section className="panel site-information">
+  return <div className="site-information">
     {page === 'about' && <>
       <p>Finance Dashboard는 국내외 증시와 환율, 경제지표, 기업 공시를 한 화면에서 살펴보는 금융 대시보드입니다. 금융 데이터는 Google 로그인 후 관리자의 승인을 받은 회원에게 제공됩니다.</p>
       <p>종목을 검색해 관심종목에 저장하고 상세 화면에서 시세 연결 상태를 확인할 수 있습니다.</p>
@@ -69,5 +69,5 @@ export function SiteInformation({ page }: { page: InformationPage }) {
       <p>기능 문의와 오류 제보는 프로젝트의 <a href="https://github.com/winow23v/finance-dashboard/issues">GitHub Issues</a>에 남길 수 있습니다.</p>
       <p>이슈는 공개됩니다. 제보 내용에 개인정보, API 키 또는 비밀번호를 포함하지 마세요.</p>
     </>}
-  </section>
+  </div>
 }

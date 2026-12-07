@@ -11,6 +11,7 @@ import { getKrxOverview, getMarketIndices } from './services/apiFinanceService'
 import { mockFinanceService } from './mocks/mockFinance'
 import type { MemberSession } from './services/membership'
 import { MemberAdmin } from './components/MemberAdmin'
+import { Dialog } from './components/Dialog'
 import { ProviderHealth } from './components/ProviderHealth'
 import { Disclosures } from './components/Disclosures'
 import { KoreaEconomy } from './components/KoreaEconomy'
@@ -341,6 +342,9 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const index = indexPage(tab)
   const detailMarket = stock?.market ?? index?.market
   const navSection = detailMarket ? 'market' : section
+  const previousHash = useRef('#overview')
+  useEffect(() => { if (!Object.hasOwn(informationPages, tab)) previousHash.current = location.hash || '#overview' }, [tab])
+  const closeInformation = () => { if (Object.hasOwn(informationPages, location.hash.slice(1))) location.hash = previousHash.current }
   const information = Object.hasOwn(informationPages, tab) ? tab as InformationPage : undefined
   const pageLabel = tab === 'members' ? '회원 승인 관리' : tab === 'providers' ? '공급자 운영 상태' : index?.name ?? current?.label ?? (information && informationPages[information])
   const fx = snapshot?.quotes.find(quote => quote.kind === 'fx')
@@ -422,12 +426,13 @@ export function App({ member, signOut, accountBusy, accountError }: {
             aria-current={tab === id ? 'page' : undefined}>{label}</a>)}
         </nav>}
         {sync && !information && <WatchlistStatus sync={sync} email={member?.email} compact={!!stock} />}
-        {information ? <>
+        {information ? <Dialog title={informationPages[information]} onClose={closeInformation}>
           <SiteInformation page={information} />
-          {information === 'sources' && <section className="panel provider-status-panel" aria-label="공급자별 데이터 상태">
+          {information === 'sources' && <section className="provider-status-panel" aria-label="공급자별 데이터 상태">
             <DataStatus api={isApi} indices={marketQuotes} indexCheck={indices.check} krx={krxOverview?.display} krxCheck={krx.check} />
           </section>}
-        </> : stock ?
+        </Dialog>
+        : stock ?
           <StockDetail revision={request} onRefreshResult={onRefreshResult} refreshing={refreshing} refreshLabel={refreshLabel} onRefresh={refresh} refreshDisabled={refreshDisabled} favoriteDisabled={blocked || !!member && !isWatchlistSymbol(stock)} listing={stock} saved={watchlist.some(item => favoriteKey(item) === favoriteKey(stock))}
             onToggle={() => toggle(stock)} fundamentalAccess={member?.admin ? 'admin' : member ? 'member' : 'guest'} usQuote={isApi && stock.market === 'US'} liveQuote={isApi && stock.market === 'KR' && stock.exchange === 'XKRX'} />
           : index ? <section className="panel stock-detail" aria-label="지수 상세">
