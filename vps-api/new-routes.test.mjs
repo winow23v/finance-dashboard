@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { buildKrAnalysis } from './analysis-provider.mjs'
-import { createSecProvider, configureSec } from './sec-provider.mjs'
+import { createSecProvider, configureSec } from './edgar-provider.mjs'
 import { createUsOverview } from './us-overview-provider.mjs'
 import { buildApp } from './server.mjs'
 
@@ -109,7 +109,7 @@ test('trends provider validates the upstream response, caches per day, and the r
   assert.equal((await app.inject({ url: '/api/v1/trends?keyword=a%3Bb', headers })).statusCode, 400)
 })
 
-import { buildUsAnalysis } from './sec-financials.mjs'
+import { buildUsAnalysis } from './edgar-financials-provider.mjs'
 const fact = (end, val, extra = {}) => ({ end, start: String(Number(end.slice(0, 4)) - 1) + end.slice(4), val, form: '10-K', filed: end.slice(0, 4) + '-12-30', ...extra })
 const facts = { facts: { 'us-gaap': {
   Revenues: { units: { USD: [fact('2024-09-28', 1000), fact('2025-09-27', 1200), { ...fact('2025-09-27', 5, { start: '2025-06-28' }), form: '10-Q' }] } },
