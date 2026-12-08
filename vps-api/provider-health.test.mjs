@@ -294,9 +294,11 @@ test('a restored failure keeps its count through an empty read and reports its r
   const root = await mkdtemp(join(tmpdir(), 'health-incident-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const stateFile = join(root, 'provider-health.json')
-  const first = createProviderHealth({ stateFile })
+  let now = Date.parse('2026-12-08T00:00:00Z')
+  const first = createProviderHealth({ stateFile, clock: () => now, alertDelayMs: 1_000 })
   const fail = () => first.observe('fx', () => { throw new ProviderError(504, 'PROVIDER_TIMEOUT') })
   await assert.rejects(fail())
+  now += 2_000
   await assert.rejects(fail())
   await first.flush()
   const health = createProviderHealth({ stateFile })

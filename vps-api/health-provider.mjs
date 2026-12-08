@@ -49,7 +49,7 @@ function restoreRows(file, rows, incidents, fromDisk, now) {
       errorCode: safeCode(entry.errorCode),
       consecutiveFailures: Number.isSafeInteger(entry.consecutiveFailures) && entry.consecutiveFailures > 0 ? entry.consecutiveFailures : 0 })
     fromDisk.add(entry.provider)
-    if (incidentStatuses.has(entry.status)) incidents.set(entry.provider, { start: now, notified: rows.get(entry.provider).consecutiveFailures > 1 })
+    if (incidentStatuses.has(entry.status)) incidents.set(entry.provider, { start: now, notified: entry.incidentNotified === true })
   }
 }
 
@@ -65,7 +65,7 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
   let writing = Promise.resolve()
   function persist() {
     if (!stateFile) return
-    const body = JSON.stringify({ providers: [...rows.values()] })
+    const body = JSON.stringify({ providers: [...rows.values()].map(row => ({ ...row, incidentNotified: incidents.get(row.provider)?.notified === true })) })
     // Status is diagnostic only: a failed write must not affect any data request.
     writing = writing.then(async () => {
       await writeFile(stateFile + '.tmp', body, { mode: 0o600 })

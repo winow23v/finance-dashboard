@@ -16,7 +16,9 @@ export function LiveTossQuote({ symbol, reference, market = 'KR' }: {
   const live = useTossLive([symbol.toUpperCase()])
   const rest = useTossLastTrade(symbol.toUpperCase())
   const quote = live?.quotes.get(symbol.toUpperCase())
-  const chosen = newerTrade<{ price: number; observedAt: string | null; currency: string | null }>(quote?.trade, rest)
+  // A live socket trade always stands. The REST timestamp is not confirmed to be a trade time, so it is
+  // only used without a live value and is never labelled as one.
+  const chosen = newerTrade<{ price: number; observedAt: string | null; currency: string | null }>(quote?.trade, quote?.live ? null : rest)
   if (!live && !chosen) return null
   const trade = chosen?.trade
   const fromStream = chosen?.via === 'stream'
@@ -25,8 +27,8 @@ export function LiveTossQuote({ symbol, reference, market = 'KR' }: {
   return <p className="live-quote" role="status" data-live={connected} aria-live="off">
     <strong>{trade ? `${trade.price.toLocaleString('ko-KR')} ${trade.currency ?? ''}` : '체결 대기'}</strong>
     {move?.percent != null && move.change != null && <Change market="KR" quote={{ change: move.change, percent: move.percent }} detailed />}
-    <span> · 통합 체결가 · {chosen && !fromStream ? '마지막 체결(REST 조회)' : live ? phaseText[live.phase] ?? live.phase : '대기'}</span>
-    {trade && <span> · {trade.observedAt ? <>체결 <time dateTime={trade.observedAt}>{kst(trade.observedAt)} KST</time></> : '체결 시각 미제공'}
+    <span> · 통합 체결가 · {chosen && !fromStream ? '마지막 가격(REST 조회)' : live ? phaseText[live.phase] ?? live.phase : '대기'}</span>
+    {trade && <span> · {trade.observedAt ? <>{fromStream ? '체결' : '시세 기준 시각'} <time dateTime={trade.observedAt}>{kst(trade.observedAt)} KST</time></> : '기준 시각 미제공'}
       {fromStream && !connected && quote?.trade && ` · 마지막 값(${Math.round(quote.trade.ageMs / 1000)}초 전, 실시간 아님)`}</span>}
     {move?.referencePrice != null && <span> · 등락 기준 {move.referenceKind === 'previous-close' ? '전일 종가' : `${move.referenceDate} KRX 종가`} {move.referencePrice.toLocaleString('ko-KR')}원</span>}
     {trade && move && move.percent == null && <span> · 확정 종가 기준일을 확인할 수 없어 등락률은 표시하지 않습니다</span>}
