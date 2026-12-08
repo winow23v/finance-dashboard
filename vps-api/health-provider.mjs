@@ -212,7 +212,7 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
       const failedEndpoints = [...krxEndpoints].filter(([, value]) => incidentStatuses.has(value.status))
         .map(([endpoint, value]) => ({ endpoint, code: value.code ?? null }))
       const krxDetail = { ...(krxNameMapping.size && { nameMapping: Object.fromEntries(krxNameMapping) }),
-        ...(failedEndpoints.length && { endpoints: { ok: krxEndpoints.size - failedEndpoints.length, total: krxEndpoints.size, failed: failedEndpoints } }) }
+        ...(failedEndpoints.length && { endpoints: { ok: [...krxEndpoints.values()].filter(value => value.status === 'Healthy').length, total: krxCollectionEndpoints.length, failed: failedEndpoints } }) }
       return { providers: [...rows.values()].map(row => row.provider === 'krx' ? { ...row, ...krxDetail }
         : row.provider === 'yfinance' && lagging.length ? { ...row, laggingSymbols: lagging } : row), alerts: { mode: 'test', events: [...events] } }
     },

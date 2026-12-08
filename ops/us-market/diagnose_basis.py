@@ -29,6 +29,10 @@ def main():
     target = us.completed_session(now - pd.Timedelta(minutes=20), calendar)
     sessions = calendar.sessions_in_range(target - pd.Timedelta(days=31), target)[-us.LOOKBACK:]
     downloader = us.Downloader(attempts=1)
+    cooldown = us.read_json(args.cache / ".collection-state.json").get("cooldownUntil")
+    if cooldown and now < pd.Timestamp(cooldown):
+        print("rate-limit cooldown until", cooldown, "- no requests sent")
+        return
     for symbol in args.symbols:
         try:
             pair = us.snapshot_pair(us.read_json(us.path_for(args.cache, symbol)), symbol, calendar, now)
@@ -44,6 +48,9 @@ def main():
             else:
                 fresh_raw, fresh_adjusted = downloader.history_pair(symbol, **window)
             overlap = raw.index.intersection(fresh_raw.index)
+            if not len(overlap):
+                print(symbol, "no-overlap: the response shares no session with the cache")
+                continue
             old = raw.loc[overlap, us.PRICE_COLUMNS]
             new = fresh_raw.loc[overlap, us.PRICE_COLUMNS]
             different = ~np.isclose(old.to_numpy(), new.to_numpy(), rtol=1e-4, atol=1e-8)
@@ -62,9 +69,12 @@ def main():
             else:
                 old_factor = adjusted.loc[overlap, us.PRICE_COLUMNS].to_numpy() / old.to_numpy()
                 scale = old_factor / (fresh_adjusted.loc[overlap, us.PRICE_COLUMNS].to_numpy() / new.to_numpy())
-                uniform = len(overlap) and np.isclose(scale, scale[-1, -1], rtol=1e-4, atol=1e-8).all()
+                uniform = np.isclose(scale, scale[-1, -1], rtol=1e-4, atol=1e-8).all()
                 verdict = "raw prices match, adjustment consistent" if uniform else "raw prices match, adjustment factor changed unevenly"
             print("  =>", verdict)
+        except us.RateLimited:
+            print(symbol, "rate-limited: stopping, remaining symbols not requested")
+            return
         except Exception as error:  # One symbol must not hide the others.
             print(symbol, "diagnosis-failed", type(error).__name__, str(error)[:120])
 

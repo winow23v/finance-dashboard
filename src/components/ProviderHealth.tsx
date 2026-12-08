@@ -98,7 +98,7 @@ export function ProviderHealth({ revision = 0 }: { revision?: number }) {
             <dl className="provider-brief">
               <div><dt>최근 정상 수집</dt><dd>{formatTime(row.succeededAt)}</dd></div>
               <div><dt>데이터 기준일</dt><dd>{field(row.observationDate)}</dd></div>
-              {isRecord(row.endpoints) && <div><dt>부분 수집</dt><dd>{field(row.endpoints.ok)}/{field(row.endpoints.total)} 정상</dd></div>}
+              {isRecord(row.endpoints) && <div><dt>수집 대상</dt><dd>{field(row.endpoints.ok)}/{field(row.endpoints.total)} 정상{Array.isArray(row.endpoints.failed) ? ` · ${row.endpoints.failed.length} 실패` : ''}</dd></div>}
             </dl>
           </summary>
           <dl className="stock-detail-fields">

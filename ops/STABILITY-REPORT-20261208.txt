@@ -51,3 +51,14 @@ KRX 슬롯: 08:10/10:10/21:15 KST = 23:10(전일)/01:10/12:15 UTC.
 시간대 영향 없음: KRX는 +9시간 명시, US 타이머는 Asia/Seoul 명시, 수집기는 UTC 사용.
 KRX·US·상태 테스트 59건을 TZ=UTC, Asia/Seoul, America/New_York에서 통과.
 ('No entries'는 UTC 서버에서 --since에 KST 시각을 준 것이 원인으로 보임)
+
+[잔여 작업 (최종 지시)]
+KRX   지수 요청 제한시간 10초 -> 30초, 실패 endpoint와 정상 개수 표시. 실패 endpoint만 다음 슬롯에 자동 재요청(기존 동작).
+US    로그에 가격 값이 없어 정밀도/정정/분할 미구분. 원인 PENDING. 읽기 전용 진단 ops/us-market/diagnose_basis.py 추가.
+      수집기 코드와 안전장치는 변경하지 않음(수집기 재배포 불필요). 복구는 기존 --rebuild-basis(종목 1개, 승인 필요).
+PER/PBR 등록부에 없는 발행사는 DART 발행주식수 일치로 자동 검증됨. 만료된 수동 항목은 그 발행사의 자동 검증을 막음.
+      갱신 없이 날짜만 늘리지 않고, 만료 항목 제거를 제안(승인 필요).
+UI    관심종목 행 높이 축소(375px: 109->61px, 시세 있을 때 131->109px), 지수·환율 카드에 기준일 표시.
+검증  typecheck, build, vps-api 테스트 224, oracle-release 스크립트 테스트 PASS. 추가분 리뷰: important 3건 수정.
+남긴 nit  로컬 KRX 모드(FINANCE_LOCAL_KRX=1, 운영 아님)는 지수 첫 시도가 멈추면 화면 요청 시간초과 가능.
+배포  Pages -> Oracle VPS. 미국 수집기(Python) 배포 대상 아님.
