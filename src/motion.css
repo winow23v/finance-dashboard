@@ -78,9 +78,10 @@ dialog[open]:not(#mobile-menu):not(.command-dialog) { animation: fd-scale var(--
 .provider-cards summary::-webkit-details-marker { display: none; }
 .provider-name { font-weight: 700; }
 .provider-badge { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); font-size: .75rem; font-weight: 650; white-space: nowrap; }
-.provider-badge[data-tone="ok"] { color: var(--down, #1f9d6b); border-color: currentColor; }
-.provider-badge[data-tone="warn"] { color: #c98a00; border-color: currentColor; }
-.provider-badge[data-tone="bad"] { color: #d6453d; border-color: currentColor; }
+.provider-badge[data-tone="ok"] { color: var(--status-ok); border-color: currentColor; }
+.provider-badge[data-tone="info"] { color: var(--status-info); border-color: currentColor; }
+.provider-badge[data-tone="warn"] { color: var(--status-warn); border-color: currentColor; }
+.provider-badge[data-tone="bad"] { color: var(--status-bad); border-color: currentColor; }
 .provider-badge[data-tone="idle"] { color: var(--muted); }
 .provider-brief { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; font-size: .75rem; color: var(--muted); }
 .provider-brief div { display: flex; gap: 6px; } .provider-brief dd { margin: 0; color: var(--text); }

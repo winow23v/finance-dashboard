@@ -6,6 +6,7 @@ import { LoadingSkeleton } from './LoadingSkeleton'
 import { financialPercent } from '../services/financialNumbers'
 import { SegmentTabs } from './SegmentTabs'
 import { FlowShockPanel } from './FlowShockPanel'
+import { formatKrxCollectionTime } from './KrxAfterHoursStatus'
 
 const InsightCharts = lazy(() => import('./InsightCharts'))
 const flowCache = createRequestCache<InvestorFlows>(12, 5 * 60_000)
@@ -32,14 +33,16 @@ function Flows({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
   const provisional = rows.at(-1)?.status === 'provisional'
   const label = { foreign: '외국인', institution: '기관', individual: '개인' } as const
   return <>
-    <p className="heatmap-meta">{shares ? '순매수 수량(주)' : '순매수 금액(원)'} · 출처 {result.data.source} · 수집 <time dateTime={result.data.collectedAt}>{result.data.collectedAt.slice(0, 16).replace('T', ' ')}</time></p>
-    <table className="data-table"><caption className="sr-only">투자자별 순매수 합계</caption>
+    <p className="heatmap-meta">{shares ? '순매수 수량(주)' : '순매수 금액(원)'} · 출처 {result.data.source} · 수집 <time dateTime={result.data.collectedAt}>{formatKrxCollectionTime(result.data.collectedAt)}</time></p>
+    <table className="data-table net-flow-table"><caption className="sr-only">투자자별 순매수 합계</caption>
       <thead><tr><th scope="col">구분</th><th scope="col">최근 1일</th><th scope="col">5일</th><th scope="col">20일</th></tr></thead>
       <tbody>{(Object.keys(label) as (keyof typeof label)[]).map(key => <tr key={key}><th scope="row">{label[key]}</th>
         {[1, 5, 20].map(days => { const value = sum(key, days); return <td key={days} className={value > 0 ? 'net-buy' : value < 0 ? 'net-sell' : undefined}>
-          {value > 0 ? '순매수 ' : value < 0 ? '순매도 ' : ''}{format(Math.abs(value))}</td> })}</tr>)}</tbody></table>
+          {value !== 0 && <><small>{value > 0 ? '순매수' : '순매도'}</small> </>}{format(Math.abs(value))}</td> })}</tr>)}</tbody></table>
+    {rows.length < 20 && <p className="heatmap-meta" role="note">확보한 거래일이 {rows.length}일이라 5일·20일 합계는 확보한 범위만 반영합니다.</p>}
     {provisional && <p className="heatmap-meta" role="note">최신 거래일은 장중 잠정치입니다. 개인·기타법인은 확정 전이라 0으로 표시되며 저녁 확정 후 갱신됩니다.</p>}
-    <Suspense fallback={<LoadingSkeleton message="차트를 준비하는 중입니다." shape="chart" />}><InsightCharts kind="flows" rows={rows} unit={shares ? 'shares' : 'KRW'} /></Suspense>
+    {rows.length ? <Suspense fallback={<LoadingSkeleton message="차트를 준비하는 중입니다." shape="chart" />}><InsightCharts kind="flows" rows={rows} unit={shares ? 'shares' : 'KRW'} /></Suspense>
+      : <p className="state" role="status">차트로 표시할 투자자별 수급 데이터가 아직 없습니다. 수집 후 표시됩니다.</p>}
   </>
 }
 

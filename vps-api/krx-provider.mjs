@@ -1100,6 +1100,23 @@ export function createKrxProvider({
         afterHours: afterHours(target),
         listingDate: listings.data?.date ?? null, items: matches.slice(0, 20) }
     },
+    // Status entries rebuilt from the saved snapshots. Reads files only: no upstream call, no write.
+    async cachedCollection() {
+      const target = targetFor()
+      const previousTradingDate = tradingCandidates(day(Date.parse(target.date) - dayMs), historyClosed).next().value
+      const entries = []
+      for (const path of services) {
+        const { data, attempt } = await readSnapshot(path)
+        if (!data) continue
+        const current = data.date >= target.date
+        const failed = !current && attempt?.result === 'error'
+        entries.push({ event: 'krx-collection', endpoint: path, at: attempt?.at ?? data.collectedAt,
+          result: current ? 'available' : failed ? 'error' : 'empty', code: failed ? attempt.code : undefined,
+          latestDate: data.date, collectedAt: data.collectedAt,
+          pendingPublication: !current && !failed && !target.recoveryWindow && data.date === previousTradingDate })
+      }
+      return entries
+    },
     async collect(signal) {
       const target = targetFor()
       if (scheduledOnly && !afterCheckDue(target) &&

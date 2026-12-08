@@ -41,6 +41,11 @@
   --red: #ff8793;
   --blue: #89bfff;
   --favorite: #ffcf75;
+  /* System status colours, independent of the price up/down setting. */
+  --status-ok: var(--green);
+  --status-info: var(--blue);
+  --status-warn: var(--favorite);
+  --status-bad: var(--red);
   --radius-control: 8px;
   --radius-panel: 12px;
   --space-control: 8px;
@@ -1526,3 +1531,14 @@ span.chart-body { display: block; }
 .interim-cards { display: none; }
 .interim-cards h5 { margin: 0 0 6px; }
 @media (max-width: 640px) { .data-table.interim-table { display: none; } .interim-cards { display: grid; gap: 8px; margin: 8px 0; } }
+
+/* Tables inside a padded panel size to the space left by their side margins. */
+.us-market-panel > .data-table, .panel > .data-table { width: auto; max-width: calc(100% - 32px); }
+/* Investor-flow sums: first column stays put, and on phones the buy/sell word sits above the amount. */
+.net-flow-table th[scope=row] { position: sticky; left: 0; background: var(--panel); }
+.net-flow-table small { font-size: var(--text-caption); }
+@media (max-width: 480px) {
+  .net-flow-table th, .net-flow-table td { padding-inline: 5px; font-size: .82rem; }
+  .net-flow-table td small { display: block; }
+}
+.analysis-questions > li, .analysis-questions dd, .analysis-questions p, .provider-name { min-width: 0; overflow-wrap: anywhere; }
