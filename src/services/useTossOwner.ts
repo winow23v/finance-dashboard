@@ -62,3 +62,31 @@ export function useTossLive(focus: readonly string[], watch: readonly string[] =
   }, [focusKey, watchKey, intervalMs])
   return live && live.phase !== 'not-enabled' ? live : null
 }
+
+export type TossLastTrade = { price: number; observedAt: string | null; currency: string | null }
+// REST last trade, so the price stays visible when the socket has no frame (after the close). Owner only:
+// the first refusal stops the polling and nothing is rendered.
+export function useTossLastTrade(symbol: string, intervalMs = 30_000): TossLastTrade | null {
+  const [state, setState] = useState<{ symbol: string; trade: TossLastTrade | null }>()
+  useEffect(() => {
+    if (import.meta.env.VITE_DATA_MODE === 'sample') return
+    const controller = new AbortController()
+    let stopped = false
+    let succeeded = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const tick = async () => {
+      if (document.visibilityState === 'visible') {
+        try {
+          const value = await getJson(`/api/v1/toss/quotes?symbols=${encodeURIComponent(symbol)}`, false, controller.signal, 8_000) as { quotes?: (TossLastTrade & { symbol: string })[] }
+          const trade = value.quotes?.find(row => row.symbol === symbol && typeof row.price === 'number' && row.price > 0) ?? null
+          succeeded = true
+          if (!stopped) setState({ symbol, trade })
+        } catch { if (!succeeded) return }
+      }
+      if (!stopped) timer = setTimeout(tick, intervalMs)
+    }
+    void tick()
+    return () => { stopped = true; clearTimeout(timer); controller.abort() }
+  }, [symbol, intervalMs])
+  return state?.symbol === symbol ? state.trade : null
+}

@@ -23,9 +23,6 @@ export function KrxAfterHoursStatus({ details, compact = false }: { details?: Kr
     <dl className="stock-detail-fields">
       {details.map(entry => <div key={entry.venue}>
         <dt>{entry.venue}</dt><dd>{state(entry)}<small>{entry.tradingDate} · 거래 대상 종목 여부 미확인</small>
-          {entry.status === 'provider-unavailable' && <small>{entry.connectionCheckedAt
-            ? '공급 연결 점검 ' + formatKrxCollectionTime(entry.connectionCheckedAt)
-            : '공급 연결 점검 예정 ' + formatKrxCollectionTime(entry.scheduledCheckAt)}</small>}
         </dd>
       </div>)}
     </dl>

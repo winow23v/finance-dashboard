@@ -79,3 +79,16 @@ test('short histories remain displayable but are not eligible for analysis', asy
   assert.equal(stock.analysisStatus, 'insufficient-history')
   assert.equal(stock.quote.change, null)
 })
+
+test('the previous session is not stale before the first collection run that can publish the new one', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'member-us-window-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await mkdir(join(root, 'stocks'))
+  const bar = { tradingDate: '2026-12-04', open: 10, high: 11, low: 9, close: 10, volume: 200 }
+  await writeFile(join(root, 'stocks', 'NEW.json'), JSON.stringify({ version: 1, symbol: 'NEW', snapshot: {
+    raw: [bar], adjusted: [bar], tradingDate: bar.tradingDate,
+    observedAt: '2026-12-04T21:00:00Z', collectedAt: '2026-12-04T22:00:00Z', nextSessionClose: '2026-12-07T21:00:00Z' } }))
+  const at = async time => (await createUsMarketProvider({ root, clock: () => Date.parse(time) }).stock('NEW')).status
+  assert.equal(await at('2026-12-08T06:45:00+09:00'), 'available')
+  assert.equal(await at('2026-12-08T07:30:00+09:00'), 'stale')
+})
