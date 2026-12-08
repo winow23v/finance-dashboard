@@ -1107,13 +1107,15 @@ export function createKrxProvider({
       const entries = []
       for (const path of services) {
         const { data, attempt } = await readSnapshot(path)
-        if (!data) continue
-        const current = data.date >= target.date
+        // An endpoint that was tried and never got data stays in the replay, or the rest would read as healthy.
+        if (!data && !attempt) continue
+        const current = data?.date >= target.date
         const failed = !current && attempt?.result === 'error'
         entries.push({ event: 'krx-collection', endpoint: path, at: attempt?.at ?? data.collectedAt,
           result: current ? 'available' : failed ? 'error' : 'empty', code: failed ? attempt.code : undefined,
-          latestDate: data.date, collectedAt: data.collectedAt,
-          pendingPublication: !current && !failed && !target.recoveryWindow && data.date === previousTradingDate })
+          latestDate: data?.date ?? null, collectedAt: data?.collectedAt ?? null,
+          pendingPublication: !current && !failed && !target.recoveryWindow && data?.date === previousTradingDate &&
+            attempt?.date === target.date })
       }
       return entries
     },

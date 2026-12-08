@@ -27,6 +27,7 @@ function Flows({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
   if (!result) return <LoadingSkeleton message="투자자별 수급을 불러오는 중입니다." shape="chart" />
   if (!result.data) return <Unconnected what="외국인·기관·개인 수급" reason={codeReason(result.errorCode, "투자자별 수급 응답을 받지 못했거나 형식이 맞지 않습니다. 소유자 계정으로 로그인했고 토스 연동이 켜져 있는지 확인하세요 (임의 데이터는 만들지 않습니다).")} />
   const rows = result.data.rows
+  if (!rows.length) return <p className="state" role="status">표시할 투자자별 수급 데이터가 아직 없습니다. 수집 후 표시됩니다.</p>
   const sum = (key: 'foreign' | 'institution' | 'individual', days: number) => rows.slice(-days).reduce((total, row) => total + row[key], 0)
   const shares = result.data.unit === 'shares'
   const format = (value: number) => shares ? compactShares(value) : compactMoney(value, 'KRW')
@@ -41,8 +42,7 @@ function Flows({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
           {value !== 0 && <><small>{value > 0 ? '순매수' : '순매도'}</small> </>}{format(Math.abs(value))}</td> })}</tr>)}</tbody></table>
     {rows.length < 20 && <p className="heatmap-meta" role="note">확보한 거래일이 {rows.length}일이라 5일·20일 합계는 확보한 범위만 반영합니다.</p>}
     {provisional && <p className="heatmap-meta" role="note">최신 거래일은 장중 잠정치입니다. 개인·기타법인은 확정 전이라 0으로 표시되며 저녁 확정 후 갱신됩니다.</p>}
-    {rows.length ? <Suspense fallback={<LoadingSkeleton message="차트를 준비하는 중입니다." shape="chart" />}><InsightCharts kind="flows" rows={rows} unit={shares ? 'shares' : 'KRW'} /></Suspense>
-      : <p className="state" role="status">차트로 표시할 투자자별 수급 데이터가 아직 없습니다. 수집 후 표시됩니다.</p>}
+    <Suspense fallback={<LoadingSkeleton message="차트를 준비하는 중입니다." shape="chart" />}><InsightCharts kind="flows" rows={rows} unit={shares ? 'shares' : 'KRW'} /></Suspense>
   </>
 }
 

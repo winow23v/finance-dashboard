@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getJson } from './apiFinanceService'
+import { FinanceApiError, getJson } from './apiFinanceService'
 import { buildTossHistory, type TossCandleResponse, type TossHistoryResult } from './tossHistory'
 
 // Owner-only Toss hooks. A 401/403/404/503 (not the owner, API disabled) resolves to null and renders nothing.
@@ -65,23 +65,26 @@ export function useTossLive(focus: readonly string[], watch: readonly string[] =
 
 export type TossLastTrade = { price: number; observedAt: string | null; currency: string | null }
 // REST last trade, so the price stays visible when the socket has no frame (after the close). Owner only:
-// the first refusal stops the polling and nothing is rendered.
+// a refusal (401/403/404) drops the value and stops the polling; a temporary error is retried.
 export function useTossLastTrade(symbol: string, intervalMs = 30_000): TossLastTrade | null {
   const [state, setState] = useState<{ symbol: string; trade: TossLastTrade | null }>()
   useEffect(() => {
     if (import.meta.env.VITE_DATA_MODE === 'sample') return
     const controller = new AbortController()
     let stopped = false
-    let succeeded = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const tick = async () => {
       if (document.visibilityState === 'visible') {
         try {
           const value = await getJson(`/api/v1/toss/quotes?symbols=${encodeURIComponent(symbol)}`, false, controller.signal, 8_000) as { quotes?: (TossLastTrade & { symbol: string })[] }
           const trade = value.quotes?.find(row => row.symbol === symbol && typeof row.price === 'number' && row.price > 0) ?? null
-          succeeded = true
           if (!stopped) setState({ symbol, trade })
-        } catch { if (!succeeded) return }
+        } catch (error) {
+          if (error instanceof FinanceApiError && [401, 403, 404].includes(error.status)) {
+            if (!stopped) setState(undefined)
+            return
+          }
+        }
       }
       if (!stopped) timer = setTimeout(tick, intervalMs)
     }

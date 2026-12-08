@@ -36,7 +36,7 @@ function resultStatus(data, error, configured, refreshFailed = false) {
 
 // Rows survive a restart so a deploy does not look like missing data. A restored success is shown as a
 // previous record, never as Healthy; restored failures stay failures until a new observation.
-function restoreRows(file, rows) {
+function restoreRows(file, rows, incidents, fromDisk, now) {
   let saved
   try { saved = JSON.parse(readFileSync(file, 'utf8')) } catch { return }
   for (const entry of Array.isArray(saved?.providers) ? saved.providers : []) {
@@ -46,7 +46,10 @@ function restoreRows(file, rows) {
       status: incidentStatuses.has(entry.status) ? entry.status : restored,
       attemptedAt: timestamp(entry.attemptedAt), succeededAt: timestamp(entry.succeededAt),
       observationDate: isDay(entry.observationDate) ? entry.observationDate : null,
-      errorCode: safeCode(entry.errorCode) })
+      errorCode: safeCode(entry.errorCode),
+      consecutiveFailures: Number.isSafeInteger(entry.consecutiveFailures) && entry.consecutiveFailures > 0 ? entry.consecutiveFailures : 0 })
+    fromDisk.add(entry.provider)
+    if (incidentStatuses.has(entry.status)) incidents.set(entry.provider, { start: now, notified: rows.get(entry.provider).consecutiveFailures > 1 })
   }
 }
 
@@ -56,7 +59,9 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
     attemptedAt: null, succeededAt: null, observationDate: null, responseMs: null, httpStatus: null,
     errorCode: null, usedCache: null, retries: 0, consecutiveFailures: 0,
   }]))
-  if (stateFile) restoreRows(stateFile, rows)
+  const incidents = new Map()
+  const fromDisk = new Set()
+  if (stateFile) restoreRows(stateFile, rows, incidents, fromDisk, clock())
   let writing = Promise.resolve()
   function persist() {
     if (!stateFile) return
@@ -67,7 +72,6 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
       await rename(stateFile + '.tmp', stateFile)
     }).catch(() => {})
   }
-  const incidents = new Map()
   const events = []
   const krxEndpoints = new Map()
   const krxNameMapping = new Map()
@@ -78,6 +82,9 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
   function record(provider, status, fields, countFailure = true) {
     const previous = rows.get(provider)
     if (!previous) return
+    // "Nothing new yet" is not an observation: it must not erase a record restored from before the restart.
+    if (status === idle && fromDisk.has(provider)) return
+    fromDisk.delete(provider)
     const now = clock()
     const at = new Date(now).toISOString()
     const failed = incidentStatuses.has(status)
@@ -88,7 +95,7 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
         incident.notified = true
         events.push({ provider, at, kind: 'incident', status })
       }
-    } else if (status !== idle) {
+    } else if (status !== idle && status !== awaiting) {
       if (incident?.notified && status === 'Healthy') events.push({ provider, at, kind: 'recovery', status })
       incidents.delete(provider)
     }
@@ -96,7 +103,7 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
     rows.set(provider, { ...previous, ...fields, status, attemptedAt: fields.attemptedAt ?? at,
       succeededAt: [previous.succeededAt, fields.succeededAt].filter(Boolean).sort().at(-1) ?? null,
       observationDate: fields.observationDate ?? previous.observationDate,
-      consecutiveFailures: failed ? previous.consecutiveFailures + Number(countFailure) : status === idle ? previous.consecutiveFailures : 0 })
+      consecutiveFailures: failed ? previous.consecutiveFailures + Number(countFailure) : status === idle || status === awaiting ? previous.consecutiveFailures : 0 })
     persist()
   }
 
