@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { buildIssuerCandidates } from './issuer-candidates-provider.mjs'
 import { createIssuerMarketReader, loadIssuerCoverage } from './issuer-market-coverage-provider.mjs'
 import { createFinancialStorage } from './financial-storage-provider.mjs'
@@ -21,7 +22,7 @@ import { createMembership, memberStatuses, uuidPattern } from './membership-prov
 import { ProviderError } from './public-provider.mjs'
 import { createIndexSnapshot, marketIndices } from './market-index-provider.mjs'
 import { configureMemberUsMarket, usTickerSchema } from './us-market-provider.mjs'
-import { configureMemberKrx, createKrxProvider } from './krx-provider.mjs'
+import { configureMemberKrx, createKrxProvider, memberKrxCacheDir } from './krx-provider.mjs'
 import { createAnalysisProvider } from './analysis-provider.mjs'
 import { configureSec } from './edgar-provider.mjs'
 import { aggregateMinutes, configureToss } from './toss-provider.mjs'
@@ -702,12 +703,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const providerHealth = createProviderHealth({ configured: {
       krx: process.env.FINANCE_MEMBER_KRX === '1' || Boolean(krx), yfinance: Boolean(memberUs),
       ecos: Boolean(process.env.ECOS_API_KEY?.trim()), dart: Boolean(process.env.DART_API_KEY?.trim()), 'kr-intraday': false,
-    } })
+    }, stateFile: process.env.FINANCE_MEMBER_KRX === '1' ? join(memberKrxCacheDir(), 'provider-health.json') : undefined })
     const memberKrx = privateFred ? undefined : configureMemberKrx({ log: entry => {
       console.info(JSON.stringify(entry))
       providerHealth.krx(entry)
     } })
     if (krx && memberKrx) throw new Error('Local and member KRX modes are mutually exclusive')
+    for (const entry of await memberKrx?.cachedCollection() ?? []) providerHealth.krx(entry)
     const app = await buildApp(privateFred ? {
       privateOnly: true,
       getEconomyIndicators: createFredProvider(),

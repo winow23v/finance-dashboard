@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { confirmedTossHistory, integratedChange, selectDailyProvider } from './priceBasis.ts'
+import { confirmedTossHistory, integratedChange, newerTrade, selectDailyProvider } from './priceBasis.ts'
 
 const bar = tradingDate => ({ tradingDate, open: 1, high: 2, low: 1, close: 1, volume: 1 })
 const history = dates => ({ currency: 'KRW', timeZone: 'Asia/Seoul', adjustment: 'split-adjusted', completeness: 'complete', bars: dates.map(bar) })
@@ -36,4 +36,13 @@ test('integrated change is computed only against a reference close of a known da
   assert.equal(integratedChange(70500, '2026-12-03T01:00:00Z', krx).percent, null) // older than the close: no reference
   assert.equal(integratedChange(70500, '2026-12-07T01:00:00Z', null).percent, null)
   assert.equal(integratedChange(70500, '2026-12-04T01:00:00Z', { ...krx, change: null }).percent, null)
+})
+
+test('the newer trade time wins between stream and REST, and an untimed value never replaces a timed one', () => {
+  const stream = { price: 1, observedAt: '2026-12-07T09:00:00Z' }, rest = { price: 2, observedAt: '2026-12-07T10:59:00Z' }
+  assert.equal(newerTrade(stream, rest).via, 'rest')
+  assert.equal(newerTrade(rest, stream).via, 'stream')
+  assert.equal(newerTrade(null, rest).via, 'rest')
+  assert.equal(newerTrade(stream, { price: 3, observedAt: null }).via, 'stream')
+  assert.equal(newerTrade(null, null), null)
 })

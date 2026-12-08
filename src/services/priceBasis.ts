@@ -71,3 +71,11 @@ export function integratedChange(tradePrice: number, observedAt: string, krx: { 
   const change = tradePrice - reference
   return { referencePrice: reference, referenceDate, referenceKind, change, percent: (change / reference) * 100, tradeDate }
 }
+
+// The WebSocket trade and the REST last trade are the same kind of observation: the one with the newer
+// trade time wins. A value without a trade time never replaces one that has it.
+export function newerTrade<T extends { observedAt: string | null }>(stream: T | null | undefined, rest: T | null | undefined): { trade: T; via: 'stream' | 'rest' } | null {
+  const time = (value: T | null | undefined) => value?.observedAt ? Date.parse(value.observedAt) : -Infinity
+  if (rest && (!stream || time(rest) > time(stream))) return { trade: rest, via: 'rest' }
+  return stream ? { trade: stream, via: 'stream' } : null
+}

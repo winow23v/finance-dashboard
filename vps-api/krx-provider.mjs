@@ -56,7 +56,8 @@ const markets = Object.keys(endpoint)
 const backfillStopCodes = new Set(['PROVIDER_RATE_LIMITED', 'KRX_BACKFILL_BUDGET', 'KRX_AUTH_REJECTED',
   'KRX_ACCESS_DENIED', 'KRX_HISTORY_CACHE_FAILED'])
 const requestLimit = 300
-const defaultTimeouts = { index: 10_000, trades: 30_000, listings: 20_000 }
+// The KOSPI index endpoint timed out at 10s on all three attempts in production; allow it what trades get.
+const defaultTimeouts = { index: 30_000, trades: 30_000, listings: 20_000 }
 
 function requestKind(path) {
   return path.endsWith('_bydd_trd') ? 'trades' : path.endsWith('_base_info') ? 'listings' : 'index'
@@ -1099,6 +1100,25 @@ export function createKrxProvider({
         trades: { ...metadata(trades, target), tradingDate: trades.data?.date ?? null },
         afterHours: afterHours(target),
         listingDate: listings.data?.date ?? null, items: matches.slice(0, 20) }
+    },
+    // Status entries rebuilt from the saved snapshots. Reads files only: no upstream call, no write.
+    async cachedCollection() {
+      const target = targetFor()
+      const previousTradingDate = tradingCandidates(day(Date.parse(target.date) - dayMs), historyClosed).next().value
+      const entries = []
+      for (const path of services) {
+        const { data, attempt } = await readSnapshot(path)
+        // An endpoint that was tried and never got data stays in the replay, or the rest would read as healthy.
+        if (!data && !attempt) continue
+        const current = data?.date >= target.date
+        const failed = !current && attempt?.result === 'error'
+        entries.push({ event: 'krx-collection', endpoint: path, at: attempt?.at ?? data.collectedAt,
+          result: current ? 'available' : failed ? 'error' : 'empty', code: failed ? attempt.code : undefined,
+          latestDate: data?.date ?? null, collectedAt: data?.collectedAt ?? null,
+          pendingPublication: !current && !failed && !target.recoveryWindow && data?.date === previousTradingDate &&
+            attempt?.date === target.date })
+      }
+      return entries
     },
     async collect(signal) {
       const target = targetFor()

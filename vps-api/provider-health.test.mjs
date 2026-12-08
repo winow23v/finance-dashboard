@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createUsMarketProvider } from './us-market-provider.mjs'
 import { createProviderHealth } from './health-provider.mjs'
+import { createKrxProvider, krxCollectionEndpoints } from './krx-provider.mjs'
 import { ProviderError, withHealthMetadata } from './public-provider.mjs'
 import { buildApp } from './server.mjs'
 
@@ -111,7 +112,7 @@ test('KRX scheduled waiting does not clear an earlier failure or disguise an ove
   const attempt = { event: 'krx-collection', endpoint: 'idx/kospi_dd_trd', result: 'empty', latestDate: '2026-11-24' }
   const status = () => health.snapshot().providers.find(row => row.provider === 'krx').status
   health.krx({ ...attempt, pendingPublication: true })
-  assert.equal(status(), 'Not Yet Collected')
+  assert.equal(status(), 'Pending Publication')
   health.krx(attempt)
   assert.equal(status(), 'Stale')
   health.krx({ ...attempt, pendingPublication: true })
@@ -232,4 +233,88 @@ test('KRX name-mapping evidence is reported separately and never marks collectio
   health.krx({ event: 'krx-collection', endpoint: 'sto/stk_bydd_trd', result: 'error', code: 'KRX_UNAVAILABLE', latestDate: '2026-12-04', at: '2026-12-07T06:00:00Z' })
   health.krx({ event: 'krx-name-mapping', market: 'KOSPI', tradingDate: '2026-12-04', total: 910, mapped: 910 })
   assert.notEqual(health.snapshot().providers.find(item => item.provider === 'krx').status, 'Healthy')
+})
+
+test('yfinance is dated by the newest index session and lists the lagging symbol separately', async () => {
+  const health = createProviderHealth()
+  const read = (scope, tradingDate, status) => health.observe('yfinance', () => ({ status, reason: status === 'stale' ? 'provider-error' : null,
+    tradingDate, collectedAt: '2026-12-05T00:00:00.000Z' }), scope)
+  await read('SCHD', '2026-11-27', 'stale')
+  await read('^GSPC', '2026-12-04', 'available')
+  const row = health.snapshot().providers.find(item => item.provider === 'yfinance')
+  assert.equal(row.status, 'Stale')
+  assert.equal(row.observationDate, '2026-12-04')
+  assert.deepEqual(row.laggingSymbols, [{ symbol: 'SCHD', observationDate: '2026-11-27' }])
+})
+
+test('provider rows survive a restart without a restored success reading as Healthy', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'health-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const stateFile = join(root, 'provider-health.json')
+  const first = createProviderHealth({ stateFile })
+  await first.observe('fx', () => ({ reference: { observationDate: '2026-12-04', collectedAt: '2026-12-05T00:00:00.000Z' } }))
+  await assert.rejects(first.observe('ecos', () => { throw new ProviderError(504, 'PROVIDER_TIMEOUT') }))
+  await first.flush()
+  const rows = Object.fromEntries(createProviderHealth({ stateFile }).snapshot().providers.map(row => [row.provider, row]))
+  assert.equal(rows.fx.status, 'Restored')
+  assert.equal(rows.fx.observationDate, '2026-12-04')
+  assert.equal(rows.ecos.status, 'Unavailable')
+  assert.equal(rows.dart.status, 'Not Yet Collected')
+})
+
+test('an unpublished KRX session is reported as awaiting publication', () => {
+  const health = createProviderHealth()
+  health.krx({ event: 'krx-collection', endpoint: krxCollectionEndpoints[0], at: '2026-12-07T12:15:00.000Z', result: 'empty',
+    latestDate: '2026-12-04', collectedAt: '2026-12-05T00:00:00.000Z', pendingPublication: true })
+  const row = health.snapshot().providers.find(item => item.provider === 'krx')
+  assert.equal(row.status, 'Pending Publication')
+  assert.equal(row.observationDate, '2026-12-04')
+})
+
+test('KRX status is rebuilt from saved snapshots without an upstream call', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'krx-status-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const path = krxCollectionEndpoints[0]
+  await writeFile(join(root, path.replaceAll('/', '-') + '.json'), JSON.stringify({ version: 1, history: [],
+    data: { date: '2026-12-04', collectedAt: '2026-12-07T00:00:00.000Z', rows: [{}] },
+    attempt: { date: '2026-12-07', at: '2026-12-07T12:15:00.000Z', result: 'empty' } }))
+  const krx = createKrxProvider({ root, key: 'test', scheduledOnly: true, log: () => {},
+    clock: () => Date.parse('2026-12-07T21:45:00Z'), fetchImpl: () => assert.fail('no upstream call expected') })
+  const entries = await krx.cachedCollection()
+  assert.equal(entries.length, 1)
+  assert.equal(entries[0].pendingPublication, true)
+  const health = createProviderHealth()
+  for (const entry of entries) health.krx(entry)
+  const row = health.snapshot().providers.find(item => item.provider === 'krx')
+  assert.equal(row.status, 'Pending Publication')
+  assert.equal(row.observationDate, '2026-12-04')
+})
+
+test('a restored failure keeps its count through an empty read and reports its recovery', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'health-incident-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const stateFile = join(root, 'provider-health.json')
+  let now = Date.parse('2026-12-08T00:00:00Z')
+  const first = createProviderHealth({ stateFile, clock: () => now, alertDelayMs: 1_000 })
+  const fail = () => first.observe('fx', () => { throw new ProviderError(504, 'PROVIDER_TIMEOUT') })
+  await assert.rejects(fail())
+  now += 2_000
+  await assert.rejects(fail())
+  await first.flush()
+  const health = createProviderHealth({ stateFile })
+  const row = () => health.snapshot().providers.find(item => item.provider === 'fx')
+  await health.observe('fx', () => ({ status: 'unavailable', reason: 'collecting' }))
+  assert.equal(row().status, 'Unavailable')
+  assert.equal(row().consecutiveFailures, 2)
+  await health.observe('fx', () => ({ reference: { observationDate: '2026-12-04' } }))
+  assert.deepEqual(health.snapshot().alerts.events.map(event => event.kind), ['recovery'])
+})
+
+test('a single failed KRX endpoint is reported as a partial collection', () => {
+  const health = createProviderHealth()
+  const entry = (endpoint, result, code) => health.krx({ event: 'krx-collection', endpoint, result, code, latestDate: result === 'available' ? '2026-12-07' : '2026-12-04' })
+  for (const endpoint of krxCollectionEndpoints) entry(endpoint, endpoint === 'idx/kospi_dd_trd' ? 'error' : 'available', endpoint === 'idx/kospi_dd_trd' ? 'PROVIDER_TIMEOUT' : undefined)
+  const row = health.snapshot().providers.find(item => item.provider === 'krx')
+  assert.equal(row.status, 'Stale')
+  assert.deepEqual(row.endpoints, { ok: 5, total: 6, failed: [{ endpoint: 'idx/kospi_dd_trd', code: 'PROVIDER_TIMEOUT' }] })
 })

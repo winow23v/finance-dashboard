@@ -127,6 +127,7 @@ function MarketIndexValue({ quote, message, market }: { quote?: MarketIndex; mes
       ? <Change market={market} quote={{ change: quote.change, percent: quote.changePercent }} detailed />
       : <small>{quote.change !== null ? '등락폭 ' + financialNumber(quote.change, 2, true)
         : quote.changePercent !== null ? '등락률 ' + financialPercent(quote.changePercent, true) : '등락 비교 불가'}</small>}
+    <small className="quote-basis"><time dateTime={quote.tradingDate}>{quote.tradingDate}</time> 종가</small>
     {(quote.status === 'stale' || (quote.reason && quote.reason !== 'before-collection' && quote.reason !== 'weekend')) && <small className="muted-badge" data-stale={quote.status === 'stale'}>
       {quote.reason === 'provider-error' ? '갱신 실패 · 이전 정상 가격'
         : quote.status === 'stale' && quote.reason === 'rate-limited' ? '공급자 요청 제한 · 이전 정상 가격' : quote.status === 'stale' && quote.reason === 'not-published'

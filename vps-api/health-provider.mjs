@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { rename, writeFile } from 'node:fs/promises'
 import { performance } from 'node:perf_hooks'
 import { krxCollectionEndpoints } from './krx-provider.mjs'
 import { isDay, ProviderError, healthMetadata } from './public-provider.mjs'
@@ -7,6 +9,10 @@ const incidentStatuses = new Set(['Degraded', 'Stale', 'Unavailable', 'Rate Limi
 const usIndices = new Set(['^GSPC', '^IXIC', '^DJI'])
 const usStockLimit = 64
 const idle = 'Not Yet Collected'
+const awaiting = 'Pending Publication'
+const restored = 'Restored'
+const savedStatuses = new Set([...incidentStatuses, 'Healthy', awaiting, restored])
+const symbolPattern = /^(?:\^[A-Z]{3,5}|[A-Z][A-Z0-9]{0,9}(?:-[A-Z0-9]{1,5})?)$/
 const codePattern = /^(?:PROVIDER_|KRX_|FX_|ECOS_|DART_|US_)[A-Z0-9_]{1,48}$/
 const safeCode = value => typeof value === 'string' && codePattern.test(value) ? value : null
 const limited = code => code === 'DART_PROVIDER_LIMITED' || code?.endsWith('RATE_LIMITED')
@@ -28,23 +34,57 @@ function resultStatus(data, error, configured, refreshFailed = false) {
   return 'Healthy'
 }
 
-export function createProviderHealth({ configured = {}, clock = Date.now, alertDelayMs = 120_000 } = {}) {
+// Rows survive a restart so a deploy does not look like missing data. A restored success is shown as a
+// previous record, never as Healthy; restored failures stay failures until a new observation.
+function restoreRows(file, rows, incidents, fromDisk, now) {
+  let saved
+  try { saved = JSON.parse(readFileSync(file, 'utf8')) } catch { return }
+  for (const entry of Array.isArray(saved?.providers) ? saved.providers : []) {
+    const row = rows.get(entry?.provider)
+    if (!row || row.status === 'Not Configured' || !savedStatuses.has(entry.status)) continue
+    rows.set(entry.provider, { ...row,
+      status: incidentStatuses.has(entry.status) ? entry.status : restored,
+      attemptedAt: timestamp(entry.attemptedAt), succeededAt: timestamp(entry.succeededAt),
+      observationDate: isDay(entry.observationDate) ? entry.observationDate : null,
+      errorCode: safeCode(entry.errorCode),
+      consecutiveFailures: Number.isSafeInteger(entry.consecutiveFailures) && entry.consecutiveFailures > 0 ? entry.consecutiveFailures : 0 })
+    fromDisk.add(entry.provider)
+    if (incidentStatuses.has(entry.status)) incidents.set(entry.provider, { start: now, notified: entry.incidentNotified === true })
+  }
+}
+
+export function createProviderHealth({ configured = {}, clock = Date.now, alertDelayMs = 120_000, stateFile } = {}) {
   const rows = new Map(providers.map(provider => [provider, {
     provider, status: configured[provider] === false ? 'Not Configured' : idle,
     attemptedAt: null, succeededAt: null, observationDate: null, responseMs: null, httpStatus: null,
     errorCode: null, usedCache: null, retries: 0, consecutiveFailures: 0,
   }]))
   const incidents = new Map()
+  const fromDisk = new Set()
+  if (stateFile) restoreRows(stateFile, rows, incidents, fromDisk, clock())
+  let writing = Promise.resolve()
+  function persist() {
+    if (!stateFile) return
+    const body = JSON.stringify({ providers: [...rows.values()].map(row => ({ ...row, incidentNotified: incidents.get(row.provider)?.notified === true })) })
+    // Status is diagnostic only: a failed write must not affect any data request.
+    writing = writing.then(async () => {
+      await writeFile(stateFile + '.tmp', body, { mode: 0o600 })
+      await rename(stateFile + '.tmp', stateFile)
+    }).catch(() => {})
+  }
   const events = []
   const krxEndpoints = new Map()
   const krxNameMapping = new Map()
   const usIndexObservations = new Map()
   const usStockObservations = new Map()
-  const severity = [idle, 'Healthy', 'Not Configured', 'Degraded', 'Stale', 'Unavailable', 'Rate Limited']
+  const severity = [idle, 'Healthy', awaiting, 'Not Configured', 'Degraded', 'Stale', 'Unavailable', 'Rate Limited']
 
   function record(provider, status, fields, countFailure = true) {
     const previous = rows.get(provider)
     if (!previous) return
+    // "Nothing new yet" is not an observation: it must not erase a record restored from before the restart.
+    if (status === idle && fromDisk.has(provider)) return
+    fromDisk.delete(provider)
     const now = clock()
     const at = new Date(now).toISOString()
     const failed = incidentStatuses.has(status)
@@ -55,7 +95,7 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
         incident.notified = true
         events.push({ provider, at, kind: 'incident', status })
       }
-    } else if (status !== idle) {
+    } else if (status !== idle && status !== awaiting) {
       if (incident?.notified && status === 'Healthy') events.push({ provider, at, kind: 'recovery', status })
       incidents.delete(provider)
     }
@@ -63,7 +103,8 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
     rows.set(provider, { ...previous, ...fields, status, attemptedAt: fields.attemptedAt ?? at,
       succeededAt: [previous.succeededAt, fields.succeededAt].filter(Boolean).sort().at(-1) ?? null,
       observationDate: fields.observationDate ?? previous.observationDate,
-      consecutiveFailures: failed ? previous.consecutiveFailures + Number(countFailure) : status === idle ? previous.consecutiveFailures : 0 })
+      consecutiveFailures: failed ? previous.consecutiveFailures + Number(countFailure) : status === idle || status === awaiting ? previous.consecutiveFailures : 0 })
+    persist()
   }
 
   function recordResult(provider, data, error, responseMs, scope) {
@@ -106,9 +147,16 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
     }
     observations.delete(key)
     observations.set(key, { status, fields })
-    const worst = [...usIndexObservations.values(), ...usStockObservations.values()].reduce((a, b) =>
-      severity.indexOf(a.status) > severity.indexOf(b.status) ? a : b)
-    record(provider, worst.status, { ...worst.fields, succeededAt: fields.succeededAt },
+    const all = [...usIndexObservations.values(), ...usStockObservations.values()]
+    const worst = all.reduce((a, b) => severity.indexOf(a.status) > severity.indexOf(b.status) ? a : b)
+    // The status is the worst one, but one lagging stock must not date the whole provider: the card's
+    // date comes from the indices (their worst one), and lagging symbols are listed separately.
+    const indices = [...usIndexObservations.values()]
+    const dated = indices.length ? indices.reduce((a, b) => severity.indexOf(a.status) > severity.indexOf(b.status) ? a
+      : severity.indexOf(a.status) < severity.indexOf(b.status) ? b
+        : (b.fields.observationDate ?? '') > (a.fields.observationDate ?? '') ? b : a) : worst
+    record(provider, worst.status, { ...worst.fields, succeededAt: fields.succeededAt,
+      observationDate: dated.fields.observationDate },
       incidentStatuses.has(status) && ((!fields.attemptedAt && !fields.observationDate)
         || before?.status !== status || before?.fields.observationDate !== fields.observationDate
         || before?.fields.attemptedAt !== fields.attemptedAt))
@@ -142,7 +190,7 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
       const status = entry.result === 'error'
         ? resultStatus({ tradingDate: entry.latestDate }, code ?? 'KRX_UNAVAILABLE', true)
         : missing && !entry.pendingPublication ? entry.latestDate ? 'Stale' : 'Unavailable'
-          : missing ? previous?.status ?? idle : 'Healthy'
+          : missing ? previous?.status ?? awaiting : 'Healthy'
       krxEndpoints.set(entry.endpoint, { status, entry, code: code ?? (missing && entry.pendingPublication ? previous?.code : null) })
       const worst = [...krxEndpoints.values()].reduce((a, b) =>
         severity.indexOf(a.status) > severity.indexOf(b.status) ? a : b)
@@ -155,8 +203,18 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
         retries: Number.isInteger(latest.retries) ? latest.retries : 0,
       }, incidentStatuses.has(status) && !(missing && entry.pendingPublication))
     },
+    flush: () => writing,
     snapshot() {
-      return { providers: [...rows.values()].map(row => row.provider === 'krx' && krxNameMapping.size ? { ...row, nameMapping: Object.fromEntries(krxNameMapping) } : row), alerts: { mode: 'test', events: [...events] } }
+      const lagging = [...usIndexObservations, ...usStockObservations]
+        .filter(([symbol, observation]) => incidentStatuses.has(observation.status) && symbolPattern.test(symbol))
+        .map(([symbol, observation]) => ({ symbol, observationDate: observation.fields.observationDate }))
+      // A failed endpoint must not read as "nothing collected": say how many are fine and which are not.
+      const failedEndpoints = [...krxEndpoints].filter(([, value]) => incidentStatuses.has(value.status))
+        .map(([endpoint, value]) => ({ endpoint, code: value.code ?? null }))
+      const krxDetail = { ...(krxNameMapping.size && { nameMapping: Object.fromEntries(krxNameMapping) }),
+        ...(failedEndpoints.length && { endpoints: { ok: [...krxEndpoints.values()].filter(value => value.status === 'Healthy').length, total: krxCollectionEndpoints.length, failed: failedEndpoints } }) }
+      return { providers: [...rows.values()].map(row => row.provider === 'krx' ? { ...row, ...krxDetail }
+        : row.provider === 'yfinance' && lagging.length ? { ...row, laggingSymbols: lagging } : row), alerts: { mode: 'test', events: [...events] } }
     },
   }
 }

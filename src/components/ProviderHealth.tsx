@@ -6,10 +6,13 @@ import { codeReason } from '../services/insights'
 
 const names: Record<string, string> = {
   krx: 'KRX OPEN API', fx: 'Frankfurter', ecos: '한국은행 ECOS', dart: 'OPEN DART',
-  yfinance: 'yfinance', 'kr-intraday': '국내 장중 시세',
+  yfinance: 'yfinance',
 }
+// The server's 'kr-intraday' row is a fixed placeholder; live domestic quotes are the two Toss cards.
 // Internal status codes stay in the diagnostic area; the card shows plain Korean.
-const statusView: Record<string, { label: string; tone: 'ok' | 'idle' | 'warn' | 'bad' }> = {
+const statusView: Record<string, { label: string; tone: 'ok' | 'idle' | 'info' | 'warn' | 'bad' }> = {
+  'Pending Publication': { label: '공표 대기', tone: 'info' },
+  Restored: { label: '이전 기록', tone: 'idle' },
   Healthy: { label: '정상', tone: 'ok' },
   'Not Yet Collected': { label: '미수집', tone: 'idle' },
   'Not Configured': { label: '미설정', tone: 'idle' },
@@ -45,7 +48,7 @@ function TossCards({ revision }: { revision: number }) {
   const tone = !row ? 'idle' : row.rest === 'ok' ? 'ok' : row.rest === 'degraded' ? 'warn' : row.rest === 'error' || row.auth === 'failed' ? 'bad' : 'idle'
   const stream = row?.stream
   // WebSocket state is the live service's own socket (not a smoke test): idle = enabled but nobody is watching, so no socket is open.
-  const wsTone = !stream ? 'idle' : stream.phase === 'connected' ? 'ok' : stream.phase === 'reconnecting' || stream.phase === 'connecting' ? 'warn' : stream.lastError ? 'bad' : 'idle'
+  const wsTone = !stream ? 'idle' : stream.phase === 'connected' ? 'ok' : stream.phase === 'connecting' ? 'info' : stream.phase === 'reconnecting' ? 'warn' : stream.lastError ? 'bad' : 'idle'
   const wsLabel = !stream ? '서버 미배포' : stream.phase === 'idle' ? '대기(시청 중인 화면 없음)' : tossLabels[stream.phase] ?? stream.phase
   return <>
     <li><details>
@@ -77,14 +80,13 @@ function TossCards({ revision }: { revision: number }) {
 
 export function ProviderHealth({ revision = 0 }: { revision?: number }) {
   const result = usePublicData('/api/v1/admin/providers', revision, parse, 10_000)
-  const idle = result?.data?.some(row => row.status === 'Not Yet Collected')
+  const idle = result?.data?.some(row => row.status === 'Not Yet Collected' || row.status === 'Restored')
   return <section className="panel member-panel" aria-label="데이터 공급자 운영 상태">
     <div className="section-heading"><h2>데이터 공급자 운영 상태</h2></div>
     <AdminNav current="providers" />
     {idle && <p className="notice" role="note">
-      '미수집'은 장애가 아니라 이 API 서버가 재시작된 뒤 아직 해당 공급자의 수집 기록이 없다는 뜻일 수 있습니다.
-      공급자 상태는 서버 메모리에만 유지되어 재시작하면 초기화되며, 화면에 표시되는 저장된 시세·환율 데이터와는 별개입니다.
-      정상 수집이 확인되기 전에는 정상으로 표시하지 않습니다.
+      '미수집'은 해당 공급자의 수집 기록이 아직 없다는 뜻이며 장애가 아닙니다. '이전 기록'은 API 서버 재시작 전에 남긴
+      기록으로, 새 수집이 확인되기 전에는 정상으로 표시하지 않습니다.
     </p>}
     {result?.data ? <ul className="provider-cards"><TossCards revision={revision} />{result.data.map((row, index) => {
       const view = statusView[row.status]
@@ -96,6 +98,7 @@ export function ProviderHealth({ revision = 0 }: { revision?: number }) {
             <dl className="provider-brief">
               <div><dt>최근 정상 수집</dt><dd>{formatTime(row.succeededAt)}</dd></div>
               <div><dt>데이터 기준일</dt><dd>{field(row.observationDate)}</dd></div>
+              {isRecord(row.endpoints) && <div><dt>수집 대상</dt><dd>{field(row.endpoints.ok)}/{field(row.endpoints.total)} 정상{Array.isArray(row.endpoints.failed) ? ` · ${row.endpoints.failed.length} 실패` : ''}</dd></div>}
             </dl>
           </summary>
           <dl className="stock-detail-fields">
@@ -105,6 +108,8 @@ export function ProviderHealth({ revision = 0 }: { revision?: number }) {
             <div><dt>최근 오류 · HTTP</dt><dd>{field(row.errorCode)} · {field(row.httpStatus)}</dd></div>
             <div><dt>재시도 · 연속 실패</dt><dd>{field(row.retries)} · {field(row.consecutiveFailures)}</dd></div>
             {row.provider === 'krx' && isRecord(row.nameMapping) && <div><dt>종목명 매핑 (캐시 상장목록 일치만 확인 · 신규 수집 성공 아님 · DART 공시기업 매핑과 별개)</dt><dd>{Object.entries(row.nameMapping).map(([market, value]) => isRecord(value) ? `${market} ${field(value.mapped)}/${field(value.total)}` : '').join(' · ')}</dd></div>}
+            {isRecord(row.endpoints) && Array.isArray(row.endpoints.failed) && <div><dt>실패한 수집 대상</dt><dd>{row.endpoints.failed.map(item => isRecord(item) ? `${field(item.endpoint)} (${field(item.code)})` : '').join(' · ')}</dd></div>}
+            {row.provider === 'yfinance' && Array.isArray(row.laggingSymbols) && <div><dt>지연 종목 (기준일)</dt><dd>{row.laggingSymbols.map(item => isRecord(item) ? `${field(item.symbol)} (${field(item.observationDate)})` : '').join(' · ')}</dd></div>}
             <div><dt>내부 상태 코드</dt><dd>{row.status}</dd></div>
           </dl>
         </details>

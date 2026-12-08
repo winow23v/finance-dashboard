@@ -27,6 +27,13 @@ ATTEMPT_LIMIT = 3
 LOOKBACK = 10
 OVERLAP_SESSIONS = 10
 MAX_SNAPSHOT_BARS = 550  # Existing member API cache contract.
+# Yahoo restates the open, high or low of single past bars by a few basis points (observed up to 0.137%).
+# Only that is accepted as a bar revision; anything wider stays a basis mismatch for review.
+REVISION_LIMIT = 0.0015
+REVISION_MAX_BARS = 2
+REVISION_MIN_UNCHANGED = 5
+# Bump when the basis rules change, so symbols blocked by the previous rules are evaluated once more.
+BASIS_POLICY = 2
 
 
 def read_json(path):
@@ -212,7 +219,17 @@ class PriceBasisMismatch(DataError):
             self.diagnostic["reference"] = {"date": iso(reference), "field": "Close"}
 
 
-def merge(pair, fresh, selected):
+def bar_revisions(overlap, old_prices, new_prices, mismatches):
+    """Dates that are isolated intraday-field revisions, or None when the difference is anything else."""
+    rows = mismatches.any(axis=1)
+    if (mismatches[:, PRICE_COLUMNS.index("Close")].any() or rows.sum() > REVISION_MAX_BARS
+            or len(overlap) - rows.sum() < REVISION_MIN_UNCHANGED
+            or (np.abs(new_prices / old_prices - 1)[mismatches] > REVISION_LIMIT).any()):
+        return None
+    return overlap[rows]
+
+
+def merge(pair, fresh, selected, revisions=None):
     if pair is None:
         return fresh
     raw, adjusted = pair
@@ -226,8 +243,11 @@ def merge(pair, fresh, selected):
         new_prices = new_raw.loc[overlap, PRICE_COLUMNS].to_numpy()
         # A provider split rebase can change the raw series even when the ratio is constant.
         raw_mismatches = ~np.isclose(old_prices, new_prices, rtol=1e-4, atol=1e-8)
+        revised = overlap[:0]
         if raw_mismatches.any():
-            raise PriceBasisMismatch("raw-ohlc", overlap, raw_mismatches)
+            revised = bar_revisions(overlap, old_prices, new_prices, raw_mismatches)
+            if revised is None:
+                raise PriceBasisMismatch("raw-ohlc", overlap, raw_mismatches)
         old_factor = adjusted.loc[overlap, PRICE_COLUMNS].to_numpy() / old_prices
         new_factor = new_adjusted.loc[overlap, PRICE_COLUMNS].to_numpy() / new_prices
         scale = old_factor / new_factor
@@ -237,6 +257,21 @@ def merge(pair, fresh, selected):
         if not np.isclose(scale[-1, -1], 1, rtol=1e-6):
             new_adjusted = new_adjusted.copy()
             new_adjusted[PRICE_COLUMNS] *= scale[-1, -1]
+        if len(revised):
+            # The adjustment factors above matched on every bar, revised ones included: take the
+            # restated bars on both bases, keeping the stored adjusted scale.
+            if revisions is not None:
+                for date in revised:
+                    changed = raw_mismatches[overlap.get_loc(date)]
+                    revisions.append(dict(date=iso(date), fields={
+                        field: [float(raw.at[date, field]), float(new_raw.at[date, field])]
+                        for field, differs in zip(PRICE_COLUMNS, changed) if differs}))
+            # All four prices come from the one validated response bar, so high/low stay consistent;
+            # mixing fields from two observations could not. Volume stays as stored.
+            raw, adjusted = raw.copy(), adjusted.copy()
+            raw.loc[revised, PRICE_COLUMNS] = new_raw.loc[revised, PRICE_COLUMNS]
+            adjusted.loc[revised, PRICE_COLUMNS] = new_adjusted.loc[revised, PRICE_COLUMNS]
+            pair = (raw, adjusted)
     else:
         raise DataError("raw-adjusted-no-overlap")
     return tuple(pd.concat([old, new.loc[new.index.intersection(selected).difference(old.index)]])
@@ -359,7 +394,8 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
     def run(symbol, phase, selected):
         nonlocal requests, halted, partial
         record, pair = profiles[symbol]
-        original_record = json.loads(json.dumps(record)) if rebuild_basis else None
+        original_record = json.loads(json.dumps(record))
+        revisions = []
         path = path_for(root, symbol)
         visible = record.get("snapshot")
         latest = visible["tradingDate"] if visible else None
@@ -380,6 +416,12 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
         due = []
         for key in keys:
             previous = attempts.get(key, {})
+            if previous.get("detail") == "raw-adjusted-basis-mismatch":
+                if previous.get("policy") == BASIS_POLICY and previous.get("session") == iso(target) and not apply_only:
+                    continue  # The same cache and the same history would fail the same way.
+                # A new session, newer rules or an explicit --apply evaluates it once more.
+                previous = {}
+                attempts.pop(key, None)
             count = previous.get("attemptCount", previous.get("count", 0))
             retry = previous.get("nextRetryAt")
             if count < ATTEMPT_LIMIT and (not retry or now >= pd.Timestamp(retry)):
@@ -400,8 +442,11 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
             for key, count in counts_by_target.items():
                 delay = (120 if reason == "provider-error" else 60) * 2 ** (count - 1)
                 retry = (now + pd.Timedelta(minutes=delay) if count < ATTEMPT_LIMIT
-                         and reason != "unsupported-listing" and status != "success" else None)
+                         and reason != "unsupported-listing" and detail != "raw-adjusted-basis-mismatch"
+                         and status != "success" else None)
                 attempts[key] = metadata(symbol, key, now, count, latest, status, reason, detail, retry)
+                if detail == "raw-adjusted-basis-mismatch":
+                    attempts[key].update(policy=BASIS_POLICY, session=iso(target))
 
         def write_record():
             record.update(version=1, symbol=symbol, snapshot=visible)
@@ -415,6 +460,11 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
         window = {}
         try:
             window = request_window(pair, selected, calendar, rebuild=rebuild_basis)
+            if phase == "regular" and pair is not None and not rebuild_basis:
+                # A long outage leaves too little overlap to judge a revision: reach back before the first gap.
+                gaps = missing(pair, sessions)
+                if gaps and len(pair[0].loc[window["start"]:]) < REVISION_MIN_UNCHANGED + REVISION_MAX_BARS:
+                    window = request_window(pair, selected.union(pd.DatetimeIndex(gaps)), calendar)
             fresh = download(downloader, request, symbol, target, calendar, window)
             if not selected.isin(fresh[0].index).all():
                 observed = fresh[0].index[-1]
@@ -425,7 +475,8 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
             if phase == "regular" and pair is not None:
                 eligible_fresh = fresh[0].index.intersection(sessions)
                 additions = pd.DatetimeIndex(missing(pair, eligible_fresh))
-            merged = rebuild_pair(pair, fresh, target, calendar) if rebuild_basis else merge(pair, fresh, additions)
+            merged = (rebuild_pair(pair, fresh, target, calendar) if rebuild_basis
+                      else merge(pair, fresh, additions, revisions))
             latest_date = merged[0].index[-1]
             visible = build_snapshot(symbol, merged, now, calendar, latest_date,
                                      None if rebuild_basis else visible,
@@ -444,12 +495,17 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
         else:
             reason = detail = None
             latest = visible["tradingDate"]
-            if rebuild_basis:
+            if rebuild_basis or revisions:
                 digest = sha256(json.dumps(original_record, sort_keys=True).encode()).hexdigest()
                 backup = root / "basis-backups" / (symbol + "-" + digest + ".json")
                 publish(backup, original_record)
-                record["basisRebuild"] = dict(originalRecord=backup.relative_to(root).as_posix(),
-                                             originalDigest=digest, rebuiltAt=now.isoformat())
+                archived = dict(originalRecord=backup.relative_to(root).as_posix(), originalDigest=digest)
+                if rebuild_basis:
+                    record["basisRebuild"] = dict(archived, rebuiltAt=now.isoformat())
+                else:
+                    record["barRevision"] = dict(archived, revisedAt=now.isoformat(), bars=revisions)
+                    logging.warning("US_BAR_REVISION %s %s %s %s", symbol, phase, iso(target),
+                                    json.dumps(revisions))
 
         update("pending" if reason else "success", reason, detail)
         outcome = attempts[due[-1]]
@@ -496,6 +552,11 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
                     or any(entry.get("reason") == "unsupported-listing"
                            for entry in journal["recovery"].get(symbol, {}).values())):
                 continue
+            blocked = record.get("attempt", {})
+            if (not apply_only and blocked.get("target") == iso(target) and blocked.get("policy") == BASIS_POLICY
+                    and blocked.get("detail") == "raw-adjusted-basis-mismatch"):
+                partial = True
+                continue  # Older gaps come from the same history that was just rejected.
             gaps = missing(pair, candidates)
             if gaps:
                 run(symbol, "recovery", gaps)
