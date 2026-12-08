@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { createAnalysisProvider } from './analysis-provider.mjs'
 import { createDartFinancialCollector } from './dart-financials-provider.mjs'
-import { parseDividends, parseShareCounts, parseTreasury } from './dart-shareholder-provider.mjs'
+import { parseDividends, parseShareCounts, parseTreasury, readShareCounts } from './dart-shareholder-provider.mjs'
 import { createFundamentalsProvider } from './fundamentals-provider.mjs'
 import { createIssuerMarketReader } from './issuer-market-coverage-provider.mjs'
 
@@ -148,4 +148,98 @@ test('shareholder rows: unknown classes and labels stay unavailable', () => {
   assert.equal(parseShareCounts([{ ...base, se: '보통주', istc_totqy: '10' }, { ...base, se: '합계', istc_totqy: '12' }], corpCode), null)
   assert.equal(parseDividends([{ ...base, se: '다른 항목', thstrm: '1' }], corpCode, '2025'), null)
   assert.equal(parseTreasury([{ ...base, acqs_mth1: '소계', stock_knd: '보통주' }], corpCode, '2025'), null)
+})
+
+// Counts as printed in 삼성전자's public filings (section "주식의 총수 등"); the row shape follows OPEN DART stockTotqySttus.
+// The Q3 2026 and Q1 2026 reports print no table there. These are not captured API responses.
+const shareRows = (receiptId, asOf, common, preferred, held = ['-', '-']) => {
+  const base = { corp_code: '00126380', rcept_no: receiptId, stlm_dt: asOf }
+  const text = value => value.toLocaleString('en-US')
+  return [['보통주', common, held[0]], ['우선주', preferred, held[1]], ['합계', common + preferred, held[0]]]
+    .map(([se, count, treasury]) => ({ ...base, se, istc_totqy: text(count), tesstk_co: treasury,
+      distb_stock_co: text(count - Number(String(treasury).replaceAll(',', '') === '-' ? 0 : String(treasury).replaceAll(',', ''))) }))
+}
+const halfRows = shareRows('20260814003699', '2026-06-30', 5846278608, 802371203, ['82,086,705', '-'])
+const blankRows = ['보통주', '우선주', '합계'].map(se => ({ corp_code: '00126380', rcept_no: '20261116001482', se, istc_totqy: '-', stlm_dt: '2026-09-30' }))
+
+test('share counts: issued (not outstanding) per class, the total is never added again, and failures are named', () => {
+  const annual = parseShareCounts(shareRows('20260310002820', '2025-12-31', 5919637922, 815974664, ['91,828,987', '13,603,461']), '00126380')
+  assert.deepEqual([annual.common, annual.preferred, annual.total, annual.treasuryCommon], [5919637922, 815974664, 6735612586, 91828987])
+  const reason = rows => readShareCounts(rows, '00126380').reason
+  assert.equal(reason(halfRows), null)
+  assert.equal(reason([]), 'not-published')
+  assert.equal(reason(blankRows), 'not-published')
+  assert.equal(reason(halfRows.map(row => ({ ...row, corp_code: '00000000' }))), 'issuer-mismatch')
+  assert.equal(reason(halfRows.slice(0, 2)), 'share-class-unmapped')
+  assert.equal(reason([halfRows[0], halfRows[2]]), 'count-unverified')
+  assert.equal(reason(halfRows.map(row => ({ ...row, istc_totqy: 'n/a' }))), 'count-unverified')
+  assert.equal(reason(halfRows.map((row, index) => ({ ...row, rcept_no: index ? row.rcept_no : '20260101000001' }))), 'receipt-unverified')
+  assert.equal(reason(halfRows.map(row => ({ ...row, stlm_dt: '2026-09-30' }))), 'basis-date-unverified')
+})
+
+async function cachedIssuer(t, quarterRows) {
+  const root = await mkdtemp(join(tmpdir(), 'share-fallback-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const at = () => Date.parse('2026-12-09T03:00:00Z')
+  const common = { symbol: '005930', market: 'KOSPI', isin: 'KR7005930003', shareClass: '보통주', asOf: '2026-12-07' }
+  const mapping = { status: 'exact-code', issue: common, issuer: { corpCode: '00126380', name: 'x' }, issueAsOf: common.asOf, sector: 'non-financial' }
+  const save = (name, year, statement) => writeFile(join(root, '005930-' + name + '.json'),
+    JSON.stringify({ version: 1, corpCode: '00126380', year, savedAt: at() - 86_400_000, mapping, statement }))
+  const report = (year, reportCode, fiscalEnd, id) => ({ year, reportCode, status: 'available', fiscalEnd, accounts: [],
+    receipt: { id, filedAt: day(id).replace(/^(....)(..)(..)$/, '$1-$2-$3') } })
+  for (const [slot, year, id] of [[0, '2025', '20260310002820'], [2, '2024', '20250311001085'], [1, '2023', '20240312000736']])
+    await save(slot, year, report(year, '11011', year + '-12-31', id))
+  await save('interim', '2026', report('2026', '11014', '2026-09-30', '20261116001482'))
+  const dividends = { receiptId: '20260310002820', publishedOn: '2026-03-10', year: '2025', years: [] }
+  // What the previous release stored: the newest receipt marked as checked, with no count.
+  await save('extras', '2025', { year: '2025', status: 'available', accounts: [], annualReceipt: '20260310002820',
+    sharesReceipt: '20261116001482', shares: null, dividends, treasury: null })
+  const calls = []
+  const collect = createDartFinancialCollector({ root, clock: at, source: 'x', issueFor: async () => common,
+    catalog: async () => [{ ticker: '005930', id: '00126380', name: 'x' }],
+    filings: { load: async () => {}, healthy: () => true, due: () => false, settle() {}, defer() {}, save: async () => {}, entry: () => null },
+    requestRows: async (path, params) => {
+      calls.push([path, params.bsns_year, params.reprt_code].join(' '))
+      return params.reprt_code === '11014' ? quarterRows : halfRows
+    } })
+  return { root, collect, calls, common, dividends }
+}
+
+test('a quarterly report without a share table falls back to the half-year report, reprocessing only the failed counts', async t => {
+  const { root, collect, calls, common, dividends } = await cachedIssuer(t, [])
+  const statements = async () => Promise.all(['0', '1', '2', 'interim'].map(name => readFile(join(root, '005930-' + name + '.json'), 'utf8')))
+  const before = await statements()
+  await collect('005930')
+  assert.deepEqual(calls, ['stockTotqySttus.json 2026 11014', 'stockTotqySttus.json 2026 11012'])
+  assert.deepEqual(await statements(), before)
+  const read = await collect.readCached('005930', '2026-12-07')
+  assert.equal(read.shareholder.sharesStatus, 'collected')
+  assert.deepEqual(read.shareholder.dividends, dividends)
+  assert.deepEqual([read.shareholder.shares.receiptId, read.shareholder.shares.asOf, read.shareholder.shares.publishedOn],
+    ['20260814003699', '2026-06-30', '2026-08-14'])
+  calls.length = 0
+  await collect('005930')
+  assert.deepEqual(calls, [])
+
+  const preferredIssue = { ...common, symbol: '005935', isin: 'KR7005931001', shareClass: '우선주' }
+  const coverage = async listed => {
+    const issues = [common, preferredIssue].map(item => ({ ...item, listedShares: listed[item.symbol] }))
+    const memberKrx = { listIssues: async () => issues, cachedIssue: async symbol => issues.find(item => item.symbol === symbol),
+      cachedMarketObservation: async item => ({ ...item, tradingDate: '2026-12-07', listedShares: listed[item.symbol], listedSharesVerified: true }) }
+    return (await createIssuerMarketReader(memberKrx, [], async () => read.shareholder.shares)('005930', '2026-12-07')).coverage
+  }
+  const verified = await coverage({ '005930': 5846278608, '005935': 802371203 })
+  assert.equal(verified.status, 'verified', verified.reason)
+  assert.deepEqual(verified.issues.map(item => item.listedShares), [5846278608, 802371203])
+  assert.equal((await coverage({ '005930': 5846278608, '005935': 815974664 })).reason, 'issuer-share-count-mismatch')
+})
+
+test('an unverifiable quarterly table is not replaced by an older one, and the failure is not requested again', async t => {
+  const { collect, calls } = await cachedIssuer(t, [halfRows[0], halfRows[2]].map(row => ({ ...row, rcept_no: '20261116001482', stlm_dt: '2026-09-30' })))
+  await collect('005930')
+  await collect('005930')
+  assert.deepEqual(calls, ['stockTotqySttus.json 2026 11014'])
+  const read = await collect.readCached('005930', '2026-12-07')
+  assert.equal(read.shareholder.shares, null)
+  assert.equal(read.shareholder.sharesStatus, 'count-unverified')
 })
