@@ -309,3 +309,12 @@ test('a restored failure keeps its count through an empty read and reports its r
   await health.observe('fx', () => ({ reference: { observationDate: '2026-12-04' } }))
   assert.deepEqual(health.snapshot().alerts.events.map(event => event.kind), ['recovery'])
 })
+
+test('a single failed KRX endpoint is reported as a partial collection', () => {
+  const health = createProviderHealth()
+  const entry = (endpoint, result, code) => health.krx({ event: 'krx-collection', endpoint, result, code, latestDate: result === 'available' ? '2026-12-07' : '2026-12-04' })
+  for (const endpoint of krxCollectionEndpoints) entry(endpoint, endpoint === 'idx/kospi_dd_trd' ? 'error' : 'available', endpoint === 'idx/kospi_dd_trd' ? 'PROVIDER_TIMEOUT' : undefined)
+  const row = health.snapshot().providers.find(item => item.provider === 'krx')
+  assert.equal(row.status, 'Stale')
+  assert.deepEqual(row.endpoints, { ok: 5, total: 6, failed: [{ endpoint: 'idx/kospi_dd_trd', code: 'PROVIDER_TIMEOUT' }] })
+})

@@ -56,7 +56,8 @@ const markets = Object.keys(endpoint)
 const backfillStopCodes = new Set(['PROVIDER_RATE_LIMITED', 'KRX_BACKFILL_BUDGET', 'KRX_AUTH_REJECTED',
   'KRX_ACCESS_DENIED', 'KRX_HISTORY_CACHE_FAILED'])
 const requestLimit = 300
-const defaultTimeouts = { index: 10_000, trades: 30_000, listings: 20_000 }
+// The KOSPI index endpoint timed out at 10s on all three attempts in production; allow it what trades get.
+const defaultTimeouts = { index: 30_000, trades: 30_000, listings: 20_000 }
 
 function requestKind(path) {
   return path.endsWith('_bydd_trd') ? 'trades' : path.endsWith('_base_info') ? 'listings' : 'index'

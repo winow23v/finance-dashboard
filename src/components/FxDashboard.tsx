@@ -254,6 +254,7 @@ export default function FxDashboard({ revision, detailed, requestedPair, showSet
           </strong>
           {rate != null && previous && <small className="change">{financialRate((rate - previous.rate) * multiplier, reference, true)} {unit}
               {' ('}{financialPercent((rate / previous.rate - 1) * 100, true)})</small>}
+          {rate != null && row?.observationDate && <small className="quote-basis"><time dateTime={row.observationDate}>{row.observationDate}</time> 공표 · Frankfurter</small>}
           {status && <small className="fx-quote-state" role="status">{status}</small>}
         </CompactMarketQuote> }
       })} />

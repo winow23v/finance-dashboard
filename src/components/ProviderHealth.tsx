@@ -98,6 +98,7 @@ export function ProviderHealth({ revision = 0 }: { revision?: number }) {
             <dl className="provider-brief">
               <div><dt>최근 정상 수집</dt><dd>{formatTime(row.succeededAt)}</dd></div>
               <div><dt>데이터 기준일</dt><dd>{field(row.observationDate)}</dd></div>
+              {isRecord(row.endpoints) && <div><dt>부분 수집</dt><dd>{field(row.endpoints.ok)}/{field(row.endpoints.total)} 정상</dd></div>}
             </dl>
           </summary>
           <dl className="stock-detail-fields">
@@ -107,6 +108,7 @@ export function ProviderHealth({ revision = 0 }: { revision?: number }) {
             <div><dt>최근 오류 · HTTP</dt><dd>{field(row.errorCode)} · {field(row.httpStatus)}</dd></div>
             <div><dt>재시도 · 연속 실패</dt><dd>{field(row.retries)} · {field(row.consecutiveFailures)}</dd></div>
             {row.provider === 'krx' && isRecord(row.nameMapping) && <div><dt>종목명 매핑 (캐시 상장목록 일치만 확인 · 신규 수집 성공 아님 · DART 공시기업 매핑과 별개)</dt><dd>{Object.entries(row.nameMapping).map(([market, value]) => isRecord(value) ? `${market} ${field(value.mapped)}/${field(value.total)}` : '').join(' · ')}</dd></div>}
+            {isRecord(row.endpoints) && Array.isArray(row.endpoints.failed) && <div><dt>실패한 수집 대상</dt><dd>{row.endpoints.failed.map(item => isRecord(item) ? `${field(item.endpoint)} (${field(item.code)})` : '').join(' · ')}</dd></div>}
             {row.provider === 'yfinance' && Array.isArray(row.laggingSymbols) && <div><dt>지연 종목 (기준일)</dt><dd>{row.laggingSymbols.map(item => isRecord(item) ? `${field(item.symbol)} (${field(item.observationDate)})` : '').join(' · ')}</dd></div>}
             <div><dt>내부 상태 코드</dt><dd>{row.status}</dd></div>
           </dl>

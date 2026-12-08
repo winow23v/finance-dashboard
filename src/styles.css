@@ -1542,3 +1542,16 @@ span.chart-body { display: block; }
   .net-flow-table td small { display: block; }
 }
 .analysis-questions > li, .analysis-questions dd, .analysis-questions p, .provider-name { min-width: 0; overflow-wrap: anywhere; }
+
+/* Market cards: the basis date stays visible and long index names or sources wrap inside the card. */
+.compact-market-quote h3, .quote-basis { min-width: 0; overflow-wrap: anywhere; }
+.quote-basis { display: block; color: var(--muted); font-size: var(--text-caption); }
+/* Watchlist: the summary button shares the basis line instead of taking its own row (expanded text goes full width).
+   :has() cannot nest, so "expanded" is tested as a direct small inside the analysis block. */
+.stock-list .watch-row:has(.watch-metrics) { grid-auto-flow: row dense; }
+.stock-list .watch-row:has(.watch-metrics) > .watch-analysis:not(:has(small)) { grid-column: 2 / -1; justify-content: flex-end; }
+.stock-list .watch-row:has(.watch-metrics):has(> .watch-analysis):not(:has(> .watch-analysis > small)) > .watch-basis { grid-column: 1; }
+/* Without a close there is no metrics column: the button sits beside the name instead. */
+.stock-list .watch-row:not(:has(.watch-metrics)):has(> .watch-analysis):not(:has(> .watch-analysis > small)) { grid-template-columns: minmax(0, 1fr) max-content 44px; }
+.stock-list .watch-row:not(:has(.watch-metrics)) > .watch-analysis:not(:has(small)) { grid-column: 2; grid-row: 1; }
+.stock-list .watch-row:not(:has(.watch-metrics)):has(> .watch-analysis):not(:has(> .watch-analysis > small)) > .favorite-button { grid-column: 3; grid-row: 1; }

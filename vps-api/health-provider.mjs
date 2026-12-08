@@ -208,7 +208,12 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
       const lagging = [...usIndexObservations, ...usStockObservations]
         .filter(([symbol, observation]) => incidentStatuses.has(observation.status) && symbolPattern.test(symbol))
         .map(([symbol, observation]) => ({ symbol, observationDate: observation.fields.observationDate }))
-      return { providers: [...rows.values()].map(row => row.provider === 'krx' && krxNameMapping.size ? { ...row, nameMapping: Object.fromEntries(krxNameMapping) }
+      // A failed endpoint must not read as "nothing collected": say how many are fine and which are not.
+      const failedEndpoints = [...krxEndpoints].filter(([, value]) => incidentStatuses.has(value.status))
+        .map(([endpoint, value]) => ({ endpoint, code: value.code ?? null }))
+      const krxDetail = { ...(krxNameMapping.size && { nameMapping: Object.fromEntries(krxNameMapping) }),
+        ...(failedEndpoints.length && { endpoints: { ok: krxEndpoints.size - failedEndpoints.length, total: krxEndpoints.size, failed: failedEndpoints } }) }
+      return { providers: [...rows.values()].map(row => row.provider === 'krx' ? { ...row, ...krxDetail }
         : row.provider === 'yfinance' && lagging.length ? { ...row, laggingSymbols: lagging } : row), alerts: { mode: 'test', events: [...events] } }
     },
   }
