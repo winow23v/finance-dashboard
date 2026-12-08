@@ -41,3 +41,13 @@ ARCHIVE(미커밋) -oci, -oci-final, -oci-origin, -phase18
 DELETE_CANDIDATE(깨끗하고 main에 반영) -krx-fix, -integration, -toss-market, -dart, -pr17-release, -pr18-release
                 -mcp는 git 제외 폴더 ops/mcp/ 확인 후
 확인 후 결정     -preview-shots, finance-verify (git 아님, owner-check.js 포함 가능)
+
+[VPS 추가 확인 반영]
+서버는 UTC, NTP 정상, API 서비스 active (사용자 제공).
+finance-us-market.service는 Type=oneshot이라 inactive(dead)가 정상. 수집기는 실패 1, 요청 제한 75로 종료하므로
+failed가 아니면 마지막 종료코드는 0으로 추정(부분 성공 포함). ExecMainStatus 확인 전까지 PENDING.
+KRX 수집은 API 프로세스 내부 스케줄러(registerKrxCollector, 60초 간격 점검). 전용 타이머·Actions cron 없음. 신규 생성 안 함.
+KRX 슬롯: 08:10/10:10/21:15 KST = 23:10(전일)/01:10/12:15 UTC.
+시간대 영향 없음: KRX는 +9시간 명시, US 타이머는 Asia/Seoul 명시, 수집기는 UTC 사용.
+KRX·US·상태 테스트 59건을 TZ=UTC, Asia/Seoul, America/New_York에서 통과.
+('No entries'는 UTC 서버에서 --since에 KST 시각을 준 것이 원인으로 보임)
