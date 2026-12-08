@@ -174,3 +174,20 @@ Selective recovery and service status
   a read-only --check against the backup copy. Rehearse restores in a disposable
   directory. Production restoration requires separate approval and coordination
   with the collector lock. Selecting the previous release does not restore data.
+
+Single-bar revisions
+- Yahoo restates the open, high or low of individual past sessions. The collector
+  accepts this only when every close in the overlap is unchanged, at most 2 bars
+  differ, at least 5 are unchanged, no value moved more than 0.15% and the
+  adjustment factor still matches on every bar. Anything else stays
+  raw-adjusted-basis-mismatch and is not retried until the next session.
+- Accepted bars replace the cached ones on both bases. The previous record is
+  first archived under basis-backups; record["barRevision"] names the file and
+  lists the old and new values. Log line: US_BAR_REVISION.
+- Gaps older than the ten-session window cannot be filled by recovery. Such a
+  symbol needs the approved --rebuild-basis procedure.
+- Undo one symbol (timer stopped, no collection active): copy the archived file
+  over stocks/SYMBOL.json or indices/SYMBOL.json as finance-us-collector.
+
+     sudo -u finance-us-collector cp /var/lib/finance-us-market/data/basis-backups/FILE \
+       /var/lib/finance-us-market/data/stocks/SYMBOL.json
