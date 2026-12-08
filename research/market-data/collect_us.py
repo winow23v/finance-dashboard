@@ -266,12 +266,11 @@ def merge(pair, fresh, selected, revisions=None):
                     revisions.append(dict(date=iso(date), fields={
                         field: [float(raw.at[date, field]), float(new_raw.at[date, field])]
                         for field, differs in zip(PRICE_COLUMNS, changed) if differs}))
-            # Only the restated price fields change; volume and every other cached value stay as stored.
+            # All four prices come from the one validated response bar, so high/low stay consistent;
+            # mixing fields from two observations could not. Volume stays as stored.
             raw, adjusted = raw.copy(), adjusted.copy()
-            for row, column in zip(*np.nonzero(raw_mismatches)):
-                date, field = overlap[row], PRICE_COLUMNS[column]
-                raw.at[date, field] = new_raw.at[date, field]
-                adjusted.at[date, field] = new_adjusted.at[date, field]
+            raw.loc[revised, PRICE_COLUMNS] = new_raw.loc[revised, PRICE_COLUMNS]
+            adjusted.loc[revised, PRICE_COLUMNS] = new_adjusted.loc[revised, PRICE_COLUMNS]
             pair = (raw, adjusted)
     else:
         raise DataError("raw-adjusted-no-overlap")

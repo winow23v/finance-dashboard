@@ -62,3 +62,16 @@ UI    관심종목 행 높이 축소(375px: 109->61px, 시세 있을 때 131->10
 검증  typecheck, build, vps-api 테스트 224, oracle-release 스크립트 테스트 PASS. 추가분 리뷰: important 3건 수정.
 남긴 nit  로컬 KRX 모드(FINANCE_LOCAL_KRX=1, 운영 아님)는 지수 첫 시도가 멈추면 화면 요청 시간초과 가능.
 배포  Pages -> Oracle VPS. 미국 수집기(Python) 배포 대상 아님.
+
+[진단 결과 반영]
+US 원인  9종목 모두 과거 봉 1개의 Open/High/Low를 Yahoo가 정정(최대 0.137%). Close와 가격 기준은 동일.
+US 수정  collect_us.py: Close 일치, 정정 봉 2개 이하, 불변 봉 5개 이상, 0.15% 이하, 조정계수 일치일 때만 반영.
+         봉의 가격 4개를 양쪽 시계열에 반영(거래량 유지), 원본은 basis-backups에 보관, US_BAR_REVISION 로그.
+         그 외는 차단하며 같은 거래일에는 재시도하지 않음.
+         0.15%는 관측 최대값과 기존 차단 테스트(0.167%) 사이로 좁게 설정. 이보다 큰 정정은 계속 차단됨.
+별도     2026-12-07 개별 종목 봉은 Yahoo 응답의 Close가 비어 있었음(지수는 있음). 수집기는 제외하며 공표 후 수집.
+기한     10거래일 복구 범위: 11/25 누락 종목은 12/10 거래일 수집 전(한국 12/11 07:00 전)에 배포·복구 필요(캐시 마지막일 추정).
+삼성전자 자동 검증은 KRX 상장주식수와 DART 발행주식수가 종류별로 정확히 같을 때만 통과(GDR 원주는 상장주식에 포함).
+         서버 확인 전까지 UNVERIFIED. ops/dart/coverage-check.mjs로 읽기 전용 확인 후 verified/same이면 항목 제거 제안.
+검증     collector pytest 106 PASS, 추가분 리뷰 2회(important 4+1건 수정, 마지막 수정은 재리뷰 안 함).
+배포     GitHub Pages, Oracle VPS API, 미국 수집기(Python) 3개. 위의 '수집기 재배포 불필요'는 이 시점부터 무효.

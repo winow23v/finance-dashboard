@@ -24,7 +24,7 @@ const collector = createDartFinancialCollector({ root: resolve(dartRoot), clock:
   issueFor: (code, day) => krx.cachedIssue(code, day) })
 const financials = await collector.readCached(symbol, date)
 const shares = financials.shareholder?.shares ?? null
-console.log('DART shares', shares ? JSON.stringify(shares) : 'unavailable (' + (financials.mapping?.reason ?? 'not collected') + ')')
+console.log('DART shares', shares ? JSON.stringify(shares) : 'unavailable (' + (financials.mapping?.reason ?? 'missing, unverified or filed after the trading date') + ')')
 const result = await createIssuerMarketReader(krx, [], async () => shares)(symbol, date)
 console.log('trading date', date)
 console.log('automatic verification', result.coverage.status, result.coverage.reason ?? '')

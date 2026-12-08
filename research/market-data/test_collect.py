@@ -986,3 +986,28 @@ def test_explicit_apply_retries_a_blocked_gap(tmp_path):
     assert len(good.calls) == 1
     dates = [row["tradingDate"] for row in us.read_json(us.path_for(tmp_path, "GOOGL"))["snapshot"]["raw"]]
     assert "2026-11-25" in dates and "2026-11-27" in dates
+
+
+def test_revised_bar_stays_consistent_when_a_neighbouring_field_moved_within_tolerance(tmp_path):
+    import collect_us as us
+    from collect import normalize
+
+    def change(frame):
+        # High drops onto a slightly lower open: the open alone is inside the comparison tolerance.
+        opening = frame.loc["2026-11-24", "Open"]
+        frame.loc["2026-11-24", "Open"] = opening * 0.99995
+        frame.loc["2026-11-24", ["High", "Close", "Adj Close"]] = [opening * 0.99996, opening * 0.99995, opening * 0.99995]
+
+    def flat(frame):
+        frame.loc["2026-11-24", "High"] = frame.loc["2026-11-24", "Open"] * 1.001
+
+    original = hotfix_series()
+    flat(original)
+    frame = original.copy()
+    change(frame)
+    from collect import paired_bars
+    cached = paired_bars(original.loc[:"2026-11-24"], "GOOGL")
+    fresh = paired_bars(frame, "GOOGL")
+    merged = us.merge(cached, fresh, frame.index[-3:])
+    for series in merged:
+        normalize(series, "GOOGL")

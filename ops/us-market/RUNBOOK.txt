@@ -182,7 +182,8 @@ Single-bar revisions
   differ, at least 5 are unchanged, no value moved more than 0.15% and the
   adjustment factor still matches on every bar. Anything else stays
   raw-adjusted-basis-mismatch and is not retried until the next session.
-- Accepted bars replace the cached ones on both bases. The previous record is
+- An accepted bar takes all four prices from the response on both bases and keeps
+  the cached volume. The previous record is
   first archived under basis-backups; record["barRevision"] names the file and
   lists the old and new values. Log line: US_BAR_REVISION.
 - Gaps older than the ten-session window cannot be filled by recovery. Such a
