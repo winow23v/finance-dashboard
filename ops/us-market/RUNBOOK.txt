@@ -155,7 +155,8 @@ Selective recovery and service status
     /opt/finance-us-market/current/venv/bin/python /opt/finance-us-market/current/collect_us.py --cache /var/lib/finance-us-market/data --check V
 
   After separate approval, substitute --apply for --plan. The repair requires
-  a validated cache and does not replace existing bars. For work outside the
+  a validated cache and replaces existing bars only for a verified single-bar
+  revision (see Single-bar revisions below). For work outside the
   rolling window or a listing with undocumented trading interruptions, review
   the source history separately. An incompatible adjustment basis or a series
   that still fails validation is left in place. A raw price basis change
@@ -187,7 +188,10 @@ Single-bar revisions
 - Gaps older than the ten-session window cannot be filled by recovery. Such a
   symbol needs the approved --rebuild-basis procedure.
 - Undo one symbol (timer stopped, no collection active): copy the archived file
-  over stocks/SYMBOL.json or indices/SYMBOL.json as finance-us-collector.
+  over stocks/SYMBOL.json or indices/SYMBOL.json as finance-us-collector. The
+  undo also drops sessions added since, and it lasts only while the timer stays
+  stopped: the next run accepts the same Yahoo response again. If a revision is
+  wrong, keep the timer disabled or select the previous collector SHA.
 
      sudo -u finance-us-collector cp /var/lib/finance-us-market/data/basis-backups/FILE \
        /var/lib/finance-us-market/data/stocks/SYMBOL.json

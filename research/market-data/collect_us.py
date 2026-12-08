@@ -266,9 +266,12 @@ def merge(pair, fresh, selected, revisions=None):
                     revisions.append(dict(date=iso(date), fields={
                         field: [float(raw.at[date, field]), float(new_raw.at[date, field])]
                         for field, differs in zip(PRICE_COLUMNS, changed) if differs}))
+            # Only the restated price fields change; volume and every other cached value stay as stored.
             raw, adjusted = raw.copy(), adjusted.copy()
-            raw.loc[revised] = new_raw.loc[revised]
-            adjusted.loc[revised] = new_adjusted.loc[revised]
+            for row, column in zip(*np.nonzero(raw_mismatches)):
+                date, field = overlap[row], PRICE_COLUMNS[column]
+                raw.at[date, field] = new_raw.at[date, field]
+                adjusted.at[date, field] = new_adjusted.at[date, field]
             pair = (raw, adjusted)
     else:
         raise DataError("raw-adjusted-no-overlap")
@@ -415,11 +418,11 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
         for key in keys:
             previous = attempts.get(key, {})
             if previous.get("detail") == "raw-adjusted-basis-mismatch":
-                if previous.get("policy") == BASIS_POLICY and not rebuild_basis:
+                if previous.get("policy") == BASIS_POLICY and previous.get("session") == iso(target) and not apply_only:
                     continue  # The same cache and the same history would fail the same way.
-                if previous.get("policy") != BASIS_POLICY:
-                    previous = {}
-                    attempts.pop(key, None)
+                # A new session, newer rules or an explicit --apply evaluates it once more.
+                previous = {}
+                attempts.pop(key, None)
             count = previous.get("attemptCount", previous.get("count", 0))
             retry = previous.get("nextRetryAt")
             if count < ATTEMPT_LIMIT and (not retry or now >= pd.Timestamp(retry)):
@@ -444,7 +447,7 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
                          and status != "success" else None)
                 attempts[key] = metadata(symbol, key, now, count, latest, status, reason, detail, retry)
                 if detail == "raw-adjusted-basis-mismatch":
-                    attempts[key]["policy"] = BASIS_POLICY
+                    attempts[key].update(policy=BASIS_POLICY, session=iso(target))
 
         def write_record():
             record.update(version=1, symbol=symbol, snapshot=visible)
@@ -461,7 +464,7 @@ def collect(root, symbols, downloader, calendar, now, *, apply_only=False, dates
             if phase == "regular" and pair is not None and not rebuild_basis:
                 # A long outage leaves too little overlap to judge a revision: reach back before the first gap.
                 gaps = missing(pair, sessions)
-                if gaps and len(pair[0].loc[window["start"]:]) <= REVISION_MIN_UNCHANGED:
+                if gaps and len(pair[0].loc[window["start"]:]) < REVISION_MIN_UNCHANGED + REVISION_MAX_BARS:
                     window = request_window(pair, selected.union(pd.DatetimeIndex(gaps)), calendar)
             fresh = download(downloader, request, symbol, target, calendar, window)
             if not selected.isin(fresh[0].index).all():

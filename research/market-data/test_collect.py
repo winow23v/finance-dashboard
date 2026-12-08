@@ -950,3 +950,39 @@ def test_trailing_bar_without_close_is_never_cached(tmp_path):
 
     us, original, record, code = revision_run(tmp_path, change)
     assert code == 1 and record["snapshot"] == original["snapshot"]
+
+
+def test_revision_changes_only_the_restated_price_fields(tmp_path):
+    def change(frame):
+        frame.loc["2026-11-24", "High"] *= 1.001
+        frame.loc["2026-11-24", "Volume"] *= 10
+
+    us, original, record, code = revision_run(tmp_path, change)
+    assert code == 0
+    for key in ("raw", "adjusted"):
+        before = {row["tradingDate"]: row for row in original["snapshot"][key]}["2026-11-24"]
+        after = {row["tradingDate"]: row for row in record["snapshot"][key]}["2026-11-24"]
+        assert after["high"] > before["high"]
+        assert {**after, "high": before["high"]} == before
+
+
+def test_two_revised_bars_with_a_five_session_gap_still_have_enough_overlap(tmp_path):
+    us, original, record, code = revision_run(
+        tmp_path, nudge(("2026-11-19", "Open"), ("2026-11-20", "High")), last="2026-11-20")
+    assert code == 0 and record["snapshot"]["raw"][-1]["tradingDate"] == "2026-11-30"
+    assert [bar["date"] for bar in record["barRevision"]["bars"]] == ["2026-11-19", "2026-11-20"]
+
+
+def test_explicit_apply_retries_a_blocked_gap(tmp_path):
+    import collect_us as us
+
+    hotfix_seed(tmp_path, "GOOGL")
+    bad = hotfix_series()
+    bad.loc["2026-11-24", "Close"] *= 1.0005
+    options = dict(apply_only=True, dates=pd.DatetimeIndex(["2026-11-25", "2026-11-27"]), minimum_interval=0)
+    assert us.collect(tmp_path, ["GOOGL"], PairedDownloader(bad), CALENDAR, HOTFIX_NOW, **options) == 1
+    good = PairedDownloader()
+    us.collect(tmp_path, ["GOOGL"], good, CALENDAR, HOTFIX_NOW + pd.Timedelta(minutes=5), **options)
+    assert len(good.calls) == 1
+    dates = [row["tradingDate"] for row in us.read_json(us.path_for(tmp_path, "GOOGL"))["snapshot"]["raw"]]
+    assert "2026-11-25" in dates and "2026-11-27" in dates

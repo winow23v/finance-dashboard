@@ -15,13 +15,16 @@ const { createKrxProvider } = await load('krx-provider.mjs')
 const { createIssuerMarketReader } = await load('issuer-market-coverage-provider.mjs')
 const krx = createKrxProvider({ root: resolve(krxRoot), key: '', scheduledOnly: true, log: () => {} })
 
-const extras = JSON.parse(await readFile(join(resolve(dartRoot), symbol + '-extras.json'), 'utf8').catch(() => 'null'))
-const shares = extras?.statement?.shares ? { ...extras.statement.shares, corpCode: extras.corpCode } : null
-console.log('DART shares', shares ? JSON.stringify(shares) : 'not collected')
-
 const issue = await krx.cachedIssue(symbol)
 const date = (issue && await krx.cachedMarketObservation(issue))?.tradingDate
 if (!date) { console.log('KRX observation unavailable for', symbol); process.exit(1) }
+// The server's own cached read, with its issue-identity, corp-code and filing-date checks.
+const { createDartFinancialCollector } = await load('dart-financials-provider.mjs')
+const collector = createDartFinancialCollector({ root: resolve(dartRoot), clock: Date.now,
+  issueFor: (code, day) => krx.cachedIssue(code, day) })
+const financials = await collector.readCached(symbol, date)
+const shares = financials.shareholder?.shares ?? null
+console.log('DART shares', shares ? JSON.stringify(shares) : 'unavailable (' + (financials.mapping?.reason ?? 'not collected') + ')')
 const result = await createIssuerMarketReader(krx, [], async () => shares)(symbol, date)
 console.log('trading date', date)
 console.log('automatic verification', result.coverage.status, result.coverage.reason ?? '')
