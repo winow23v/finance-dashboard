@@ -23,21 +23,28 @@ function envelope(rows, corpCode) {
   return own.length && filed(receiptId) ? { own, receiptId, publishedOn: filed(receiptId) } : null
 }
 
-export function parseShareCounts(rows, corpCode) {
+export const parseShareCounts = (rows, corpCode) => readShareCounts(rows, corpCode).shares
+
+// `reason` separates a report that leaves the share table out (quarterly reports may) from one that cannot be trusted.
+export function readShareCounts(rows, corpCode) {
+  const fail = reason => ({ shares: null, reason })
+  const mine = rows.filter(item => item?.corp_code === corpCode)
+  if (rows.length && !mine.length) return fail('issuer-mismatch')
+  if (mine.every(item => ['', '-'].includes(compact(item.istc_totqy)))) return fail('not-published')
   const report = envelope(rows, corpCode)
-  if (!report) return null
+  if (!report) return fail('receipt-unverified')
   const row = (...labels) => {
     const matches = report.own.filter(item => labels.includes(compact(item.se)))
     return matches.length === 1 ? matches[0] : null
   }
   const common = row('보통주', '보통주식'), preferred = row('우선주', '우선주식'), total = row('합계')
-  if (!common || !total) return null
+  if (!common || !total) return fail('share-class-unmapped')
   const issued = { common: quantity(common.istc_totqy), preferred: preferred ? quantity(preferred.istc_totqy) : 0, total: quantity(total.istc_totqy) }
   // A total that is not common + preferred means another share class exists.
-  if (!issued.common || issued.preferred === null || issued.total !== issued.common + issued.preferred) return null
+  if (!issued.common || issued.preferred === null || issued.total !== issued.common + issued.preferred) return fail('count-unverified')
   const asOf = common.stlm_dt
-  if (!isDay(asOf) || asOf > report.publishedOn) return null
-  return { receiptId: report.receiptId, publishedOn: report.publishedOn, asOf, ...issued, treasuryCommon: quantity(common.tesstk_co) }
+  if (!isDay(asOf) || asOf > report.publishedOn) return fail('basis-date-unverified')
+  return { shares: { receiptId: report.receiptId, publishedOn: report.publishedOn, asOf, ...issued, treasuryCommon: quantity(common.tesstk_co) }, reason: null }
 }
 
 const dividendLabels = {

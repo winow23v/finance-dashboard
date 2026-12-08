@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { dartFiscalDates, prepareDartAccounts } from './dart-accounts-provider.mjs'
 import { classifyPeriodicReport, interimCodes, kstDay } from './dart-filing-watch-provider.mjs'
 import { buildInterim } from './dart-interim-provider.mjs'
-import { parseDividends, parseShareCounts, parseTreasury } from './dart-shareholder-provider.mjs'
+import { parseDividends, parseTreasury, readShareCounts } from './dart-shareholder-provider.mjs'
 import { isDay, ProviderError } from './public-provider.mjs'
 
 const sample = new Map([
@@ -15,6 +15,8 @@ const version = 1
 const maxFileBytes = 128 * 1024
 const dayMs = 86_400_000
 const annualCode = '11011'
+// Bump when share counts are read differently, so a stored failure is tried once more. A stored count is kept.
+const shareRule = 2
 // Unchanged filings are not re-collected daily. These are the backstops when filing checks cannot confirm freshness.
 const unconfirmedMs = 30 * dayMs
 const maximumAgeMs = 180 * dayMs
@@ -307,8 +309,8 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
     await saveSnapshot(interimPath(symbol), { version, corpCode, year: target.year, savedAt: clock(), mapping, statement })
   }
 
-  // Share counts follow the newest periodic report; dividends and treasury stock follow the newest annual report.
-  // Nothing is requested again while those receipts are unchanged.
+  // Share counts follow the newest periodic report that carries the share table; dividends and treasury stock follow
+  // the newest annual report. Nothing is requested again while those receipts are unchanged.
   async function collectExtras(symbol, corpCode, mapping, annual, expired) {
     const latest = annual.filter(report => report.status === 'available' && report.receipt?.id)
       .sort((a, b) => b.year.localeCompare(a.year))[0]
@@ -320,14 +322,23 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
     const previous = await read(extrasPath(symbol), [String(thisYear), String(thisYear - 1), String(thisYear - 2), String(thisYear - 3)])
     const saved = previous?.corpCode === corpCode && !expired(previous) ? previous.statement : null
     const sameAnnual = saved?.annualReceipt === latest.receipt.id
-    if (sameAnnual && saved.sharesReceipt === newest.receipt?.id) return
+    if (sameAnnual && saved.sharesReceipt === newest.receipt?.id && (saved.shares || saved.sharesRule === shareRule)) return
     const params = report => ({ corp_code: corpCode, bsns_year: report.year, reprt_code: report.reportCode })
-    const shares = parseShareCounts(await request('stockTotqySttus.json', params(newest), 'shares'), corpCode)
+    // Only a report that leaves the table out is passed over; a table that cannot be verified stops here.
+    // An older count is still used only if it equals today's KRX listed shares (issuer coverage checks that).
+    const sources = !interim ? [latest] : [interim,
+      ...(interim.reportCode === '11014' ? [{ year: interim.year, reportCode: '11012' }] : []), latest]
+    let shares, sharesReason
+    for (const report of sources) {
+      ({ shares, reason: sharesReason } = readShareCounts(await request('stockTotqySttus.json', params(report), 'shares'), corpCode))
+      if (sharesReason !== 'not-published') break
+    }
     const dividends = sameAnnual ? saved.dividends : parseDividends(await request('alotMatter.json', params(latest), 'shareholder'), corpCode, latest.year)
     const treasury = sameAnnual ? saved.treasury : parseTreasury(await request('tesstkAcqsDspsSttus.json', params(latest), 'shareholder'), corpCode, latest.year)
     await saveSnapshot(extrasPath(symbol), { version, corpCode, year: latest.year, savedAt: clock(), mapping,
       statement: { year: latest.year, status: 'available', accounts: [], annualReceipt: latest.receipt.id,
-        sharesReceipt: newest.receipt?.id ?? null, shares, dividends, treasury } })
+        sharesReceipt: newest.receipt?.id ?? null, sharesRule: shareRule, sharesStatus: sharesReason ?? 'collected',
+        shares, dividends, treasury } })
   }
 
   const run = async symbol => {
@@ -387,7 +398,8 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
     const asOf = item => item && item.publishedOn <= evaluationDate ? item : null
     const shareholder = extras && sameIssue(extras) && extras.corpCode === candidate.corpCode ? {
       shares: asOf(extras.statement.shares) && { ...extras.statement.shares, corpCode: extras.corpCode },
-      dividends: asOf(extras.statement.dividends), treasury: asOf(extras.statement.treasury) } : null
+      dividends: asOf(extras.statement.dividends), treasury: asOf(extras.statement.treasury),
+      sharesStatus: extras.statement.sharesStatus ?? (extras.statement.shares ? 'collected' : 'not-recorded') } : null
     return { mapping: candidate.mapping, years, ...(interim && !interimStatus && { interim }),
       ...(interimStatus && { interimStatus }), ...(shareholder && { shareholder }) }
   }
