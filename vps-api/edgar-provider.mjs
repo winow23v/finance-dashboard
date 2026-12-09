@@ -1,5 +1,7 @@
 // SEC EDGAR filings (official, public-domain data). Fair-access rules: declare a contact in the
 // User-Agent (operator-supplied via SEC_USER_AGENT), stay well under 10 requests/second, cache results.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { ProviderError } from './public-provider.mjs'
 
 const tickerPattern = /^[A-Z][A-Z0-9]{0,9}(?:-[A-Z0-9]{1,5})?$/
@@ -9,9 +11,9 @@ const formTitles = { '10-K': 'Annual report', '10-Q': 'Quarterly report', '8-K':
   'DEF 14A': 'Proxy statement', 'S-1': 'Registration statement' }
 const maxBytes = 8 * 1024 * 1024
 
-export function configureSec({ userAgent = process.env.SEC_USER_AGENT } = {}) {
+export function configureSec({ userAgent = process.env.SEC_USER_AGENT, stateFile = process.env.SEC_COOLDOWN_FILE } = {}) {
   // SEC requires an identifying contact. Without operator configuration the provider stays disabled.
-  return userAgent && /\S+@\S+|https?:\/\//.test(userAgent) ? createSecProvider({ userAgent }) : undefined
+  return userAgent && /\S+@\S+|https?:\/\//.test(userAgent) ? createSecProvider({ userAgent, stateFile }) : undefined
 }
 
 // SEC fair access: above 10 requests/second SEC blocks the client for a while (HTTP 429, or 403 with a "Request Rate
@@ -21,10 +23,31 @@ const cooldownMs = { rate: 10 * 60_000, denied: 30 * 60_000 }
 const staleMs = 7 * 24 * 3_600_000
 const retryable = new Set(['SEC_RATE_LIMITED', 'SEC_ACCESS_DENIED', 'SEC_CONNECTION_ERROR', 'SEC_UNAVAILABLE', 'SEC_INVALID_JSON', 'SEC_RESPONSE_TOO_LARGE'])
 
-export function createSecProvider({ userAgent, fetchImpl = fetch, clock = Date.now, minGapMs = 150 }) {
+// The cool-down must survive a restart: SEC's block is per IP and outlives the process, and every deploy used to forget it and
+// ask SEC again at once. Only {until, code} is stored (no request data); an unreadable or expired file means "not blocked".
+function loadBlocked(file, clock) {
+  const none = { until: 0, code: '' }
+  if (!file) return none
+  try {
+    const saved = JSON.parse(readFileSync(file, 'utf8'))
+    return Number.isFinite(saved?.until) && saved.until > clock() && saved.until - clock() <= 3_600_000
+      && (saved.code === 'SEC_RATE_LIMITED' || saved.code === 'SEC_ACCESS_DENIED') ? { until: saved.until, code: saved.code } : none
+  } catch { return none }
+}
+
+function saveBlocked(file, blocked) {
+  if (!file) return
+  try {
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file + '.tmp', JSON.stringify(blocked), { mode: 0o640 })
+    renameSync(file + '.tmp', file)
+  } catch { /* best effort: the in-memory cool-down still applies */ }
+}
+
+export function createSecProvider({ userAgent, fetchImpl = fetch, clock = Date.now, minGapMs = 150, stateFile }) {
   const cache = new Map()
   const stale = new Map() // last good value per key, served only when SEC cannot be asked or fails
-  let blocked = { until: 0, code: '' }
+  let blocked = loadBlocked(stateFile, clock)
   let last = 0
   let chain = Promise.resolve()
   // One SEC request at a time, at least minGapMs apart. A failed task must not stop the queue or swallow the next task.
@@ -55,6 +78,7 @@ export function createSecProvider({ userAgent, fetchImpl = fetch, clock = Date.n
       const header = Number.parseInt(response.headers?.get?.('retry-after') ?? '', 10)
       const wait = Number.isFinite(header) && header > 0 ? header * 1000 : code === 'SEC_RATE_LIMITED' ? cooldownMs.rate : cooldownMs.denied
       blocked = { until: clock() + Math.min(wait, 3_600_000), code }
+      saveBlocked(stateFile, blocked)
       throw limited(code)
     }
     if (!response.ok) throw new ProviderError(response.status === 404 ? 404 : 503, response.status === 404 ? 'SEC_NOT_FOUND' : 'SEC_UNAVAILABLE')

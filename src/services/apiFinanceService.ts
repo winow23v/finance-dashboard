@@ -207,7 +207,7 @@ export async function getJson(path: string, allowMissingIndex = false, signal?: 
     const code = isRecord(body) && typeof body.code === 'string' ? body.code : undefined
     recordProviderStatus(path, 'error')
     const seconds = Number(response.headers.get('retry-after'))
-    throw new FinanceApiError(response.status, code, response.status === 429 && seconds > 0 ? seconds * 1000 : 0)
+    throw new FinanceApiError(response.status, code, [429, 503].includes(response.status) && seconds > 0 ? seconds * 1000 : 0)
   }
   const body: unknown = await response.json()
   if (isRecord(body)) {
