@@ -129,7 +129,7 @@ export async function buildApp({
 
   app.setErrorHandler((error, request, reply) => {
     const status = error.statusCode >= 400 && error.statusCode <= 599 ? error.statusCode : 500
-    if (status >= 500) request.log.warn({ statusCode: status }, 'Request failed')
+    if (status >= 500) request.log.warn({ statusCode: status, ...(error instanceof ProviderError && { code: error.code }) }, 'Request failed')
     const label = STATUS_CODES[status] ?? 'Request Failed'
     if (Number.isFinite(error.retryAfter) && error.retryAfter > 0) reply.header('retry-after', Math.ceil(error.retryAfter))
     const message = error instanceof MarketError || error instanceof FredError ? error.message : label
@@ -141,6 +141,8 @@ export async function buildApp({
   app.addHook('onRequest', async (_request, reply) => {
     reply.header('cache-control', 'no-store')
     reply.header('x-content-type-options', 'nosniff')
+    // The app is served from another origin: without this the browser hides Retry-After from the page (it is not CORS-safelisted).
+    reply.header('access-control-expose-headers', 'Retry-After')
   })
   // Server-Timing: durations only (no identifiers, tokens or query text). Browser DevTools shows it in the Timing tab, which
   // separates the token check and the member lookup from the data handler without any extra logging.

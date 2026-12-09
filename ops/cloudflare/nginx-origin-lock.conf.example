@@ -1,0 +1,9 @@
+# Only for the "proxied DNS record" mode (no tunnel). With a tunnel, close 80/443 in the OCI security list instead and skip this file.
+# Cloudflare edge ranges: fetch https://www.cloudflare.com/ips-v4 and /ips-v6 at deploy time (they change) and generate the lines below.
+# set_real_ip_from <range>;   # one line per range
+real_ip_header CF-Connecting-IP;
+real_ip_recursive on;
+
+# Authenticated Origin Pulls (mTLS): Cloudflare presents its client certificate, anyone else is refused at the TLS layer.
+# ssl_client_certificate /etc/nginx/cloudflare-origin-pull-ca.pem;   # from Cloudflare docs
+# ssl_verify_client on;

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createSecProvider } from './edgar-provider.mjs'
 
 const tickers = { 0: { cik_str: 1045810, ticker: 'NVDA', title: 'NVIDIA CORP' }, 1: { cik_str: 320193, ticker: 'AAPL', title: 'Apple Inc.' } }
@@ -90,6 +93,7 @@ test('the API answers a SEC limit as 503 with the code and a Retry-After header,
   assert.equal(response.statusCode, 503)
   assert.equal(response.json().code, 'SEC_RATE_LIMITED')
   assert.equal(response.headers['retry-after'], '90')
+  assert.equal(response.headers['access-control-expose-headers'], 'Retry-After', 'the browser may read Retry-After across origins')
   const second = await app.inject({ url: '/api/v1/disclosures/us?symbol=NVDA', headers: { authorization: 'Bearer a.b.c' } })
   assert.equal(second.json().code, 'SEC_RATE_LIMITED')
 })
@@ -121,4 +125,29 @@ test('an answer served from old data says so: filings keep their time and carry 
   assert.equal(analysis.stale, true)
   assert.equal(analysis.staleReason, 'SEC_RATE_LIMITED')
   assert.equal(buildUsAnalysis({ ...facts, staleSince: undefined, staleReason: undefined }, 'NVDA', new Date(state.now)).stale, undefined)
+})
+
+test('the cool-down survives a restart: a new process makes no SEC request until it ends', async () => {
+  const stateFile = join(mkdtempSync(join(tmpdir(), 'sec-cooldown-')), 'cooldown.json')
+  const build = (state, script) => createSecProvider({ userAgent: 'Finance Dashboard ops@example.invalid', stateFile, clock: () => state.now, minGapMs: 0,
+    fetchImpl: async url => { state.calls.push(String(url)); return script(String(url)) } })
+  const first = { now: 5_000_000, calls: [] }
+  await assert.rejects(build(first, () => json({}, 429, { 'retry-after': '300' })).filings('NVDA'), error => error.code === 'SEC_RATE_LIMITED')
+  const second = { now: first.now + 60_000, calls: [] }
+  const restarted = build(second, url => json(ok(url)))
+  await assert.rejects(restarted.filings('NVDA'), error => error.code === 'SEC_RATE_LIMITED' && error.retryAfter === 240)
+  assert.equal(second.calls.length, 0, 'the restarted provider did not contact SEC')
+  second.now += 241_000
+  assert.equal((await restarted.filings('NVDA')).issuer, 'NVIDIA CORP')
+})
+
+test('an unreadable or implausible cool-down file is ignored', async () => {
+  for (const content of ['not json', JSON.stringify({ until: 9e15, code: 'SEC_RATE_LIMITED' }), JSON.stringify({ until: 5_100_000, code: 'OTHER' })]) {
+    const stateFile = join(mkdtempSync(join(tmpdir(), 'sec-cooldown-')), 'cooldown.json')
+    writeFileSync(stateFile, content)
+    const state = { now: 5_000_000, calls: [] }
+    const sec = createSecProvider({ userAgent: 'Finance Dashboard ops@example.invalid', stateFile, clock: () => state.now, minGapMs: 0,
+      fetchImpl: async url => { state.calls.push(String(url)); return json(ok(String(url))) } })
+    assert.equal((await sec.filings('NVDA')).issuer, 'NVIDIA CORP')
+  }
 })

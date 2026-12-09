@@ -1,0 +1,20 @@
+{
+  "_comment": "Template for the Cloudflare ruleset API (zone rulesets). Replace api.example.com. Not applied anywhere yet.",
+  "custom_rules": [
+    { "description": "Block non-API paths on the API host", "action": "block",
+      "expression": "(http.host eq \"api.example.com\" and not starts_with(http.request.uri.path, \"/api/\") and http.request.uri.path ne \"/health\")" },
+    { "description": "Only the app origin may make credentialed browser calls (CORS pre-filter)", "action": "managed_challenge",
+      "expression": "(http.host eq \"api.example.com\" and http.request.method eq \"POST\" and not http.request.headers[\"origin\"][0] in {\"https://winow23v.github.io\"})" }
+  ],
+  "rate_limits": [
+    { "description": "Auth-bearing API reads per client IP", "characteristics": ["ip.src"], "period": 60, "requests_per_period": 120,
+      "mitigation_timeout": 60, "action": "block", "expression": "(starts_with(http.request.uri.path, \"/api/v1/\") and http.request.method eq \"GET\")" },
+    { "description": "Writes and collection requests", "characteristics": ["ip.src"], "period": 60, "requests_per_period": 20,
+      "mitigation_timeout": 120, "action": "block", "expression": "(starts_with(http.request.uri.path, \"/api/\") and http.request.method in {\"POST\" \"PUT\" \"PATCH\" \"DELETE\"})" }
+  ],
+  "cache_rules": [
+    { "description": "Never cache the API: responses are per member and already send Cache-Control: no-store", "action": "set_cache_settings",
+      "expression": "(starts_with(http.request.uri.path, \"/api/\"))", "action_parameters": { "cache": false } }
+  ],
+  "_notes": "The API's own limits (429 + Retry-After) stay on: the edge limit is the outer layer, not a replacement."
+}

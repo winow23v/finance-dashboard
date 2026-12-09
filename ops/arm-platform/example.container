@@ -1,0 +1,27 @@
+# Copy to /var/lib/apprun/.config/containers/systemd/<name>.container (owner apprun) and run
+#   systemctl --user -M apprun@ daemon-reload && systemctl --user -M apprun@ start <name>
+# Every program gets its own limits; nothing is shared except the image store of the apprun account.
+[Unit]
+Description=Example program
+
+[Container]
+Image=docker.io/library/alpine:3.20
+Exec=sleep 3600
+ReadOnly=true
+Tmpfs=/tmp:rw,noexec,nosuid,size=64m
+DropCapability=ALL
+NoNewPrivileges=true
+PidsLimit=256
+Memory=256m
+PodmanArgs=--cpus=0.5 --memory-swap=256m
+LogDriver=journald
+# Internal-only port example (the OCI security list does not expose it publicly either):
+# PublishPort=10.0.0.17:8080:8080
+
+[Service]
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=40
+
+[Install]
+WantedBy=default.target

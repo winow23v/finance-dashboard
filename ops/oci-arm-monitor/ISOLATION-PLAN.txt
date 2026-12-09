@@ -1,0 +1,41 @@
+Monitor account separation: design, not applied
+
+Today (2026-12-09) five units (`oci-arm-guest`, `-watchdog`, `-heartbeat`, `-monitor`, `-notify`) run as `rocky`, the same
+account as `finance-dashboard-api`, and share `/home/rocky/oci-arm-monitor` (scripts, `notifications.db`, state JSON, locks).
+The ARM key `/etc/oci-arm-monitor/arm-ssh/id_ed25519` is `rocky:rocky 0600`. Interim mitigation: drop-in 93 hides it from the API unit.
+Residual: a process running as `rocky` outside the API unit, or reading `/proc/<guest pid>/root` while the guest runs, still reaches it.
+
+## Target
+| Account | Units | Owns / reads |
+|---|---|---|
+| `ocimon-watch` | guest, watchdog | key + known_hosts (0600), `arm-watch*` state/locks, config `arm_watch.json` |
+| `ocimon-notify` | notify (telegram/ntfy sender) | `telegram.env`, `ntfy.env` only this account |
+| `ocimon-ops` | monitor, heartbeat | OCI API credentials, `status.json` writer |
+| group `ocimon-queue` | all three | `notifications.db` (+ `-wal`/`-shm`), setgid dir `/var/lib/ocimon/queue` 2770 |
+| group `ocimon-status` | ops (rw), API `rocky` (r) | `/var/lib/oci-arm-monitor/status.json` 0640 |
+`rocky` leaves every group but `ocimon-status`.
+
+## Conflicts found in the code (must be solved first)
+1. `monitor_common.atomic_json` forces `fchmod 0600`; shared files need 0660. Add a `mode` argument; default stays 0600.
+2. `notification_queue` opens `sqlite3.connect(root/"notifications.db")` with `ROOT = script dir`; the DB must move to the shared dir via an env var `OCIMON_QUEUE_DIR`.
+3. sqlite needs write access to the directory (journal/WAL): the setgid group dir covers it; each unit needs `UMask=0007` and `ReadWritePaths` for that dir.
+4. `arm_watchdog` opens the DB `mode=ro` and `arm_watch` imports `monitor_common`: both stay in the watch account.
+5. `operations-observation.json` is read by `arm_watch` and written by `monitor`: needs `ocimon-status` read access.
+6. `status_snapshot.py` writes `status.json`, which the API reads (`oci-monitor-status-provider.mjs`).
+
+## Step 0: the production monitor code is not in git
+`notification_queue.py`, `arm_watch.py`, `arm_watchdog.py`, `monitor_common.py` run from `/home/rocky/oci-arm-monitor` on AMD; on origin/main only
+`heartbeat.py`, `status_snapshot.py` and `monitor_events.py` exist. Import the deployed files (hash-compared with the AMD copies) into the repo first,
+then change them under review. Findings 1-3 above were read on the AMD copies and the local untracked copies, not tested.
+
+## Local verification (before any production change)
+`test_isolation.py`: temp dir, two processes with different umask/group simulated by `os.chmod` modes, assert queue enqueue, sender
+drain and watchdog read-only access succeed with 0660 files; assert `atomic_json(mode=0o600)` default unchanged. Run with the
+existing OCI05 tests. Not runnable until Step 0 is done.
+
+## Staged cut-over (needs approval; one stage per window)
+1. Create accounts/groups and the shared dir; copy, do not move, data. No unit changes. Check: nothing different.
+2. Switch `notify` only (secrets move first, smallest blast radius). Send one test message. Rollback: restore `User=rocky` drop-in.
+3. Switch guest + watchdog (key moves). Watch two 5-minute cycles. Rollback: drop-in removal + key copy back.
+4. Switch monitor + heartbeat; tighten `rocky` out of `/etc/oci-arm-monitor`. Remove drop-in 93 only after this.
+Every stage: `systemctl daemon-reload`, one run per timer by hand, Telegram test, keep `/home/rocky/oci-arm-monitor` untouched for 7 days.
