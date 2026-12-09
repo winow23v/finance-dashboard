@@ -42,6 +42,13 @@ and the unit drop-ins (User=, UMask=0007, ReadWritePaths=/var/lib/ocimon/queue, 
   db mode 660 group queue, notify drains rows written by others, watchdog read-only open works and cannot write, a non-member is denied, key/env files of one account unreadable by the others.
   Accounts and files were removed afterwards. Not covered: systemd unit sandboxing (ProtectSystem/ReadWritePaths) and the real key/known_hosts move; verify at stage 1 on AMD.
 
+## SQLite journal mode
+Production `notifications.db` uses `journal_mode=delete` (read with a `mode=ro` connection on 2026-12-09), so WAL does not apply and the checks above ran in that mode.
+Do not switch to WAL during the cut-over: WAL adds `-wal`/`-shm` files that every account must be able to create/write, and the watchdog's `mode=ro` open then also needs
+write access to the directory. If WAL is wanted later, test it with the same multi-account script first.
+Limit of the alert/notification path today: `oci-arm-notify` sends through `ntfy_sender.py` (drop-in ntfy.conf replaces `telegram_sender.py`, which is not on the host), so ntfy is the
+active channel; the Telegram env file is only referenced by a drop-in that the later one overrides.
+
 ## Staged cut-over (needs approval; one stage per window)
 1. Create accounts/groups and the shared dir; copy, do not move, data. No unit changes. Check: nothing different.
 2. Switch `notify` only (secrets move first, smallest blast radius). Send one test message. Rollback: restore `User=rocky` drop-in.

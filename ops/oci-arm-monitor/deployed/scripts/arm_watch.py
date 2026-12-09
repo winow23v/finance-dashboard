@@ -25,14 +25,15 @@ LIMITS = {
     'sustain_seconds': (0, 86400), 'disk_warn_percent': (1, 100), 'disk_critical_percent': (1, 100),
     'ssh_failures': (1, 100), 'stale_seconds': (300, 86400), 'https_failures': (1, 100),
     'recovery_samples': (1, 100), 'max_sample_gap_seconds': (300, 3600), 'disk_hysteresis_percent': (0, 20),
-    'apps_failures': (1, 100), 'apps_stale_seconds': (120, 86400),
+    'apps_failures': (1, 100),
 }
 DEFAULTS = {
     'cpu_percent': 85, 'ram_percent': 85, 'swap_percent': 50, 'sustain_seconds': 900,
     'disk_warn_percent': 80, 'disk_critical_percent': 90, 'ssh_failures': 3, 'stale_seconds': 900,
     'https_failures': 3, 'recovery_samples': 2, 'max_sample_gap_seconds': 660, 'disk_hysteresis_percent': 2,
-    'apps_failures': 2, 'apps_stale_seconds': 900,
+    'apps_failures': 2,
 }
+APPS_STALE_SECONDS = 900  # an apps report older than this is ignored, not treated as a failure
 TITLES = {
     'ssh': 'SSH 감시 연결 실패', 'stale': '성능 지표 수집 중단', 'cpu': 'CPU 사용률 지속 초과',
     'ram': 'RAM 사용률 지속 초과', 'swap': 'Swap 사용률 지속 초과', 'https': '외부 HTTPS 연결 실패(중립 대상 전부)',
@@ -64,7 +65,7 @@ def number(value, low=0, high=2**63):
     return value
 
 
-def parse_sample(payload, now, apps_stale=DEFAULTS['apps_stale_seconds']):
+def parse_sample(payload, now, apps_stale=APPS_STALE_SECONDS):
     """Validate the exporter output. Everything from the ARM is untrusted input."""
     health = payload['health']
     metrics = health['metrics']
@@ -109,7 +110,7 @@ def parse_apps(payload, now, stale_seconds):
     return sorted({str(name)[:40] for name in failed})[:20]
 
 
-def collect(now, *, key_dir=KEY_DIR, run=subprocess.run, apps_stale=DEFAULTS['apps_stale_seconds']):
+def collect(now, *, key_dir=KEY_DIR, run=subprocess.run, apps_stale=APPS_STALE_SECONDS):
     command = ['ssh', '-F', '/dev/null', '-i', str(Path(key_dir) / 'id_ed25519'), '-T']
     for option in ('IdentitiesOnly=yes', 'IdentityAgent=none', 'BatchMode=yes', 'StrictHostKeyChecking=yes',
                    'UserKnownHostsFile=' + str(Path(key_dir) / 'known_hosts'), 'GlobalKnownHostsFile=/dev/null',
