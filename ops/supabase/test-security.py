@@ -21,6 +21,9 @@ ROOT = HERE.parent.parent
 MIGRATIONS = ROOT / 'supabase/migrations'
 SEC = MIGRATIONS / '202612020001_finance_security_boundary.sql'
 PHASE18 = MIGRATIONS / '202611300001_finance_filing_only.sql'
+DENY = MIGRATIONS / '202612090001_finance_explicit_client_deny.sql'
+DENY_TABLES = ['finance_annual_accounts', 'finance_annual_filings', 'finance_fundamental_snapshots', 'finance_instruments',
+               'finance_issuers', 'finance_member_watchlist', 'finance_members']
 
 
 def literal(value):
@@ -103,6 +106,20 @@ def runtime_sql():
 
 def denied(stmt):
     return "do $denied$ begin begin execute " + literal(stmt) + "; raise exception 'unexpected access'; exception when insufficient_privilege then null; end; end $denied$;\n"
+
+
+def deny_policy_sql():
+    # Even if a later mistake grants table access and adds a permissive policy, the restrictive policy still denies.
+    sql = 'begin;\n'
+    for t in DENY_TABLES:
+        sql += f'grant select,insert,update,delete on public.{t} to anon,authenticated; create policy sec_mistake on public.{t} using (true) with check (true);\n'
+    for role in ['anon', 'authenticated']:
+        sql += f'set local role {role};\n'
+        for t in DENY_TABLES:
+            sql += check(f'(select count(*)=0 from public.{t})', role + ' reads nothing from ' + t)
+            sql += denied(f'insert into public.{t} default values')
+        sql += 'reset role;\n'
+    return sql + 'rollback;\n'
 
 
 def main():
@@ -237,6 +254,20 @@ where c.relkind='r' and (n.nspname in ('auth','supabase_migrations') or (n.nspna
         sql('revoke sec_column_drift from authenticated; drop owned by sec_column_drift; drop role sec_column_drift;')
         assert schema() == baseline
         summary['inheritedColumnAccessFailsClosed'] = 'PASS'
+        sql('set role postgres;\n' + original)
+        acl = "select string_agg(relname||':'||relrowsecurity||':'||coalesce(relacl::text,''),';' order by relname) from pg_class where relnamespace='public'::regnamespace and relname like 'finance_%' and relkind in ('r','v')"
+        acl_before = sql(acl)
+        sql('set role postgres;\n' + DENY.read_text())
+        assert sql(acl) == acl_before and fingerprint() == before_data
+        sql(runtime_sql())
+        sql(deny_policy_sql())
+        sql('set role postgres;\n' + DENY.read_text(), 'Unexpected existing policy')
+        assert fingerprint() == before_data
+        summary['explicitClientDenyKeepsAclAndServerAccess'] = 'PASS'
+        if not args.source_data:
+            sql('set role postgres;\n' + PHASE18.read_text())
+            sql(deny_policy_sql())
+            summary['laterPhase18AppliesOverExplicitDeny'] = 'PASS'
         summary['status'] = 'PASS'
     finally:
         if started or (data / 'postmaster.pid').exists():
