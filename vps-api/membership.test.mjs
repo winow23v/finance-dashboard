@@ -431,3 +431,16 @@ test('the lookup started with the token check is capped, so forged tokens cannot
   assert.ok(early <= 8, `early lookups ${early}`)
   assert.ok(early >= 1)
 })
+
+test('CORS preflights do not use up the per-IP data allowance, and have their own cap', async t => {
+  const { app } = await setup(t)
+  const ip = '192.0.2.77'
+  for (let i = 0; i < 100; i++) assert.equal((await app.inject({ url: '/api/v1/fx/latest', method: 'OPTIONS', remoteAddress: ip })).statusCode, 204)
+  for (let i = 0; i < 60; i++) assert.equal((await app.inject({ url: '/api/v1/fx/latest', headers: auth('administrator'), remoteAddress: ip })).statusCode, 200, 'data request ' + i)
+  const data = await app.inject({ url: '/api/v1/fx/latest', headers: auth('administrator'), remoteAddress: ip })
+  assert.equal(data.statusCode, 429, 'the data limit of 60 per minute still applies')
+  assert.ok(Number(data.headers['retry-after']) > 0)
+  let refused = 0
+  for (let i = 0; i < 40; i++) if ((await app.inject({ url: '/api/v1/fx/latest', method: 'OPTIONS', remoteAddress: ip })).statusCode === 429) refused++
+  assert.ok(refused > 0, 'preflights are capped too (120 per minute)')
+})

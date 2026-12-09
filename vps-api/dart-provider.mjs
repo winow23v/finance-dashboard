@@ -111,6 +111,7 @@ export function createDartProvider({
   let catalog
   let catalogExpires = -Infinity
   let pendingCatalog
+  let catalogRetryAt = 0
   let budget
   async function loadCatalog() {
     budget?.observe('company-catalog')
@@ -139,8 +140,17 @@ export function createDartProvider({
   }
   async function readCatalog() {
     if (!key?.trim()) throw new ProviderError(503, 'DART_CONFIGURATION_MISSING')
-    if (clock() >= catalogExpires) pendingCatalog ??= loadCatalog().finally(() => { pendingCatalog = undefined })
-    return pendingCatalog ?? catalog
+    if (!catalog) {
+      pendingCatalog ??= loadCatalog().finally(() => { pendingCatalog = undefined })
+      return pendingCatalog
+    }
+    // Stale-while-revalidate: the company catalog (a multi-megabyte archive behind the shared 1 request/s limiter) is
+    // refreshed in the background once it is an hour old, so no member request ever waits for the download. A failed refresh
+    // keeps the previous catalog and is retried after a pause.
+    if (clock() >= catalogExpires && clock() >= catalogRetryAt) {
+      pendingCatalog ??= loadCatalog().catch(() => { catalogRetryAt = clock() + 60_000 }).finally(() => { pendingCatalog = undefined })
+    }
+    return catalog
   }
 
   async function requestRows(path, params) {
@@ -155,7 +165,7 @@ export function createDartProvider({
   }
 
   const query = async ({ q, corpCode, year, period, page }) => {
-    const catalogCached = clock() < catalogExpires
+    const catalogCached = catalog !== undefined
     const companies = await readCatalog()
     if (corpCode) budget?.observe('disclosure-lookup')
     if (!corpCode) {
@@ -194,6 +204,8 @@ export function createDartProvider({
     { usedCache: catalogCached || filingsCached, attempted: !catalogCached || !filingsCached || Boolean(year) })
   }
   query.catalogCompanies = async () => readCatalog()
+  // Loads the catalog ahead of the first request (failures are ignored: the first request then loads it as before).
+  query.warm = () => key?.trim() ? readCatalog().then(() => undefined, () => undefined) : Promise.resolve()
   if (issueFor) {
     // Project-internal budget (default 100 requests/day). It is separate from the provider's own official limit and survives restarts.
     const stores = financialCollectionEnabled ? storeIn(financialRoot) : null

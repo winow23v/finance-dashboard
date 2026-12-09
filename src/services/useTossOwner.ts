@@ -40,7 +40,7 @@ type LiveResponse = { stream: { phase: string; resyncRequired: boolean }; quotes
 const device = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Math.random()).slice(2) + 'device0000' // memory only, not stored
 
 // Polls the backend's single Toss socket. The backend caps watch at 20 symbols and focus at 5, so the request is trimmed here as well.
-export function useTossLive(focus: readonly string[], watch: readonly string[] = [], intervalMs = 3_000): TossLive | null {
+export function useTossLive(focus: readonly string[], watch: readonly string[] = [], intervalMs = 5_000): TossLive | null {
   const [live, setLive] = useState<TossLive | null>(null)
   const focusKey = focus.join(','), watchKey = watch.filter(symbol => !focus.includes(symbol)).slice(0, 20).join(',')
   useEffect(() => {
@@ -67,7 +67,11 @@ export function useTossLive(focus: readonly string[], watch: readonly string[] =
             quiet = isTrading(value.quotes) ? 0 : quiet + 1
             delay = nextPollDelay(intervalMs, value.quotes, quiet)
           } else delay = nextPollDelay(intervalMs, null, quiet)
-        } catch { if (!stopped) setLive(null); delay = nextPollDelay(intervalMs, null, quiet) }
+        } catch (error) {
+          delay = nextPollDelay(intervalMs, null, quiet)
+          if (error instanceof FinanceApiError && error.status === 429) delay = Math.max(delay, error.retryAfterMs) // keep the last quotes, wait out the limit
+          else if (!stopped) setLive(null)
+        }
       }
       busy = false
       // Counted from the start of this poll, so a slow answer (up to the 8 s timeout) cannot push the next poll past the 20 s lease.
@@ -103,6 +107,7 @@ export function useTossLastTrade(symbol: string, intervalMs = 30_000): TossLastT
             if (!stopped) setState(undefined)
             return
           }
+          if (error instanceof FinanceApiError && error.status === 429 && !stopped) { timer = setTimeout(tick, Math.max(intervalMs, error.retryAfterMs)); return }
         }
       }
       if (!stopped) timer = setTimeout(tick, intervalMs)

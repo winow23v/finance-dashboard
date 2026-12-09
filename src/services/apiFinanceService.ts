@@ -176,7 +176,7 @@ export async function getMarketIndices(signal: AbortSignal): Promise<MarketIndex
 }
 
 export class FinanceApiError extends Error {
-  constructor(readonly status: number, readonly code?: string) {
+  constructor(readonly status: number, readonly code?: string, readonly retryAfterMs = 0) {
     super(`Finance API request failed: ${status}`)
   }
 }
@@ -206,7 +206,8 @@ export async function getJson(path: string, allowMissingIndex = false, signal?: 
     if (allowMissingIndex && response.status === 404 && isRecord(body) && body.error === 'Index not found') return []
     const code = isRecord(body) && typeof body.code === 'string' ? body.code : undefined
     recordProviderStatus(path, 'error')
-    throw new FinanceApiError(response.status, code)
+    const seconds = Number(response.headers.get('retry-after'))
+    throw new FinanceApiError(response.status, code, response.status === 429 && seconds > 0 ? seconds * 1000 : 0)
   }
   const body: unknown = await response.json()
   if (isRecord(body)) {

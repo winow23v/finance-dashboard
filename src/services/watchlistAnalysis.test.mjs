@@ -79,6 +79,7 @@ let invalidateStockHistory
 let getUsAnalysis
 let getKrxAnalysis
 let TechnicalSummary
+let clearRateLimitCooldown
 before(async () => {
   const original = process.env.VITE_API_BASE_URL
   process.env.VITE_API_BASE_URL = apiBase
@@ -90,6 +91,7 @@ before(async () => {
     const api = await server.ssrLoadModule('/src/services/apiFinanceService.ts')
     getUsAnalysis = api.getUsAnalysis
     getKrxAnalysis = api.getKrxAnalysis
+    clearRateLimitCooldown = (await server.ssrLoadModule('/src/services/memberTransport.ts')).clearRateLimitCooldown
     TechnicalSummary = (await server.ssrLoadModule('/src/components/TechnicalSummary.tsx')).TechnicalSummary
   } finally {
     if (original === undefined) delete process.env.VITE_API_BASE_URL
@@ -183,6 +185,11 @@ test('watchlist retries degraded history, rejects transport and HTTP failures, a
   fetch.mock.mockImplementation(async () => Response.json(response(501, 'rate-limited'), { status: 429 }))
   await assert.rejects(openSummary(), /Finance API request failed: 429/)
   assert.equal(cache.read(symbol), undefined)
+  // The refused answer starts a cool-down: the next read is refused locally, without a request.
+  const before = fetch.mock.callCount()
+  await assert.rejects(openSummary(), /Finance API request failed: 429/)
+  assert.equal(fetch.mock.callCount(), before, 'no request while Retry-After is running')
+  clearRateLimitCooldown()
 
   fetch.mock.mockImplementation(async () => Response.json(response(502, null, '2026-11-27')))
   const recovered = await openSummary()

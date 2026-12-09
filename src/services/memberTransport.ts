@@ -5,8 +5,19 @@ let identity: string | undefined
 let epoch = 0
 let owner = false // set from the verified /session answer; the API still enforces it on every request
 
+// After an HTTP 429 no further GET leaves the browser until Retry-After has passed: repeating the same requests while the limit
+// is active only extends it. The refusal is answered locally with the remaining wait, so callers keep their last good data.
+let coolUntil = 0
+const MAX_COOLDOWN_MS = 120_000
+export function clearRateLimitCooldown() { coolUntil = 0 } // tests only
+export function rateLimitWaitMs() { return Math.max(0, coolUntil - Date.now()) }
+const retryAfterMs = (value: string | null) => {
+  const seconds = Number(value)
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, MAX_COOLDOWN_MS) : 5_000
+}
+
 export function setMemberSession(accessToken?: string, userId?: string) {
-  if (identity !== userId) { epoch++; owner = false; resetMemberCaches() }
+  if (identity !== userId) { epoch++; owner = false; coolUntil = 0; resetMemberCaches() }
   identity = userId
   token = accessToken
 }
@@ -42,6 +53,12 @@ export async function fetchMemberApi(path: string, options: RequestInit = {}, ch
   if (path.startsWith('/api/v1/toss/') && !owner) {
     return new Response(JSON.stringify({ code: 'ADMIN_REQUIRED' }), { status: 403, headers: { 'Content-Type': 'application/json' } })
   }
+  const isRead = (options.method ?? 'GET') === 'GET'
+  if (isRead && rateLimitWaitMs() > 0) {
+    return new Response(JSON.stringify({ code: 'MEMBER_RATE_LIMITED' }), {
+      status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': String(Math.ceil(rateLimitWaitMs() / 1000)) },
+    })
+  }
   const currentToken = token
   const currentEpoch = epoch
   const headers = new Headers(options.headers)
@@ -50,6 +67,7 @@ export async function fetchMemberApi(path: string, options: RequestInit = {}, ch
   const response = await fetch(requestUrl(path), {
     ...options, headers, redirect: 'error', cache: 'no-store', credentials: 'omit',
   })
+  if (response.status === 429 && epoch === currentEpoch) coolUntil = Math.max(coolUntil, Date.now() + retryAfterMs(response.headers.get('retry-after')))
   if (checkAccess && currentToken && epoch === currentEpoch && [401, 403].includes(response.status)) {
     const body: unknown = await response.clone().json().catch(() => null)
     if (response.status === 401 || (body && typeof body === 'object' && 'code' in body && body.code === 'MEMBER_NOT_APPROVED')) {
