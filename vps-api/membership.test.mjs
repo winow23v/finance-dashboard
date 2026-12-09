@@ -405,3 +405,29 @@ test('the API starts the member lookup with the token check but only trusts it f
   assert.notEqual((await call('ok')).statusCode, 403)
   assert.equal(lookups(), 2, 'a failed early lookup is repeated')
 })
+
+test('the lookup started with the token check is capped, so forged tokens cannot multiply the upstream load', async t => {
+  const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+  let verified = 0
+  let early = 0
+  let running = 0
+  let peak = 0
+  const membership = {
+    claimedSubject: () => id,
+    verify: async () => { await new Promise(resolve => setTimeout(resolve, 60)); verified++; return { id } },
+    read: async () => {
+      if (!verified) early++
+      running++; peak = Math.max(peak, running)
+      await new Promise(resolve => setTimeout(resolve, 5))
+      running--
+      return { status: 'approved' }
+    },
+    isAdmin: () => false,
+  }
+  const app = await buildApp({ logger: false, membership })
+  t.after(() => app.close())
+  const results = await Promise.all(Array.from({ length: 30 }, () => app.inject({ url: '/api/v1/watchlist', headers: { authorization: 'Bearer ok.x.y' } })))
+  assert.ok(results.every(response => response.statusCode !== 403))
+  assert.ok(early <= 8, `early lookups ${early}`)
+  assert.ok(early >= 1)
+})

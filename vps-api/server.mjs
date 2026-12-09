@@ -173,6 +173,8 @@ export async function buildApp({
 
   if (membership) {
     app.decorateRequest('memberUser', null)
+    const EARLY_LOOKUPS = 8
+    let earlyLookups = 0
     const limitMember = app.createRateLimit({
       max: memberRateLimit, keyGenerator: request => 'member:' + request.memberUser.id,
     })
@@ -184,8 +186,11 @@ export async function buildApp({
       const verifyStart = performance.now()
       // The member lookup starts while the token is being checked (one round trip saved). Its result is used only when the
       // verified user is exactly the claimed id; a failed or mismatching lookup is simply repeated below.
-      const claimed = token && access !== 'session' ? membership.claimedSubject?.(token) : null
-      const early = claimed ? membership.read(claimed).then(member => ({ member }), () => null) : null
+      // At most EARLY_LOOKUPS run at once, so a flood of well-formed but forged tokens cannot multiply the upstream load;
+      // beyond that the lookup simply happens after the token check, as it did before.
+      const claimed = token && access !== 'session' && earlyLookups < EARLY_LOOKUPS ? membership.claimedSubject?.(token) : null
+      if (claimed) earlyLookups++
+      const early = claimed ? membership.read(claimed).then(member => ({ member }), () => null).finally(() => { earlyLookups-- }) : null
       const user = token && await membership.verify(token)
       request.timing.token = performance.now() - verifyStart
       if (!user) return reply.header('www-authenticate', 'Bearer').code(401).send({ code: 'AUTH_REQUIRED' })
