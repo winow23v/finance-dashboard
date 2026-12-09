@@ -103,7 +103,8 @@ APPROVAL B — Phase 18 only (creates the new RPC closed; Stage A verifies that 
   Approval A-D does not include it. Revokes only finance_store_annual_filing and never edits history.
     ./recover-phase18-rpc.sh --apply --confirm-target '<TARGET>' --revoke-exposed \
         --confirm-revoke 'public.finance_store_annual_filing(jsonb)@<TARGET>'
-  Recovery does not revoke when INCONSISTENT or after SEC. INCONSISTENT with exposure, with the same approval, as role postgres:
+  Recovery does not revoke when INCONSISTENT. After SEC it refuses when the unresolved run record is missing or damaged; with a
+  valid unresolved run it may revoke under the same separate approval (--revoke-exposed, --confirm-revoke). INCONSISTENT with exposure, with the same approval, as role postgres:
     psql -X -v ON_ERROR_STOP=1 -v sec_expected=0 -f gate-close-after-phase18-safe.sql
   It was exercised on an isolated restore copy only; the role's right to take the history lock on the real project is UNVERIFIED.
 
@@ -167,6 +168,8 @@ POST-STAGE VERIFICATION (Stage A and Stage B)
   ensure_rls enabled. Additionally review Dashboard API Gateway logs for rpc/finance_store_annual_filing during the window.
 
 APPROVAL C — SEC only
+  SEC PRE-APPLIED (owner ran 202612020001 by hand; history has no row for it): do not run migration repair before Stage A.
+  Stage A runs unchanged. Run Stage B with --sec-preapplied; it re-runs the idempotent file and records it in order.
   ./stage-b-sec.sh --p18-verified --apply --confirm-target '<TARGET>'   (re-runs the Phase 18 verification and checks state itself: observation table present, stage/review
      AND the new RPC closed, SEC absent, history = five versions, dry-run exactly [202612020001])
   Require: history 6; view {security_barrier=true,security_invoker=true}, no API-role access; rls_auto_enable EXECUTE false for all

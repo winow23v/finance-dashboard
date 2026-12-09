@@ -2058,6 +2058,19 @@ exec "$REAL_PSQL" "$@"
         self.assertNotEqual(self.apply('gate-ctl.sh', 'open-after-phase18').returncode, 0)
         self.assertEqual((self.gate_open_count(), self.new_rpc()), ('0', 'false'))
 
+    def test_sec_preapplied_without_history_passes_stage_a_and_is_recorded_by_stage_b(self):
+        self.sql((MIG / '202612020001_finance_security_boundary.sql').read_text())
+        self.close_gate()
+        a = self.apply('stage-a-phase18.sh')
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertEqual(self.apply('stage-b-sec.sh', '--p18-verified').returncode, 2)
+        self.sql('grant select on public.finance_published_fundamentals to authenticated')
+        self.assertEqual(self.apply('stage-b-sec.sh', '--p18-verified', '--sec-preapplied').returncode, 2)
+        self.sql('revoke select on public.finance_published_fundamentals from authenticated')
+        b = self.apply('stage-b-sec.sh', '--p18-verified', '--sec-preapplied')
+        self.assertEqual(b.returncode, 0, b.stdout + b.stderr)
+        self.assertEqual(len(self.history()), 6)
+
     def gate_open_count(self):
         return self.sql("select count(*) from pg_proc where proname in ('finance_stage_fundamentals','finance_review_fundamentals') and has_function_privilege('service_role',oid,'EXECUTE')")
 

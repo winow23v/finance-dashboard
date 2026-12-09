@@ -44,8 +44,13 @@ begin
       select 1 from public.finance_annual_filing_observations o where (o.corp_code, o.business_year, o.report_code, o.scope, o.receipt_id, o.source_hash)
         = (f.corp_code, f.business_year, f.report_code, f.scope, f.receipt_id, f.source_hash))) then bad := bad || 'backfill-incomplete'::text; end if;
   end if;
-  if not coalesce((select 'security_barrier=true' = any(reloptions) and not 'security_invoker=true' = any(reloptions)
-    from pg_class where oid = to_regclass('public.finance_published_fundamentals')), false) then bad := bad || 'view-options'::text; end if;
+  -- Either SEC is not applied yet, or it was pre-applied outside this cutover and is fully in effect.
+  if not coalesce((select 'security_barrier=true' = any(reloptions) and (not 'security_invoker=true' = any(reloptions) or ('security_invoker=true' = any(reloptions)
+      and not exists (select 1 from unnest(array['anon','authenticated','service_role']) r(n) where has_table_privilege(r.n, c.oid, 'select, insert, update, delete, truncate, references, trigger')
+        or has_any_column_privilege(r.n, c.oid, 'select, insert, update, references') or has_function_privilege(r.n, 'public.rls_auto_enable()', 'execute'))
+      and not exists (select 1 from pg_rewrite w join pg_depend d on d.classid = 'pg_rewrite'::regclass and d.objid = w.oid
+        where w.ev_class = c.oid and d.refclassid = 'pg_class'::regclass and d.refobjid = 'auth.users'::regclass)))
+    from pg_class c where c.oid = to_regclass('public.finance_published_fundamentals')), false) then bad := bad || 'view-options'::text; end if;
   if not exists (select 1 from pg_event_trigger where evtname = 'ensure_rls' and evtenabled <> 'D') then bad := bad || 'ensure-rls'::text; end if;
   if bad <> '{}' then raise exception 'VERIFY MISMATCH: %', array_to_string(bad, ','); end if;
 end;

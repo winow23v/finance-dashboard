@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Approval C: apply ONLY 202612020001 after Phase 18 verification.
-# Usage: stage-b-sec.sh --p18-verified [--apply --confirm-target '<TARGET>']   Env: FIN_URL, WD_FULL
+# --sec-preapplied: the owner applied SEC by hand earlier (history still lacks it); re-running it only records it.
+# Usage: stage-b-sec.sh --p18-verified [--sec-preapplied] [--apply --confirm-target '<TARGET>']   Env: FIN_URL, WD_FULL
 # Exit: 0 ok | 1 push failed | 2 guard abort (nothing changed) | 5 push result or recorded state uncertain
 #       | 6 SEC IS recorded but the post-stage verification failed (no retry, next steps blocked)
 set -uo pipefail
 SD=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); . "$SD/lib-guard.sh"
-parse_args "$@"; fin_guard; : "${WD_FULL:?}"; check_wd "$WD_FULL" 6; fin_confirm
+PRE=0; ARGS=(); for a in "$@"; do if [ "$a" = --sec-preapplied ]; then PRE=1; else ARGS+=("$a"); fi; done
+parse_args ${ARGS[@]+"${ARGS[@]}"}; fin_guard; : "${WD_FULL:?}"; check_wd "$WD_FULL" 6; fin_confirm
 [ "$P18" = 1 ] || { echo "ABORT: pass --p18-verified after reviewing the Phase 18 verification output"; exit 2; }
 fin_connect_check
 [ "$APPLY" != 1 ] || target_lock
@@ -16,8 +18,13 @@ hist=$(Q -c "select string_agg(version,',' order by version) from supabase_migra
 # Independent state checks (do not rely on the human flag alone).
 state=$(Q -c "select (to_regclass('public.finance_annual_filing_observations') is not null)::int,
   (select count(*) from pg_proc where pronamespace='public'::regnamespace and proname in ('finance_stage_fundamentals','finance_review_fundamentals','finance_store_annual_filing') and (has_function_privilege('service_role',oid,'EXECUTE') or has_function_privilege('anon',oid,'EXECUTE') or has_function_privilege('authenticated',oid,'EXECUTE'))),
-  (select coalesce(reloptions::text,'') like '%security_invoker%' from pg_class where oid='public.finance_published_fundamentals'::regclass)::int") || exit 2
-[ "$state" = "1|0|0" ] || { echo "ABORT: Phase 18 state check failed ($state; expected 1|0|0: table present, write RPCs and the new RPC closed, SEC not yet applied; if the new RPC is open run recover-phase18-rpc.sh)"; exit 2; }
+  (select case when not coalesce(reloptions::text,'') like '%security_invoker%' then 0 when 'security_invoker=true' = any(reloptions)
+      and not exists (select 1 from unnest(array['anon','authenticated','service_role']) r(n) where has_table_privilege(r.n, c.oid, 'select, insert, update, delete, truncate, references, trigger')
+        or has_any_column_privilege(r.n, c.oid, 'select, insert, update, references') or has_function_privilege(r.n, 'public.rls_auto_enable()', 'execute'))
+      and not exists (select 1 from pg_rewrite w join pg_depend d on d.classid = 'pg_rewrite'::regclass and d.objid = w.oid
+        where w.ev_class = c.oid and d.refclassid = 'pg_class'::regclass and d.refobjid = 'auth.users'::regclass) then 1 else 2 end
+    from pg_class c where c.oid='public.finance_published_fundamentals'::regclass)") || exit 2
+[ "$state" = "1|0|$PRE" ] || { echo "ABORT: Phase 18 state check failed ($state; expected 1|0|$PRE: table present, write RPCs and the new RPC closed, SEC view state (0 not applied, 1 pre-applied with --sec-preapplied); if the new RPC is open run recover-phase18-rpc.sh)"; exit 2; }
 # Re-verify Phase 18 from the database itself (read only): the operator flag and a local record are not evidence.
 pre=$(Q -f "$SD/verify-after-phase18.sql" 2>&1) && printf '%s\n' "$pre" | grep -qx 'VERIFY_PHASE18|PASS' \
   || { printf '%s\n' "$pre"; echo "ABORT: the Phase 18 verification does not pass; nothing was changed"; exit 2; }
