@@ -64,7 +64,8 @@ export function buildUsAnalysis(companyFacts, symbol, now = new Date()) {
   const q = (id, title, values, summary, metrics, reason) => ({ id, title, status: status(values), summary: status(values) === 'unavailable' ? '10-K XBRL에서 필요한 항목을 찾지 못했습니다.' : summary,
     metrics, ...(status(values) === 'available' ? {} : { reason: reason ?? '일부 XBRL 항목 미보고' }) })
   return {
-    symbol, market: 'US', currency: 'USD', asOf: latest, collectedAt: now.toISOString(),
+    symbol, market: 'US', currency: 'USD', asOf: latest, collectedAt: companyFacts.staleSince ?? now.toISOString(),
+    ...(companyFacts.staleSince && { stale: true, staleReason: companyFacts.staleReason }),
     sources: [{ name: 'SEC EDGAR XBRL (10-K)', url: 'https://www.sec.gov/edgar/sec-api-documentation' }],
     questions: [
       { id: 1, title: '무엇으로 돈을 버는가?', status: 'unavailable', summary: '사업부문별 매출은 10-K 본문·주석(세그먼트)이 필요해 아직 수집하지 않습니다.', metrics: [], reason: '세그먼트 데이터 미수집' },

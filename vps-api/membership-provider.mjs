@@ -48,7 +48,22 @@ export function createMembership({
 
   const table = (query, options) => rest('finance_members', query, options)
 
-  async function verify(token) {
+  // Concurrent identical checks share ONE upstream call that is already running (a page load sends several API requests at
+  // once). Nothing is kept after it finishes, so every later request is checked against Supabase again.
+  const verifying = new Map()
+  const reading = new Map()
+  function shared(map, key, work) {
+    const running = map.get(key)
+    if (running) return running
+    const started = work().finally(() => { if (map.get(key) === started) map.delete(key) })
+    map.set(key, started)
+    return started
+  }
+
+  function verify(token) { return shared(verifying, token, () => verifyToken(token)) }
+
+  // Structural check of the (unverified) token claims. It rejects out-of-scope tokens only; Supabase verifies the signature.
+  function readClaims(token) {
     let claims
     try { claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) }
     catch { return null }
@@ -56,6 +71,15 @@ export function createMembership({
     if (claims?.iss !== origin.origin + '/auth/v1' || !audiences.includes('authenticated') ||
       claims.role !== 'authenticated' || !Number.isSafeInteger(claims.exp) ||
       claims.exp <= Math.floor(Date.now() / 1000) || typeof claims.sub !== 'string' || !uuid.test(claims.sub)) return null
+    return claims
+  }
+  // The id the token CLAIMS. It is only a hint for starting the member lookup early (in parallel with the token check);
+  // the lookup result is used only if the verified user is exactly this id.
+  const claimedSubject = token => readClaims(token)?.sub.toLowerCase() ?? null
+
+  async function verifyToken(token) {
+    const claims = readClaims(token)
+    if (!claims) return null
     // The decoded claims only reject out-of-scope tokens. Supabase verifies the signature.
 
     const user = await send('/auth/v1/user', {
@@ -66,7 +90,9 @@ export function createMembership({
     return { id: user.id.toLowerCase(), email: user.email }
   }
 
-  async function read(id) {
+  function read(id) { return shared(reading, id, () => readMember(id)) }
+
+  async function readMember(id) {
     const rows = await table({ select: columns, user_id: 'eq.' + id, limit: '1' })
     if (!Array.isArray(rows) || rows.some(row => row.user_id !== id || !memberStatuses.includes(row.status))) {
       throw new ProviderError(503, 'MEMBERSHIP_UNAVAILABLE')
@@ -76,6 +102,7 @@ export function createMembership({
 
   return {
     verify,
+    claimedSubject,
     stageFundamentals(payload) {
       return rest('rpc/finance_stage_fundamentals', {}, {
         method: 'POST', body: { payload }, failureCode: 'FINANCIAL_STORAGE_UNAVAILABLE',
@@ -126,6 +153,7 @@ export function createMembership({
         prefer: 'return=representation',
       })
       if (!Array.isArray(rows)) throw new ProviderError(503, 'MEMBERSHIP_UNAVAILABLE')
+      reading.delete(id) // a lookup that started before this change must not answer requests that come after it
       return rows[0]
     },
   }

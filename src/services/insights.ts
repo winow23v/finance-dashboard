@@ -29,6 +29,7 @@ export type AnalysisQuestion = {
 export type AnnualPoint = { year: string; revenue: number | null; operatingIncome: number | null; netIncome: number | null; freeCashFlow: number | null }
 export type CompanyAnalysis = {
   symbol: string; market: 'KR' | 'US'; currency: 'KRW' | 'USD'; asOf: string; collectedAt: string
+  stale?: boolean; staleReason?: string // an older stored answer served while the provider refuses requests
   sources: { name: string; url: string }[]; questions: AnalysisQuestion[]; annual: AnnualPoint[]
   valuation: { per: number | null; pbr: number | null; psr: number | null; fairLow: number | null; fairHigh: number | null; price: number | null; basis: string
     ttmPer?: number | null; ttmPsr?: number | null; marketDate?: string | null; reason?: string | null } | null
@@ -63,7 +64,7 @@ export function parseAnalysis(value: unknown): CompanyAnalysis {
 }
 
 export type UsFiling = { id: string; form: string; title: string; filedAt: string; url: string }
-export type UsFilings = { symbol: string; source: string; collectedAt: string; filings: UsFiling[]; nextEarnings: string | null }
+export type UsFilings = { symbol: string; source: string; collectedAt: string; filings: UsFiling[]; nextEarnings: string | null; stale?: boolean; staleReason?: string }
 export function parseUsFilings(value: unknown): UsFilings {
   if (!isRecord(value) || typeof value.source !== 'string' || !Array.isArray(value.filings)
     || !value.filings.every(item => isRecord(item) && typeof item.id === 'string' && typeof item.form === 'string' && typeof item.title === 'string'
@@ -93,7 +94,8 @@ const codeReasons: Record<string, string> = {
   SEC_FINANCIALS_NOT_FOUND: 'SEC 10-K XBRL 재무 항목을 찾지 못했습니다',
   KR_FINANCIALS_UNAVAILABLE: '국내 재무 자료 수집 설정이 꺼져 있습니다',
   SEC_NOT_CONFIGURED: 'SEC EDGAR 연동 설정 대기 (운영자 연락처 설정 필요)',
-  SEC_RATE_LIMITED: 'SEC 요청 한도 — 잠시 후 다시 시도하세요',
+  SEC_RATE_LIMITED: 'SEC 요청 한도 — 서버가 SEC 호출을 잠시 중단했습니다. 몇 분 뒤 다시 시도하세요',
+  SEC_ACCESS_DENIED: 'SEC가 이 서버의 요청을 거부했습니다 (SEC_USER_AGENT 연락처 확인 필요)',
   SEC_ISSUER_NOT_FOUND: 'SEC에 등록된 발행사를 찾지 못했습니다',
   TOSS_DISABLED: '토스증권 Open API가 서버에서 비활성화되어 있습니다 (TOSS_API_ENABLED)',
   TOSS_NOT_CONFIGURED: '토스증권 Open API 인증정보가 서버에 설정되지 않았습니다',

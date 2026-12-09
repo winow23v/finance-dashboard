@@ -103,6 +103,7 @@ function Analysis({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
   </>
   const data = result.data
   return <>
+    {data.stale && <p className="state data-message" data-state="stale" role="status">이전에 수집한 자료입니다(수집 <time dateTime={data.collectedAt}>{data.collectedAt}</time>). {codeReason(data.staleReason, 'SEC 요청이 일시 제한되었습니다')}</p>}
     <p className="heatmap-meta">기준일 {data.asOf} · 출처 {data.sources.map((source, index) => <span key={source.url}>{index > 0 && ' · '}<a href={source.url}>{source.name}</a></span>)} · 투자 권유가 아닌 참고 정보입니다.</p>
     <Periods data={data} />
     {data.market === 'KR' && <p className="heatmap-meta">아래 8항목은 연간 사업보고서 기준입니다(8번 제외).</p>}
@@ -131,6 +132,7 @@ export function UsFilingsPanel({ symbol }: { symbol: string }) {
   if (!result) return <LoadingSkeleton message="SEC 공시를 불러오는 중입니다." shape="rows" />
   if (!result.data) return <Unconnected what="미국 기업 공시 (SEC EDGAR)" reason={codeReason(result.errorCode, "SEC 공시 API 미배포")} />
   return <>
+    {result.data.stale && <p className="state data-message" data-state="stale" role="status">이전에 수집한 공시 목록입니다(수집 <time dateTime={result.data.collectedAt}>{result.data.collectedAt}</time>). {codeReason(result.data.staleReason, 'SEC 요청이 일시 제한되었습니다')}</p>}
     <p className="heatmap-meta">출처 {result.data.source}{result.data.nextEarnings && <> · 다음 실적 발표 예정 <time dateTime={result.data.nextEarnings}>{result.data.nextEarnings}</time></>}</p>
     <ul className="disclosure-list">{result.data.filings.map(filing => <li key={filing.id}>
       <strong>{filing.form}</strong> <a href={filing.url} rel="noopener noreferrer">{filing.title}</a> · <time dateTime={filing.filedAt}>{filing.filedAt}</time></li>)}</ul>
