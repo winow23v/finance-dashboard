@@ -162,7 +162,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
 } = {}) {
   const [settings, setSettings] = useState(guestStorage.loadSettings)
   const [tab, setTab] = useState<Page>(() => hashPage(settings.market) ?? settings.market)
-  const { selected: watchlist, toggle, localError, blocked, sync } = useWatchlist(member?.userId)
+  const { selected: watchlist, toggle, localError, blocked, pending: pendingFavorites, sync } = useWatchlist(member?.userId)
   const [settingsFailure, setSettingsFailure] = useState(false)
   const [snapshot, setSnapshot] = useState<FinanceSnapshot>()
   const [revision, setRevision] = useState(0)
@@ -352,7 +352,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const information = Object.hasOwn(informationPages, tab) ? tab as InformationPage : undefined
   const pageLabel = tab === 'members' ? '회원 승인 관리' : tab === 'providers' ? '공급자 운영 상태' : index?.name ?? current?.label ?? (information && informationPages[information])
   const fx = snapshot?.quotes.find(quote => quote.kind === 'fx')
-  const watchlistProps = { selected: watchlist, onToggle: toggle, blocked, loading: sync?.status === 'loading' || sync?.failure === 'load', live: isApi }
+  const watchlistProps = { selected: watchlist, onToggle: toggle, blocked, pending: pendingFavorites, loading: sync?.status === 'loading' || sync?.failure === 'load', live: isApi }
   const navigationLinks = (
     items: readonly (typeof tabs[number] | typeof trends | typeof memberAdminTab | typeof providersTab | typeof mobileTabs[number])[],
     beforeNavigate?: () => void,

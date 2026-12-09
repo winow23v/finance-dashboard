@@ -1,11 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BarChart3, Globe2, LockKeyhole, LogOut } from 'lucide-react'
 import { Dialog } from './Dialog'
 import { App } from '../App'
 import { dataMode } from '../services/financeService'
 import { invalidateMemberData, setMemberSession } from '../services/memberTransport'
 import { loadAuthClient, membershipApi, MemberApiError, type MemberSession } from '../services/membership'
+import { decideGate } from '../services/memberGate'
 import { providerStatuses } from '../services/providerStatus'
 import { guestStorage } from '../storage/guestStorage'
 import { informationPages, SiteInformation, type InformationPage } from './SiteInformation'
@@ -64,51 +65,50 @@ function MemberGate() {
     return () => subscription.unsubscribe()
   }, [authClient])
 
+  const memberRef = useRef<MemberSession>(undefined)
+  memberRef.current = member
   useEffect(() => {
+    // A new account (or an explicit retry) starts from nothing. Later checks never blank an approved dashboard.
     setMember(undefined)
+    memberRef.current = undefined
     providerStatuses.clear()
     if (!identity) return
     let controller: AbortController | undefined
-    function check(invalidate = false) {
-      if (invalidate) {
-        invalidateMemberData()
-        providerStatuses.clear()
-        setMember(undefined)
-        controller?.abort()
-      } else if (controller) return
+    let again = false
+    function check() {
+      if (controller) { again = true; return } // one check at a time; a request that failed meanwhile triggers one more
       const request = new AbortController()
       controller = request
       void membershipApi.session(request.signal).then(value => {
-        if (request.signal.aborted) return
         if (value.userId !== identity) throw new Error('Session identity changed')
-        if (value.status !== 'approved') {
-          invalidateMemberData()
-          providerStatuses.clear()
-        }
-        setMember(value)
-        setError('')
-      }).catch(error => {
-        if (request.signal.aborted) return
-        invalidateMemberData()
-        providerStatuses.clear()
-        setMember(undefined)
-        setError(error instanceof MemberApiError && error.status === 401
-          ? '로그인 세션을 확인할 수 없습니다. 다시 로그인해 주세요.'
-          : '회원 상태를 확인할 수 없습니다. 잠시 후 다시 확인해 주세요.')
-      }).finally(() => { if (controller === request) controller = undefined })
+        return decideGate(memberRef.current, { ok: true, session: value })
+      }, error => decideGate(memberRef.current, { ok: false, httpStatus: error instanceof MemberApiError ? error.status : undefined }))
+        .catch(() => decideGate(memberRef.current, { ok: false }))
+        .then(decision => {
+          if (request.signal.aborted) return
+          if (decision.invalidate) {
+            invalidateMemberData()
+            providerStatuses.clear()
+          }
+          memberRef.current = decision.member
+          setMember(decision.member)
+          setError(decision.error === 'session' ? '로그인 세션을 확인할 수 없습니다. 다시 로그인해 주세요.'
+            : decision.error === 'unavailable' ? '회원 상태를 확인할 수 없습니다. 잠시 후 다시 확인해 주세요.' : '')
+        }).finally(() => {
+          if (controller === request) controller = undefined
+          if (again && !request.signal.aborted) { again = false; check() }
+        })
     }
 
-    const accessChanged = () => check(true)
-    const focus = () => check()
-    const timer = window.setInterval(focus, 30_000)
-    window.addEventListener('focus', focus)
-    window.addEventListener('finance:membership-changed', accessChanged)
+    const timer = window.setInterval(check, 30_000)
+    window.addEventListener('focus', check)
+    window.addEventListener('finance:membership-changed', check)
     check()
     return () => {
       controller?.abort()
       window.clearInterval(timer)
-      window.removeEventListener('focus', focus)
-      window.removeEventListener('finance:membership-changed', accessChanged)
+      window.removeEventListener('focus', check)
+      window.removeEventListener('finance:membership-changed', check)
     }
   }, [identity, revision])
 

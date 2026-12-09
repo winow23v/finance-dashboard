@@ -15,6 +15,7 @@ import { krxObservation, registeredObservation, watchlistObservations, type Obse
 
 import { readKrxStockHistory, readUsStockHistory } from '../services/stockHistoryCache'
 import { memberDataEpoch } from '../services/memberTransport'
+import { chunk, missingItems } from '../storage/watchlistMutations'
 import { createRequestCache } from '../services/requestCache'
 import { summarizeWatchlistHistory, storeWatchlistAnalysis, type AnalysisSummary } from '../services/watchlistAnalysis'
 import { rankWatchlist, type WatchlistSort, type WatchlistTrend } from '../services/watchlistView'
@@ -32,14 +33,14 @@ async function loadAnalysis(listing: MarketSymbol) {
 
 type Props = {
   selected: MarketSymbol[]; onToggle: (symbol: MarketSymbol) => void; market?: EquityMarket
-  blocked?: boolean; loading?: boolean; live?: boolean; summary?: boolean
+  blocked?: boolean; pending?: ReadonlySet<string>; loading?: boolean; live?: boolean; summary?: boolean
   standalone?: boolean; storage?: 'account' | 'browser'
 }
 
 type Row = { listing: MarketSymbol; observation?: Observation }
 
-function StockList({ rows, saved, onToggle, label, blocked, showQuoteStatus, analysisControls, toss }: {
-  toss?: TossLive | null; rows: Row[]; saved: Set<string>; onToggle: Props['onToggle']; label: string; blocked?: boolean; showQuoteStatus?: boolean; analysisControls?: (listing: MarketSymbol) => React.ReactNode
+function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteStatus, analysisControls, toss }: {
+  pending?: ReadonlySet<string>; toss?: TossLive | null; rows: Row[]; saved: Set<string>; onToggle: Props['onToggle']; label: string; blocked?: boolean; showQuoteStatus?: boolean; analysisControls?: (listing: MarketSymbol) => React.ReactNode
 }) {
   return <ul className="stock-list" aria-label={label}>
     {rows.map(({ listing, observation }) => {
@@ -50,7 +51,8 @@ function StockList({ rows, saved, onToggle, label, blocked, showQuoteStatus, ana
         : afterHours?.every(entry => entry.status === 'market-closed') && afterHours.length ? '시간외 휴장' : undefined
       const price = quote && (currency === 'USD' ? '$' + financialNumber(quote.price, quote.price < 1 ? 4 : 2)
         : financialNumber(quote.price, currency === 'KRW' ? 0 : 2) + (currency === 'KRW' ? '원' : ''))
-      return <li className="watch-row" key={marketSymbolKey(listing)}>
+      const busy = !!pending?.has(favoriteKey(listing))
+      return <li className="watch-row" key={marketSymbolKey(listing)} data-pending={busy || undefined}>
         <a className="stock-detail-link watch-identity" href={stockHref(listing)} title={name}>
           <span className="watch-name">{name ?? (listing.market === 'KR' ? listing.symbol : '종목명 미확인')}</span>
           <small className="watch-symbol"><span>{listing.symbol}</span><span>{venue}</span></small>
@@ -63,7 +65,7 @@ function StockList({ rows, saved, onToggle, label, blocked, showQuoteStatus, ana
             </span>}
           </> : <small>확인된 종가 없음</small>}
         </div>}
-        <button type="button" className="favorite-button" disabled={blocked} aria-pressed={active}
+        <button type="button" className="favorite-button" disabled={blocked} aria-busy={busy || undefined} aria-pressed={active}
           aria-label={(name ?? listing.symbol) + (active ? ' 관심종목에서 삭제' : ' 관심종목에 추가')}
           onClick={() => onToggle(listing)}><Star size={19} fill={active ? 'currentColor' : 'none'} aria-hidden="true" /></button>
         {analysisControls?.(listing)}
@@ -87,7 +89,7 @@ function StockList({ rows, saved, onToggle, label, blocked, showQuoteStatus, ana
   </ul>
 }
 
-export function Watchlist({ selected, onToggle, market, blocked, loading, live, summary, standalone, storage }: Props) {
+export function Watchlist({ selected, onToggle, market, blocked, pending, loading, live, summary, standalone, storage }: Props) {
   const [order, setOrder] = useState<WatchlistSort>('saved')
   const [region, setRegion] = useState<'all' | EquityMarket>('all')
   const [direction, setDirection] = useState('all')
@@ -156,28 +158,47 @@ export function Watchlist({ selected, onToggle, market, blocked, loading, live, 
     setSearch(undefined)
   }
 
+  const quoteScope = (summary ? 'summary:' : '') + (market ?? '*')
+  const itemsKey = selected.filter(item => !market || item.market === market).map(marketSymbolKey).join('|')
+  const requested = useRef(new Set<string>()) // symbols whose quotes are stored or on the way (never refetched on a list change)
   useEffect(() => {
     if (!live) return
     const visible = selected.filter(item => !market || item.market === market)
     const items = (summary ? visible.slice(0, 3) : visible).filter(isWatchlistSymbol)
-    if (!items.length) return
+    // Adding or removing one symbol must not reload every other row: only symbols without a stored quote are requested.
+    const todo = missingItems(items, requested.current, marketSymbolKey)
+    if (!todo.length) return
     const controller = new AbortController()
-    async function load() {
-      if (standalone) setQuoteStatus('loading')
-      for (let start = 0; start < items.length && !controller.signal.aborted; start += 20) {
+    const finished = new Set<string>()
+    for (const item of todo) requested.current.add(marketSymbolKey(item))
+    if (standalone) setQuoteStatus('loading')
+    let failed = false
+    const batches = chunk(todo, 20)
+    async function worker() {
+      for (let batch = batches.shift(); batch && !controller.signal.aborted; batch = batches.shift()) {
         try {
-          const entries = await watchlistObservations(items.slice(start, start + 20), controller.signal)
-          if (!controller.signal.aborted) setObservations(previous => new Map([...previous, ...entries]))
+          const entries = await watchlistObservations(batch, controller.signal)
+          if (controller.signal.aborted) return
+          for (const item of batch) finished.add(marketSymbolKey(item))
+          setObservations(previous => new Map([...previous, ...entries]))
         } catch {
-          if (standalone && !controller.signal.aborted) setQuoteStatus('error')
-          return
+          if (controller.signal.aborted) return
+          failed = true
+          for (const item of batch) requested.current.delete(marketSymbolKey(item)) // a later list change may retry them
         }
       }
-      if (standalone && !controller.signal.aborted) setQuoteStatus('ready')
     }
-    void load()
-    return () => controller.abort()
-  }, [selected, live, market, summary, standalone])
+    // At most three requests at a time: the server limits each member to 60 requests per minute.
+    void Promise.all([worker(), worker(), worker()]).then(() => {
+      if (standalone && !controller.signal.aborted) setQuoteStatus(failed ? 'error' : 'ready')
+    })
+    return () => {
+      controller.abort()
+      for (const item of todo) if (!finished.has(marketSymbolKey(item))) requested.current.delete(marketSymbolKey(item))
+    }
+    // The list is compared by its content (itemsKey), not by array identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itemsKey, quoteScope, live, standalone])
 
   useEffect(() => {
     if (!domesticSearch) return
@@ -245,7 +266,7 @@ export function Watchlist({ selected, onToggle, market, blocked, loading, live, 
 
   const renderRows = (items: MarketSymbol[], label: string) => <StockList
     rows={items.map(listing => ({ listing, observation: observations.get(marketSymbolKey(listing)) }))}
-    saved={saved} onToggle={onToggle} label={label} blocked={blocked} toss={toss}
+    saved={saved} onToggle={onToggle} label={label} blocked={blocked} pending={pending} toss={toss}
     showQuoteStatus={standalone && live && quoteStatus === 'ready'}
     analysisControls={standalone && live ? listing => {
       const expanded = analysisKey === analysisIdentity(listing)
@@ -331,7 +352,7 @@ export function Watchlist({ selected, onToggle, market, blocked, loading, live, 
       </form>
       {searching && !searchResult?.rows.length && <LoadingSkeleton message="KRX 종목 검색 중입니다." shape="rows" />}
       {!searching && searchResult?.message && <p className="state data-message" data-state="error" role="status">{searchResult.message} 다시 검색할 수 있습니다.</p>}
-      {results.size > 0 ? <StockList rows={[...results.values()]} saved={saved} onToggle={onToggle} label="종목 검색 결과" blocked={blocked} />
+      {results.size > 0 ? <StockList rows={[...results.values()]} saved={saved} onToggle={onToggle} label="종목 검색 결과" blocked={blocked} pending={pending} />
         : (!domesticSearch || !searching && !searchResult?.message) && <p className="state" role="status">검색 결과가 없습니다.</p>}
     </dialog>
   </section>
