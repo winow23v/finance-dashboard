@@ -208,4 +208,12 @@ HISTORY IS NOT ATOMIC WITH THE MIGRATION (supabase CLI 3.5.0, observed in an iso
   If recovery reports INCONSISTENT and the new RPC is executable by an API role (it cannot come from the pinned file), recovery
   does not revoke it, even with the revoke flags: stop and report at once (see EMERGENCY MANUAL REVOKE).
 
+AFTER THE CUTOVER — 202612090001 (SEC-HOTFIX-02, explicit client deny on eight tables; separate approval)
+  Not part of Approvals A-D. Apply only after Approval D is complete and verified, with history = the six versions above, and after
+  its own CI and apply approval. WD_FULL and WD_P18 must not contain it (the work directory check refuses a seventh file).
+  Applying it earlier stops the cutover: without 202611300001 the file fails and creates nothing; once it is recorded, the exact
+  history checks of Stage A/B, recovery and the post-stage verifications no longer match.
+  For the same reason gate-ctl.sh open-after-phase18 refuses after it is recorded ('VERIFY MISMATCH: history'). Do not close the
+  write gate with gate-ctl afterwards; use a separately approved operations procedure.
+
 Never: migration repair, history INSERT/UPDATE/DELETE, --include-all/--include-roles/--include-seed, --password argument, Vault changes.
