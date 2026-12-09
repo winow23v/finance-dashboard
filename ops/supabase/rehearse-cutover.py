@@ -20,6 +20,7 @@ NAMES = ['202611210001_finance_members.sql', '202611210002_finance_member_servic
          '202611280001_finance_storage.sql', '202611300001_finance_filing_only.sql', '202612020001_finance_security_boundary.sql']
 BASE = ','.join(n.split('_')[0] for n in NAMES[:4])
 P18, SEC = '202611300001', '202612020001'
+SEC_FILE = NAMES[5]
 PG = Path('/usr/lib/postgresql/17/bin')
 PORT = 55448
 RPC = 'public.finance_store_annual_filing(jsonb)'
@@ -403,7 +404,105 @@ def verification_mismatch_sec(t):
     refused_afterwards(t)
 
 
-SCENARIOS = (unexpected_grant_during_stage_a, verification_mismatch_phase18, verification_mismatch_sec, standard, failure_inside_phase18, history_lost_after_phase18, history_lost_after_sec, interrupt_before_history, main_version_first,
+DENY = '202612090001_finance_explicit_client_deny.sql'
+SEC_INTACT = """select coalesce((select 'security_invoker=true'=any(c.reloptions) and 'security_barrier=true'=any(c.reloptions)
+  and not exists (select 1 from unnest(array['anon','authenticated','service_role']) r(n) where has_table_privilege(r.n,c.oid,'select,insert,update,delete')
+    or has_any_column_privilege(r.n,c.oid,'select') or has_function_privilege(r.n,'public.rls_auto_enable()','execute'))
+  from pg_class c where c.oid='public.finance_published_fundamentals'::regclass),false)
+  and exists (select 1 from pg_event_trigger where evtname='ensure_rls' and evtenabled<>'D')"""
+
+
+def as_postgres(t, path):
+    """Run a migration file by hand as the non-superuser postgres role, without a history row."""
+    env = dict(t.env, PGHOST=str(t.sock), PGPORT=str(PORT), PGUSER='postgres', PGDATABASE='postgres')
+    return subprocess.run([str(PG / 'psql'), '-X', '-v', 'ON_ERROR_STOP=1', '-f', str(path)], env=env, capture_output=True, text=True, timeout=60)
+
+
+def public_schema(t):
+    out = subprocess.run([str(PG / 'pg_dump'), '--schema-only', '-n', 'public', '-d', 'postgres'], env=t.admin_env, check=True,
+                         capture_output=True, text=True, timeout=60).stdout
+    return '\n'.join(l for l in out.splitlines() if not l.startswith(('--', '\\restrict', '\\unrestrict')))
+
+
+def policies(t):
+    return t.sql("select count(*)||'|'||count(*) filter (where polname='deny_direct_client_access' and not polpermissive)"
+                 " from pg_policy p join pg_class c on c.oid=p.polrelid where c.relnamespace='public'::regnamespace and c.relname like 'finance_%'")
+
+
+def sec_preapplied(t):
+    five, six = BASE + ',' + P18, ','.join([BASE, P18, SEC])
+    intact = lambda label: t.check('SEC boundary intact ' + label, t.sql(SEC_INTACT) == 't')
+    before = t.counts()
+    t.check('postgres is not a superuser', t.sql("select rolsuper from pg_roles where rolname='postgres'") == 'f')
+    r = as_postgres(t, MIGRATIONS / SEC_FILE)
+    t.check('SEC applied by hand, history still the first four', r.returncode == 0 and t.history() == BASE, r.returncode)
+    intact('after the hand apply')
+    r = as_postgres(t, MIGRATIONS / DENY)
+    t.check('202612090001 before Phase 18 fails and creates nothing', r.returncode != 0 and 'Missing table' in r.stderr and policies(t) == '0|0', policies(t))
+    t.close_gate_and_check()
+    reader = t.hold('lock table public.finance_fundamental_snapshots in access share mode')
+    code, _ = t.run('stage-a under a lock conflict', 'stage-a-phase18.sh', apply=True)
+    t.release(reader)
+    t.check('failed stage A applies nothing', code == 1 and t.history() == BASE and t.rpc_acl() is None, code)
+    intact('after the failed stage A')
+    code, out = t.run('stage-a apply', 'stage-a-phase18.sh', apply=True)
+    t.check('stage A applies and verifies Phase 18', code == 0 and t.history() == five and 'VERIFY_PHASE18|PASS' in out and t.rpc_acl() == CLOSED, code)
+    intact('after stage A')
+    code, _ = t.run('approval D before stage B', 'gate-ctl.sh', 'open-after-phase18', apply=True)
+    t.check('approval D refused while SEC is unrecorded', code != 0 and t.write_gate() == '0' and t.rpc_acl() == CLOSED, code)
+    code, _ = t.run('stage-b without --sec-preapplied', 'stage-b-sec.sh', '--p18-verified', apply=True)
+    t.check('stage B without the flag refused', code == 2 and t.history() == five, code)
+    t.sql('grant select on public.finance_published_fundamentals to anon')
+    code, _ = t.run('stage-b with a weakened boundary', 'stage-b-sec.sh', '--p18-verified', '--sec-preapplied', apply=True)
+    t.check('stage B refuses a weakened boundary', code == 2 and t.history() == five, code)
+    t.sql('revoke select on public.finance_published_fundamentals from anon')
+    schema = public_schema(t)
+    lock = t.hold(HISTORY_LOCK)
+    p = t.popen('stage-b-sec.sh', '--p18-verified', '--sec-preapplied', '--apply', '--confirm-target', t.target)
+    t.wait_blocked()
+    intact('while the re-run is committed but unrecorded')
+    t.terminate_blocked(); t.release(lock)
+    code, _ = t.finish('stage-b, history write lost', p)
+    t.check('lost history write is reported as failure', code == 1 and t.history() == five and t.write_gate() == '0', code)
+    code, out = t.run('stage-b retry', 'stage-b-sec.sh', '--p18-verified', '--sec-preapplied', apply=True)
+    t.check('stage B records SEC and verifies', code == 0 and t.history() == six and 'VERIFY_SEC|PASS' in out and not t.verify_records(), code)
+    t.check('re-running SEC leaves the public schema and ACLs identical', public_schema(t) == schema)
+    intact('after stage B')
+    t.check('writes still closed after stage B', t.write_gate() == '0' and t.rpc_acl() == CLOSED)
+    t.sql('grant execute on function %s to anon' % RPC)
+    code, _ = t.run('approval D with an unexpected grant', 'gate-ctl.sh', 'open-after-phase18', apply=True)
+    t.check('approval D refuses and opens nothing', code != 0 and t.write_gate() == '0', code)
+    t.sql('revoke execute on function %s from anon' % RPC)
+    code, _ = t.run('approval D', 'gate-ctl.sh', 'open-after-phase18', apply=True)
+    opened = dict(CLOSED, service_role=True)
+    t.check('approval D grants service_role only', code == 0 and t.write_gate() == '2' and t.rpc_acl() == opened, t.rpc_acl())
+    intact('after approval D')
+
+    wd = t.workdir('wddeny', 6)
+    shutil.copy(MIGRATIONS / DENY, wd / 'supabase/migrations' / DENY)
+    t.result['denyMigrationSha256'] = sha256(MIGRATIONS / DENY)
+    r = t.cli(wd, '--dry-run', '--output-format', 'json')
+    pending = [json.loads(l)['migrations'] for l in r.stdout.splitlines() if '"migrations"' in l]
+    t.check('only 202612090001 is pending', pending == [[DENY]], pending)
+    t.sql('create policy rehearsal_unexpected on public.finance_members using (false)')
+    r = t.cli(wd, '--yes')
+    t.check('unexpected policy aborts 202612090001 atomically', r.returncode != 0 and t.history() == six and policies(t) == '1|0', policies(t))
+    t.sql('drop policy rehearsal_unexpected on public.finance_members')
+    r = t.cli(wd, '--yes')
+    t.check('202612090001 applied and recorded last', r.returncode == 0 and t.history() == six + ',' + DENY.split('_')[0], t.history())
+    t.check('exactly eight restrictive deny policies', policies(t) == '8|8', policies(t))
+    intact('after 202612090001')
+    t.check('write ACLs unchanged by 202612090001', t.write_gate() == '2' and t.rpc_acl() == opened, t.rpc_acl())
+    rc, _ = t.sql('begin; set local role service_role; select count(*) from public.finance_members; rollback', ok=False)
+    t.check('server role still reads its table', rc == 0, rc)
+    rc, err = t.sql('begin; set local role authenticated; select count(*) from public.finance_members; rollback', ok=False)
+    t.check('client role is denied', rc != 0 and 'permission denied' in err, rc)
+    code, out = t.run('reopen after 202612090001', 'gate-ctl.sh', 'open-after-phase18', apply=True)
+    t.check('gate reopen refuses on the seventh history row and changes nothing', code != 0 and 'VERIFY MISMATCH: history' in out and t.rpc_acl() == opened, code)
+    t.check('row counts unchanged', t.counts() == before, before)
+
+
+SCENARIOS = (sec_preapplied, unexpected_grant_during_stage_a, verification_mismatch_phase18, verification_mismatch_sec, standard, failure_inside_phase18, history_lost_after_phase18, history_lost_after_sec, interrupt_before_history, main_version_first,
              main_version_history_lost)
 
 
