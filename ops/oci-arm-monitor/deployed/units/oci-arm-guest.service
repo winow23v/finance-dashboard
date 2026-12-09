@@ -1,0 +1,21 @@
+[Unit]
+Description=ARM guest watch over the restricted monitoring SSH key
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=rocky
+Group=rocky
+Environment=HOME=/home/rocky
+WorkingDirectory=/home/rocky/oci-arm-monitor
+ExecStart=/usr/bin/python /home/rocky/oci-arm-monitor/arm_watch.py
+CPUQuota=10%
+MemoryMax=64M
+Nice=10
+TimeoutStartSec=45
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/home/rocky/oci-arm-monitor
+UMask=0077

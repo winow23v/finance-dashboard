@@ -1,4 +1,4 @@
-Monitor account separation: design, not applied
+Monitor account separation: designed and verified off-production, not applied
 
 Today (2026-12-09) five units (`oci-arm-guest`, `-watchdog`, `-heartbeat`, `-monitor`, `-notify`) run as `rocky`, the same
 account as `finance-dashboard-api`, and share `/home/rocky/oci-arm-monitor` (scripts, `notifications.db`, state JSON, locks).
@@ -23,15 +23,24 @@ Residual: a process running as `rocky` outside the API unit, or reading `/proc/<
 5. `operations-observation.json` is read by `arm_watch` and written by `monitor`: needs `ocimon-status` read access.
 6. `status_snapshot.py` writes `status.json`, which the API reads (`oci-monitor-status-provider.mjs`).
 
-## Step 0: the production monitor code is not in git
-`notification_queue.py`, `arm_watch.py`, `arm_watchdog.py`, `monitor_common.py` run from `/home/rocky/oci-arm-monitor` on AMD; on origin/main only
-`heartbeat.py`, `status_snapshot.py` and `monitor_events.py` exist. Import the deployed files (hash-compared with the AMD copies) into the repo first,
-then change them under review. Findings 1-3 above were read on the AMD copies and the local untracked copies, not tested.
+## Step 0 (done 2026-12-09): production monitor code is in git
+`deployed/scripts/*.py` and `deployed/units/` are byte copies of AMD /home/rocky/oci-arm-monitor and /etc/systemd/system (secrets excluded);
+`deployed/SHA256SUMS` + `deployed/verify-deployed.sh` compare them with the running files (all 12 scripts identical at commit time).
+The only deliberate difference from what was found: `arm_watch.py` got the `apps` rule (installed the same day, backup `.bak-20261209` on AMD).
 
-## Local verification (before any production change)
-`test_isolation.py`: temp dir, two processes with different umask/group simulated by `os.chmod` modes, assert queue enqueue, sender
-drain and watchdog read-only access succeed with 0660 files; assert `atomic_json(mode=0o600)` default unchanged. Run with the
-existing OCI05 tests. Not runnable until Step 0 is done.
+## Patches for the conflicts (isolated/, not deployed)
+1. `monitor_common.atomic_json(path, data, mode=0o600)`: default unchanged.
+2. `notification_queue`: `OCIMON_QUEUE_DIR` selects the shared dir (unset = old location and 0600/umask 077, so nothing changes until a unit sets it);
+   with it set, umask 007 and the DB is chmod 0660 explicitly (sqlite creates files 0644, which would have left group members read-only: found by the tests).
+3. `arm_watchdog.oldest_pending` and `ntfy_sender.DB` follow the same variable. ntfy_backoff.json / ntfy.lock stay beside the sender script (notify account owns them).
+Still open: `operations-observation.json` read access for the watch account (6.), `status.json` group `ocimon-status`, `/etc/oci-arm-monitor` file ownership,
+and the unit drop-ins (User=, UMask=0007, ReadWritePaths=/var/lib/ocimon/queue, Environment=OCIMON_QUEUE_DIR). Those are cut-over work, not written yet.
+
+## Verification (done, off production)
+- `isolated/test_isolation.py` (single user, 5 tests): default unchanged, shared dir 0660, duplicate keys ignored, watchdog `mode=ro` cannot write, atomic_json modes, ntfy follows env. Pass.
+- `isolated/multiuser-check.sh` on the ARM guest with real throw-away accounts (SELinux enforcing), 13 checks pass: enqueue from three accounts, duplicate key ignored across accounts,
+  db mode 660 group queue, notify drains rows written by others, watchdog read-only open works and cannot write, a non-member is denied, key/env files of one account unreadable by the others.
+  Accounts and files were removed afterwards. Not covered: systemd unit sandboxing (ProtectSystem/ReadWritePaths) and the real key/known_hosts move; verify at stage 1 on AMD.
 
 ## Staged cut-over (needs approval; one stage per window)
 1. Create accounts/groups and the shared dir; copy, do not move, data. No unit changes. Check: nothing different.
