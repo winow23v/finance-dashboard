@@ -68,6 +68,11 @@ PRE-CHECKS (read-only, before Approval A)
   3 supabase migration list --remote=<canonical URL> --workdir $WD_FULL : remote exactly the first four versions.
   4 supabase db push --dry-run --skip-vault (no --yes) : exactly the two pending.   STOP on any difference.
 
+PRODUCTION STATE 2026-12-09 (SEC-HOTFIX-01, reported by the owner)
+  202612020001 was applied alone by hand in the SQL Editor. Security Advisor: errors 2 -> 0, warnings 3 -> 1 (leaked password
+  protection), info 7 -> 7. History still lists the first four only: HISTORY_PENDING. Do NOT run migration repair or a plain
+  db push. 202611300001 stays BLOCKED (CR-01). For this target follow SEC PRE-APPLIED under Approval C.
+
 APPROVAL A — write gate + final backup
   A1 ./approval-a-preimage.sh                (read-only; aborts unless original ACLs match and current_user=postgres)
   A2 ./approval-a-close-gate.sh --preimage <dir printed> --apply --confirm-target '<TARGET>'   (dry run without --apply;
@@ -164,18 +169,19 @@ POST-STAGE VERIFICATION (Stage A and Stage B)
   taken nothing is revoked (exit 3). The postgres role's right to take that lock on the real project is UNVERIFIED.
   Without a record, ABSENT is reported as "CHECKED: nothing to close"; it is not proof that no push runs elsewhere.
   Do NOT re-run stage-a (it refuses once 202611300001 is recorded) and do NOT run Stage B until recovery reports RECOVERED.
-  Require verify output: history = first four + 202611300001; counts 0|0|0|0|0 (baseline all zero); view still {security_barrier=true};
+  Require verify output: history = first four + 202611300001; counts 0|0|0|0|0 (baseline all zero); view still {security_barrier=true} (SEC pre-applied: also security_invoker=true);
   ensure_rls enabled. Additionally review Dashboard API Gateway logs for rpc/finance_store_annual_filing during the window.
 
 APPROVAL C — SEC only
   SEC PRE-APPLIED (owner ran 202612020001 by hand; history has no row for it): do not run migration repair before Stage A.
   Stage A runs unchanged. Run Stage B with --sec-preapplied; it re-runs the idempotent file and records it in order.
   ./stage-b-sec.sh --p18-verified --apply --confirm-target '<TARGET>'   (re-runs the Phase 18 verification and checks state itself: observation table present, stage/review
-     AND the new RPC closed, SEC absent, history = five versions, dry-run exactly [202612020001])
+     AND the new RPC closed, SEC absent unless --sec-preapplied, history = five versions, dry-run exactly [202612020001])
   Require: history 6; view {security_barrier=true,security_invoker=true}, no API-role access; rls_auto_enable EXECUTE false for all
   three; ensure_rls enabled; view_refs_auth_users 0. Then Security Advisor (both Critical findings gone) and real OAuth/JWT checks.
   If SEC fails after Phase 18 committed: keep the gate closed, do NOT run migration repair. Check which case it is:
-  - SEC rolled back (view still without security_invoker): re-running stage-b retries only SEC.
+  - SEC rolled back (view still without security_invoker): re-running stage-b retries only SEC. (SEC pre-applied: the view keeps
+    security_invoker; re-run with --sec-preapplied only while history still has exactly five versions.)
   - SEC committed but not recorded (see HISTORY IS NOT ATOMIC): stage-b aborts with state 1|0|1. STOP and report.
 
 APPROVAL D — reopen writes and grant the new RPC
