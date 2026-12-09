@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { FinanceApiError, getJson } from './apiFinanceService'
+import { onMemberDataReset } from './requestCache'
 import { buildTossHistory, type TossCandleResponse, type TossHistoryResult } from './tossHistory'
 
 // Owner-only Toss hooks. A 401/403/404/503 (not the owner, API disabled) resolves to null and renders nothing.
 // One in-flight request per symbol is shared by every consumer (analysis and the Toss panel) for 60 seconds.
 const dailyCache = new Map<string, { at: number; promise: Promise<TossHistoryResult | null> }>()
+onMemberDataReset(() => dailyCache.clear())
 const dailyPath = (symbol: string, adjusted: boolean) => `/api/v1/toss/candles/${encodeURIComponent(symbol)}?interval=1d&adjusted=${adjusted}&count=800`
 
 export function loadTossDaily(symbol: string): Promise<TossHistoryResult | null> {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createRequestCache } from './requestCache.ts'
+import { createRequestCache, onMemberDataReset, resetMemberCaches } from './requestCache.ts'
 
 test('browser cache shares concurrent requests, expires entries, and bounds retained responses', async () => {
   let now = 0
@@ -49,4 +49,20 @@ test('a non-cacheable result is retried and an invalidated request cannot replac
   resolve(1)
   assert.equal(await old, 1)
   assert.equal(cache.read('a'), 2)
+})
+
+test('a member data reset empties every cache and a response that finishes afterwards is not stored', async () => {
+  const cache = createRequestCache(4, 60_000)
+  await cache.load('a', async () => 'private')
+  let release
+  const slow = cache.load('b', () => new Promise(resolve => { release = () => resolve('late') }))
+  await Promise.resolve()
+  let extra = 0
+  onMemberDataReset(() => { extra++ })
+  resetMemberCaches()
+  assert.equal(cache.read('a'), undefined)
+  release()
+  assert.equal(await slow, 'late')
+  assert.equal(cache.read('b'), undefined, 'the previous account must not repopulate the cache')
+  assert.equal(extra, 1)
 })

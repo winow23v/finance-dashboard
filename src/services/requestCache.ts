@@ -1,3 +1,9 @@
+const resetters = new Set<() => void>()
+/** Registers extra module-level state that must be dropped when the member or the member session changes. */
+export function onMemberDataReset(reset: () => void) { resetters.add(reset) }
+/** Drops every cached response and every shared in-flight request (called on sign-out, account switch and lost access). */
+export function resetMemberCaches() { for (const reset of resetters) reset() }
+
 export function createRequestCache<T>(limit: number, ttlMs: number, clock = Date.now) {
   const entries = new Map<string, { value: T; expiresAt: number }>()
   const pending = new Map<string, Promise<T>>()
@@ -27,6 +33,9 @@ export function createRequestCache<T>(limit: number, ttlMs: number, clock = Date
     entries.delete(key)
     pending.delete(key)
   }
+
+  // An in-flight request that finishes after a reset is not stored (its promise is no longer the pending one).
+  onMemberDataReset(() => { entries.clear(); pending.clear() })
 
   return { read, load, invalidate }
 }

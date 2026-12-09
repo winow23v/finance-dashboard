@@ -1,14 +1,18 @@
+import { resetMemberCaches } from './requestCache'
+
 let token: string | undefined
 let identity: string | undefined
 let epoch = 0
+let owner = false // set from the verified /session answer; the API still enforces it on every request
 
 export function setMemberSession(accessToken?: string, userId?: string) {
-  if (identity !== userId) epoch++
+  if (identity !== userId) { epoch++; owner = false; resetMemberCaches() }
   identity = userId
   token = accessToken
 }
 
-export function invalidateMemberData() { epoch++ }
+export function invalidateMemberData() { epoch++; owner = false; resetMemberCaches() }
+export function setMemberOwner(value: boolean) { owner = value }
 export function memberDataEpoch() { return epoch }
 
 export function fetchForMember(userId: string, path: string, options: RequestInit) {
@@ -32,6 +36,11 @@ export async function fetchMemberApi(path: string, options: RequestInit = {}, ch
   if (import.meta.env.VITE_DATA_MODE === 'sample') {
     const { sampleResponse } = await import('../mocks/sampleApi')
     return sampleResponse(path, options.method ?? 'GET') ?? new Response(JSON.stringify({ code: 'SAMPLE_NOT_PROVIDED' }), { status: 404 })
+  }
+  // Every /api/v1/toss/* route is owner-only. A member who is not the owner would only cost the server a token check
+  // and a member lookup per call, so the refusal the API would give is produced here without a request.
+  if (path.startsWith('/api/v1/toss/') && !owner) {
+    return new Response(JSON.stringify({ code: 'ADMIN_REQUIRED' }), { status: 403, headers: { 'Content-Type': 'application/json' } })
   }
   const currentToken = token
   const currentEpoch = epoch
