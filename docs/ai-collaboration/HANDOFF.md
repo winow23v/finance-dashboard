@@ -57,3 +57,18 @@ python3 -I ops/supabase/verify-backup-evidence.py /private/backup \
 - 로컬 검증 PASS: `node --test src/services/technicalIndicators.test.mjs src/services/corporateActions.test.mjs`, `node --test --test-isolation=none src/services/watchlistAnalysis.test.mjs` (7개), `node --test --test-isolation=none src/services/fundamentals.test.mjs` (9개), `npm run typecheck`, API 모드 `npm run build`, `pages-audit.py --dist` (14 files / 0 findings), `git diff --check`. 기존 설치 의존성을 링크해 사용했고 lockfile은 수정하지 않았다. 설치부터 시작하는 전체 회귀는 새 Head CI에서 확인한다.
 - package.json에서 양쪽의 모든 테스트 파일 및 기존 격리 실행 명령을 보존했다. `scripts.test` 외 JSON 필드는 양쪽과 동일하다. CR-03 기존 실행 코드/테스트는 기존 PR Head와 동일하며 main의 CR-02 실행 코드도 그대로 보존한다.
 - 증거 로그: `/tmp/finance-pr41-{technical,watchlist,fundamentals,typecheck,build}-20261204.log`. CI 확인은 이 merge commit을 기존 PR 브랜치에 push한 뒤 수행하며 최종 Head SHA/CI/병합 가능 여부는 사용자 최종 보고에 기록한다. 커밋 시점 CI는 PENDING이며 과거 CI로 승격하지 않는다.
+
+## 2026-12-09 — Phase 19 운영 전환 종료 기록 (Claude)
+
+- 작업: Phase 19 통합 실행 결과 기록(문서만). 운영 DB·VPS·Migration 변경 없음, 재실행 없음.
+- 결과: Approval A~D와 202612090001 적용 완료. 이력 7건, RLS deny 정책 8개, 쓰기 재개, API 200. CR-01 운영 적용, SEC-HOTFIX-01(이력 반영)·02 운영 적용 CLOSED.
+- 백업: `phase18-2-icpy18ww` SHA256 PASS, 범위 복구 PASS, 전체 복원 FAIL(Vault), OAuth/JWT 복구 UNVERIFIED. Vault secrets 0 확인.
+- 유지: FINANCE_STORAGE_SYNC=0, Phase 18-3 BLOCKED. 회원·관심종목·사용자 테이블은 행 수 감소만 비교(내용 변경 미검출).
+- 미확인: 사용자 서비스 점검(OAuth·회원 승인·재무·관심종목·Email Provider), Security Advisor, Oracle 상태, Codex 독립 리뷰 결과.
+- Phase 20 선행 조건: 위 미확인 항목 해소, FINANCE_STORAGE_SYNC 현재 값 재확인, 공급자 승인·재배포 범위(FD-19-002) 확정, 수집 활성화는 별도 사용자 승인.
+
+## 2026-12-09 — 관심종목 비차단 갱신 수정 (Claude)
+
+- 원인(재현 확인): (1) 회원 게이트가 `/api/v1/session` 확인이 실패·지연되면(30초 주기, 창 포커스, 401 이벤트) 승인된 회원의 App 전체를 unmount해 전체 로딩 화면과 스크롤·검색·선택 상태 손실이 발생. (2) 관심종목 추가/삭제가 낙관적 갱신 없이 서버 응답과 전체 목록 재조회까지 기다리며, 목록이 바뀔 때마다 모든 종목의 시세를 다시 조회.
+- 수정: 게이트는 401·비승인 응답에서만 접근을 회수. 변경은 즉시 반영하고 클릭 순서로 전송, 종목별 중복 클릭 무시, 실패 시 해당 종목만 되돌리고 토스트. 새 종목만 시세 조회, 20개 배치를 최대 3개 병렬.
+- 범위: 프런트엔드만. DB·RLS·Migration·VPS API·FINANCE_STORAGE_SYNC(0 유지)·Phase 18-3(BLOCKED) 변경 없음.
