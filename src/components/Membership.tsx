@@ -4,7 +4,7 @@ import { BarChart3, Globe2, LockKeyhole, LogOut } from 'lucide-react'
 import { Dialog } from './Dialog'
 import { App } from '../App'
 import { dataMode } from '../services/financeService'
-import { invalidateMemberData, setMemberSession } from '../services/memberTransport'
+import { invalidateMemberData, setMemberOwner, setMemberSession } from '../services/memberTransport'
 import { loadAuthClient, membershipApi, MemberApiError, type MemberSession } from '../services/membership'
 import { decideGate } from '../services/memberGate'
 import { providerStatuses } from '../services/providerStatus'
@@ -91,6 +91,7 @@ function MemberGate() {
             providerStatuses.clear()
           }
           memberRef.current = decision.member
+          setMemberOwner(decision.member?.status === 'approved' && decision.member.admin)
           setMember(decision.member)
           setError(decision.error === 'session' ? '로그인 세션을 확인할 수 없습니다. 다시 로그인해 주세요.'
             : decision.error === 'unavailable' ? '회원 상태를 확인할 수 없습니다. 잠시 후 다시 확인해 주세요.' : '')
