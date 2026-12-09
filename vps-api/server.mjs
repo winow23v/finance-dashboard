@@ -141,6 +141,8 @@ export async function buildApp({
   app.addHook('onRequest', async (_request, reply) => {
     reply.header('cache-control', 'no-store')
     reply.header('x-content-type-options', 'nosniff')
+    // The app is served from another origin: without this the browser hides Retry-After from the page (it is not CORS-safelisted).
+    reply.header('access-control-expose-headers', 'Retry-After')
   })
   // Server-Timing: durations only (no identifiers, tokens or query text). Browser DevTools shows it in the Timing tab, which
   // separates the token check and the member lookup from the data handler without any extra logging.

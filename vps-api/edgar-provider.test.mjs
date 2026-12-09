@@ -93,6 +93,7 @@ test('the API answers a SEC limit as 503 with the code and a Retry-After header,
   assert.equal(response.statusCode, 503)
   assert.equal(response.json().code, 'SEC_RATE_LIMITED')
   assert.equal(response.headers['retry-after'], '90')
+  assert.equal(response.headers['access-control-expose-headers'], 'Retry-After', 'the browser may read Retry-After across origins')
   const second = await app.inject({ url: '/api/v1/disclosures/us?symbol=NVDA', headers: { authorization: 'Bearer a.b.c' } })
   assert.equal(second.json().code, 'SEC_RATE_LIMITED')
 })
