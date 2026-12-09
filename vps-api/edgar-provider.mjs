@@ -14,22 +14,49 @@ export function configureSec({ userAgent = process.env.SEC_USER_AGENT } = {}) {
   return userAgent && /\S+@\S+|https?:\/\//.test(userAgent) ? createSecProvider({ userAgent }) : undefined
 }
 
+// SEC fair access: above 10 requests/second SEC blocks the client for a while (HTTP 429, or 403 with a "Request Rate
+// Threshold Exceeded" page). After any such answer this provider makes NO further SEC request until the cool-down ends,
+// and answers from the last good data when it has some. It never retries faster to "get through".
+const cooldownMs = { rate: 10 * 60_000, denied: 30 * 60_000 }
+const staleMs = 7 * 24 * 3_600_000
+const retryable = new Set(['SEC_RATE_LIMITED', 'SEC_ACCESS_DENIED', 'SEC_CONNECTION_ERROR', 'SEC_UNAVAILABLE', 'SEC_INVALID_JSON', 'SEC_RESPONSE_TOO_LARGE'])
+
 export function createSecProvider({ userAgent, fetchImpl = fetch, clock = Date.now, minGapMs = 150 }) {
   const cache = new Map()
-  let tickers
+  const stale = new Map() // last good value per key, served only when SEC cannot be asked or fails
+  let blocked = { until: 0, code: '' }
   let last = 0
   let chain = Promise.resolve()
-  const throttled = task => (chain = chain.then(async () => {
-    const wait = last + minGapMs - clock()
-    if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait))
-    last = clock()
-    return task()
-  }, () => undefined).then(value => value))
+  // One SEC request at a time, at least minGapMs apart. A failed task must not stop the queue or swallow the next task.
+  const throttled = task => {
+    const run = chain.then(async () => {
+      const wait = last + minGapMs - clock()
+      if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait))
+      last = clock()
+      return task()
+    })
+    chain = run.catch(() => undefined)
+    return run
+  }
+
+  function limited(code) {
+    const error = new ProviderError(503, code)
+    error.retryAfter = Math.max(1, Math.ceil((blocked.until - clock()) / 1000))
+    return error
+  }
 
   async function getJson(url) {
+    if (blocked.until > clock()) throw limited(blocked.code) // cool-down: SEC is not contacted at all
     const response = await fetchImpl(url, { headers: { 'User-Agent': userAgent, Accept: 'application/json' }, signal: AbortSignal.timeout(8000), redirect: 'error' })
       .catch(() => { throw new ProviderError(503, 'SEC_CONNECTION_ERROR') })
-    if (response.status === 429 || response.status === 403) throw new ProviderError(503, 'SEC_RATE_LIMITED')
+    if (response.status === 429 || response.status === 403) {
+      const page = response.status === 403 ? await response.text().catch(() => '') : ''
+      const code = response.status === 429 || /rate|threshold|too many/i.test(page.slice(0, 2000)) ? 'SEC_RATE_LIMITED' : 'SEC_ACCESS_DENIED'
+      const header = Number.parseInt(response.headers?.get?.('retry-after') ?? '', 10)
+      const wait = Number.isFinite(header) && header > 0 ? header * 1000 : code === 'SEC_RATE_LIMITED' ? cooldownMs.rate : cooldownMs.denied
+      blocked = { until: clock() + Math.min(wait, 3_600_000), code }
+      throw limited(code)
+    }
     if (!response.ok) throw new ProviderError(response.status === 404 ? 404 : 503, response.status === 404 ? 'SEC_NOT_FOUND' : 'SEC_UNAVAILABLE')
     const text = await response.text()
     if (text.length > maxBytes) throw new ProviderError(503, 'SEC_RESPONSE_TOO_LARGE')
@@ -38,15 +65,25 @@ export function createSecProvider({ userAgent, fetchImpl = fetch, clock = Date.n
   const remember = (key, ttl, loader) => {
     const hit = cache.get(key)
     if (hit && hit.expires > clock()) return hit.value
-    const value = loader().catch(error => { cache.delete(key); throw error })
+    const value = loader().then(result => {
+      stale.delete(key)
+      stale.set(key, { value: result, until: clock() + staleMs })
+      if (stale.size > 32) stale.delete(stale.keys().next().value)
+      return result
+    }, error => {
+      if (cache.get(key)?.value === value) cache.delete(key) // a failure is never cached as a result
+      const fallback = stale.get(key)
+      if (retryable.has(error?.code) && fallback && fallback.until > clock()) return fallback.value
+      throw error
+    })
     if (cache.size >= 256) cache.delete(cache.keys().next().value)
     cache.set(key, { value, expires: clock() + ttl })
     return value
   }
 
   async function cikFor(symbol) {
-    tickers ??= remember('tickers', 24 * 3_600_000, () => throttled(() => getJson('https://www.sec.gov/files/company_tickers.json')))
-    const map = await tickers
+    // Not kept in a variable: a failed load must not stay a permanent failure for every later request.
+    const map = await remember('tickers', 24 * 3_600_000, () => throttled(() => getJson('https://www.sec.gov/files/company_tickers.json')))
     // SEC lists share classes with a dash (BRK-B), matching the app's ticker format.
     const entry = Object.values(map).find(item => item?.ticker === symbol)
     return entry && Number.isSafeInteger(entry.cik_str) ? { cik: entry.cik_str, name: String(entry.title ?? symbol) } : null

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { FinanceApiError, getJson } from './apiFinanceService'
 import { onMemberDataReset } from './requestCache'
+import { isTrading, nextPollDelay } from './tossPolling'
 import { buildTossHistory, type TossCandleResponse, type TossHistoryResult } from './tossHistory'
 
 // Owner-only Toss hooks. A 401/403/404/503 (not the owner, API disabled) resolves to null and renders nothing.
@@ -47,20 +48,33 @@ export function useTossLive(focus: readonly string[], watch: readonly string[] =
     const controller = new AbortController()
     let stopped = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    let delay = intervalMs
+    let busy = false
+    let quiet = 0 // consecutive polls without a recent trade
     const tick = async () => {
+      if (busy) return
+      busy = true
+      clearTimeout(timer)
+      delay = intervalMs
       if (document.visibilityState === 'visible') {
         try {
           const query = `v=${device}${focusKey ? '&focus=' + focusKey.split(',').slice(0, 5).join(',') : ''}${watchKey ? '&watch=' + watchKey : ''}`
           const value = await getJson(`/api/v1/toss/stream/latest?${query}`, false, controller.signal, 8_000) as LiveResponse
           if (!stopped && value?.stream && Array.isArray(value.quotes)) {
             setLive({ phase: value.stream.phase, resyncRequired: value.stream.resyncRequired, quotes: new Map(value.quotes.map(quote => [quote.symbol, quote])) })
-          }
-        } catch { if (!stopped) setLive(null) }
+            quiet = isTrading(value.quotes) ? 0 : quiet + 1
+            delay = nextPollDelay(intervalMs, value.quotes, quiet)
+          } else delay = nextPollDelay(intervalMs, null, quiet)
+        } catch { if (!stopped) setLive(null); delay = nextPollDelay(intervalMs, null, quiet) }
       }
-      if (!stopped) timer = setTimeout(tick, intervalMs)
+      busy = false
+      if (!stopped) timer = setTimeout(tick, delay)
     }
+    // A hidden tab does not poll; coming back polls at once instead of waiting for the next timer.
+    const resume = () => { if (!stopped && document.visibilityState === 'visible') void tick() }
+    document.addEventListener('visibilitychange', resume)
     void tick()
-    return () => { stopped = true; clearTimeout(timer); controller.abort() }
+    return () => { stopped = true; clearTimeout(timer); controller.abort(); document.removeEventListener('visibilitychange', resume) }
   }, [focusKey, watchKey, intervalMs])
   return live && live.phase !== 'not-enabled' ? live : null
 }

@@ -131,6 +131,7 @@ export async function buildApp({
     const status = error.statusCode >= 400 && error.statusCode <= 599 ? error.statusCode : 500
     if (status >= 500) request.log.warn({ statusCode: status }, 'Request failed')
     const label = STATUS_CODES[status] ?? 'Request Failed'
+    if (Number.isFinite(error.retryAfter) && error.retryAfter > 0) reply.header('retry-after', Math.ceil(error.retryAfter))
     const message = error instanceof MarketError || error instanceof FredError ? error.message : label
     reply.code(status).send({ statusCode: status, error: label, message,
       ...((error instanceof ProviderError || error instanceof FredError) && { code: error.code }),
@@ -140,6 +141,17 @@ export async function buildApp({
   app.addHook('onRequest', async (_request, reply) => {
     reply.header('cache-control', 'no-store')
     reply.header('x-content-type-options', 'nosniff')
+  })
+  // Server-Timing: durations only (no identifiers, tokens or query text). Browser DevTools shows it in the Timing tab, which
+  // separates the token check and the member lookup from the data handler without any extra logging.
+  app.decorateRequest('timing', null)
+  app.addHook('onRequest', async request => { request.timing = {} })
+  app.addHook('onSend', async (request, reply, payload) => {
+    const marks = request.timing ?? {}
+    const parts = Object.entries(marks).map(([name, ms]) => `${name};dur=${ms.toFixed(1)}`)
+    parts.push(`total;dur=${(reply.elapsedTime ?? 0).toFixed(1)}`)
+    reply.header('server-timing', parts.join(', '))
+    return payload
   })
 
   await app.register(rateLimit, {
@@ -168,7 +180,14 @@ export async function buildApp({
       const access = request.routeOptions.config?.access
       if (request.routeOptions.config?.healthCheck || request.routeOptions.config?.ociMonitorStatus || access === 'preflight') return
       const authorization = /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/i.exec(request.headers.authorization ?? '')
-      const user = authorization && await membership.verify(authorization[1])
+      const token = authorization?.[1]
+      const verifyStart = performance.now()
+      // The member lookup starts while the token is being checked (one round trip saved). Its result is used only when the
+      // verified user is exactly the claimed id; a failed or mismatching lookup is simply repeated below.
+      const claimed = token && access !== 'session' ? membership.claimedSubject?.(token) : null
+      const early = claimed ? membership.read(claimed).then(member => ({ member }), () => null) : null
+      const user = token && await membership.verify(token)
+      request.timing.token = performance.now() - verifyStart
       if (!user) return reply.header('www-authenticate', 'Bearer').code(401).send({ code: 'AUTH_REQUIRED' })
 
       request.memberUser = user
@@ -176,7 +195,10 @@ export async function buildApp({
       if (limit.isExceeded) return reply.header('retry-after', Math.max(1, Math.ceil(limit.ttl / 1000)))
         .code(429).send({ code: 'MEMBER_RATE_LIMITED' })
       if (access === 'session') return
-      const member = await membership.read(user.id)
+      const memberStart = performance.now()
+      const answer = early && user.id === claimed ? await early : null
+      const member = answer ? answer.member : await membership.read(user.id)
+      request.timing.member = performance.now() - memberStart
       if (member?.status !== 'approved') return reply.code(403).send({ code: 'MEMBER_NOT_APPROVED' })
       if (access === 'admin' && !membership.isAdmin(user.id)) {
         return reply.code(403).send({ code: 'ADMIN_REQUIRED' })

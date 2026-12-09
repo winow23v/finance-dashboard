@@ -327,3 +327,81 @@ test('storage sync is opt-in, cache-only, and restricted to approved administrat
   assert.equal(reads, 1)
   assert.deepEqual(calls, ['storage'])
 })
+
+test('concurrent identical token and member checks share one upstream call; nothing is kept afterwards; a status change is never answered from an older lookup', async () => {
+  const upstream = { user: 0, member: 0 }
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const id = admin
+  const membership = createMembership({
+    url: 'https://example.supabase.co', publicKey: 'sb_publishable_fixture-public', secretKey, adminId: admin,
+    fetchImpl: async url => {
+      if (url.pathname === '/auth/v1/user') {
+        upstream.user++
+        await gate
+        return Response.json({ id, email: 'a@example.test', email_confirmed_at: '2026-01-01T00:00:00Z', app_metadata: { provider: 'google' } })
+      }
+      upstream.member++
+      await gate
+      return Response.json([{ user_id: id, email: 'a@example.test', status: 'approved', created_at: '2026-01-01T00:00:00Z' }])
+    },
+  })
+  const claims = Buffer.from(JSON.stringify({ iss: 'https://example.supabase.co/auth/v1', aud: 'authenticated', role: 'authenticated',
+    exp: Math.floor(Date.now() / 1000) + 600, sub: id })).toString('base64url')
+  const token = `h.${claims}.s`
+  const first = Promise.all([membership.verify(token), membership.verify(token), membership.read(id), membership.read(id)])
+  release()
+  const [a, b, c, d] = await first
+  assert.deepEqual([upstream.user, upstream.member], [1, 1])
+  assert.equal(a, b)
+  assert.equal(c, d)
+  await membership.verify(token)
+  await membership.read(id)
+  assert.deepEqual([upstream.user, upstream.member], [2, 2], 'a finished check is not reused')
+})
+
+test('the API starts the member lookup with the token check but only trusts it for the verified user, and a forged or failed lookup changes no decision', async t => {
+  const order = []
+  const verified = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+  const stranger = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+  const statuses = { [verified]: 'approved', [stranger]: 'suspended' }
+  let failFirstRead = false
+  let reads = 0
+  const membership = {
+    // Token "ok" claims the user it really is; token "forged" claims a suspended stranger but verifies as the approved user.
+    claimedSubject: token => token.startsWith('ok.') ? verified : token.startsWith('forged.') ? stranger : null,
+    verify: async token => {
+      order.push('verify')
+      await new Promise(resolve => setTimeout(resolve, 20))
+      return token.startsWith('ok.') || token.startsWith('forged.') ? { id: verified } : null
+    },
+    read: async id => {
+      order.push('read:' + id)
+      if (failFirstRead && ++reads === 1) throw new Error('lookup failed')
+      return { status: statuses[id] }
+    },
+    isAdmin: () => false,
+  }
+  const app = await buildApp({ logger: false, membership })
+  t.after(() => app.close())
+  const call = name => app.inject({ url: '/api/v1/watchlist', headers: { authorization: `Bearer ${name}.x.y` } })
+  const lookups = () => order.filter(entry => entry.startsWith('read:')).length
+
+  const first = await call('ok')
+  assert.notEqual(first.statusCode, 403)
+  assert.match(first.headers['server-timing'], /^token;dur=\d+\.\d, member;dur=\d+\.\d, total;dur=\d+\.\d$/, 'durations only, no identifiers')
+  assert.deepEqual(order.slice(0, 2).sort(), ['read:' + verified, 'verify'].sort(), 'both started before either finished')
+  assert.equal(lookups(), 1, 'the early lookup is reused')
+
+  order.length = 0
+  assert.notEqual((await call('forged')).statusCode, 403, 'the decision is for the verified user, never for the claimed id')
+  assert.equal(lookups(), 2, 'the mismatching early lookup is discarded and repeated for the verified id')
+  assert.ok(order.includes('read:' + stranger) && order.filter(entry => entry === 'read:' + verified).length === 1)
+
+  assert.equal((await call('nope')).statusCode, 401)
+
+  order.length = 0
+  failFirstRead = true
+  assert.notEqual((await call('ok')).statusCode, 403)
+  assert.equal(lookups(), 2, 'a failed early lookup is repeated')
+})
