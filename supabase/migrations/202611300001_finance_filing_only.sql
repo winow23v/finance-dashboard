@@ -272,7 +272,6 @@ begin
 end;
 $$;
 revoke all on function public.finance_store_annual_filing(jsonb) from public, anon, authenticated, service_role;
-grant execute on function public.finance_store_annual_filing(jsonb) to service_role;
 
 -- Restaging and publishing use the same ordering rule. Historical rows
 -- remain available for audit without becoming candidates for current results.
@@ -411,5 +410,16 @@ set publication_state = 'invalidated', invalidated_at = clock_timestamp(),
     invalidation_reason = 'superseding-filing-as-of', filing_invalidated = true
 where s.publication_state in ('staged', 'published')
   and public.finance_has_newer_filing(s.corp_code, s.report_versions, s.evaluation_date);
+
+-- finance_store_annual_filing must be closed to every API role when this transaction commits; EXECUTE is granted
+-- separately when writes are reopened. has_function_privilege covers direct, PUBLIC, default and inherited grants.
+do $$
+begin
+  if exists (select 1 from unnest(array['anon', 'authenticated', 'service_role']) as api(name)
+    where has_function_privilege(api.name, 'public.finance_store_annual_filing(jsonb)', 'execute')) then
+    raise exception 'finance_store_annual_filing must not be executable by API roles' using errcode = '55000';
+  end if;
+end;
+$$;
 
 commit;

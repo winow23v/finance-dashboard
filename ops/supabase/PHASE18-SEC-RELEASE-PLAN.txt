@@ -31,7 +31,18 @@ PASS: the verified correction is now in the actual
 supabase/migrations/202611300001_finance_filing_only.sql file. It removes the
 function GUC SET clauses and deferred trigger WHEN skip predicate, retains
 synchronous RPC invalidation and always queues deferred integrity checks.
-Signatures, ownership and privilege boundaries are preserved without new grants.
+Signatures and ownership are preserved.
+
+Privilege change (Phase 19 revision, approved by the owner): 202611300001 no longer
+grants finance_store_annual_filing to service_role. The RPC is created closed to
+PUBLIC/anon/authenticated/service_role, the migration rolls back if an API role
+could still execute it, and EXECUTE is granted only when writes are reopened
+(phase19-cutover Approval D, one verified transaction).
+SHA256 before 5bc6b42376ac7d0e0675567792cf025d3b7bed5d5f622570dbd7372c9a52317b
+SHA256 after  1b2e8e9a2d701d7aaf493aadcfa79bc1c34181988115d4bfb7fd558cb157dfa8
+The other five migrations are unchanged. Earlier backup and rehearsal receipts
+refer to the earlier file and are kept as they are. Assumption: the earlier file
+was never applied to any database.
 The duplicate candidate and its test selector are removed. Native integration,
 financial contract tests and CI now use the real migration files.
 
@@ -137,6 +148,8 @@ Post-application checks (future approved operational work)
 - Re-run Security Advisor and save the full report privately. Both Critical
   findings on the legacy View must be absent. Preserve intentional internal
   RLS/no-policy warnings and Free-plan limitations without granting access.
+- Grant finance_store_annual_filing only in that reopening step; it is closed
+  until then.
 - Resume approved writers only after data, security and API checks pass. Keep
   FINANCE_STORAGE_SYNC=0 unless a later, separate instruction authorizes otherwise.
 
