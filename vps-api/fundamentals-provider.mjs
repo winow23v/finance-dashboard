@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { calculateFundamentals, fundamentalFormulaVersion } from './fundamental-ratios-provider.mjs'
+import { companyMetrics } from './company-metrics-provider.mjs'
 import { createMarketCache } from './market-cache.mjs'
 import { isDay, ProviderError } from './public-provider.mjs'
 
@@ -15,9 +16,12 @@ export function createFundamentalsProvider({ readFinancials, readMarket, clock =
     const digest = createHash('sha256').update(JSON.stringify(input)).digest('hex')
     const receipts = financials.years.map(report => [report.receipt?.id ?? '', report.scope ?? ''].join('/')).join(',')
     const key = [fundamentalFormulaVersion, symbol, financials.mapping?.issuer?.corpCode, evaluationDate, receipts, digest].join(':')
-    const cached = await cache.get(key, { ttlMs: 5 * 60_000, staleAfterMs: 0 }, () => ({
-      data: calculateFundamentals(input, clock), asOf: null,
-    }))
+    const cached = await cache.get(key, { ttlMs: 5 * 60_000, staleAfterMs: 0 }, () => {
+      const data = calculateFundamentals(input, clock)
+      const { interim, interimStatus, shareholder } = financials
+      return { data: { ...data, supplement: companyMetrics(data, financials), ...(interim && { interim }),
+        ...(interimStatus && { interimStatus }), ...(shareholder && { shareholder }) }, asOf: null }
+    })
     return JSON.parse(cached.body)
   }
 

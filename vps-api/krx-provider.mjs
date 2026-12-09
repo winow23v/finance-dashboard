@@ -56,7 +56,8 @@ const markets = Object.keys(endpoint)
 const backfillStopCodes = new Set(['PROVIDER_RATE_LIMITED', 'KRX_BACKFILL_BUDGET', 'KRX_AUTH_REJECTED',
   'KRX_ACCESS_DENIED', 'KRX_HISTORY_CACHE_FAILED'])
 const requestLimit = 300
-const defaultTimeouts = { index: 10_000, trades: 30_000, listings: 20_000 }
+// The KOSPI index endpoint timed out at 10s on all three attempts in production; allow it what trades get.
+const defaultTimeouts = { index: 30_000, trades: 30_000, listings: 20_000 }
 
 function requestKind(path) {
   return path.endsWith('_bydd_trd') ? 'trades' : path.endsWith('_base_info') ? 'listings' : 'index'
@@ -680,6 +681,7 @@ export function createKrxProvider({
       afterHours: afterHours(target),
       // Legacy completeness describes only the returned contiguous segment.
       history: { currency: 'KRW', timeZone: 'Asia/Seoul', adjustment: 'unadjusted',
+        volumeAdjustment: 'unadjusted',
         completeness: coverage.contiguous ? 'complete' : 'missing-observations', bars: bars.reverse() } }
   }
 
@@ -923,7 +925,7 @@ export function createKrxProvider({
       if (mappingReported.get(market) !== signature) {
         mappingReported.set(market, signature)
         log({ event: 'krx-name-mapping', market, tradingDate: date, listingDate: data?.date ?? null,
-          total: eligible.length, mapped, failed: eligible.length - mapped, sameDateNameConflicts,
+          collectedAt: state.data.collectedAt ?? null, total: eligible.length, mapped, failed: eligible.length - mapped, sameDateNameConflicts,
           mappingRate: eligible.length ? mapped / eligible.length : null, named, codeOnly: eligible.length - named })
       }
       return result
@@ -1044,6 +1046,23 @@ export function createKrxProvider({
         tradingDate, close: trade.price, ...tradeValues(trade),
         listedSharesVerified: validTradeValue(trade.listedShares), source }
     },
+    // Every cached listing with its same-date trade row's listed shares. Read-only; used to build issuer candidates.
+    async listIssues() {
+      const out = []
+      for (const market of markets) {
+        const [catalog, trades] = await Promise.all([readState(endpoint[market].listings), readState(endpoint[market].trades)])
+        const listing = catalog.data
+        if (!listing || !isDay(listing.date)) continue
+        const byCode = new Map((trades.data?.rows ?? []).map(row => [row.symbol, row]))
+        for (const row of listing.rows) {
+          const trade = byCode.get(row.symbol)
+          out.push({ market, symbol: row.symbol, isin: row.isin ?? null, shareClass: row.shareClass || null,
+            name: listingDisplayName(row.symbol, row), asOf: listing.date,
+            listedShares: trade && trades.data.date >= listing.date && validTradeValue(trade.listedShares) ? trade.listedShares : null })
+        }
+      }
+      return out
+    },
     async cachedIssue(symbol, date) {
       if (date !== undefined && !isDay(date)) return null
       const matches = (await Promise.all(markets.map(async market => {
@@ -1081,6 +1100,25 @@ export function createKrxProvider({
         trades: { ...metadata(trades, target), tradingDate: trades.data?.date ?? null },
         afterHours: afterHours(target),
         listingDate: listings.data?.date ?? null, items: matches.slice(0, 20) }
+    },
+    // Status entries rebuilt from the saved snapshots. Reads files only: no upstream call, no write.
+    async cachedCollection() {
+      const target = targetFor()
+      const previousTradingDate = tradingCandidates(day(Date.parse(target.date) - dayMs), historyClosed).next().value
+      const entries = []
+      for (const path of services) {
+        const { data, attempt } = await readSnapshot(path)
+        // An endpoint that was tried and never got data stays in the replay, or the rest would read as healthy.
+        if (!data && !attempt) continue
+        const current = data?.date >= target.date
+        const failed = !current && attempt?.result === 'error'
+        entries.push({ event: 'krx-collection', endpoint: path, at: attempt?.at ?? data.collectedAt,
+          result: current ? 'available' : failed ? 'error' : 'empty', code: failed ? attempt.code : undefined,
+          latestDate: data?.date ?? null, collectedAt: data?.collectedAt ?? null,
+          pendingPublication: !current && !failed && !target.recoveryWindow && data?.date === previousTradingDate &&
+            attempt?.date === target.date })
+      }
+      return entries
     },
     async collect(signal) {
       const target = targetFor()

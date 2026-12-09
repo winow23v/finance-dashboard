@@ -1,4 +1,4 @@
-import { dartOpeningDate, fullAnnualPeriod } from './dart-accounts-provider.mjs'
+import { dartOpeningDate, fullAnnualPeriod, incomePeriodFor } from './dart-accounts-provider.mjs'
 import { isDay } from './public-provider.mjs'
 
 export const fundamentalFormulaVersion = '1'
@@ -105,7 +105,7 @@ function aggregateMarket(market, mapping, date) {
     return { issue: primary, issuer: result('unverified', 'issuer-mapping-unverified') }
   if (!currency) return { issue: primary, issuer: result('unverified', 'market-currency-unverified') }
   if (!verifiedCoverage || !Array.isArray(coverage.issues) || !coverage.issues.length)
-    return { issue: primary, issuer: result('partial-coverage', 'issuer-issue-set-unverified') }
+    return { issue: primary, issuer: result('partial-coverage', 'issuer-issue-set-unverified', { coverageReason: coverage?.reason ?? null }) }
   const expected = new Map()
   const seenIsins = new Set()
   const seenSymbols = new Set()
@@ -221,8 +221,13 @@ function freeCashFlow(report) {
   return { ...success(text(value), evidence), amount: value, currency: operands[0].currency }
 }
 
+export const hasAnnualPeriod = (report, id) => {
+  const row = report?.accounts.find(item => item.id === id)
+  return Boolean(row && annualIncomePeriod(report, { row }))
+}
+
 function annualIncomePeriod(report, operand) {
-  const period = report.incomePeriods?.[operand.row?.statement]
+  const period = incomePeriodFor(report.incomePeriods, operand.row?.statement)
   return fullAnnualPeriod(period?.current) && period.current.end === report.fiscalEnd ? period : null
 }
 
@@ -270,9 +275,10 @@ function calculate(report, issuer, sector) {
   const sourceDate = dartOpeningDate(opening.row?.original?.name)
   const expectedStart = annualIncomePeriod(report, net)?.current.start
   const dateMismatch = [sourceDate, opening.row?.asOf].some(date => date !== undefined && date !== expectedStart)
-  const verifiedOpening = dateMismatch
-    ? invalid('unverified', 'opening-equity-date-mismatch', opening.evidence) : opening
   const closing = account(report, basis.closing)
+  // Without an opening row in the equity statement, the same filing's prior year-end balance is the opening balance.
+  const verifiedOpening = dateMismatch ? invalid('unverified', 'opening-equity-date-mismatch', opening.evidence)
+    : opening.reason === 'account-not-provided' ? account(report, basis.closing, 'previous') : opening
   const marketAmount = issuer && decimal(issuer.value)
   const cap = issuer?.status === 'success' && !marketAmount
     ? invalid('not-calculable', 'issuer-cap-precision-limit', issuer.evidence)
@@ -398,8 +404,11 @@ export function calculateFundamentals({ evaluationDate, financials, market, mode
     status: mock && result.status === 'success' ? 'mock' : result.status })
   return { version: fundamentalFormulaVersion, evaluationDate, calculatedAt, mode, mapping,
     market: { currency: issuer.currency, issuer: publicCap(issuer), issue: publicCap(issue) },
-    metrics: ['per', 'pbr', 'roe', 'fcf', 'debtRatio', 'revenueGrowth', 'operatingMargin', 'fcfMargin'].map(id =>
-      publicMetric(id, values[id] ?? unavailableFor(latestYear ?? String(firstYear)), latest,
-        ['per', 'pbr'].includes(id) ? marketMetadata : null, calculatedAt, mock)),
+    metrics: ['per', 'pbr', 'roe', 'fcf', 'debtRatio', 'revenueGrowth', 'operatingMargin', 'fcfMargin'].map(id => {
+      const metric = publicMetric(id, values[id] ?? unavailableFor(latestYear ?? String(firstYear)), latest,
+        ['per', 'pbr'].includes(id) ? marketMetadata : null, calculatedAt, mock)
+      // Only valuation multiples depend on the issuer registry; say precisely which registry state blocked them.
+      return ['per', 'pbr'].includes(id) && metric.status !== 'success' && issuer.coverageReason ? { ...metric, coverageReason: issuer.coverageReason } : metric
+    }),
     trend }
 }

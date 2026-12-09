@@ -1,5 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { createDartFinancialCollector } from './dart-financials-provider.mjs'
+import { createFilingState, createFilingWatcher } from './dart-filing-watch-provider.mjs'
+import { createCollectionQueue, createPersistentBudget, storeIn } from './dart-collection-queue-provider.mjs'
 import { unzipSync } from 'fflate'
 import { XMLParser } from 'fast-xml-parser'
 import { createMarketCache, MarketError } from './market-cache.mjs'
@@ -92,7 +94,9 @@ function financialsFrom(rows, year, period, company) {
 }
 
 export function createDartProvider({
-  key = process.env.DART_API_KEY, fetchImpl = fetch, clock = Date.now, issueFor, financialCollectionEnabled = true,
+  key = process.env.DART_API_KEY, fetchImpl = fetch, clock = Date.now, issueFor, listIssues, financialCollectionEnabled = true,
+  autoFillPerDay = Math.min(Math.max(Math.trunc(Number(process.env.DART_AUTO_FILL_PER_DAY)) || 0, 0), 50),
+  scanDelayMs = 5 * 60_000, scanIntervalMs = 12 * 3_600_000,
   financialRoot = process.env.DART_FINANCIAL_CACHE_DIR || fileURLToPath(new URL('.dart-cache/', import.meta.url)),
 } = {}) {
   // Catalog and JSON requests share one limiter. Only the parsed catalog is cached in memory.
@@ -107,7 +111,9 @@ export function createDartProvider({
   let catalog
   let catalogExpires = -Infinity
   let pendingCatalog
+  let budget
   async function loadCatalog() {
+    budget?.observe('company-catalog')
     const archive = await request('corpCode.xml', {}, 7500)
     if (archive.length < 2 || archive.readUInt16LE(0) !== 0x4b50) {
       const body = archive.toString('utf8').trim()
@@ -151,6 +157,7 @@ export function createDartProvider({
   const query = async ({ q, corpCode, year, period, page }) => {
     const catalogCached = clock() < catalogExpires
     const companies = await readCatalog()
+    if (corpCode) budget?.observe('disclosure-lookup')
     if (!corpCode) {
       const term = q.trim().toUpperCase()
       const matches = companies.filter(company => company.ticker === term || company.id === term
@@ -186,12 +193,65 @@ export function createDartProvider({
       ...(financials.error && { financialsError: financials.error.code }) },
     { usedCache: catalogCached || filingsCached, attempted: !catalogCached || !filingsCached || Boolean(year) })
   }
+  query.catalogCompanies = async () => readCatalog()
   if (issueFor) {
+    // Project-internal budget (default 100 requests/day). It is separate from the provider's own official limit and survives restarts.
+    const stores = financialCollectionEnabled ? storeIn(financialRoot) : null
+    budget = stores && createPersistentBudget({ limit: Number(process.env.DART_FINANCIAL_DAILY_BUDGET) > 0 ? Math.min(Number(process.env.DART_FINANCIAL_DAILY_BUDGET), 1000) : 100,
+      store: stores.budget, clock, onError: error => console.warn(JSON.stringify({ event: 'dart-budget-persist-error', osCode: error?.code ?? 'UNKNOWN' })) })
+    const requestCompany = async corpCode => {
+      const body = json(await request('company.json', { corp_code: corpCode }))
+      if (body?.status !== '000') throw new ProviderError(502, 'DART_PROVIDER_ERROR')
+      return body
+    }
+    const filings = createFilingState({ store: stores?.filings, clock,
+      onError: error => console.warn(JSON.stringify({ event: 'dart-filing-state-persist-error', osCode: error?.code ?? 'UNKNOWN' })) })
     const financials = createDartFinancialCollector({
-      root: financialRoot, issueFor, catalog: readCatalog, requestRows, clock, source,
+      root: financialRoot, issueFor, catalog: readCatalog, requestRows, requestCompany, budget, clock, source, filings,
     })
     query.readCachedFinancials = financials.readCached
-    if (financialCollectionEnabled) query.collectFinancials = financials
+    if (financialCollectionEnabled) {
+      query.collectFinancials = financials
+      query.collectionQueue = createCollectionQueue({ collect: financials, store: stores.queue, budget, clock,
+        onEvent: entry => console.warn(JSON.stringify({ ...entry, event: 'dart-' + entry.event })) })
+      const queue = query.collectionQueue
+      const requestPage = async params => {
+        if (!key?.trim()) throw new ProviderError(503, 'DART_CONFIGURATION_MISSING')
+        if (!budget.take(clock(), 'filing-scan')) throw new ProviderError(503, 'DART_FINANCIAL_BUDGET_EXHAUSTED')
+        const body = json(await request('list.json', params))
+        const rows = checkedRows(body)
+        return { rows, totalPage: Number(body.total_page) || 1 }
+      }
+      const watcher = createFilingWatcher({ state: filings, tracked: financials.tracked, requestPage, clock,
+        enqueue: symbol => queue.enqueue(symbol, 'viewed', { force: true }),
+        onEvent: entry => console.warn(JSON.stringify({ event: 'dart-' + entry.event })) })
+      // Optional slow fill of other common stocks. Off unless configured, and only while half the budget is unused.
+      let filledOn, filled = 0
+      async function fill() {
+        if (!autoFillPerDay || !listIssues) return
+        const today = new Date(clock() + 9 * 3_600_000).toISOString().slice(0, 10)
+        if (filledOn !== today) { filledOn = today; filled = 0 }
+        for (const issue of await listIssues()) {
+          if (filled >= autoFillPerDay || budget.status().remaining <= budget.status().limit / 2) break
+          if (issue.shareClass !== '보통주' || queue.has(issue.symbol)) continue
+          if (queue.enqueue(issue.symbol, 'other').accepted) filled++
+        }
+      }
+      const check = async () => {
+        try { await watcher.run(); await fill() } catch (error) {
+          console.warn(JSON.stringify({ event: 'dart-filing-scan-failed', code: typeof error?.code === 'string' ? error.code : 'UNKNOWN' }))
+        }
+      }
+      let first, repeat
+      query.checkFilings = check
+      query.filingStatus = () => filings.status()
+      query.startCollection = async () => {
+        await budget.restore(); await filings.load(); await queue.start()
+        first = setTimeout(check, scanDelayMs); repeat = setInterval(check, scanIntervalMs)
+        first.unref?.(); repeat.unref?.()
+      }
+      query.stopCollection = async () => { clearTimeout(first); clearInterval(repeat); await queue.stop() }
+    }
   }
   return query
 }

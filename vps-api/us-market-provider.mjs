@@ -69,7 +69,9 @@ export function createUsMarketProvider({ root, queue, clock = Date.now }) {
     const last = raw.at(-1)
     const previous = raw.at(-2)
     const change = previous ? last.close - previous.close : null
-    const stale = Boolean(reason) || clock() >= Date.parse(nextSessionClose) + 20 * 60_000
+    // The collector runs at 06, 07, 08 and 10 KST with a 20 minute publication delay: in winter the 06:00
+    // run is at the close itself, so the first run that can publish the new session is 07:00.
+    const stale = Boolean(reason) || clock() >= Date.parse(nextSessionClose) + 90 * 60_000
     return withHealthMetadata({
       status: stale ? 'stale' : 'available', reason: reason ?? (stale ? 'not-published' : null),
       tradingDate, observedAt, collectedAt, source,
@@ -90,7 +92,8 @@ export function createUsMarketProvider({ root, queue, clock = Date.now }) {
     const bars = index ? raw : adjusted
     return withHealthMetadata({ ...data, analysisStatus: bars.length >= 260 ? 'available' : 'insufficient-history',
       history: { currency: 'USD', timeZone: 'America/New_York',
-        adjustment: index ? 'unadjusted' : 'total-return-adjusted', completeness: 'complete', bars } }, result[healthMetadata])
+        adjustment: index ? 'unadjusted' : 'total-return-adjusted', adjustmentVerification: 'provider-declared',
+        volumeAdjustment: 'unknown', completeness: 'complete', bars } }, result[healthMetadata])
   }
 
   async function stock(symbol) {

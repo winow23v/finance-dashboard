@@ -137,6 +137,10 @@ function normalizedAccount(id, rule, rows, period, scope, fiscalStart) {
   return { ...first, quality: reason === null ? 'reported' : reason === 'not-provided' ? 'missing' : 'invalid', reason }
 }
 
+// The summary API that carries fiscal periods labels every income statement 'IS' (guide: BS or IS only), while the full
+// statements may present it as a comprehensive income statement. Same receipt and scope, so the same period applies.
+export const incomePeriodFor = (periods, statement) => periods?.[statement] ?? (statement === 'CIS' ? periods?.IS : undefined)
+
 export function fullAnnualPeriod(period) {
   if (!isDay(period?.start) || !isDay(period?.end)) return false
   const days = (Date.parse(period.end) - Date.parse(period.start)) / 86_400_000 + 1
@@ -165,7 +169,7 @@ export function prepareDartAccounts(rows, { corpCode, year, period, reportCode, 
   return { receipt, normalize({ fiscalEnd, incomePeriods } = {}) {
     const netId = scope === 'OFS' ? 'netIncome' : 'parentNetIncome'
     const net = normalizedAccount(netId, accounts[netId], current, period, scope)
-    const incomePeriod = incomePeriods?.[net.statement]?.current
+    const incomePeriod = incomePeriodFor(incomePeriods, net.statement)?.current
     const opening = fullAnnualPeriod(incomePeriod) && incomePeriod.end === fiscalEnd ? incomePeriod.start : undefined
     const normalized = Object.entries(accounts).map(([id, rule]) =>
       id === netId ? net : normalizedAccount(id, rule, current, period, scope, opening))

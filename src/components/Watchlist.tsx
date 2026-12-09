@@ -8,6 +8,8 @@ import { marketSymbolKey, type EquityMarket, type MarketSymbol } from '../types/
 import { marketListings, stockHref } from '../services/marketListings'
 import { favoriteKey, isWatchlistSymbol } from '../services/watchlist'
 import { regularQuoteStatus } from './KrxAfterHoursStatus'
+import { integratedChange } from '../services/priceBasis'
+import { useTossLive, type TossLive } from '../services/useTossOwner'
 import { getKrxStocks, marketRequestMessage } from '../services/apiFinanceService'
 import { krxObservation, registeredObservation, watchlistObservations, type Observation } from '../services/watchlistMetadata'
 
@@ -16,6 +18,7 @@ import { memberDataEpoch } from '../services/memberTransport'
 import { createRequestCache } from '../services/requestCache'
 import { summarizeWatchlistHistory, storeWatchlistAnalysis, type AnalysisSummary } from '../services/watchlistAnalysis'
 import { rankWatchlist, type WatchlistSort, type WatchlistTrend } from '../services/watchlistView'
+import { technicalQualityMessage } from '../services/technicalIndicators'
 
 const analysisCache = createRequestCache<AnalysisSummary | null>(64, 5 * 60_000)
 const trendLabels: Record<WatchlistTrend, string> = {
@@ -35,8 +38,8 @@ type Props = {
 
 type Row = { listing: MarketSymbol; observation?: Observation }
 
-function StockList({ rows, saved, onToggle, label, blocked, showQuoteStatus, analysisControls }: {
-  rows: Row[]; saved: Set<string>; onToggle: Props['onToggle']; label: string; blocked?: boolean; showQuoteStatus?: boolean; analysisControls?: (listing: MarketSymbol) => React.ReactNode
+function StockList({ rows, saved, onToggle, label, blocked, showQuoteStatus, analysisControls, toss }: {
+  toss?: TossLive | null; rows: Row[]; saved: Set<string>; onToggle: Props['onToggle']; label: string; blocked?: boolean; showQuoteStatus?: boolean; analysisControls?: (listing: MarketSymbol) => React.ReactNode
 }) {
   return <ul className="stock-list" aria-label={label}>
     {rows.map(({ listing, observation }) => {
@@ -64,6 +67,17 @@ function StockList({ rows, saved, onToggle, label, blocked, showQuoteStatus, ana
           aria-label={(name ?? listing.symbol) + (active ? ' 관심종목에서 삭제' : ' 관심종목에 추가')}
           onClick={() => onToggle(listing)}><Star size={19} fill={active ? 'currentColor' : 'none'} aria-hidden="true" /></button>
         {analysisControls?.(listing)}
+        {(() => {
+          // Owner-only integrated trade (KRX+NXT). Shown beside, never instead of, the confirmed KRX close.
+          const trade = listing.market === 'KR' ? toss?.quotes.get(listing.symbol)?.trade : undefined
+          if (!trade) return null
+          const move = integratedChange(trade.price, trade.observedAt, quote && { price: quote.price, tradingDate: quote.tradingDate, change: quote.changePercent === null ? null : quote.price - quote.price / (1 + quote.changePercent / 100) })
+          return <div className="watch-live" data-live={toss?.quotes.get(listing.symbol)?.live ? 'true' : 'false'}>
+            <strong>{financialNumber(trade.price, 0)}원</strong>
+            {move.percent !== null && <span data-market="KR" className={move.percent > 0 ? 'up' : move.percent < 0 ? 'down' : 'flat'}>{financialPercent(move.percent, true)}</span>}
+            <small>통합 체결가 · {new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(trade.observedAt))} KST{toss?.quotes.get(listing.symbol)?.live ? '' : ' · 실시간 아님'}{move.percent === null ? ' · 등락 기준 미확인' : ''}</small>
+          </div>
+        })()}
         {(quote || status) && <div className="watch-basis">
           {quote && <small><time dateTime={quote.tradingDate}>{quote.tradingDate}</time> 종가</small>}
           {status && <small className="muted-badge">{status}</small>}
@@ -114,6 +128,7 @@ export function Watchlist({ selected, onToggle, market, blocked, loading, live, 
   const saved = new Set(selected.map(favoriteKey))
   const inMarket = (listing: MarketSymbol) => !market || market === listing.market
   const marketRows = selected.filter(inMarket)
+  const toss = useTossLive([], standalone ? marketRows.filter(item => item.market === 'KR').map(item => item.symbol) : [], 5_000)
   const quoteFor = (item: MarketSymbol) => observations.get(marketSymbolKey(item))?.quote
   const matchesDirection = (item: MarketSymbol) => {
     const change = quoteFor(item)?.changePercent ?? 0
@@ -230,7 +245,7 @@ export function Watchlist({ selected, onToggle, market, blocked, loading, live, 
 
   const renderRows = (items: MarketSymbol[], label: string) => <StockList
     rows={items.map(listing => ({ listing, observation: observations.get(marketSymbolKey(listing)) }))}
-    saved={saved} onToggle={onToggle} label={label} blocked={blocked}
+    saved={saved} onToggle={onToggle} label={label} blocked={blocked} toss={toss}
     showQuoteStatus={standalone && live && quoteStatus === 'ready'}
     analysisControls={standalone && live ? listing => {
       const expanded = analysisKey === analysisIdentity(listing)
@@ -239,7 +254,7 @@ export function Watchlist({ selected, onToggle, market, blocked, loading, live, 
         <button type="button" className="button" aria-expanded={expanded} disabled={analysisBusy}
           onClick={() => showAnalysis(listing)}>기술 요약</button>
         {expanded && <small role="status">{analysisBusy ? '확정 일봉을 확인하는 중입니다.' : analysisFailed ? '기술 요약을 조회하지 못했습니다.' : !data ? '분석 자료 부족'
-          : <>분석 기준일 <time dateTime={data.date}>{data.date}</time> · {trendLabels[data.trend]} · RSI {data.rsi === null ? '자료 부족'
+          : <>분석 기준일 <time dateTime={data.date}>{data.date}</time> · {technicalQualityMessage(data.quality)} · {trendLabels[data.trend]} · RSI {data.rsi === null ? 'N/A'
             : data.rsi >= 70 ? '과매수 구간' : data.rsi <= 30 ? '과매도 구간' : '중립 구간'}
             {data.aboveEma20 !== null && ' · EMA 20 ' + (data.aboveEma20 ? '위' : '이하')}
             {data.refreshFailure === 'provider-error' && ' · 최신 일봉 수집 실패, 이전 일봉 사용'}

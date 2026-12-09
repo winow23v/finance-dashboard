@@ -2,7 +2,7 @@ import type { UsAnalysis } from './apiFinanceService'
 import type { KrxAnalysis } from '../types/finance'
 import type { WatchlistTrend } from './watchlistView'
 import { assessTechnicalTrend } from './technicalAssessment.ts'
-import { calculateTechnicalIndicators } from './technicalIndicators.ts'
+import { calculateTechnicalIndicators, ohlcvQuality, technicalInputHistory, type TechnicalQuality } from './technicalIndicators.ts'
 
 export type AnalysisSummary = {
   date: string
@@ -10,6 +10,7 @@ export type AnalysisSummary = {
   rsi: number | null
   aboveEma20: boolean | null
   refreshFailure: 'provider-error' | 'rate-limited' | null
+  quality: TechnicalQuality
 }
 
 export function summarizeWatchlistHistory(result: UsAnalysis | KrxAnalysis): AnalysisSummary | null {
@@ -21,11 +22,15 @@ export function summarizeWatchlistHistory(result: UsAnalysis | KrxAnalysis): Ana
         && result.tradingDate === result.quote.tradingDate
         && (!refreshFailure || result.status === 'stale')
       : !refreshFailure
+    const quality = ohlcvQuality(result.history)
     const indicators = eligible && calculateTechnicalIndicators(result.history)
     if (indicators) {
-      return { date: indicators.tradingDate, trend: assessTechnicalTrend(result.history.bars, indicators).trend,
+      return { date: indicators.tradingDate, trend: assessTechnicalTrend(technicalInputHistory(result.history)!.bars, indicators).trend,
         rsi: indicators.rsi14, aboveEma20: indicators.ema[20] === null ? null : indicators.close > indicators.ema[20],
-        refreshFailure }
+        refreshFailure, quality }
+    }
+    if (eligible && !quality.signalsAllowed) return {
+      date: result.quote.tradingDate, trend: 'unavailable', rsi: null, aboveEma20: null, refreshFailure, quality,
     }
   }
   if (refreshFailure) throw new Error('Stock history provider request failed')

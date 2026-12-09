@@ -47,7 +47,7 @@ const rankings = [
 export function KrxMovers({ data, message, summary }: { data?: KrxOverview | null; message?: string; summary?: boolean }) {
   const leaders = data?.leaders
   return <section className="panel movers-panel" aria-label="주요 등락 현황">
-    <div className="section-heading"><h2>주요 등락 현황</h2>{summary && <a href="#domestic" className="text-link">국내시장 보기</a>}</div>
+    <div className="section-heading"><h2>주요 등락 현황 {data?.tradingDate && <small>KRX {data.tradingDate} 종가</small>}</h2>{summary && <a href="#domestic" className="text-link">국내시장 보기</a>}</div>
     {!data || !leaders ? <p className="state" role="status">{message ?? state(data)}</p> : <>
       {!summary && <MarketBasis data={data} />}
       <SegmentTabs label="시장 랭킹" items={(summary ? rankings.slice(0, 2) : rankings).flatMap(({ key, label, format }) => {

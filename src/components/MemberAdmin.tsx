@@ -1,4 +1,5 @@
-import { ProviderHealth } from './ProviderHealth'
+import { AdminNav } from './AdminNav'
+import { LoadingSkeleton } from './LoadingSkeleton'
 import { useEffect, useState } from 'react'
 import { membershipApi, MemberApiError, type Member, type MemberPage, type MemberStatus } from '../services/membership'
 
@@ -56,8 +57,8 @@ export function MemberAdmin({ userId }: { userId: string }) {
     <div className="section-heading"><h2>회원 목록</h2>
       <button className="button" disabled={busy} onClick={() => { setError(''); reload(value => value + 1) }}>목록 새로고침</button>
     </div>
-    <ProviderHealth revision={revision} />
-    <form className="disclosure-controls" onSubmit={event => {
+    <AdminNav current="members" />
+    <form className="member-filter" onSubmit={event => {
       event.preventDefault()
       setError('')
       setPage(1)
@@ -67,7 +68,7 @@ export function MemberAdmin({ userId }: { userId: string }) {
       <label>회원 이메일 <input type="email" maxLength={254} value={email}
         onChange={event => setEmail(event.target.value)} /></label>
       <button className="button" type="submit" disabled={busy}>검색</button>
-      <label>상태 <select value={status} disabled={busy} onChange={event => {
+      <label className="status-field">상태 <select value={status} disabled={busy} onChange={event => {
         setError('')
         setPage(1)
         setStatus(event.target.value as MemberStatus | '')
@@ -78,9 +79,9 @@ export function MemberAdmin({ userId }: { userId: string }) {
     </form>
     {notice && <p className="notice" role="status">{notice}</p>}
     {error && <p className="notice" role="alert">{error}</p>}
-    {!data && !error && <p role="status">회원 목록 조회 중</p>}
-    {data?.members.length === 0 && <p className="state">이 페이지에 회원이 없습니다.</p>}
-    {data && <ul className="member-list">
+    {!data && !error && <LoadingSkeleton message="회원 목록을 불러오는 중입니다." shape="rows" />}
+    {data?.members.length === 0 && <div className="member-empty" role="status"><strong>표시할 회원이 없습니다</strong><span>{search || status ? '검색어나 상태 필터를 바꿔 보세요.' : '아직 가입한 회원이 없습니다.'}</span></div>}
+    {!!data?.members.length && <ul className="member-list">
       {data.members.map(member => <li key={member.user_id}>
         <div><strong>{member.email}</strong><small>{labels[member.status]}</small></div>
         <div className="member-actions">
@@ -92,10 +93,10 @@ export function MemberAdmin({ userId }: { userId: string }) {
         </div>
       </li>)}
     </ul>}
-    <nav className="list-pagination" aria-label="회원 목록 페이지">
+    {(page > 1 || !!data?.more) && <nav className="list-pagination" aria-label="회원 목록 페이지">
       <button className="button" disabled={busy || page === 1} onClick={() => setPage(value => value - 1)}>이전</button>
       <span>{page} 페이지</span>
       <button className="button" disabled={busy || !data?.more} onClick={() => setPage(value => value + 1)}>다음</button>
-    </nav>
+    </nav>}
   </section>
 }

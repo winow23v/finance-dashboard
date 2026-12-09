@@ -72,20 +72,60 @@ function hasConflictingClaim(entry, active) {
       symbols.has(claimedSymbol(issue?.symbol)) || isins.has(normalizedIsin(issue?.isin))))))
 }
 
-export function createIssuerMarketReader(memberKrx, registry = []) {
+// Share evidence from a periodic report older than this is no longer accepted (a newer report is due well before).
+const evidenceDays = 465
+
+// Automatic verification: the issue set is complete only when the KRX listed shares add up exactly to the issued shares
+// DART reports, class by class. Unlisted or other share classes, or any later issue or cancellation, break the equality.
+async function automaticEntry(memberKrx, shares, primary, observation, date) {
+  const fail = reason => ({ reason })
+  if (!shares || primary.shareClass !== '보통주') return fail('issuer-share-evidence-unavailable')
+  const expires = new Date(Date.parse(shares.asOf) + evidenceDays * 86_400_000)
+  if (!isDay(shares.asOf) || !(shares.publishedOn <= date) || date > expires.toISOString().slice(0, 10))
+    return fail('issuer-validation-expired')
+  if (observation.listedShares !== shares.common) return fail('issuer-share-count-mismatch')
+  const root = primary.symbol.slice(0, 5)
+  const siblings = ((await memberKrx.listIssues?.()) ?? []).filter(issue => issue.symbol !== primary.symbol &&
+    issue.market === primary.market && issue.symbol.slice(0, 5) === root && issue.isin?.slice(3, 8) === root)
+  if (!memberKrx.listIssues || siblings.some(issue => issue.shareClass === '보통주' || !domesticShareClass.has(issue.shareClass)))
+    return fail('issuer-preferred-link-unverified')
+  if (siblings.reduce((total, issue) => total + (issue.listedShares ?? NaN), 0) !== shares.preferred)
+    return fail('issuer-share-count-mismatch')
+  return { entry: { corpCode: shares.corpCode, filing: { receiptId: shares.receiptId, publishedOn: shares.publishedOn },
+    evidenceAsOf: shares.asOf, validFrom: shares.publishedOn, validThrough: expires.toISOString().slice(0, 10),
+    gdrTreatment: 'no-shares-outside-listed-issues', method: 'dart-share-count-match',
+    issues: [observation, ...siblings].map(({ market, symbol, isin, shareClass, listedShares }) =>
+      ({ market, symbol, isin, shareClass, listedShares })) } }
+}
+
+export function createIssuerMarketReader(memberKrx, registry = [], readShares) {
   return async (symbol, date) => {
     const primary = await memberKrx.cachedIssue(symbol, date)
     const observation = primary ? await memberKrx.cachedMarketObservation(primary, date) : null
-    const unavailable = {
-      currency: 'KRW', coverage: { status: 'unverified' }, issues: observation ? [observation] : [],
-    }
-    if (!primary || !observation || !isDay(date)) return unavailable
-    const active = registry.filter(entry => activeClaim(entry, date))
-    const matches = active.filter(entry => validEvidence(entry) && completeIssueSet(entry) &&
+    // `reason` keeps registry states apart so an expired claim is not confused with a missing issuer or a mapping failure.
+    const unavailable = (reason = 'market-observation-unavailable') => ({
+      currency: 'KRW', coverage: { status: 'unverified', reason }, issues: observation ? [observation] : [],
+    })
+    if (!primary || !observation || !isDay(date)) return unavailable()
+    const listing = registry.filter(entry => Array.isArray(entry?.issues) &&
       entry.issues.some(issue => identity(issue) === identity(primary)))
-    if (matches.length !== 1) return unavailable
-    const entry = matches[0]
-    if (hasConflictingClaim(entry, active)) return unavailable
+    const active = registry.filter(entry => activeClaim(entry, date))
+    let entry
+    if (listing.length) {
+      // An operator claim always wins, including an expired or incomplete one.
+      if (!listing.some(claim => activeClaim(claim, date))) return unavailable('issuer-validation-expired')
+      const matches = active.filter(claim => validEvidence(claim) && completeIssueSet(claim) &&
+        claim.issues.some(issue => identity(issue) === identity(primary)))
+      if (matches.length !== 1) return unavailable('issuer-evidence-incomplete')
+      entry = matches[0]
+    } else {
+      if (!readShares) return unavailable('issuer-not-registered')
+      const result = await automaticEntry(memberKrx, await readShares(symbol, date), primary, observation, date)
+      if (!result.entry) return unavailable(result.reason)
+      if (registry.some(claim => claim?.corpCode === result.entry.corpCode)) return unavailable('issuer-claim-conflict')
+      entry = result.entry
+    }
+    if (hasConflictingClaim(entry, active)) return unavailable('issuer-claim-conflict')
     const observed = await Promise.all(entry.issues.map(async expected => {
       const main = expected.symbol === symbol
       const issue = main ? primary : await memberKrx.cachedIssue(expected.symbol, date)
@@ -95,10 +135,10 @@ export function createIssuerMarketReader(memberKrx, registry = []) {
           trade.listedSharesVerified !== true || trade.listedShares !== expected.listedShares) return null
       return { ...trade, corpCode: entry.corpCode, mappingStatus: 'verified' }
     }))
-    if (observed.some(issue => !issue)) return unavailable
-    const { corpCode, filing, evidenceAsOf, validFrom, validThrough, gdrTreatment } = entry
+    if (observed.some(issue => !issue)) return unavailable('listed-shares-changed-or-unverified')
+    const { corpCode, filing, evidenceAsOf, validFrom, validThrough, gdrTreatment, method } = entry
     return { currency: 'KRW', coverage: { status: 'verified', corpCode, asOf: date, issues: entry.issues,
       provenance: { filing: { receiptId: filing.receiptId, publishedOn: filing.publishedOn },
-        evidenceAsOf, validFrom, validThrough, gdrTreatment } }, issues: observed }
+        evidenceAsOf, validFrom, validThrough, gdrTreatment, ...(method && { method }) } }, issues: observed }
   }
 }

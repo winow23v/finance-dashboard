@@ -857,3 +857,157 @@ def test_current_cache_explicit_rebuild_success_requires_publication(tmp_path, c
     assert record["snapshot"]["collectedAt"] != original["snapshot"]["collectedAt"]
     summary = json.loads(capsys.readouterr().out.splitlines()[-1].split(" ", 1)[1])
     assert summary["success"] == 1 and summary["pending"] == 0
+
+
+def revision_run(tmp_path, change, *, last="2026-11-24", apply_only=False):
+    import collect_us as us
+
+    original = hotfix_seed(tmp_path, "GOOGL", last)
+    frame = hotfix_series()
+    change(frame)
+    code = us.collect(tmp_path, ["GOOGL"], PairedDownloader(frame), CALENDAR, HOTFIX_NOW,
+                      apply_only=apply_only, minimum_interval=0)
+    return us, original, us.read_json(us.path_for(tmp_path, "GOOGL")), code
+
+
+def nudge(*cells, rate=1.001):
+    def change(frame):
+        for date, field in cells:
+            frame.loc[date, field] *= rate
+    return change
+
+
+@pytest.mark.parametrize("apply_only", [True, False], ids=["recovery", "regular"])
+@pytest.mark.parametrize("cells", [
+    [("2026-11-20", "Open")], [("2026-11-24", "High")], [("2026-11-23", "Low")],
+    [("2026-11-24", "Open"), ("2026-11-24", "High")],
+], ids=["open", "high", "low", "two-fields"])
+def test_single_bar_revision_is_applied_archived_and_gaps_are_filled(tmp_path, cells, apply_only, caplog):
+    us, original, record, code = revision_run(tmp_path, nudge(*cells), apply_only=apply_only)
+    assert code == 0
+    snapshot = record["snapshot"]
+    date = cells[0][0]
+    for key in ("raw", "adjusted"):
+        dates = [row["tradingDate"] for row in snapshot[key]]
+        assert len(dates) == 504 and dates == sorted(set(dates)) and dates[-1] == "2026-11-30"
+        before = {row["tradingDate"]: row for row in original["snapshot"][key]}
+        for row in snapshot[key][:501]:
+            if row["tradingDate"] == date:
+                for _, field in cells:
+                    assert row[field.lower()] == pytest.approx(before[date][field.lower()] * 1.001)
+                assert row["close"] == before[date]["close"]
+            else:
+                assert row == before[row["tradingDate"]]
+    assert record["barRevision"]["bars"][0]["date"] == date
+    assert us.read_json(tmp_path / record["barRevision"]["originalRecord"])["snapshot"] == original["snapshot"]
+    assert "US_BAR_REVISION" in caplog.text and "US_PRICE_BASIS_MISMATCH" not in caplog.text
+    # A second run adds nothing and rewrites nothing.
+    published = us.path_for(tmp_path, "GOOGL").read_bytes()
+    again = PairedDownloader()
+    assert us.collect(tmp_path, ["GOOGL"], again, CALENDAR, HOTFIX_NOW, minimum_interval=0) == 0
+    assert not again.calls and us.path_for(tmp_path, "GOOGL").read_bytes() == published
+
+
+@pytest.mark.parametrize("change", [
+    nudge(("2026-11-24", "Close"), rate=1.0005),
+    nudge(("2026-11-24", "High"), rate=1.002),
+    nudge(("2026-11-20", "High"), ("2026-11-23", "High"), ("2026-11-24", "High")),
+    nudge(("2026-11-24", "Adj Close"), rate=0.99),
+    lambda frame: frame.__setitem__("Open", frame["Open"] * 1.001),
+], ids=["close", "too-large", "three-bars", "factor", "every-bar"])
+def test_unverifiable_revision_stays_blocked_and_is_not_retried(tmp_path, change, capsys):
+    us, original, record, code = revision_run(tmp_path, change)
+    assert code == 1 and record["snapshot"] == original["snapshot"]
+    assert record["attempt"]["detail"] == "raw-adjusted-basis-mismatch"
+    assert record["attempt"]["nextRetryAt"] is None and "barRevision" not in record
+    frame = hotfix_series()
+    change(frame)
+    again = PairedDownloader(frame)
+    assert us.collect(tmp_path, ["GOOGL"], again, CALENDAR, HOTFIX_NOW + pd.Timedelta(hours=3), minimum_interval=0) == 1
+    assert not again.calls
+
+
+def test_symbols_blocked_by_the_previous_rules_are_evaluated_again(tmp_path):
+    import collect_us as us
+
+    blocked = dict(target="2026-11-30", count=3, attemptCount=3, nextRetryAt=None,
+                   detail="raw-adjusted-basis-mismatch", reason="provider-error")
+    hotfix_seed(tmp_path, "GOOGL", attempt=blocked)
+    downloader = PairedDownloader()
+    assert us.collect(tmp_path, ["GOOGL"], downloader, CALENDAR, HOTFIX_NOW, minimum_interval=0) == 0
+    assert len(downloader.calls) == 1
+
+
+def test_long_outage_widens_the_window_so_a_revision_can_be_judged(tmp_path):
+    us, original, record, code = revision_run(tmp_path, nudge(("2026-11-17", "Open")), last="2026-11-17")
+    assert code == 0 and record["snapshot"]["raw"][-1]["tradingDate"] == "2026-11-30"
+    assert record["barRevision"]["bars"][0]["date"] == "2026-11-17"
+
+
+def test_trailing_bar_without_close_is_never_cached(tmp_path):
+    def change(frame):
+        frame.loc["2026-11-30", ["Close", "Adj Close"]] = np.nan
+
+    us, original, record, code = revision_run(tmp_path, change)
+    assert code == 1 and record["snapshot"] == original["snapshot"]
+
+
+def test_revision_changes_only_the_restated_price_fields(tmp_path):
+    def change(frame):
+        frame.loc["2026-11-24", "High"] *= 1.001
+        frame.loc["2026-11-24", "Volume"] *= 10
+
+    us, original, record, code = revision_run(tmp_path, change)
+    assert code == 0
+    for key in ("raw", "adjusted"):
+        before = {row["tradingDate"]: row for row in original["snapshot"][key]}["2026-11-24"]
+        after = {row["tradingDate"]: row for row in record["snapshot"][key]}["2026-11-24"]
+        assert after["high"] > before["high"]
+        assert {**after, "high": before["high"]} == before
+
+
+def test_two_revised_bars_with_a_five_session_gap_still_have_enough_overlap(tmp_path):
+    us, original, record, code = revision_run(
+        tmp_path, nudge(("2026-11-19", "Open"), ("2026-11-20", "High")), last="2026-11-20")
+    assert code == 0 and record["snapshot"]["raw"][-1]["tradingDate"] == "2026-11-30"
+    assert [bar["date"] for bar in record["barRevision"]["bars"]] == ["2026-11-19", "2026-11-20"]
+
+
+def test_explicit_apply_retries_a_blocked_gap(tmp_path):
+    import collect_us as us
+
+    hotfix_seed(tmp_path, "GOOGL")
+    bad = hotfix_series()
+    bad.loc["2026-11-24", "Close"] *= 1.0005
+    options = dict(apply_only=True, dates=pd.DatetimeIndex(["2026-11-25", "2026-11-27"]), minimum_interval=0)
+    assert us.collect(tmp_path, ["GOOGL"], PairedDownloader(bad), CALENDAR, HOTFIX_NOW, **options) == 1
+    good = PairedDownloader()
+    us.collect(tmp_path, ["GOOGL"], good, CALENDAR, HOTFIX_NOW + pd.Timedelta(minutes=5), **options)
+    assert len(good.calls) == 1
+    dates = [row["tradingDate"] for row in us.read_json(us.path_for(tmp_path, "GOOGL"))["snapshot"]["raw"]]
+    assert "2026-11-25" in dates and "2026-11-27" in dates
+
+
+def test_revised_bar_stays_consistent_when_a_neighbouring_field_moved_within_tolerance(tmp_path):
+    import collect_us as us
+    from collect import normalize
+
+    def change(frame):
+        # High drops onto a slightly lower open: the open alone is inside the comparison tolerance.
+        opening = frame.loc["2026-11-24", "Open"]
+        frame.loc["2026-11-24", "Open"] = opening * 0.99995
+        frame.loc["2026-11-24", ["High", "Close", "Adj Close"]] = [opening * 0.99996, opening * 0.99995, opening * 0.99995]
+
+    def flat(frame):
+        frame.loc["2026-11-24", "High"] = frame.loc["2026-11-24", "Open"] * 1.001
+
+    original = hotfix_series()
+    flat(original)
+    frame = original.copy()
+    change(frame)
+    from collect import paired_bars
+    cached = paired_bars(original.loc[:"2026-11-24"], "GOOGL")
+    fresh = paired_bars(frame, "GOOGL")
+    merged = us.merge(cached, fresh, frame.index[-3:])
+    for series in merged:
+        normalize(series, "GOOGL")

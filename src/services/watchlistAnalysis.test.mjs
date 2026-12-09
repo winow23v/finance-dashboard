@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { createServer } from 'vite'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { analyzeDailyHistory } from './technicalAnalysis.ts'
+import { analysisSource, trendHistory, marketMoveHistory, usResponse } from './test-fixtures/corporateActions.mjs'
 import { createRequestCache } from './requestCache.ts'
-import { calculateTechnicalIndicators } from './technicalIndicators.ts'
+import { calculateTechnicalIndicators, ohlcvQuality } from './technicalIndicators.ts'
 import { storeWatchlistAnalysis, summarizeWatchlistHistory } from './watchlistAnalysis.ts'
 
 function response(count = 501, reason = null, date = '2026-11-25') {
@@ -22,7 +26,8 @@ function response(count = 501, reason = null, date = '2026-11-25') {
 }
 
 test('fresh and cached GOOGL histories calculate the same indicators with the actual bar date', () => {
-  const expected = { date: '2026-11-25', trend: 'up', rsi: 100, aboveEma20: true, refreshFailure: null }
+  const expected = { date: '2026-11-25', trend: 'up', rsi: 100, aboveEma20: true, refreshFailure: null,
+    quality: ohlcvQuality(response().history) }
   assert.deepEqual(summarizeWatchlistHistory(response()), expected)
   for (const reason of ['provider-error', 'rate-limited']) {
     assert.deepEqual(summarizeWatchlistHistory(response(501, reason)), { ...expected, refreshFailure: reason })
@@ -42,19 +47,28 @@ test('requires API analysis eligibility and at least 260 valid sessions; SMA 365
 
 test('rejects duplicate or invalid OHLCV, incompatible price bases and conflicting dates', () => {
   const corruptions = [
-    data => { data.history.bars[1] = data.history.bars[0] },
-    data => { data.history.bars[0].high = 1 },
-    data => { data.history.bars[0].volume = 0.5 },
-    data => { data.history.adjustment = 'unadjusted' },
-    data => { data.history.completeness = 'missing-observations' },
-    data => { data.tradingDate = '2026-11-27' },
-    data => { data.quote.tradingDate = '2026-11-27' },
+    [data => { data.history.bars[1] = data.history.bars[0] }, true],
+    [data => { data.history.bars[0].high = 1 }, true],
+    [data => { data.history.bars[0].volume = 0.5 }, true],
+    [data => { data.history.adjustment = 'unadjusted' }, false],
+    [data => { data.history.completeness = 'missing-observations' }, true],
+    [data => { data.tradingDate = '2026-11-27' }, false],
+    [data => { data.quote.tradingDate = '2026-11-27' }, false],
   ]
-  for (const corrupt of corruptions) {
+  for (const [corrupt, hasQuality] of corruptions) {
     const data = response()
     corrupt(data)
-    assert.equal(summarizeWatchlistHistory(data), null)
-    assert.throws(() => summarizeWatchlistHistory({ ...data, status: 'stale', reason: 'rate-limited' }))
+    if (hasQuality) {
+      const result = summarizeWatchlistHistory(data)
+      assert.equal(result.quality.signalStatus, 'insufficient-data')
+      assert.equal(result.trend, 'unavailable')
+      assert.equal(result.rsi, null)
+      assert.equal(result.aboveEma20, null)
+      assert.equal(storeWatchlistAnalysis(summarizeWatchlistHistory({ ...data, status: 'stale', reason: 'rate-limited' })), false)
+    } else {
+      assert.equal(summarizeWatchlistHistory(data), null)
+      assert.throws(() => summarizeWatchlistHistory({ ...data, status: 'stale', reason: 'rate-limited' }))
+    }
   }
 })
 
@@ -62,6 +76,9 @@ const apiBase = 'https://watchlist.example.invalid'
 let server
 let readUsStockHistory
 let invalidateStockHistory
+let getUsAnalysis
+let getKrxAnalysis
+let TechnicalSummary
 before(async () => {
   const original = process.env.VITE_API_BASE_URL
   process.env.VITE_API_BASE_URL = apiBase
@@ -70,12 +87,81 @@ before(async () => {
     const historyCache = await server.ssrLoadModule('/src/services/stockHistoryCache.ts')
     readUsStockHistory = historyCache.readUsStockHistory
     invalidateStockHistory = historyCache.invalidateStockHistory
+    const api = await server.ssrLoadModule('/src/services/apiFinanceService.ts')
+    getUsAnalysis = api.getUsAnalysis
+    getKrxAnalysis = api.getKrxAnalysis
+    TechnicalSummary = (await server.ssrLoadModule('/src/components/TechnicalSummary.tsx')).TechnicalSummary
   } finally {
     if (original === undefined) delete process.env.VITE_API_BASE_URL
     else process.env.VITE_API_BASE_URL = original
   }
 })
 after(async () => { await server?.close() })
+
+test('rendered detail and watchlist share the small-action and old-crash warning and clean input interval', () => {
+  for (const history of [trendHistory({ factor: 1.1 }), marketMoveHistory()]) {
+    const source = { ...analysisSource, market: history.currency === 'USD' ? 'US' : 'KR' }
+    const detail = analyzeDailyHistory(history, source)
+    const summary = summarizeWatchlistHistory(history.currency === 'USD' ? usResponse(history)
+      : { reason: null, quote: history.bars.at(-1), history })
+    const html = renderToStaticMarkup(createElement(TechnicalSummary, { analysis: detail, history }))
+    assert.deepEqual(detail.quality, summary.quality)
+    assert.ok(html.includes(summary.quality.analysisFrom))
+    assert.ok(html.includes('경계를 넘는 지표와 자료가 부족한 지표는 N/A'))
+    assert.ok(html.includes('지표 입력 구간'))
+    assert.ok(!html.includes('지표·추세·가격 구간·위험 신호 N/A.'), 'usable suffix must not be labeled globally unavailable')
+  }
+})
+
+test('API parsing retains verified corporate-action and volume evidence and rejects malformed evidence', async t => {
+  const data = response()
+  data.history.corporateActions = { status: 'verified', from: data.history.bars[0].tradingDate,
+    through: data.quote.tradingDate, source: { providerId: 'synthetic-only', url: 'https://example.invalid/actions' },
+    events: [{ type: 'split', exDate: data.history.bars[300].tradingDate }] }
+  data.history.volumeAdjustment = 'split-adjusted'
+  data.history.volumeAdjustmentVerification = 'verified'
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(data))
+  const parsed = await getUsAnalysis('GOOGL', new AbortController().signal)
+  assert.deepEqual(parsed.history.corporateActions, data.history.corporateActions)
+  assert.equal(parsed.history.volumeAdjustment, 'split-adjusted')
+  assert.equal(parsed.history.volumeAdjustmentVerification, 'verified')
+  for (const mutate of [
+    value => { value.history.corporateActions.status = 'unverified' },
+    value => { value.history.corporateActions.source.url = 'javascript:alert(1)' },
+    value => { value.history.corporateActions.events[0].type = 'arbitrary' },
+    value => { value.history.corporateActions.events[0].exDate = '2000-01-01' },
+    value => { value.history.volumeAdjustment = 'probably' },
+    value => { value.history.volumeAdjustmentVerification = 'probably' },
+    value => { value.history.corporateActions.from = '1'; value.history.corporateActions.through = '9' },
+    value => { value.history.corporateActions.events[0].exDate += 'T00:00:00Z' },
+    value => { value.history.corporateActions.from = '2025-02-31' },
+  ]) {
+    const invalid = structuredClone(data)
+    mutate(invalid)
+    fetch.mock.mockImplementation(async () => Response.json(invalid))
+    await assert.rejects(getUsAnalysis('GOOGL', new AbortController().signal), /Invalid US stock history/)
+  }
+})
+
+test('KRX evidence uses strict session dates and preserves valid coverage through parsing', async t => {
+  const history = response(320).history
+  history.currency = 'KRW'
+  history.timeZone = 'Asia/Seoul'
+  history.adjustment = 'unadjusted'
+  history.corporateActions = { status: 'verified', from: history.bars[0].tradingDate,
+    through: history.bars.at(-1).tradingDate, source: { providerId: 'synthetic', url: 'https://example.invalid/actions' }, events: [] }
+  const data = { symbol: '005930', name: 'Synthetic only', market: 'KOSPI', source: 'KRX OPEN API', quote: null,
+    reason: null, latestDate: history.bars.at(-1).tradingDate, collectedAt: null, stoppedAt: null, stoppedReason: null, history }
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(data))
+  assert.deepEqual((await getKrxAnalysis('005930', new AbortController().signal)).history.corporateActions, history.corporateActions)
+  for (const [from, through] of [['1', '9'], ['2026-02-31', '2026-11-25'], ['2026-01-01T00:00:00Z', '2026-11-25']]) {
+    const invalid = structuredClone(data)
+    invalid.history.corporateActions.from = from
+    invalid.history.corporateActions.through = through
+    fetch.mock.mockImplementation(async () => Response.json(invalid))
+    await assert.rejects(getKrxAnalysis('005930', new AbortController().signal), /Invalid KRX history/)
+  }
+})
 
 test('watchlist retries degraded history, rejects transport and HTTP failures, and caches recovered data', async t => {
   const cache = createRequestCache(64, 5 * 60_000)

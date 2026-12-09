@@ -29,6 +29,10 @@ export function requestUrl(path: string): string {
 }
 
 export async function fetchMemberApi(path: string, options: RequestInit = {}, checkAccess = true) {
+  if (import.meta.env.VITE_DATA_MODE === 'sample') {
+    const { sampleResponse } = await import('../mocks/sampleApi')
+    return sampleResponse(path, options.method ?? 'GET') ?? new Response(JSON.stringify({ code: 'SAMPLE_NOT_PROVIDED' }), { status: 404 })
+  }
   const currentToken = token
   const currentEpoch = epoch
   const headers = new Headers(options.headers)

@@ -1,3 +1,5 @@
+import { join } from 'node:path'
+import { buildIssuerCandidates } from './issuer-candidates-provider.mjs'
 import { createIssuerMarketReader, loadIssuerCoverage } from './issuer-market-coverage-provider.mjs'
 import { createFinancialStorage } from './financial-storage-provider.mjs'
 import { createFundamentalsProvider } from './fundamentals-provider.mjs'
@@ -20,7 +22,13 @@ import { createMembership, memberStatuses, uuidPattern } from './membership-prov
 import { ProviderError } from './public-provider.mjs'
 import { createIndexSnapshot, marketIndices } from './market-index-provider.mjs'
 import { configureMemberUsMarket, usTickerSchema } from './us-market-provider.mjs'
-import { configureMemberKrx, createKrxProvider } from './krx-provider.mjs'
+import { configureMemberKrx, createKrxProvider, memberKrxCacheDir } from './krx-provider.mjs'
+import { createAnalysisProvider } from './analysis-provider.mjs'
+import { configureSec } from './edgar-provider.mjs'
+import { aggregateMinutes, configureToss } from './toss-provider.mjs'
+import { configureTossStream } from './toss-stream-provider.mjs'
+import { createUsOverview } from './us-overview-provider.mjs'
+import { configureTrends, trendKeywordPattern, trendPeriods } from './trends-provider.mjs'
 
 const periods = ['1D', '1W', '1M', '3M', '1Y']
 const policies = {
@@ -70,6 +78,10 @@ export async function buildApp({
   localKrx,
   memberKrx,
   memberUs,
+  sec,
+  trends,
+  toss,
+  tossStream,
   cache = createMarketCache(),
   logger = true,
   ociMonitorStatus,
@@ -332,11 +344,35 @@ export async function buildApp({
       } },
     }, request => dart.collectFinancials(request.params.symbol))
   }
+  if (membership && dart.collectionQueue) {
+    const queue = dart.collectionQueue
+    const symbolParams = { type: 'object', additionalProperties: false, required: ['symbol'], properties: { symbol: { type: 'string', pattern: '^[0-9A-Z]{6}$' } } }
+    app.addHook('onReady', async () => { await dart.startCollection().catch(() => app.log.warn('DART collection queue restore failed')) })
+    app.addHook('preClose', async () => { await (dart.stopCollection?.() ?? queue.stop()) })
+    app.post('/api/v1/financials/kr/:symbol/enqueue', { config: { access: 'admin' }, schema: { params: symbolParams, querystring: { type: 'object', additionalProperties: false,
+      properties: { priority: { enum: ['watchlist', 'viewed', 'index', 'other'], default: 'other' } } } } },
+    request => queue.enqueue(request.params.symbol, request.query.priority))
+    app.get('/api/v1/financials/kr/collection/status', { config: { access: 'admin' }, schema: { querystring: noQuery } }, () => ({ ...queue.status(), filingCheck: dart.filingStatus?.() ?? null }))
+    if (memberKrx?.listIssues) {
+      // Candidate registry only. Never written to disk by the API and never loadable as the live registry.
+      app.get('/api/v1/financials/kr/issuer-candidates', { config: { access: 'admin' }, schema: { querystring: noQuery } }, async () =>
+        buildIssuerCandidates({ krxIssues: await memberKrx.listIssues(), dartCompanies: await dart.catalogCompanies(), generatedAt: new Date().toISOString() }))
+    }
+  }
 
+  let fundamentalsProvider
+  let marketDateFor
   const readFinancials = dart.readCachedFinancials ?? dart.collectFinancials?.readCached
   if (membership && readFinancials && memberKrx?.cachedMarketObservation) {
-    const readMarket = createIssuerMarketReader(memberKrx, issuerCoverage)
-    const fundamentals = createFundamentalsProvider({ readFinancials, readMarket })
+    const readMarket = createIssuerMarketReader(memberKrx, issuerCoverage,
+      async (symbol, date) => (await readFinancials(symbol, date)).shareholder?.shares ?? null)
+    const baseFundamentals = createFundamentalsProvider({ readFinancials, readMarket })
+    // Both the fundamentals route and the analysis route read through this wrapper (after the admin gate), so viewing
+    // either registers the collection. Registration is deduplicated by the queue and can never fail the read itself.
+    const fundamentals = (symbol, date) => {
+      try { dart.collectionQueue?.enqueue(symbol, 'viewed') } catch { /* queue problems must not break the financial read */ }
+      return baseFundamentals(symbol, date)
+    }
     if (financialStorageEnabled && membership.stageFundamentals) {
       // Registry changes affect the live valuation only; snapshot publication retains its existing inputs.
       const sync = createFinancialStorage({ readFinancials, readMarket: createIssuerMarketReader(memberKrx),
@@ -358,6 +394,23 @@ export async function buildApp({
           properties: { asOf: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } } },
       },
     }, request => fundamentals(request.params.symbol, request.query.asOf))
+    fundamentalsProvider = fundamentals
+    // The newest KRX trading date actually collected for this issue: valuation needs a same-date market cap.
+    marketDateFor = async symbol => {
+      const issue = await memberKrx.cachedIssue?.(symbol)
+      return issue ? (await memberKrx.cachedMarketObservation(issue))?.tradingDate ?? null : null
+    }
+  }
+
+  if (membership) {
+    // Admin-only, like the fundamentals it is derived from, until the redistribution scope is reviewed.
+    const analysis = createAnalysisProvider({ fundamentals: fundamentalsProvider, sec, marketDate: marketDateFor })
+    app.get('/api/v1/financials/:market/:symbol/analysis', {
+      config: { access: 'admin' },
+      schema: { querystring: noQuery, params: { type: 'object', additionalProperties: false, required: ['market', 'symbol'],
+        properties: { market: { enum: ['kr', 'us'] }, symbol: { type: 'string', pattern: '^[0-9A-Z]{1,10}(?:-[A-Z0-9]{1,5})?$' } } } },
+    }, (request, reply) => request.params.market === 'kr' && !/^[0-9A-Z]{6}$/.test(request.params.symbol)
+      ? reply.code(400).send({ code: 'INVALID_KR_SYMBOL' }) : analysis(request.params.market, request.params.symbol))
   }
 
   app.get('/api/v1/market/snapshot', {
@@ -379,6 +432,10 @@ export async function buildApp({
     const { items } = request.body
     const krx = krxFor(request)
     const symbols = [...new Set(items.filter(item => item.market === 'KR').map(item => item.symbol))]
+    // The owner's watchlist feeds the existing collection queue (deduplicated there). Other members never spend the budget.
+    if (dart.collectionQueue && membership.isAdmin(request.memberUser?.id)) {
+      for (const symbol of symbols) dart.collectionQueue.enqueue(symbol, 'watchlist')
+    }
     const domestic = krx && symbols.length ? await Promise.allSettled(['KOSPI', 'KOSDAQ'].map(market =>
       krx.stocks({ market, symbols }))) : []
     const stocks = domestic.flatMap(result => result.status === 'fulfilled' ? result.value.items : [])
@@ -433,6 +490,125 @@ export async function buildApp({
     const krx = krxFor(request)
     if (!krx) return reply.code(503).send({ code: 'KRX_LOCAL_PROVIDER_DISABLED' })
     return krx.overview()
+  })
+
+  app.get('/api/v1/market/kr/sectors', { schema: { querystring: noQuery } }, async (request, reply) => {
+    const krx = krxFor(request)
+    // The configured KRX service set (index, daily trades, listings) has no industry or investor-type data.
+    // A provider exposing `sectors()` is used when approved; otherwise this reports why it is unavailable.
+    if (typeof krx?.sectors !== 'function') {
+      if (toss?.enabled && toss.configured && membership?.isAdmin(request.memberUser?.id)) {
+        const [rows, kospi, kosdaq] = await Promise.all([toss.sectorRankings({ market: 'KR', duration: '1d', type: 'MARKET_TRADING_AMOUNT' }),
+          toss.marketInvestorTrading('KOSPI'), toss.marketInvestorTrading('KOSDAQ')])
+        const flow = value => ({ foreign: value?.foreign ?? 0, institution: value?.institution ?? 0, individual: value?.individual ?? 0 })
+        return { source: 'Toss Securities (sectors: Toss classification, not an official industry index)', collectedAt: new Date().toISOString(),
+          tradingDate: kospi?.tradingDate ?? new Date().toISOString().slice(0, 10), flows: { KOSPI: flow(kospi), KOSDAQ: flow(kosdaq) },
+          sectors: rows.filter(row => row.changePercent !== null).map(row => ({ name: row.name, market: 'TOSS', changePercent: row.changePercent, turnover: row.tradingAmount ?? 0 })) }
+      }
+      return reply.code(503).send({ code: 'KRX_SECTORS_UNSUPPORTED' })
+    }
+    return krx.sectors()
+  })
+
+  app.get('/api/v1/market/kr/stocks/:symbol/flows', {
+    schema: { querystring: noQuery, params: { type: 'object', required: ['symbol'],
+      properties: { symbol: { type: 'string', pattern: '^[0-9A-Z]{6}$' } } } },
+  }, async (request, reply) => {
+    const krx = krxFor(request)
+    if (typeof krx?.investorFlows !== 'function') {
+      if (toss?.enabled && toss.configured && membership?.isAdmin(request.memberUser?.id)) {
+        const rows = await toss.investorTrading(request.params.symbol, { count: 60 })
+        return { symbol: request.params.symbol, source: 'Toss Securities Open API', collectedAt: new Date().toISOString(), unit: 'shares', currency: 'KRW', rows }
+      }
+      return reply.code(503).send({ code: 'INVESTOR_FLOWS_UNSUPPORTED' })
+    }
+    return krx.investorFlows(request.params.symbol)
+  })
+
+  const usOverview = memberUs && createUsOverview({ memberUs })
+  app.get('/api/v1/market/us/overview', { schema: { querystring: noQuery } }, async (request, reply) => {
+    if (!usOverview) return reply.code(503).send({ code: 'US_MARKET_NOT_CONFIGURED' })
+    return sendMarket(reply, 'us-overview', policies.snapshot, () => usOverview().then(data => ({ data, asOf: null })))
+  })
+
+  // ---- Toss Securities Open API (personal use, owner-only, read-only) ----
+  // Every route requires the configured owner/admin account; Toss data is never served to other members.
+  if (membership && toss) {
+    const owner = { access: 'admin' }
+    const symbolParam = { type: 'object', required: ['symbol'], properties: { symbol: { type: 'string', pattern: '^[A-Za-z0-9.-]{1,16}$' } } }
+    const countQuery = { type: 'object', additionalProperties: false, properties: { count: { type: 'integer', minimum: 1, maximum: 100, default: 60 } } }
+    const guard = async load => {
+      try { return await load() } catch (error) {
+        if (error instanceof ProviderError) throw error
+        throw new ProviderError(502, 'TOSS_INVALID_RESPONSE')
+      }
+    }
+    app.get('/api/v1/toss/status', { config: owner, schema: { querystring: noQuery } }, () => toss.status())
+    app.get('/api/v1/toss/quotes', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false, required: ['symbols'],
+      properties: { symbols: { type: 'string', pattern: '^[A-Za-z0-9.-]{1,16}(,[A-Za-z0-9.-]{1,16}){0,49}$' } } } } },
+    request => guard(async () => ({ asOf: new Date().toISOString(), source: 'Toss Securities Open API', quotes: await toss.quotes(request.query.symbols.split(',')) })))
+    app.get('/api/v1/toss/candles/:symbol', { config: owner, schema: { params: symbolParam, querystring: { type: 'object', additionalProperties: false, properties: {
+      interval: { enum: ['1m', '5m', '15m', '30m', '60m', '1d'], default: '1d' }, adjusted: { type: 'boolean', default: false },
+      count: { type: 'integer', minimum: 1, maximum: 800, default: 200 }, tz: { enum: ['Asia/Seoul', 'America/New_York'], default: 'Asia/Seoul' } } } } },
+    request => guard(async () => {
+      const { interval, adjusted, count, tz } = request.query
+      if (interval === '1d' || interval === '1m') return toss.candles(request.params.symbol, { interval, adjusted, count })
+      const minutes = Number.parseInt(interval, 10)
+      const raw = await toss.candles(request.params.symbol, { interval: '1m', adjusted, count: Math.min(800, count * minutes) })
+      return { ...raw, interval, aggregatedFrom: '1m', bars: aggregateMinutes(raw.bars, minutes, { timeZone: tz }).slice(-count) }
+    }))
+    for (const [name, method] of [['investor-trading', 'investorTrading'], ['short-selling', 'shortSelling'], ['credit-trades', 'creditTrades'], ['securities-lending', 'securitiesLending']]) {
+      app.get('/api/v1/toss/kr/stocks/:symbol/' + name, { config: owner, schema: { params: { type: 'object', required: ['symbol'],
+        properties: { symbol: { type: 'string', pattern: '^[0-9A-Z]{6}$' } } }, querystring: countQuery } },
+      request => guard(async () => ({ symbol: request.params.symbol, source: 'Toss Securities Open API', collectedAt: new Date().toISOString(),
+        rows: await toss[method](request.params.symbol, { count: request.query.count }) })))
+    }
+    // Live prices: one backend socket serves every browser. The call registers interest (20 s lease) and returns the latest frames.
+    if (tossStream) app.get('/api/v1/toss/stream/latest', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false, properties: {
+      v: { type: 'string', pattern: '^[A-Za-z0-9-]{8,40}$' },
+      focus: { type: 'string', pattern: '^[A-Za-z0-9]{1,12}(,[A-Za-z0-9]{1,12}){0,4}$' },
+      watch: { type: 'string', pattern: '^[A-Za-z0-9]{1,12}(,[A-Za-z0-9]{1,12}){0,19}$' } } } } }, request => {
+      const split = value => value ? value.split(',') : []
+      const focus = split(request.query.focus), watch = split(request.query.watch)
+      tossStream.watch(request.query.v ?? request.memberUser?.id ?? 'owner', { focus, watch })
+      return { asOf: new Date().toISOString(), source: 'Toss Securities Open API', stream: tossStream.status(), quotes: tossStream.read([...focus, ...watch]) }
+    })
+    app.get('/api/v1/toss/kr/indicators', { config: owner, schema: { querystring: noQuery } },
+      () => guard(async () => ({ source: 'Toss Securities Open API', collectedAt: new Date().toISOString(), indicators: await toss.indicators(['KOSPI', 'KOSDAQ']) })))
+    app.get('/api/v1/toss/sectors/rankings', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false, properties: {
+      market: { enum: ['KR', 'US'], default: 'KR' }, duration: { enum: ['1d', '1w', '1mo', '3mo', '6mo', '1y'], default: '1d' },
+      type: { enum: ['TOP_GAINERS', 'MARKET_TRADING_AMOUNT'], default: 'TOP_GAINERS' } } } } },
+    request => guard(async () => ({ source: 'Toss Securities sector classification (not an official industry index)', collectedAt: new Date().toISOString(),
+      sectors: await toss.sectorRankings(request.query) })))
+    app.get('/api/v1/toss/rankings', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false, properties: {
+      market: { enum: ['KR', 'US'], default: 'KR' }, duration: { enum: ['realtime', '1d', '1w', '1mo'], default: 'realtime' },
+      type: { enum: ['MARKET_TRADING_AMOUNT', 'MARKET_TRADING_VOLUME', 'TOP_GAINERS', 'TOP_LOSERS'], default: 'MARKET_TRADING_AMOUNT' },
+      count: { type: 'integer', minimum: 1, maximum: 100, default: 20 } } } } },
+    request => guard(async () => {
+      const result = await toss.rankings(request.query)
+      // Toss rankings carry symbols only. Names come from the cached KRX listings; an unknown symbol stays unnamed.
+      const issues = request.query.market === 'KR' ? await Promise.resolve(krxFor(request)?.listIssues?.()).catch(() => null) : null
+      const known = new Map((issues ?? []).map(issue => [issue.symbol, issue]))
+      return { source: 'Toss Securities Open API', ...result,
+        rankings: result.rankings.map(row => ({ ...row, name: known.get(row.symbol)?.name ?? null, listedMarket: known.get(row.symbol)?.market ?? null })) }
+    }))
+    app.get('/api/v1/toss/calendar/:market', { config: owner, schema: { querystring: noQuery, params: { type: 'object', required: ['market'], properties: { market: { enum: ['KR', 'US'] } } } } },
+      request => guard(() => toss.calendar(request.params.market)))
+  }
+
+  app.get('/api/v1/trends', {
+    schema: { querystring: { type: 'object', additionalProperties: false, required: ['keyword'], properties: {
+      keyword: { type: 'string', pattern: trendKeywordPattern }, period: { enum: Object.keys(trendPeriods), default: '1M' } } } },
+  }, async (request, reply) => {
+    if (!trends) return reply.code(503).send({ code: 'TRENDS_NOT_CONFIGURED' })
+    return trends(request.query.keyword, request.query.period)
+  })
+
+  app.get('/api/v1/disclosures/us', {
+    schema: { querystring: { type: 'object', additionalProperties: false, required: ['symbol'], properties: { symbol: usTickerSchema } } },
+  }, async (request, reply) => {
+    if (!sec) return reply.code(503).send({ code: 'SEC_NOT_CONFIGURED' })
+    return sec.filings(request.query.symbol)
   })
 
   const usStockSchema = {
@@ -527,12 +703,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const providerHealth = createProviderHealth({ configured: {
       krx: process.env.FINANCE_MEMBER_KRX === '1' || Boolean(krx), yfinance: Boolean(memberUs),
       ecos: Boolean(process.env.ECOS_API_KEY?.trim()), dart: Boolean(process.env.DART_API_KEY?.trim()), 'kr-intraday': false,
-    } })
+    }, stateFile: process.env.FINANCE_MEMBER_KRX === '1' ? join(memberKrxCacheDir(), 'provider-health.json') : undefined })
     const memberKrx = privateFred ? undefined : configureMemberKrx({ log: entry => {
       console.info(JSON.stringify(entry))
       providerHealth.krx(entry)
     } })
     if (krx && memberKrx) throw new Error('Local and member KRX modes are mutually exclusive')
+    for (const entry of await memberKrx?.cachedCollection() ?? []) providerHealth.krx(entry)
     const app = await buildApp(privateFred ? {
       privateOnly: true,
       getEconomyIndicators: createFredProvider(),
@@ -554,12 +731,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       providerHealth,
       memberFred: configureMemberFred(),
       ...((process.env.DART_FINANCIAL_SAMPLE === '1' || process.env.FINANCE_STORAGE_SYNC === '1') && memberKrx && {
-        dart: createDartProvider({ issueFor: (symbol, date) => memberKrx.cachedIssue(symbol, date),
+        dart: createDartProvider({ issueFor: (symbol, date) => memberKrx.cachedIssue(symbol, date), listIssues: () => memberKrx.listIssues(),
           financialCollectionEnabled: process.env.DART_FINANCIAL_SAMPLE === '1' }),
       }),
       localKrx: krx,
       memberKrx,
       memberUs,
+      sec: configureSec(),
+      ...(privateFred ? {} : (() => { const toss = configureToss(); return { toss, tossStream: configureTossStream(toss) } })()),
+      trends: configureTrends(),
       localIndexResearch: research || krx ? createIndexSnapshot(research?.createResearchProvider(), krx) : undefined,
     })
     const collector = memberKrx ?? krx

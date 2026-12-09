@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { useEffect, useRef, useState } from 'react'
-import { BarChart3, Globe2, LockKeyhole, LogOut, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { BarChart3, Globe2, LockKeyhole, LogOut } from 'lucide-react'
+import { Dialog } from './Dialog'
 import { App } from '../App'
 import { dataMode } from '../services/financeService'
 import { invalidateMemberData, setMemberSession } from '../services/memberTransport'
@@ -16,7 +17,7 @@ const statusMessage = {
 }
 
 export function Membership() {
-  return dataMode === 'api' ? <MemberGate /> : <App />
+  return dataMode === 'api' ? <MemberGate /> : <App />  // 'sample' and 'mock' bypass login; production builds use 'api'
 }
 
 function MemberGate() {
@@ -28,12 +29,6 @@ function MemberGate() {
   const [page, setPage] = useState(() => location.hash.slice(1))
   const [revision, retry] = useState(0)
   const information = Object.hasOwn(informationPages, page) ? page as InformationPage : undefined
-  const informationDialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const dialog = informationDialog.current
-    if (information && dialog && !dialog.open) dialog.showModal()
-    if (!information) dialog?.close()
-  }, [information])
   const activeMember = member?.userId === identity ? member : undefined
 
   useEffect(() => {
@@ -200,16 +195,10 @@ function MemberGate() {
         </ul>
       </section>
     </div>
-    <dialog ref={informationDialog} className="panel member-information" aria-labelledby="member-information-title"
-      onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close() }}
+    {information && <Dialog title={informationPages[information]}
       onClose={() => { if (Object.hasOwn(informationPages, location.hash.slice(1))) location.hash = 'overview' }}>
-      {information && <div className="member-information-content">
-        <div className="section-heading"><h2 id="member-information-title">{informationPages[information]}</h2>
-          <button type="button" className="icon-button" aria-label="정보 닫기" onClick={() => informationDialog.current?.close()}><X size={18} /></button>
-        </div>
-        <SiteInformation page={information} />
-      </div>}
-    </dialog>
+      <SiteInformation page={information} />
+    </Dialog>}
     <nav className="footer-links" aria-label="서비스 정보">
       {Object.entries(informationPages).map(([id, label]) => <a key={id} href={'#' + id}>{label}</a>)}
     </nav>

@@ -6,7 +6,7 @@ import { Writable } from 'node:stream'
 import { test } from 'node:test'
 import { zipSync, strToU8 } from 'fflate'
 import { normalizeDartAccounts } from './dart-accounts-provider.mjs'
-import { createDartFinancialCollector, dartIssueMapping } from './dart-financials-provider.mjs'
+import { createDartFinancialCollector, dartIssueMapping, sectorFromIndustryCode } from './dart-financials-provider.mjs'
 import { createDartProvider } from './dart-provider.mjs'
 import { createKrxProvider } from './krx-provider.mjs'
 import { ProviderError } from './public-provider.mjs'
@@ -164,7 +164,7 @@ test('collects three annual slots sequentially, resumes after failure, and reuse
   const collect = createDartFinancialCollector(options)
   const [partial, duplicate] = await Promise.all([collect('005930'), collect('005930')])
   assert.deepEqual(partial, duplicate)
-  assert.deepEqual(partial.progress, { status: 'partial', failedYear: '2024', reason: 'DART_PROVIDER_LIMITED' })
+  assert.deepEqual(partial.progress, { status: 'partial', failedYear: '2024', reason: 'DART_PROVIDER_LIMITED', kind: 'initial' })
   assert.equal(partial.years[0].receipt.amendment, 'amended')
   assert.equal(partial.years[0].receipt.filedAt, '2026-04-01')
   assert.equal(partial.years[0].fiscalEnd, '2025-12-31')
@@ -176,13 +176,15 @@ test('collects three annual slots sequentially, resumes after failure, and reuse
   assert.deepEqual(resumed.years.map(({ year, scope, status, cache }) => [year, scope, status, cache]), [
     ['2025', 'CFS', 'available', 'hit'], ['2024', 'OFS', 'available', 'updated'], ['2023', null, 'not-provided', 'updated'],
   ])
-  assert.ok(!calls.some(call => call[1] === '2025'))
-  assert.deepEqual((await readdir(root)).sort(), ['005930-0.json', '005930-1.json', '005930-2.json'])
+  // The stored 2025 statement is not requested again; only the supplementary share and dividend rows are, once.
+  assert.deepEqual(calls.filter(call => call[1] === '2025').map(call => call[0]), ['stockTotqySttus.json', 'alotMatter.json', 'tesstkAcqsDspsSttus.json'])
+  assert.deepEqual((await readdir(root)).sort(), ['005930-0.json', '005930-1.json', '005930-2.json', '005930-extras.json', '005930-interim.json'])
   calls.length = 0
   await createDartFinancialCollector(options)('005930')
   assert.equal(calls.length, 0)
 
-  await assert.rejects(collect('000660'), { code: 'DART_FINANCIAL_SAMPLE_NOT_FOUND' })
+  // The fixed allowlist is gone: a symbol without an exact DART mapping is identity-only, not a hard 404.
+  assert.equal((await collect('000660')).progress.status, 'identity-only')
 })
 
 test('creates a private cache and saves private snapshots with no temporary files left', async t => {
@@ -194,9 +196,9 @@ test('creates a private cache and saves private snapshots with no temporary file
   assert.equal((await collect('005930')).progress.status, 'complete')
   assert.equal((await stat(root)).mode & 0o777, 0o700)
   const files = await readdir(root)
-  assert.equal(files.length, 3)
+  assert.equal(files.length, 4)
   for (const name of files) {
-    assert.match(name, /^005930-[012]\.json$/)
+    assert.match(name, /^005930-(?:[012]|interim)\.json$/)
     assert.equal((await stat(join(root, name))).mode & 0o777, 0o600)
   }
 })
@@ -344,4 +346,11 @@ test('reads KRX listing identity from the existing snapshot without fetching tra
     symbol: '005935', market: 'KOSPI', name: '비식별 우선주', shareClass: '우선주', isin: 'KR7005931001', asOf: '2026-11-26',
   })
   assert.equal(await provider.cachedIssue('005930'), null)
+})
+
+test('sector comes from the KSIC code evidence, never from the ticker', () => {
+  assert.equal(sectorFromIndustryCode('64191'), 'financial-insurance')
+  assert.equal(sectorFromIndustryCode('66'), 'financial-insurance')
+  assert.equal(sectorFromIndustryCode('26110'), 'non-financial')
+  for (const bad of [undefined, '', 'abc', '1', null, 26110]) assert.equal(sectorFromIndustryCode(bad), null)
 })
