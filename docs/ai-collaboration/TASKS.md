@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | FD-P0-001 | P0 PARTIAL | 보고서·읽기 전용 도구·17개 테스트·실제 기존 무결성·회귀·구현 Head CI 3개·Claude 재검토 완료. Draft #39 사용자 최종 승인 대기 |
 | FD-P0-002 | P0 PARTIAL | PR #38 최신 Head의 13개 outdated 미해결 스레드를 재검증. 고친 코드와 열린 스레드를 구분하고 별도 Security Review 결과 확보 |
-| FD-P0-003 | P0 BLOCKED | Phase 18/SEC 운영 적용. 현재 카탈로그/이력·백업·잠금·Legacy View 소비처·모든 쓰기 경로·JWT/Advisor·복구·사용자 승인 |
+| FD-P0-003 | P0 PARTIAL | Phase 18/SEC 운영 적용 완료(2026-12-09, 이력 7·정책 8). 남은 조건: 사용자 서비스 점검·Security Advisor·Oracle 상태·Codex 독립 리뷰 결과 확인. 수집 활성화(FINANCE_STORAGE_SYNC)는 BLOCKED |
 | FD-P0-004 | P0 UNVERIFIED | Oracle 현재 서비스·정규 수집·캐시 정합성·배포 SHA. 기존 관리자 인증 경로가 준비된 뒤 읽기 전용 확인 |
 | FD-19-001 | P1 PARTIAL | 공급자별 출처·관측/공표/수집 시각, 거래일·휴장·조정 기준은 기존 코드 활용. 제공 범위·TTL·정정·재시도/호출 예산 통합 명세와 회귀 검증 |
 | FD-19-002 | P1 BLOCKED | 공급자별 실제 승인·보존·재배포 범위 확정. 특히 Yahoo personal-use 안내와 회원 웹 전달 승인 근거 구분. 새 키/유료 서비스 강제 금지 |

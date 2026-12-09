@@ -29,6 +29,7 @@ export function WatchlistStatus({ sync, email, compact }: { sync: NonNullable<Wa
   const visible = !!status && !(compact && sync.status === 'loading') || prompt || !!sync.failure || !!sync.unsupported
   return <>
     {sync.status === 'saved' && saved && <ActivityNotice message={messages.saved} onClose={clearSaved} />}
+    {sync.notice && <ActivityNotice key={sync.notice.seq} message={sync.notice.message} failed={sync.notice.failed} onClose={sync.clearNotice} />}
     {!visible && status && <span className="sr-only" role="status">{status}</span>}
     {visible && <div className="notice watchlist-status data-message" data-state={sync.status}>
     {status && <p role="status">{status}</p>}

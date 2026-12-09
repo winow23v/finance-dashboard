@@ -1555,3 +1555,5 @@ span.chart-body { display: block; }
 .stock-list .watch-row:not(:has(.watch-metrics)):has(> .watch-analysis):not(:has(> .watch-analysis > small)) { grid-template-columns: minmax(0, 1fr) max-content 44px; }
 .stock-list .watch-row:not(:has(.watch-metrics)) > .watch-analysis:not(:has(small)) { grid-column: 2; grid-row: 1; }
 .stock-list .watch-row:not(:has(.watch-metrics)):has(> .watch-analysis):not(:has(> .watch-analysis > small)) > .favorite-button { grid-column: 3; grid-row: 1; }
+
+.stock-list .watch-row[data-pending] .favorite-button { opacity: .6; cursor: progress; }
