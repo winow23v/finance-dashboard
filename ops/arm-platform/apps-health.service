@@ -1,0 +1,5 @@
+[Unit]
+Description=Collect container program status
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/apps-health.py
