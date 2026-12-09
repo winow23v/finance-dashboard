@@ -62,18 +62,19 @@ export function createSecProvider({ userAgent, fetchImpl = fetch, clock = Date.n
     if (text.length > maxBytes) throw new ProviderError(503, 'SEC_RESPONSE_TOO_LARGE')
     try { return JSON.parse(text) } catch { throw new ProviderError(503, 'SEC_INVALID_JSON') }
   }
-  const remember = (key, ttl, loader) => {
+  const remember = (key, ttl, loader, annotate = value => value) => {
     const hit = cache.get(key)
     if (hit && hit.expires > clock()) return hit.value
     const value = loader().then(result => {
       stale.delete(key)
-      stale.set(key, { value: result, until: clock() + staleMs })
+      stale.set(key, { value: result, at: clock(), until: clock() + staleMs })
       if (stale.size > 32) stale.delete(stale.keys().next().value)
       return result
     }, error => {
       if (cache.get(key)?.value === value) cache.delete(key) // a failure is never cached as a result
       const fallback = stale.get(key)
-      if (retryable.has(error?.code) && fallback && fallback.until > clock()) return fallback.value
+      // An older answer is returned only as such: it keeps its own collection time and says why it is old.
+      if (retryable.has(error?.code) && fallback && fallback.until > clock()) return annotate(fallback.value, { at: fallback.at, reason: error.code })
       throw error
     })
     if (cache.size >= 256) cache.delete(cache.keys().next().value)
@@ -96,7 +97,7 @@ export function createSecProvider({ userAgent, fetchImpl = fetch, clock = Date.n
         const company = await cikFor(symbol)
         if (!company) throw new ProviderError(404, 'SEC_ISSUER_NOT_FOUND')
         return throttled(() => getJson(`https://data.sec.gov/api/xbrl/companyfacts/CIK${String(company.cik).padStart(10, '0')}.json`))
-      })
+      }, (facts, info) => ({ ...facts, staleSince: new Date(info.at).toISOString(), staleReason: info.reason }))
     },
     async filings(symbol) {
       if (!tickerPattern.test(symbol)) throw new ProviderError(400, 'INVALID_US_TICKER')
@@ -122,7 +123,7 @@ export function createSecProvider({ userAgent, fetchImpl = fetch, clock = Date.n
         return { symbol, source: 'SEC EDGAR', collectedAt: new Date(clock()).toISOString(), issuer: company.name, filings,
           // SEC does not publish earnings calendars; the field stays null rather than guessing.
           nextEarnings: null }
-      })
+      }, (filings, info) => ({ ...filings, stale: true, staleReason: info.reason }))
     },
   }
 }

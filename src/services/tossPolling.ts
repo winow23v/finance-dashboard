@@ -1,6 +1,8 @@
 // Polling cadence for the owner's live Toss quotes (pure, unit tested).
 // The API keeps a watch lease of 20 s per browser, so a poll slower than LEASE_SAFE_MS would drop the subscription.
-export const LEASE_SAFE_MS = 15_000
+// The API drops a watch 20 s after the last poll arrived. Polls are scheduled from their START (see useTossLive), so two
+// arrivals are at most LEASE_SAFE_MS + the slowest accepted answer (8 s timeout) apart: 10 s + 8 s = 18 s < 20 s.
+export const LEASE_SAFE_MS = 10_000
 const FRESH_TRADE_MS = 60_000
 
 type Quote = { live: boolean; trade: { ageMs: number } | null }

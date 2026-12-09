@@ -29,6 +29,7 @@ export type AnalysisQuestion = {
 export type AnnualPoint = { year: string; revenue: number | null; operatingIncome: number | null; netIncome: number | null; freeCashFlow: number | null }
 export type CompanyAnalysis = {
   symbol: string; market: 'KR' | 'US'; currency: 'KRW' | 'USD'; asOf: string; collectedAt: string
+  stale?: boolean; staleReason?: string // an older stored answer served while the provider refuses requests
   sources: { name: string; url: string }[]; questions: AnalysisQuestion[]; annual: AnnualPoint[]
   valuation: { per: number | null; pbr: number | null; psr: number | null; fairLow: number | null; fairHigh: number | null; price: number | null; basis: string
     ttmPer?: number | null; ttmPsr?: number | null; marketDate?: string | null; reason?: string | null } | null
@@ -63,7 +64,7 @@ export function parseAnalysis(value: unknown): CompanyAnalysis {
 }
 
 export type UsFiling = { id: string; form: string; title: string; filedAt: string; url: string }
-export type UsFilings = { symbol: string; source: string; collectedAt: string; filings: UsFiling[]; nextEarnings: string | null }
+export type UsFilings = { symbol: string; source: string; collectedAt: string; filings: UsFiling[]; nextEarnings: string | null; stale?: boolean; staleReason?: string }
 export function parseUsFilings(value: unknown): UsFilings {
   if (!isRecord(value) || typeof value.source !== 'string' || !Array.isArray(value.filings)
     || !value.filings.every(item => isRecord(item) && typeof item.id === 'string' && typeof item.form === 'string' && typeof item.title === 'string'

@@ -50,10 +50,12 @@ export function useTossLive(focus: readonly string[], watch: readonly string[] =
     let timer: ReturnType<typeof setTimeout> | undefined
     let delay = intervalMs
     let busy = false
+    let startedAt = 0
     let quiet = 0 // consecutive polls without a recent trade
     const tick = async () => {
       if (busy) return
       busy = true
+      startedAt = Date.now()
       clearTimeout(timer)
       delay = intervalMs
       if (document.visibilityState === 'visible') {
@@ -68,10 +70,11 @@ export function useTossLive(focus: readonly string[], watch: readonly string[] =
         } catch { if (!stopped) setLive(null); delay = nextPollDelay(intervalMs, null, quiet) }
       }
       busy = false
-      if (!stopped) timer = setTimeout(tick, delay)
+      // Counted from the start of this poll, so a slow answer (up to the 8 s timeout) cannot push the next poll past the 20 s lease.
+      if (!stopped) timer = setTimeout(tick, Math.max(0, delay - (Date.now() - startedAt)))
     }
     // A hidden tab does not poll; coming back polls at once instead of waiting for the next timer.
-    const resume = () => { if (!stopped && document.visibilityState === 'visible') void tick() }
+    const resume = () => { if (!stopped && document.visibilityState === 'visible' && Date.now() - startedAt > 2_000) void tick() }
     document.addEventListener('visibilitychange', resume)
     void tick()
     return () => { stopped = true; clearTimeout(timer); controller.abort(); document.removeEventListener('visibilitychange', resume) }

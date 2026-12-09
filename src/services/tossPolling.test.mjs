@@ -16,6 +16,6 @@ test('fast while something trades; fast for the first polls while the socket may
 
 test('a refused or failed poll slows down at once, the lease is never allowed to lapse, slower callers keep their cadence', () => {
   assert.equal(nextPollDelay(3000, null, 0), LEASE_SAFE_MS)
-  assert.ok(LEASE_SAFE_MS < 20_000, 'the API keeps a 20 s watch lease')
+  assert.ok(LEASE_SAFE_MS + 8_000 < 20_000, 'slow answer (8 s request timeout) after the poll start still renews the 20 s watch lease in time')
   assert.equal(nextPollDelay(30_000, [quote(true, 1)], 0), 30_000)
 })

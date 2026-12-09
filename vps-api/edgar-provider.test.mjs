@@ -93,3 +93,32 @@ test('the API answers a SEC limit as 503 with the code and a Retry-After header,
   const second = await app.inject({ url: '/api/v1/disclosures/us?symbol=NVDA', headers: { authorization: 'Bearer a.b.c' } })
   assert.equal(second.json().code, 'SEC_RATE_LIMITED')
 })
+
+import { buildUsAnalysis } from './edgar-financials-provider.mjs'
+test('an answer served from old data says so: filings keep their time and carry stale, facts carry the time they were loaded', async () => {
+  let refuse = false
+  const { sec, state } = setup(url => refuse ? json({}, 429) : ok(url))
+  const fresh = await sec.filings('NVDA')
+  assert.equal(fresh.stale, undefined)
+  const factsAt = new Date(state.now).toISOString()
+  await sec.companyFacts('NVDA')
+  state.now += 7 * 3_600_000 // both caches expired
+  refuse = true
+  const oldFilings = await sec.filings('NVDA')
+  assert.equal(oldFilings.stale, true)
+  assert.equal(oldFilings.staleReason, 'SEC_RATE_LIMITED')
+  assert.equal(oldFilings.collectedAt, fresh.collectedAt)
+  const oldFacts = await sec.companyFacts('NVDA')
+  assert.equal(oldFacts.staleSince, factsAt)
+  const row = (start, end, val) => ({ form: '10-K', start, end, val, filed: end.slice(0, 4) + '-12-31' })
+  const series = (a, b) => ({ units: { USD: [row('2024-01-01', '2024-12-31', a), row('2025-01-01', '2025-12-31', b)] } })
+  const facts = { facts: { 'us-gaap': { Revenues: series(100, 120), OperatingIncomeLoss: series(20, 30), NetIncomeLoss: series(15, 25),
+    NetCashProvidedByUsedInOperatingActivities: series(18, 28), PaymentsToAcquirePropertyPlantAndEquipment: series(5, 6) } },
+    staleSince: factsAt, staleReason: 'SEC_RATE_LIMITED' }
+  const analysis = buildUsAnalysis(facts, 'NVDA', new Date(state.now))
+  assert.ok(analysis, 'the fixture is enough for an analysis')
+  assert.equal(analysis.collectedAt, factsAt, 'the collection time is when the facts were loaded, not now')
+  assert.equal(analysis.stale, true)
+  assert.equal(analysis.staleReason, 'SEC_RATE_LIMITED')
+  assert.equal(buildUsAnalysis({ ...facts, staleSince: undefined, staleReason: undefined }, 'NVDA', new Date(state.now)).stale, undefined)
+})
