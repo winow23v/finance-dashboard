@@ -1,0 +1,14 @@
+# Template only. Needs a domain whose nameservers are on Cloudflare (DuckDNS subdomains cannot be moved there).
+# Install cloudflared on the AMD host, `cloudflared tunnel login` + `tunnel create finance-api` (account step), then:
+tunnel: <TUNNEL_UUID>
+credentials-file: /etc/cloudflared/<TUNNEL_UUID>.json   # root:cloudflared 0640, never committed
+no-autoupdate: true
+originRequest:
+  connectTimeout: 5s
+  noTLSVerify: false
+ingress:
+  - hostname: api.example.com
+    service: http://127.0.0.1:3000      # straight to the Node API; nginx is bypassed, so rate limits live in WAF + the API itself
+    originRequest:
+      httpHostHeader: api.example.com
+  - service: http_status:404

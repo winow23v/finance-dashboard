@@ -1,0 +1,19 @@
+# Template, deliberately NOT under .github/workflows. ARM has no public IP, so a GitHub-hosted runner cannot reach it.
+# Use a self-hosted runner on the ARM host that only dials out (NAT egress already works), labelled `arm-apps`, running as `apprun`.
+# Registering the runner needs a one-time token from the repository settings (owner step).
+name: arm-deploy
+on:
+  workflow_dispatch:
+    inputs: { app: { description: 'Quadlet name under /var/lib/apprun/.config/containers/systemd', required: true } }
+permissions: { contents: read }
+concurrency: { group: arm-deploy-${{ inputs.app }}, cancel-in-progress: false }
+jobs:
+  deploy:
+    runs-on: [self-hosted, linux, ARM64, arm-apps]
+    environment: arm-production          # required reviewers
+    steps:
+      - run: |
+          set -euo pipefail
+          systemctl --user daemon-reload
+          systemctl --user restart "${{ inputs.app }}.service"
+          systemctl --user is-active "${{ inputs.app }}.service"
