@@ -322,7 +322,7 @@ test('protected sample route shares the catalog and supplier limiter without rev
   assert.equal((await app.inject(request)).statusCode, 403)
   approved = true
   assert.equal((await app.inject(request)).statusCode, 403)
-  assert.equal(calls.length, 0)
+  assert.deepEqual(calls.filter(([path]) => !path.endsWith('corpCode.xml')), [], 'refused requests reach no supplier endpoint (only the start-up catalog load)')
   admin = true
   const legacy = await app.inject({ url: '/api/v1/disclosures/kr?q=005930', headers: request.headers })
   assert.deepEqual(legacy.json().companies, [catalog[0]])

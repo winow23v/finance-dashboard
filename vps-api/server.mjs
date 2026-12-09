@@ -155,8 +155,11 @@ export async function buildApp({
   })
 
   await app.register(rateLimit, {
-    max: request => request.routeOptions.config.healthCheck ? 120 : 60,
-    keyGenerator: request => request.routeOptions.config.healthCheck ? `health:${request.ip}` : request.ip,
+    // CORS preflights (OPTIONS) are answered without auth or data access, so they get their own bucket and cannot use up the
+    // per-IP allowance of real data requests. The data limit stays 60/min; preflights are capped separately.
+    max: request => request.routeOptions.config.healthCheck ? 120 : request.routeOptions.config.access === 'preflight' ? 120 : 60,
+    keyGenerator: request => request.routeOptions.config.healthCheck ? `health:${request.ip}`
+      : request.routeOptions.config.access === 'preflight' ? `preflight:${request.ip}` : request.ip,
     timeWindow: 60_000,
     cache: 5000,
   })
@@ -361,6 +364,7 @@ export async function buildApp({
       },
     } },
   }, request => providerHealth.observe('dart', () => dart(request.query)))
+  app.addHook('onReady', async () => { void dart.warm?.() }) // company catalog loads at start, not inside the first member request
 
   if (membership && dart.collectFinancials) {
     app.post('/api/v1/financials/kr/:symbol/collect', {
