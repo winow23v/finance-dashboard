@@ -6,7 +6,7 @@ import { CommandPalette, type PaletteEntry } from './components/CommandPalette'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import * as Tooltip from '@radix-ui/react-tooltip'
 import {
-  Briefcase, CandlestickChart, ChevronDown, Flame, Globe, LayoutDashboard, Menu, MonitorSmartphone, Moon, PanelLeftClose, PanelLeftOpen,
+  Briefcase, CandlestickChart, ChevronDown, Flame, GitCompareArrows, Globe, LayoutDashboard, Menu, MonitorSmartphone, Moon, PanelLeftClose, PanelLeftOpen,
   RefreshCw, ServerCog, ShieldCheck, SlidersHorizontal, Star, Sun, UserRound, X, type LucideIcon,
 } from 'lucide-react'
 import { apiBacked } from './services/financeService'
@@ -25,6 +25,7 @@ import { marketListings, parseStockPage, stockHref } from './services/marketList
 import { StockDetail } from './components/StockDetail'
 import { KrxStocks } from './components/KrxStocks'
 import { KrxTable } from './components/market/KrxTable'
+import { Compare } from './components/Compare'
 import { KrxBreadth, KrxHeatmap, KrxMovers, krxOverviewReason } from './components/KrxMarketOverview'
 import { MarketHeatmap } from './components/MarketHeatmap'
 import { TossMarketBoard } from './components/TossMarketBoard'
@@ -69,6 +70,7 @@ const tabs = [
   { id: 'economy', label: '경제지표', icon: Globe },
   { id: 'watchlist', label: '관심종목', icon: Star },
   { id: 'portfolio', label: '포트폴리오', icon: Briefcase },
+  { id: 'compare', label: '종목 비교', icon: GitCompareArrows },
   { id: 'settings', label: '설정', icon: SlidersHorizontal },
 ] as const satisfies readonly NavItem[]
 const memberAdminTab = { id: 'members', label: '회원 승인 관리', icon: ShieldCheck } as const
@@ -595,6 +597,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
             <div className="index-grid">{marketIndices.filter(index => index.market === 'US').map(index => <MarketQuote key={index.id} {...quoteProps(index)} />)}</div></section>
           {isApi ? <UsMarketPanel /> : <MarketHeatmap market="US" favorites={watchlist} />}
         </>}
+        {tab === 'compare' && <Compare live={isApi} />}
         {tab === 'portfolio' && <Portfolio live={isApi} storage={member ? 'account' : 'browser'} userId={member?.userId} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />}
         {tab === 'watchlist' && <Watchlist {...watchlistProps} standalone storage={member ? 'account' : 'browser'} owner={!!member?.admin} userId={member?.userId} />}
         {tab === 'trends' && isApi && <HistoryChart simulated={false} items={trendKeywords.map(name => ({ id: name, name }))} revision={revision} />}
