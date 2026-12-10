@@ -1,0 +1,12 @@
+[Unit]
+Description=Watch the ARM guest every five minutes
+
+[Timer]
+OnBootSec=3min
+OnActiveSec=10s
+OnUnitActiveSec=5min
+AccuracySec=5s
+Unit=oci-arm-guest.service
+
+[Install]
+WantedBy=timers.target

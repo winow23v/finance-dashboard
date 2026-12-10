@@ -1,0 +1,12 @@
+[Unit]
+Description=Ten-minute check of the ARM guest watch
+
+[Timer]
+OnBootSec=15min
+OnActiveSec=1min
+OnUnitActiveSec=10min
+AccuracySec=30s
+Unit=oci-arm-watchdog.service
+
+[Install]
+WantedBy=timers.target

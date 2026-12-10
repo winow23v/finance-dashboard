@@ -1,0 +1,25 @@
+ARM external backup: comparison and recommendation (2026-12-09). Nothing here is transferred yet; no cost is incurred.
+
+Today: /var/lib/apprun/backups on the ARM boot volume, tar.gz per program, 7 kept (apps-backup.sh, daily 03:30). Same disk = no protection
+against disk loss, instance termination or a bad rm. Backups hold program data, so they must be encrypted before they leave the host.
+
+Facts used: ARM 30G root (39 % used), AMD 46G root (37G free), no age/restic/rclone installed on either, tenancy is PAYG (Always Free limits
+apply per resource, overage is charged), Object Storage free allowance is 20 GB total (Standard + Infrequent + Archive combined).
+
+| Option | Cost | Failure domain vs ARM | Access/credential model | Automation | Restore | Verdict |
+|---|---|---|---|---|---|---|
+| AMD server | 0 (37G free) | same tenancy, same region/AD; survives ARM loss, not an OCI account problem | AMD pulls over SSH with a dedicated restricted key (forced `rsync --server --sender` / `tar` on a fixed dir, `from=AMD IP`), nothing on ARM can write to AMD | systemd timer on AMD | `scp`/rsync back, tar -x | Good first tier. Avoid push from ARM (a compromised ARM would hold AMD credentials). |
+| OCI Object Storage | 0 inside 20 GB, then billed | same tenancy: survives host loss, not account/tenancy problems | needs a bucket plus an API key or instance principal with write-only (no delete) policy; a new resource | oci CLI / rclone timer | download + decrypt | Optional second tier; creating the bucket and policy is a separate approval. |
+| Mac mini | 0 | different site and provider: the only true offsite | Mac pulls (launchd) through the AMD jump host using a dedicated key; the pull key is read-only | launchd, needs an always-on Mac | rsync back | Best offsite if it is on 24/7 (not verified from here: I have no access to it). |
+| Steam Deck | 0 | different site, but a portable, sleeping device | same as Mac via ProxyJump | only when awake; gaps | same | Not suitable as the only copy; fine as a manual extra. |
+
+Recommendation: encrypt on ARM, pull off-host.
+1. Encrypt: `age` (public key on ARM, private key only on the receiving hosts and in the user's password manager). ARM can write ciphertext but
+   cannot read old backups even if compromised. Needs `age` installed from the distro/EPEL or a pinned release binary with hash check.
+2. Tier 1 (nearline): AMD pulls the `.age` files daily with a restricted key into /var/backups/arm-apps, keeps 14, alerts through the existing
+   notification queue if the newest file is older than 36 h.
+3. Tier 2 (offsite): Mac mini pulls from AMD (not from ARM) weekly; if no Mac, Object Storage write-only bucket within the free 20 GB.
+4. Restore drill: monthly script restores the newest archive into a scratch dir and compares file counts/hashes (to be added with step 1).
+
+Open questions for the owner: is the Mac mini online 24/7? Is Object Storage acceptable on a PAYG tenancy (free within 20 GB; set a budget alert)?
+Not started because transfers need the storage location and cost decision first.
