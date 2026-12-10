@@ -415,8 +415,6 @@ dialog::backdrop { background: var(--scrim); }
 .member-brand, .member-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-control); }
 .member-brand { font-weight: 700; }
 .member-brand svg { color: var(--accent); }
-.member-panel { padding: var(--space-panel); display: grid; gap: 12px; overflow-wrap: anywhere; }
-.member-panel > .button { justify-self: start; }
 .member-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-control); padding: 12px 0; border-top: 1px solid var(--line); }
 
 .krx-heatmap-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--space-control); }
@@ -933,80 +931,12 @@ span.chart-body { display: block; }
   padding-block: clamp(20px, 5vw, 64px) 24px;
 }
 .member-brand { display: flex; align-items: center; gap: var(--space-control); font-weight: 700; }
-.member-layout {
-  display: grid;
-  grid-template-areas: "intro" "access" "markets";
-  grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
-  margin-block: 24px var(--space-panel);
-}
-.member-intro { grid-area: intro; display: grid; gap: var(--space-control); min-width: 0; }
-.member-intro h1 { font-size: 1.875rem; line-height: 1.25; font-weight: 700; word-break: keep-all; }
-.member-intro p { color: var(--muted); line-height: 1.65; }
-.member-gate .member-panel {
-  grid-area: access;
-  align-content: start;
-  padding: clamp(var(--space-panel), 3vw, 32px);
-  gap: var(--space-panel);
-  min-width: 0;
-  border-block-start: 2px solid var(--accent);
-}
-.member-access-icon { color: var(--accent); }
-.member-gate .member-panel h2 { font-size: 1.125rem; }
-.member-gate .member-panel p { color: var(--muted); line-height: 1.6; }
-.member-panel .google-login {
-  width: 100%;
-  justify-self: stretch;
-  font-weight: 650;
-}
-.member-panel .google-login:not(:disabled) {
-  background: var(--google-surface);
-  border-color: var(--google-line);
-  color: var(--google-ink);
-}
-.member-panel .google-login:disabled { border-color: var(--line); }
-.member-panel .google-login:not(:disabled):hover { background: var(--google-hover); }
-.member-preview { grid-area: markets; min-width: 0; border-block: 1px solid var(--line); }
-.member-preview-heading {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--space-control);
-  padding: 12px;
-  background: var(--sidebar);
-}
-.member-preview-heading span { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: .8125rem; }
-.member-market-list { list-style: none; padding: 0; margin: 0; }
-.member-market-list li {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-control);
-  min-height: 44px;
-  padding-inline: 12px;
-  border-block-start: 1px solid var(--line);
-}
-.member-market-list svg { color: var(--muted); }
-.member-market-list h3 { font-weight: 700; overflow-wrap: anywhere; }
-.member-approval-badge { justify-self: start; }
 .member-steps { padding-inline-start: 1.5em; color: var(--muted); margin: 0; }
 .member-steps [aria-current="step"] { font-weight: 700; color: var(--text); }
 .member-information { width: min(760px, calc(100% - 24px)); max-height: 85dvh; margin: auto; padding: 0; overflow: auto; }
 .member-information-content { padding: var(--space-panel); }
 .member-gate .footer-links { color: var(--muted); }
 .member-gate .footer-links a { min-height: 44px; }
-@media (min-width: 781px) {
-  .member-layout {
-    grid-template-areas: "intro access" "markets access";
-    grid-template-columns: minmax(0, 1fr) minmax(0, .68fr);
-    align-items: start;
-    gap: 24px 48px;
-    margin-block-start: 32px;
-  }
-  .member-intro h1 { font-size: 2rem; }
-  .member-gate .member-panel { align-self: center; }
-}
 
 .market-switch { justify-self: start; }
 .market-switch a { display: grid; place-items: center; min-height: 44px; padding-inline: 14px; border-radius: var(--radius-control); }
@@ -1107,9 +1037,6 @@ span.chart-body { display: block; }
 .terminal-detail .detail-attention { font-weight: 650; }
 @media (max-width: 480px) {
   .member-gate { gap: var(--space-control); }
-  .member-layout { margin-block-start: 12px; gap: var(--space-panel); }
-  .member-gate .member-panel { gap: var(--space-control); }
-  .member-access-icon { display: none; }
   .watch-workspace .watch-view-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
