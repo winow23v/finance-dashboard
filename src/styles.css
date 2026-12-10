@@ -1664,3 +1664,5 @@ span.chart-body { display: block; }
   .ws-detail > td { display: block; padding: 8px 4px 12px; }
 }
 .analysis-questions .segment-bars li { border: 0; padding: 0; margin: 0; background: none; box-shadow: none; }
+.stock-notes textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
+.stock-notes summary small { color: var(--muted); margin-left: 6px; font-weight: 400; }

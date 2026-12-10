@@ -30,7 +30,7 @@ FINANCE_STORAGE_SYNC=0, Phase 18-3 BLOCKED 유지. 기존 finance_member_watchli
 
 3. API 접근 권한 점검
 ---------------------------------------------------------------
-비로그인: /health 및 CORS preflight 외 모든 /api/v1/* 는 401.
+비로그인: /health, CORS preflight, 기존 OCI 모니터 상태 경로 외 모든 /api/v1/* 는 401.
 승인 회원(기본): 시장 시세·지수·KRX·환율·경제지표·관심종목(본인 것만) 등 31개 경로.
 소유자(admin) 전용 12개+: Toss 전 경로, DART 재무·분석·수집 상태, 공급자 상태, 회원 관리, 기업 프로필(신규).
 신규 경로: POST /api/v1/companies/kr/profiles — admin, 캐시만 읽음, 최대 50종목.
