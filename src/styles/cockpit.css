@@ -433,3 +433,10 @@ main { gap: 16px; padding-block: 20px 40px; }
   .gate-card { padding: 24px 20px; }
 }
 @media (prefers-reduced-transparency: reduce) { .gate-card { backdrop-filter: none; background: var(--bg-surface); } }
+/* Overview watch rows: identity | sparkline | price+change | star */
+.stock-list .watch-row:has(> .sparkline) { grid-template-columns: minmax(0, 1fr) 72px minmax(0, max-content) 44px; }
+.sparkline { display: block; width: 72px; height: 24px; }
+.sparkline polyline { stroke: var(--muted); }
+.sparkline[data-tone="up"] polyline { stroke: var(--up); }
+.sparkline[data-tone="down"] polyline { stroke: var(--down); }
+@media (max-width: 380px) { .stock-list .watch-row:has(> .sparkline) { grid-template-columns: minmax(0, 1fr) minmax(0, max-content) 44px; } .watch-row > .sparkline { display: none; } }

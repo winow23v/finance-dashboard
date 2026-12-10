@@ -1,0 +1,32 @@
+import { useEffect, useState } from 'react'
+import { readKrxStockHistory, readUsStockHistory } from '../../services/stockHistoryCache'
+import type { MarketSymbol } from '../../types/marketSymbol'
+
+const width = 72, height = 24, sessions = 20
+
+async function closes(listing: MarketSymbol): Promise<number[] | null> {
+  const data = listing.market === 'KR' ? await readKrxStockHistory(listing.symbol) : await readUsStockHistory(listing.symbol)
+  if ('status' in data && data.status === 'unavailable') return null
+  const bars = data.history?.bars ?? []
+  return bars.slice(-sessions).map(bar => bar.close)
+}
+
+/** 20-session close sparkline from the same cached daily history the stock page uses; nothing is drawn when it is missing. */
+export function Sparkline({ listing }: { listing: MarketSymbol }) {
+  const key = listing.market + ':' + listing.symbol
+  const [state, setState] = useState<{ key: string; values: number[] | null }>()
+  useEffect(() => {
+    let active = true
+    closes(listing).then(values => { if (active) setState({ key, values }) }, () => { if (active) setState({ key, values: null }) })
+    return () => { active = false }
+  }, [key, listing])
+  const values = state?.key === key ? state.values : undefined
+  if (!values || values.length < 2) return <span className="sparkline" aria-hidden="true" />
+  const min = Math.min(...values), max = Math.max(...values), span = max - min || 1
+  const points = values.map((value, index) => `${(index / (values.length - 1) * width).toFixed(1)},${(height - 2 - (value - min) / span * (height - 4)).toFixed(1)}`).join(' ')
+  const tone = values.at(-1)! > values[0] ? 'up' : values.at(-1)! < values[0] ? 'down' : 'flat'
+  return <svg className="sparkline" data-tone={tone} viewBox={`0 0 ${width} ${height}`} width={width} height={height} role="img"
+    aria-label={`최근 ${values.length}거래일 종가 추이 ${tone === 'up' ? '상승' : tone === 'down' ? '하락' : '보합'}`}>
+    <polyline points={points} fill="none" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
+  </svg>
+}

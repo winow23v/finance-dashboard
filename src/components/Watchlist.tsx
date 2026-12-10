@@ -3,6 +3,7 @@ import { LoadingSkeleton } from './LoadingSkeleton'
 import { SearchButton, useSearchComposition } from './SearchButton'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { ArrowUpRight, Plus, Search, Star, X } from 'lucide-react'
+import { Sparkline } from './watch/Sparkline'
 import { InfoTip } from './InfoTip'
 import type { KrxMarket, KrxStock } from '../types/finance'
 import { marketSymbolKey, type EquityMarket, type MarketSymbol } from '../types/marketSymbol'
@@ -45,8 +46,8 @@ type Props = {
 
 type Row = { listing: MarketSymbol; observation?: Observation }
 
-function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteStatus, analysisControls, toss }: {
-  pending?: ReadonlySet<string>; toss?: TossLive | null; rows: Row[]; saved: Set<string>; onToggle: Props['onToggle']; label: string; blocked?: boolean; showQuoteStatus?: boolean; analysisControls?: (listing: MarketSymbol) => React.ReactNode
+function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteStatus, analysisControls, toss, sparklines }: {
+  sparklines?: boolean; pending?: ReadonlySet<string>; toss?: TossLive | null; rows: Row[]; saved: Set<string>; onToggle: Props['onToggle']; label: string; blocked?: boolean; showQuoteStatus?: boolean; analysisControls?: (listing: MarketSymbol) => React.ReactNode
 }) {
   return <ul className="stock-list" aria-label={label}>
     {rows.map(({ listing, observation }) => {
@@ -64,6 +65,7 @@ function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteSt
           <small className="watch-symbol"><span>{listing.symbol}</span><span>{venue}</span>
             {status && <i className="status-dot-inline" data-tone="delayed" title={status} aria-label={'상태: ' + status} />}</small>
         </a>
+        {sparklines && <Sparkline listing={listing} />}
         {(quote || showQuoteStatus) && <div className="watch-metrics">
           {quote ? <>
             <strong>{price}</strong>
@@ -298,7 +300,7 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
   const renderRows = (items: MarketSymbol[], label: string) => <StockList
     rows={items.map(listing => ({ listing, observation: observations.get(marketSymbolKey(listing)) }))}
     saved={saved} onToggle={onToggle} label={label} blocked={blocked} pending={pending} toss={toss}
-    showQuoteStatus={standalone && live && quoteStatus === 'ready'}
+    showQuoteStatus={standalone && live && quoteStatus === 'ready'} sparklines={summary && live}
     />
 
   return <section className={summary ? 'panel watch-panel overview-watch' : standalone ? 'panel watch-panel watch-workspace' : 'panel watch-panel'}>
