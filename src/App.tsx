@@ -24,6 +24,7 @@ import { UsAnalysis } from './components/UsAnalysis'
 import { marketListings, parseStockPage, stockHref } from './services/marketListings'
 import { StockDetail } from './components/StockDetail'
 import { KrxStocks } from './components/KrxStocks'
+import { KrxTable } from './components/market/KrxTable'
 import { KrxBreadth, KrxHeatmap, KrxMovers, krxOverviewReason } from './components/KrxMarketOverview'
 import { MarketHeatmap } from './components/MarketHeatmap'
 import { TossMarketBoard } from './components/TossMarketBoard'
@@ -580,7 +581,10 @@ export function App({ member, signOut, accountBusy, accountError }: {
               message={isApi ? krxOverview?.lastCheck.message : 'KRX 공급자 미연결'} summary />
           </div>
           <SubTabs label="국내시장 보기" items={[
-            ...(isApi ? [{ id: 'table', label: '종목 테이블', content: <KrxStocks {...watchlistProps} /> }] : []),
+            ...(isApi ? [{ id: 'table', label: '종목 테이블', content: <>
+              <KrxTable data={krxOverview?.display} selected={watchlist} onToggle={watchlistProps.onToggle} blocked={watchlistProps.blocked} />
+              <KrxStocks {...watchlistProps} />
+            </> }] : []),
             { id: 'heatmap', label: '히트맵', content: isApi ? <KrxHeatmap data={krxOverview?.display} message={krxOverview?.lastCheck.message} />
               : <MarketHeatmap market="KR" favorites={watchlist} /> },
             ...(tossBoard ? [{ id: 'sectors', label: '업종·수급', content: <KrSectorsFlows /> }] : []),

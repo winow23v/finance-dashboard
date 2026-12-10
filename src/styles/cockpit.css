@@ -367,3 +367,31 @@ main { gap: 16px; padding-block: 20px 40px; }
 .chart-selects { display: flex; align-items: center; gap: 6px; }
 .compare-table td :is(.muted, strong) { white-space: nowrap; }
 .compare-table .muted { color: var(--muted); }
+
+/* ---------- Market stock table (TanStack) ---------- */
+.krx-table { display: grid; gap: 12px; padding: 16px; }
+.chip[aria-pressed="true"] { border-color: transparent; background: var(--accent-bg); color: var(--accent); }
+.chip-row-note { margin-inline-start: auto; align-self: center; color: var(--muted); font-size: .75rem; }
+.table-scroll { overflow-x: auto; max-height: min(70dvh, 720px); overflow-y: auto; border-radius: 10px; }
+.data-grid { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .875rem; }
+.data-grid thead th { position: sticky; top: 0; z-index: 1; background: var(--bg-surface); border-bottom: 1px solid var(--border-strong); padding: 0; text-align: start; color: var(--muted); font-size: .75rem; font-weight: 650; white-space: nowrap; }
+.data-grid td { padding: 8px 10px; border-bottom: 1px solid var(--border-subtle); white-space: nowrap; }
+.data-grid tbody tr:hover { background: var(--bg-elevated); }
+.data-grid .num-col { text-align: end; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.data-grid th.num-col .sort-button { justify-content: flex-end; }
+.sort-button { display: flex; align-items: center; gap: 4px; width: 100%; min-height: 40px; padding: 0 10px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.sort-button:hover { color: var(--text); }
+.sort-idle { opacity: .4; }
+.table-stock { display: grid; color: var(--text); text-decoration: none; }
+.table-stock b { font-weight: 600; font-family: var(--font-sans); }
+.table-stock small { color: var(--muted); font-size: .6875rem; font-family: var(--font-mono); }
+.table-stock:hover b { color: var(--accent); }
+.change-text[data-tone="up"] { color: var(--up); }
+.change-text[data-tone="down"] { color: var(--down); }
+.change-text[data-tone="flat"] { color: var(--muted); }
+.data-grid .favorite-button { width: 40px; height: 40px; }
+@media (max-width: 780px) {
+  .chip-row-note { flex-basis: 100%; margin: 0; }
+  .data-grid td { padding: 6px 8px; }
+  .data-grid :is(th, td):nth-child(4) { display: none; } /* turnover: keep the phone table readable */
+}

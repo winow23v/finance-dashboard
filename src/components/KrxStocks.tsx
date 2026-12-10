@@ -78,7 +78,7 @@ export function KrxStocks({ selected, onToggle, symbol, blocked }: {
   const retained = pending && result?.data && result.market === market && result.symbol === symbol && result.query === query ? result : current
 
   return <section aria-busy={pending} className="panel watch-panel krx-stock-search" aria-label="국내 종목 시세">
-    <div className="panel-heading"><h2><Search size={18} aria-hidden="true" /> 국내 종목 시세</h2></div>
+    <div className="panel-heading"><h2><Search size={18} aria-hidden="true" /> 전체 종목 검색</h2></div>
     {!symbol && <form className="disclosure-controls terminal-filters krx-search-controls quote-search-controls" onSubmit={event => {
       event.preventDefault()
       if (composing.current || !input.trim() || (input.trim() === query && (pending || !current?.message && current?.data !== null))) return
