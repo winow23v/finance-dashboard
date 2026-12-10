@@ -1,0 +1,17 @@
+Title: Integrate December 10 finance data and personal workspace release
+
+Integrates the market overview -> provider review -> watchlist workspace stack once, including final AI comment
+commit 563c7b5, and separately merges the ARM monitor snapshots/isolation preparation. Both merges are conflict-free.
+The release contains 48 server-only comments (10 filing-verified), workspace groups/private notes and the DART segment fixes.
+
+Validated once on the combined code: npm test (includes VPS), typecheck, API-mode production build, Pages artifact audit,
+31 monitor tests, packaged server boot/health/auth, module inclusion and secret/comment-leak scans. Local browser fixture
+checks cover groups, notes, verification labels/missing comments, mobile and new-UI/old-API compatibility; no page errors.
+
+Workflows are unchanged. Production deployment remains manual: validate VPS -> publish Pages -> deploy VPS at the same
+merged main SHA. No infrastructure activation or environment change is included. Defer workspace migration, retain
+FINANCE_STORAGE_SYNC=0 and Phase 18-3 BLOCKED, and do not rerun Phase 19.
+
+Owner-only mode and DART 20/300/600 settings require explicit approval/current quota verification before activation.
+Real OAuth, production data/runtime identity, queue/429/5xx and trading-window checks remain post-deployment work.
+Rollback base: a1659ebb0c39c166b8ca443f1d38625e49268fd3. Full sequence/evidence: ops/RELEASE-20261210.txt.
