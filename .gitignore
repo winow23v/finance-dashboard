@@ -15,13 +15,27 @@ oracle_finance_deploy
 
 # Local documentation only
 *.md
-!/docs/ai-collaboration/RULES.md
-!/docs/ai-collaboration/STATUS.md
-!/docs/ai-collaboration/TASKS.md
-!/docs/ai-collaboration/HANDOFF.md
-!/docs/ai-collaboration/REVIEW.md
-!/docs/ai-collaboration/DECISIONS.md
-!/docs/ai-collaboration/PHASE0-20261203.md
+*.[mM][dD]
+/docs/ai-collaboration/
+/.agents/
+/.claude/
+/.codex/
+/artifacts/ui-v3/
+
+# Internal work reports stay local. Keep deployment runbooks and executable tooling tracked.
+# Claude Code and Codex must not force-add local documents or generated evidence.
+/ops/MARKET-DATA-INVENTORY-20261210.txt
+/ops/PROVIDER-REVIEW-20261210.txt
+/ops/RELEASE-20261210-PR.txt
+/ops/RELEASE-20261210.txt
+/ops/STABILITY-REPORT-20261208.txt
+/ops/WORKSPACE-20261210.txt
+/ops/dart/VERIFICATION-20261207.txt
+/ops/mcp/EVALUATION-20261207.txt
+/ops/oci-arm-monitor/ISOLATION-PLAN.txt
+/ops/oci-arm-monitor/OCI-FREE-USAGE-20261209.txt
+/ops/pages/SECURITY-AUDIT.txt
+/ops/supabase/PHASE18-SEC-RELEASE-PLAN.txt
 
 # Local Python market research
 /research/market-data/.venv/
