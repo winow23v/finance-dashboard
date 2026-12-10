@@ -206,7 +206,29 @@ export function sampleResponse(path: string, method: string): Response | undefin
         refresh: { mode: 'scheduled' }, nextRefreshAt: null, laggingSymbols: [{ symbol: 'AAPL', observationDate: '2026-12-08' }] },
     ] })
   }
-  if (route === '/api/v1/watchlist') return method === 'GET' ? json([]) : json({}, 204)
+  // Fixed sample list (the sample transport has no request body, so additions are not kept).
+  const sampleWatch = [['KR', 'XKRX', '005930'], ['KR', 'XKRX', '000660'], ['KR', 'XKRX', '035420'], ['KR', 'XKRX', '373220'], ['US', 'XNAS', 'NVDA'], ['US', 'XNAS', 'AAPL']]
+    .map(([market, exchange, symbol]) => ({ market, exchange, symbol }))
+  if (route === '/api/v1/watchlist') return method === 'GET' ? json({ items: sampleWatch }) : json({}, 204)
+  if (route === '/api/v1/market/watchlist/observations') {
+    const day = lastSession().toISOString().slice(0, 10)
+    const names: Record<string, [string, string, number, number]> = { '005930': ['SAMPLE 전자', 'KOSPI', 72400, 1.26], '000660': ['SAMPLE 반도체', 'KOSPI', 182000, -0.82],
+      '035420': ['SAMPLE 플랫폼', 'KOSPI', 214500, 0.47], '373220': ['SAMPLE 에너지', 'KOSPI', 381000, -1.93] }
+    return json({ items: sampleWatch.map(listing => {
+      if (listing.market === 'US') return { listing, currency: 'USD', quote: { price: listing.symbol === 'NVDA' ? 141.2 : 236.4, changePercent: listing.symbol === 'NVDA' ? 2.1 : -0.4, tradingDate: day } }
+      const [name, segment, price, changePercent] = names[listing.symbol]
+      return { listing, name, segment, currency: 'KRW', regular: { source: 'KRX OPEN API', collectedAt: now(), reason: null },
+        quote: { price, changePercent, tradingDate: day, change: Math.round(price * changePercent / (100 + changePercent)), volume: 1_234_567, turnover: price * 1_234_567 } }
+    }) })
+  }
+  if (route === '/api/v1/companies/kr/profiles' && sampleAdmin) {
+    const profile = (symbol: string, areas: [string, number][] | null) => ({ symbol, status: 'available', companyName: 'SAMPLE ' + symbol,
+      industry: { code: '264', group: '비금융업', source: 'OPEN DART company.json induty_code' },
+      summary: areas ? '주요 사업부문: ' + areas.map(([name, share]) => `${name} ${share.toFixed(1)}%`).join(', ') + ' (2025년 사업보고서 연결, 부문 합계 대비)' : null,
+      businessAreas: (areas ?? []).map(([name, sharePercent]) => ({ name, sharePercent })), segmentBasis: areas ? '영업부문(IFRS 8)' : null,
+      segmentStatus: areas ? 'available' : 'not-provided', source: { name: 'OPEN DART 사업보고서 XBRL (SAMPLE)', receiptId: '20260310000001', filedAt: '2026-03-10' }, asOf: '2026-03-10' })
+    return json({ generatedAt: now(), items: [profile('005930', [['A 부문', 55], ['B 부문', 35], ['C 부문', 10]]), profile('000660', null), { symbol: '373220', status: 'not-collected' }] })
+  }
   return sampleExtras(route, q, method, json)
 }
 

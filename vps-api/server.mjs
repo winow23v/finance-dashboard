@@ -1,4 +1,5 @@
 import { accessSnapshot } from './data-access-provider.mjs'
+import { createCompanyProfiles } from './company-profile-provider.mjs'
 import { join } from 'node:path'
 import { buildIssuerCandidates } from './issuer-candidates-provider.mjs'
 import { createIssuerMarketReader, loadIssuerCoverage } from './issuer-market-coverage-provider.mjs'
@@ -452,6 +453,13 @@ export async function buildApp({
       },
     }, request => fundamentals(request.params.symbol, request.query.asOf))
     fundamentalsProvider = fundamentals
+    // Owner workspace: business areas and one-line summary from the cached DART data only (never a live DART call).
+    const profiles = createCompanyProfiles({ readFinancials })
+    app.post('/api/v1/companies/kr/profiles', {
+      config: { access: 'admin' },
+      schema: { querystring: noQuery, body: { type: 'object', additionalProperties: false, required: ['symbols'],
+        properties: { symbols: { type: 'array', minItems: 1, maxItems: 50, uniqueItems: true, items: { type: 'string', pattern: '^[0-9A-Z]{6}$' } } } } },
+    }, request => profiles(request.body.symbols))
     // The newest KRX trading date actually collected for this issue: valuation needs a same-date market cap.
     marketDateFor = async symbol => {
       const issue = await memberKrx.cachedIssue?.(symbol)

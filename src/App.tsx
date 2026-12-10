@@ -149,7 +149,10 @@ function hashPage(defaultMarket: SettingsState['market']): Page | undefined {
   if (hash === 'domestic' || hash === 'global') return hash
   if (hash === 'companies/us') return 'global'
   // The standalone DART search page was removed: old links land on the market overview.
-  if (hash === 'companies') return 'overview'
+  if (hash === 'companies') {
+    history.replaceState(null, '', '#overview')
+    return 'overview'
+  }
   if (parseStockPage(hash)) return hash as `stock/${string}`
   if (indexPage(hash)) return hash as `index/${string}`
   if (Object.hasOwn(informationPages, hash)) return hash as InformationPage
@@ -514,7 +517,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           </>}
         </>}
         {tab === 'portfolio' && <Portfolio live={isApi} storage={member ? 'account' : 'browser'} userId={member?.userId} />}
-        {tab === 'watchlist' && <Watchlist {...watchlistProps} standalone storage={member ? 'account' : 'browser'} />}
+        {tab === 'watchlist' && <Watchlist {...watchlistProps} standalone storage={member ? 'account' : 'browser'} owner={!!member?.admin} userId={member?.userId} />}
         {tab === 'trends' && isApi && <HistoryChart simulated={false} items={trendKeywords.map(name => ({ id: name, name }))} revision={revision} />}
         {snapshot && tab === 'trends' && <HistoryChart simulated items={snapshot.trendTopics.map(name => ({ id: name, name }))} revision={revision} />}
         </Suspense>

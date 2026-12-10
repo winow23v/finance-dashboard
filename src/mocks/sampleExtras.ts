@@ -174,7 +174,7 @@ export function sampleExtras(route: string, q: URLSearchParams, _method: string,
         ttmPer: 13.1, ttmPsr: 1.05, marketDate: iso(lastSession()),
         basis: '샘플: 동종업종 PER 12~16배 가정 (실제 평가 아님)' },
       questions: [
-        q(1, '무엇으로 돈을 버는가?', 'partial', '사업부문별 매출 비중 (샘플).', [{ label: '주력 부문', value: '반도체·IT 제품 62%' }, { label: '두 번째 부문', value: '서비스·기타 25%' }], '부문별 원문 주석 확보 전 일부만 표시'),
+        q(1, '무엇으로 돈을 버는가?', kr ? 'available' : 'unavailable', kr ? '2025년 사업보고서 연결 기준 영업부문(IFRS 8) 매출입니다 (샘플).' : '사업부문 매출 미제공 (샘플).', []),
         q(2, '성장은 어디서 오는가?', 'available', '매출과 영업이익이 함께 증가하는 구조 (샘플).', [{ label: '매출 성장률', value: pct((last.revenue / prev.revenue - 1) * 100) }, { label: '영업이익 성장률', value: pct((last.operatingIncome / prev.operatingIncome - 1) * 100) }]),
         q(3, '투자한 돈이 성과를 내는가?', 'partial', '자본 대비 수익성 (샘플).', [{ label: 'ROE', value: pct(last.netIncome / last.revenue * 100 * 1.6) }, { label: '영업이익률', value: pct(last.operatingIncome / last.revenue * 100) }, { label: 'ROIC', value: '산출 불가' }], 'ROIC는 영업투하자본·세율 검증 전'),
         q(4, '이익이 현금으로 들어오는가?', 'available', '영업현금흐름이 순이익을 상회합니다 (샘플).', [{ label: '영업CF/순이익', value: (last.operatingCashFlow / last.netIncome).toFixed(2) + '배' }, { label: 'FCF 마진', value: pct(last.freeCashFlow / last.revenue * 100) }]),
