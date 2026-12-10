@@ -3,6 +3,8 @@ import { invalidateStockHistory, readKrxStockHistory } from '../services/stockHi
 import { StockInsights } from './StockInsights'
 import { LoadingSkeleton } from "./LoadingSkeleton"
 import { SegmentTabs } from "./SegmentTabs"
+import { SubTabs } from './SubTabs'
+import { CandlestickChart, Landmark, NotebookPen } from 'lucide-react'
 import { Clock } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useMemo, useState, type ReactNode } from 'react'
 import { FinanceApiError, getKrxAnalysis, getKrxStocks, marketRequestMessage } from '../services/apiFinanceService'
@@ -46,7 +48,7 @@ const historyFreshness = {
   unavailable: '최신 시세 확인 불가',
 }
 
-export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evidence }: { evidence?: ReactNode; symbol: string; actions: ReactNode; refresh?: number; onRefreshResult?: (key: string, failed: boolean) => void }) {
+export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evidence, notes, chartExtra }: { evidence?: ReactNode; notes?: ReactNode; chartExtra?: ReactNode; symbol: string; actions: ReactNode; refresh?: number; onRefreshResult?: (key: string, failed: boolean) => void }) {
   const [result, setResult] = useState<{ data: Analysis } | { message: string }>()
   const [listing, setListing] = useState<{ symbol: string; data: KrxStocks }>()
   const [revision, retry] = useState(0)
@@ -136,6 +138,8 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
               {(data.usingPreviousClose || (data.reason && data.reason !== 'before-collection' && data.reason !== 'weekend')) && <span className="detail-attention">{data.usingPreviousClose ? "이전 정상 종가 사용" : data.reason && krxStateLabels[data.reason]}</span>}
             </div>
           </header>
+          <SubTabs label="종목 상세 보기" items={[
+            { id: 'chart', label: '차트 · 시세', icon: CandlestickChart, content: <>
           <LiveTossQuote symbol={symbol} reference={quote ? { price: quote.price, change: quote.change, tradingDate: quote.tradingDate } : null} />
           {toss.result && <p className="heatmap-meta provider-basis" data-provider={selection.provider}>
             분석 기준 자료: {viaToss ? `토스증권 수정주가 일봉(소유자 전용) ${history!.bars.length}개 · 기준일 ${history!.bars.at(-1)?.tradingDate}` : `KRX 일봉 ${data.history.bars.length}개 · 토스 일봉은 ${selection.reason === 'toss-shorter-than-krx' ? '표본이 더 짧아' : selection.reason === 'toss-older-than-krx' ? '기준일이 더 오래되어' : '사용할 수 없어'} 대체하지 않음`}
@@ -179,8 +183,6 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
               </> },
             ]} />
           </section>
-          <StockInsights key={'insights' + symbol} symbol={symbol} market="KR" evidence={evidence} />
-          <StockDisclosures key={symbol} symbol={symbol} />
           {viaToss ? <p className="heatmap-meta">일봉 {bars.length}거래일 · 토스증권 수정주가 · 기준일 {bars.at(-1)?.tradingDate}</p>
           : data.coverage ? <p className="heatmap-meta">
             KRX 일봉 {data.coverage.availableSessions} / {data.coverage.requestedSessions}거래일
@@ -189,6 +191,14 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
             {!data.coverage.isLatest && ' · ' + historyFreshness[data.coverage.latestStatus]}
           </p> : data.stoppedAt && data.stoppedReason &&
             <small>{data.stoppedAt} 및 이전 제외 · {historyStop[data.stoppedReason]}</small>}
+            {chartExtra}
+            </> },
+            { id: 'finance', label: '재무 · 밸류', icon: Landmark, content: <>
+          <StockInsights key={'insights' + symbol} symbol={symbol} market="KR" evidence={evidence} />
+          <StockDisclosures key={symbol} symbol={symbol} />
+            </> },
+            ...(notes ? [{ id: 'notes', label: '내 메모', icon: NotebookPen, content: notes }] : []),
+          ]} />
         </>}
   </section>
 }

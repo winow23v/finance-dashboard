@@ -313,3 +313,14 @@ main { gap: 16px; padding-block: 20px 40px; }
 .cockpit-chart, .side-card, .hero-card { grid-template-columns: minmax(0, 1fr); }
 .cockpit-chart-head .segmented { flex: 0 1 auto; min-width: 0; }
 .cockpit-chart-head .text-link { flex: none; }
+
+/* ---------- Stock detail: sticky summary header, then 차트·시세 | 재무·밸류 | 내 메모 ---------- */
+.terminal-detail .analysis-quote .analysis-price strong, .us-quote-price { font-family: var(--font-mono); letter-spacing: -.03em; }
+.terminal-detail .sub-tabs { margin-top: 4px; }
+.stock-toolbar { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (min-width: 781px) {
+  .terminal-detail .analysis-quote {
+    position: sticky; top: var(--header-height); z-index: 4;
+    background: color-mix(in srgb, var(--bg-surface) 94%, transparent); backdrop-filter: blur(12px);
+  }
+}

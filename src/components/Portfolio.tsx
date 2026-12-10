@@ -1,8 +1,8 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Calculator, Plus, Trash2, Wallet } from 'lucide-react'
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 import { guestPreferences } from '../storage/guestStorage'
-import { usePortfolio, type PortfolioAccount } from '../storage/usePortfolio'
+import { takeQueuedTrade, usePortfolio, type PortfolioAccount } from '../storage/usePortfolio'
 import { averageAfterBuy, buildHoldings, combinedKrw, parseTags, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
 import { stockHref } from '../services/marketListings'
 import { financialNumber, financialPercent } from '../services/financialNumbers'
@@ -36,7 +36,12 @@ export function Portfolio({ live, storage, userId, usdKrw }: { live: boolean; st
 
 function Ledger({ account, live, storage, userId, usdKrw }: { account: PortfolioAccount; live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null }) {
   const { transactions, setTransactions, saveError, errors, valued, totals, prices } = usePortfolio({ account, userId, live })
+  // Arriving from a stock page's "거래 기록" opens the sheet with that stock (real account only).
   const [sheet, setSheet] = useState<{ stock: PickedStock | null; side: Side } | null>(null)
+  useEffect(() => {
+    const queued = account === 'real' ? takeQueuedTrade() : null
+    if (queued) setSheet({ stock: queued, side: 'buy' })
+  }, [account])
   const [calculator, setCalculator] = useState<Valued | null>(null)
   const [view, setView] = useState<'krw' | 'split'>('krw')
   const [seed, setSeed] = useState(() => {

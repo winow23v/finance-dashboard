@@ -1,7 +1,7 @@
 import { LiveTossQuote } from './LiveTossQuote'
 import { TossTechnical } from './TossTechnical'
-import { StockAnchors } from './StockAnchors'
-import { ArrowLeft, RefreshCw, Star } from 'lucide-react'
+import { ArrowLeft, Plus, RefreshCw, Star } from 'lucide-react'
+import { queueTrade } from '../storage/usePortfolio'
 import { registeredObservation } from '../services/watchlistMetadata'
 import type { MarketSymbol } from '../types/marketSymbol'
 import { UsAnalysis } from './UsAnalysis'
@@ -24,16 +24,20 @@ export function StockDetail({ listing, saved, onToggle, liveQuote, usQuote, favo
   const actions = <div className="stock-toolbar" role="group" aria-label="종목 작업">
     <a className="button" href={listing.market === 'KR' ? '#domestic' : '#global'}><ArrowLeft size={16} aria-hidden="true" /> {market}</a>
     <button type="button" className="button stock-favorite" aria-pressed={saved} disabled={favoriteDisabled} onClick={onToggle}>
-      <Star size={16} aria-hidden="true" fill={saved ? 'currentColor' : 'none'} /> {saved ? '관심종목 삭제' : '관심종목 추가'}
+      <Star size={16} aria-hidden="true" fill={saved ? 'currentColor' : 'none'} /> {saved ? '관심 해제' : '관심 추가'}
     </button>
+    <a className="button button-primary" href="#portfolio" onClick={() => queueTrade({ market: listing.market, exchange: listing.exchange, symbol: listing.symbol,
+      name: label, currency: listing.market === 'KR' ? 'KRW' : 'USD' })}><Plus size={16} aria-hidden="true" /> 거래 기록</a>
     {(liveQuote || usQuote) && <button type="button" className="button" onClick={onRefresh} disabled={refreshDisabled} aria-label={refreshLabel} title={refreshLabel}>
       <RefreshCw className={refreshing ? "refresh-spin" : undefined} size={16} aria-hidden="true" /> 새로고침
     </button>}
   </div>
   const notes = <StockNotes key={'notes' + listing.market + listing.symbol} listing={listing} userId={userId} />
   const fundamentals = <StockFundamentals key={listing.market + listing.symbol} symbol={listing.symbol} market={listing.market} access={fundamentalAccess} revision={revision} />
-  if (liveQuote) return <><StockAnchors /><KrxAnalysis key={listing.symbol} symbol={listing.symbol} actions={actions} refresh={revision} onRefreshResult={onRefreshResult} evidence={fundamentals} />{notes}<TossTechnical key={'tt' + listing.symbol} symbol={listing.symbol} /></>
-  if (usQuote) return <><StockAnchors /><LiveTossQuote symbol={listing.symbol} market="US" /><UsAnalysis key={listing.symbol} symbol={listing.symbol} stock={{ name: label, meta, actions }} refresh={revision} onRefreshResult={onRefreshResult} evidence={fundamentals} />{notes}</>
+  if (liveQuote) return <KrxAnalysis key={listing.symbol} symbol={listing.symbol} actions={actions} refresh={revision} onRefreshResult={onRefreshResult} evidence={fundamentals}
+    notes={notes} chartExtra={<TossTechnical key={'tt' + listing.symbol} symbol={listing.symbol} />} />
+  if (usQuote) return <UsAnalysis key={listing.symbol} symbol={listing.symbol} stock={{ name: label, meta, actions }} refresh={revision} onRefreshResult={onRefreshResult} evidence={fundamentals}
+    notes={notes} chartExtra={<LiveTossQuote symbol={listing.symbol} market="US" />} />
   return <section className="panel stock-detail terminal-detail" aria-label="종목 정보">
     <header className="stock-identity"><h1>{label}</h1><small>{meta}</small>{actions}</header>
     <p className="state" role="status">실제 일봉 데이터가 연결되면 기술적 분석을 표시합니다.</p>

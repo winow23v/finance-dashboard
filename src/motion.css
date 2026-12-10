@@ -98,9 +98,6 @@ dialog[open]:not(#mobile-menu):not(.command-dialog) { animation: fd-scale var(--
 }
 
 /* ---- Stock detail: sticky section anchors ---- */
-.stock-anchors { position: sticky; top: calc(var(--header-height) + env(safe-area-inset-top)); z-index: 4; display: flex; gap: 6px; overflow-x: auto; padding: 6px 0; background: var(--bg, var(--sidebar)); scrollbar-width: none; scroll-snap-type: x proximity; }
-.stock-anchors button { flex: none; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--radius-control); color: var(--muted); font-size: .8125rem; scroll-snap-align: start; transition: background-color var(--t-fade), color var(--t-fade); }
-.stock-anchors button:hover, .stock-anchors button:focus-visible { background: var(--control); color: var(--text); }
 :is(.stock-identity, .stock-history, .technical-summary, .stock-fundamentals, .stock-insights) { scroll-margin-top: calc(var(--header-height) + env(safe-area-inset-top) + 56px); }
 
 @media (prefers-reduced-motion: reduce) {
@@ -143,8 +140,6 @@ html.sheet-open { overflow: hidden; overscroll-behavior: none; }
 }
 
 /* ---- Press feedback ---- */
-:is(.button, .icon-button, .stock-anchors button, .periods button, .mobile-navigation :is(a, button)):not(:disabled):active { transform: scale(.97); }
-:is(.button, .icon-button, .stock-anchors button) { transition: transform 90ms ease-out, background-color var(--t-fade), color var(--t-fade); }
 
 /* ---- Carousel: 2-up on phones, 1-up on very narrow screens ---- */
 @media (max-width: 340px) { .overview-quotes .index-slide { flex-basis: 100%; } }
@@ -175,10 +170,7 @@ html.sheet-open { overflow: hidden; overscroll-behavior: none; }
 .breadth-counts dd, .breadth-totals dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
 /* Keyboard actions and market updates never wait for a visual transition. */
-:is(.button, .icon-button, .stock-anchors button, .periods button, .ws-chips button):focus-visible { transition: none; }
-:is(.button, .icon-button, .stock-anchors button, .periods button, .ws-chips button):focus-visible:active { transform: none; }
 .ws-chips button { transition: background-color var(--t-fade), color var(--t-fade); }
 .ws-chips button:not(:disabled):active { transform: scale(.98); }
 @media (prefers-reduced-motion: reduce) {
-  :is(.button, .icon-button, .stock-anchors button, .periods button, .ws-chips button):active { transform: none; }
 }

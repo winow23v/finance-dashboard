@@ -51,3 +51,21 @@ export function usePortfolio({ account = 'real', userId, live }: { account?: Por
     Object.fromEntries(Object.entries(quotes).map(([key, quote]) => [key, quote.change]))), [valued, quotes])
   return { transactions, setTransactions, saveError, holdings, errors, prices, quoted: quotes, valued, totals, dayChange }
 }
+
+// "+ 거래 기록" on a stock page hands the stock to the portfolio's trade sheet through session storage.
+const prefillKey = 'finance.portfolio.prefill'
+export type QueuedTrade = { market: 'KR' | 'US'; exchange: string; symbol: string; name: string; currency: 'KRW' | 'USD' }
+export function queueTrade(stock: QueuedTrade) {
+  try { sessionStorage.setItem(prefillKey, JSON.stringify(stock)) } catch { /* the sheet simply opens empty */ }
+}
+export function takeQueuedTrade(): QueuedTrade | null {
+  try {
+    const raw = sessionStorage.getItem(prefillKey)
+    sessionStorage.removeItem(prefillKey)
+    const value: unknown = raw ? JSON.parse(raw) : null
+    if (!value || typeof value !== 'object') return null
+    const item = value as Record<string, unknown>
+    return (item.market === 'KR' || item.market === 'US') && typeof item.exchange === 'string' && typeof item.symbol === 'string'
+      && typeof item.name === 'string' && (item.currency === 'KRW' || item.currency === 'USD') ? item as QueuedTrade : null
+  } catch { return null }
+}

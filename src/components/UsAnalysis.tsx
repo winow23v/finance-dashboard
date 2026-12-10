@@ -2,6 +2,8 @@ import { financialNumber } from '../services/financialNumbers'
 import { invalidateStockHistory, readUsStockHistory } from '../services/stockHistoryCache'
 import { StockInsights } from './StockInsights'
 import { LoadingSkeleton } from "./LoadingSkeleton"
+import { SubTabs } from './SubTabs'
+import { CandlestickChart, Landmark, NotebookPen } from 'lucide-react'
 import { SegmentTabs } from "./SegmentTabs"
 import { lazy, Suspense, useEffect, useRef, useMemo, useState, type ReactNode } from 'react'
 import { getUsAnalysis, marketRequestMessage } from '../services/apiFinanceService'
@@ -23,8 +25,8 @@ const messages = {
   unsupported: '지원되는 미국 상장 종목을 확인할 수 없습니다.',
 }
 
-export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResult, evidence }: {
-  evidence?: ReactNode; symbol: string; indexId?: string; stock?: { name: string; meta: string; actions: ReactNode }; refresh?: number; onRefreshResult?: (key: string, failed: boolean) => void
+export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResult, evidence, notes, chartExtra }: {
+  evidence?: ReactNode; notes?: ReactNode; chartExtra?: ReactNode; symbol: string; indexId?: string; stock?: { name: string; meta: string; actions: ReactNode }; refresh?: number; onRefreshResult?: (key: string, failed: boolean) => void
 }) {
   const [state, setState] = useState<{ data: Awaited<ReturnType<typeof getUsAnalysis>> } | { error: string }>()
   const [requestedAt, setRequestedAt] = useState<number>()
@@ -111,6 +113,45 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
               <button className="button" type="button" onClick={() => setRequestedAt(refresh)}>갱신 요청</button>}
           </>}
         </header>
+        {stock ? <SubTabs label="종목 상세 보기" items={[
+          { id: 'chart', label: '차트 · 시세', icon: CandlestickChart, content: <>
+        {history ? <TechnicalSummary analysis={analysis!} history={history} index={!!indexId} chart={priceHistory} /> : priceHistory}
+        {indicators && <section className="technical-detail-group technical-tabs" aria-label="기술적 지표 상세">
+            <h3>기술적 지표 상세</h3>
+            <SegmentTabs label="기술적 지표" items={[
+              { label: '추세 분석', content: <>
+<p>{indexId ? '지수 종가 기준' : '배당·분할 조정 종가 기준'}</p>
+              <dl className="stock-detail-fields">
+                {(['sma', 'ema'] as const).flatMap(kind => (kind === 'sma' ? smaWindows : emaWindows)
+                  .filter(period => period !== 365 || indicators.sma[365] !== null).map(period =>
+                  <div key={kind + period}><dt>{kind.toUpperCase()} {period}</dt><dd>{formatAnalysisPrice(indicators[kind][period], unit)}</dd></div>))}
+              </dl>
+              </> },
+              { label: '모멘텀 분석', content: <>
+              <p className="heatmap-meta">RSI는 상승·하락의 상대적 강도입니다. 70 이상과 30 이하는 과매수·과매도의 참고 구간입니다. MACD선은 단기·장기 이동평균의 차이입니다. 시그널선과의 간격을 나타내는 히스토그램을 추세·거래량과 함께 보세요.</p>
+              <dl className="stock-detail-fields">
+                <div><dt>RSI 14</dt><dd>{format(indicators.rsi14, 1)}</dd></div>
+                <div><dt>MACD 12·26</dt><dd>{format(indicators.macd.line)}</dd></div>
+                <div><dt>시그널 9</dt><dd>{format(indicators.macd.signal)}</dd></div>
+                <div><dt>히스토그램</dt><dd>{format(indicators.macd.histogram)}</dd></div>
+                <div><dt>20일 평균 거래량</dt><dd>{indexId && indicators.volumeSma20 === 0 ? '미제공' : formatVolume(indicators.volumeSma20)}</dd></div>
+              </dl>
+              </> },
+              { label: '기간별 성과', content: <>
+              <dl className="stock-detail-fields">
+                {[1, 3, 6].map(months => <div key={months}><dt>{months}개월</dt>
+                  <dd>{returns[months] ? formatPercent(returns[months].percent) + ' · ' + returns[months].tradingDate : '자료 부족'}</dd></div>)}
+              </dl>
+              </> },
+            ]} />
+          </section>}
+          {chartExtra}
+          </> },
+          { id: 'finance', label: '재무 · 밸류', icon: Landmark, content: <>
+          {!indexId && <StockInsights key={'insights' + symbol} symbol={symbol} market="US" evidence={evidence} />}
+          </> },
+          ...(notes ? [{ id: 'notes', label: '내 메모', icon: NotebookPen, content: notes }] : []),
+        ]} /> : <>
         {history ? <TechnicalSummary analysis={analysis!} history={history} index={!!indexId} chart={priceHistory} /> : priceHistory}
         {indicators && <section className="technical-detail-group technical-tabs" aria-label="기술적 지표 상세">
             <h3>기술적 지표 상세</h3>
@@ -142,6 +183,7 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
             ]} />
           </section>}
           {!indexId && <StockInsights key={'insights' + symbol} symbol={symbol} market="US" evidence={evidence} />}
+        </>}
       </>}
   </section>
 }
