@@ -575,7 +575,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           </nav>
         </div>
         <p>금융 데이터는 공급자에 따라 지연될 수 있으며 정확성과 완전성을 보장하지 않습니다. 투자 참고용 정보이며 투자 권유가 아닙니다.</p>
-        <p>데이터 출처: KRX, Yahoo Finance, 한국은행 ECOS, FRED, ECB/Frankfurter, OPEN DART <a href="#sources">이용안내</a></p>
+        <p>데이터 출처: 한국거래소 통계정보(KRX OPEN API), Yahoo Finance, 한국은행 ECOS, FRED, ECB/Frankfurter, OPEN DART <a href="#sources">이용안내</a></p>
         <small>© Finance Dashboard</small>
       </footer>
     </div>

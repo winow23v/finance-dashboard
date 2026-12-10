@@ -187,7 +187,13 @@ export function sampleResponse(path: string, method: string): Response | undefin
     const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString()
     const base = { responseMs: 180, httpStatus: 200, errorCode: null, usedCache: false, retries: 0, consecutiveFailures: 0, retryAfterAt: null }
     const onDemand = (ttl: number) => ({ mode: 'on-demand', ttlMs: ttl * 60_000 })
-    return json({ generatedAt: now(), alerts: { mode: 'test', events: [] }, providers: [
+    const accessRow = (provider: string, name: string, exposure: string, redistributionAllowed: unknown, note: string, status = 'active') =>
+      ({ provider, name, status, exposure, officialApi: status === 'active', dataAccessScope: 'sample', redistributionAllowed, caching: 'not-stated',
+        attribution: '—', rateLimit: '—', termsRef: '', note, mismatch: exposure === 'members' && redistributionAllowed !== true })
+    const access = { termsCheckedAt: '2026-12-10', providers: [accessRow('krx', 'KRX OPEN API', 'members', false, 'SAMPLE: 제3자 제공 불가'),
+      accessRow('sec', 'SEC EDGAR', 'members', true, 'SAMPLE: 공개 정보'), accessRow('toss', '토스증권 Open API', 'owner', 'unverified', 'SAMPLE: 소유자 전용'),
+      accessRow('naver-stock', '네이버 증권 (내부 API)', 'none', 'unverified', 'SAMPLE: 사용 안 함', 'rejected')] }
+    return json({ generatedAt: now(), access, alerts: { mode: 'test', events: [] }, providers: [
       { ...base, provider: 'krx', status: 'Healthy', attemptedAt: at(-200), succeededAt: at(-200), observationDate: lastSession().toISOString().slice(0, 10),
         refresh: { mode: 'scheduled' }, nextRefreshAt: at(300), nameMapping: { KOSPI: { mapped: 950, total: 952 }, KOSDAQ: { mapped: 1790, total: 1795 } } },
       { ...base, provider: 'fx', status: 'Healthy', attemptedAt: at(-3), succeededAt: at(-3), observationDate: lastSession().toISOString().slice(0, 10), refresh: onDemand(15), nextRefreshAt: at(12) },

@@ -1573,3 +1573,14 @@ span.chart-body { display: block; }
 .stock-list .watch-row:not(:has(.watch-metrics)):has(> .watch-analysis):not(:has(> .watch-analysis > small)) > .favorite-button { grid-column: 3; grid-row: 1; }
 
 .stock-list .watch-row[data-pending] .favorite-button { opacity: .6; cursor: progress; }
+
+/* Admin: data-access (terms) review table */
+.access-review { margin-top: 16px; padding-inline: 12px; min-width: 0; max-width: 100%; }
+.access-review .table-scroll { max-width: 100%; overflow-x: auto; }
+.access-review .notice { overflow-wrap: anywhere; }
+.access-review h3 { font-size: .95rem; margin: 0 0 8px; }
+.access-review h3 small { font-weight: 400; color: var(--muted); font-size: var(--text-caption); }
+.access-table { display: table; width: 100%; font-size: .8rem; }
+.access-table td, .access-table th { vertical-align: top; text-align: left; white-space: nowrap; }
+.access-table td:last-child { white-space: normal; min-width: 220px; }
+.access-table tr[data-mismatch] th, .access-table tr[data-mismatch] td:nth-child(5) { color: var(--favorite); }

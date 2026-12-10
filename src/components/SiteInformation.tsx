@@ -37,6 +37,7 @@ function DataSources() {
       <section>
         <h2>시장 가격과 등락 · KRX 및 Yahoo Finance</h2>
         <p>국내 시장과 종목의 정규장 시세는 KRX 자료를 사용합니다. 미국 시장은 Yahoo Finance의 일봉을 사용합니다. 최근 종가와 지수는 비조정 값이며 미국 종목의 기술적 분석과 OHLCV 표는 배당·분할 조정 가격을 사용합니다.</p>
+        <p>국내 시세·지수·등락 분포 화면은 한국거래소 통계정보(KRX OPEN API)를 사용한 결과입니다.</p>
         <p><a href="https://data.krx.co.kr/">KRX 정보데이터시스템</a> · <a href="https://finance.yahoo.com/">Yahoo Finance</a></p>
         <p><a href="https://github.com/winow23v/finance-dashboard">Finance Dashboard 프로젝트</a></p>
       </section>

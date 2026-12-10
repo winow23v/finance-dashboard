@@ -45,7 +45,37 @@ function parse(value: unknown) {
   const rows = value.providers.filter((row): row is Row =>
     isRecord(row) && typeof row.provider === 'string' && Object.hasOwn(names, row.provider) &&
     typeof row.status === 'string' && Object.hasOwn(statusView, row.status))
-  return { rows, generatedAt: validTime(value.generatedAt) ? value.generatedAt : null }
+  return { rows, generatedAt: validTime(value.generatedAt) ? value.generatedAt : null, access: parseAccess(value.access) }
+}
+
+// Data-access registry (terms review). Descriptive: it never changes what members see.
+type Access = { provider: string; name: string; status: string; exposure: string; officialApi: unknown; dataAccessScope: string
+  redistributionAllowed: unknown; caching: string; attribution: string; rateLimit: string; termsRef: string; note: string; mismatch: boolean }
+function parseAccess(value: unknown) {
+  if (!isRecord(value) || !Array.isArray(value.providers)) return null
+  const providers = value.providers.filter((row): row is Access => isRecord(row) && typeof row.provider === 'string' && typeof row.name === 'string')
+  return { termsCheckedAt: typeof value.termsCheckedAt === 'string' ? value.termsCheckedAt : null, providers }
+}
+const yesNo = (value: unknown) => value === true ? '허용' : value === false ? '불가' : value === 'non-commercial' ? '비상업만' : '미확인'
+const exposureLabel: Record<string, string> = { members: '승인 회원', owner: '소유자만', none: '미사용' }
+const statusLabel: Record<string, string> = { active: '사용 중', candidate: '검토 후보', rejected: '사용 안 함' }
+function AccessTable({ access }: { access: NonNullable<ReturnType<typeof parseAccess>> }) {
+  const flagged = access.providers.filter(row => row.mismatch)
+  return <section className="access-review" aria-label="데이터 이용 권한">
+    <h3>데이터 이용 권한 <small>약관 확인 {access.termsCheckedAt ?? '—'}</small></h3>
+    {!!flagged.length && <p className="notice" data-state="error" role="note">
+      승인 회원에게 표시 중이지만 약관상 제3자 표시가 명확히 허용되지 않은 공급자: {flagged.map(row => row.name).join(', ')}.
+      노출 범위 변경은 소유자 결정 사항이며 자동으로 바뀌지 않습니다.</p>}
+    <div className="table-scroll"><table className="data-table access-table">
+      <thead><tr><th scope="col">공급자</th><th scope="col">상태</th><th scope="col">표시 범위</th><th scope="col">공식 API</th>
+        <th scope="col">제3자 표시</th><th scope="col">캐시</th><th scope="col">근거</th></tr></thead>
+      <tbody>{access.providers.map(row => <tr key={row.provider} data-mismatch={row.mismatch || undefined}>
+        <th scope="row">{row.name}</th><td>{statusLabel[row.status] ?? row.status}</td><td>{exposureLabel[row.exposure] ?? row.exposure}</td>
+        <td>{row.officialApi === true ? '예' : row.officialApi === false ? '아니오' : '미확인'}</td>
+        <td>{yesNo(row.redistributionAllowed)}{row.mismatch ? ' ⚠' : ''}</td><td>{row.caching}</td>
+        <td><small>{row.note}{row.attribution && row.attribution !== '—' && row.attribution !== 'not-stated' && row.attribution !== 'unverified' ? ` · 표시: ${row.attribution}` : ''}</small></td></tr>)}</tbody>
+    </table></div>
+  </section>
 }
 
 function nextRefresh(row: Row) {
@@ -157,6 +187,7 @@ export function ProviderHealth({ revision = 0 }: { revision?: number }) {
         새 수집이 확인되기 전에는 정상으로 표시하지 않습니다. 데이터 기준일은 공급자의 공표 주기(일·월·분기)와 함께 판단하세요.
       </p>}
       <ul className="provider-cards provider-rows">{views.map((view, index) => <ProviderRow key={view.key} view={view} index={index} />)}</ul>
+      {result?.data?.access && <AccessTable access={result.data.access} />}
     </> : result ? <p className="state" role="alert">공급자 상태를 조회하지 못했습니다.</p>
       : <LoadingSkeleton message="공급자 상태를 불러오는 중입니다." shape="rows" />}
   </section>
