@@ -375,7 +375,7 @@ function CommentLabel({ comment }: { comment: CompanyComment }) {
 function CommentCell({ comment, state, stale, requested }: { comment?: CompanyComment; state: 'idle' | 'loading' | 'error'; stale: boolean; requested: boolean }) {
   if (!comment) return <small>{state === 'loading' ? '확인 중' : state === 'error' ? '코멘트 조회 실패' : '코멘트 미작성'}</small>
   return <div className="ws-comment">
-    <strong>{comment.sector}{comment.kind === 'etf' && comment.etf ? ` · ${comment.etf.index} 추종` : comment.themes.length ? ' · ' + comment.themes.slice(0, 2).join(', ') : ''}</strong>
+    <strong title={comment.businessSummary}>{comment.sector} · {comment.kind === 'etf' && comment.etf ? `${comment.etf.index} 추종` : comment.businessSummary}</strong>
     <p>{comment.aiComment}</p>
     {comment.watchPoints.length > 0 && <ul className="ws-watch">{comment.watchPoints.slice(0, 2).map(point =>
       <li key={point.text} data-basis={point.basis}><span>{basisLabel[point.basis]}</span> {point.text}</li>)}</ul>}

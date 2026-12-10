@@ -4,7 +4,7 @@ import { companyComments, createCompanyComments } from './company-comments-provi
 import { buildApp } from './server.mjs'
 
 const bases = new Set(['revenue', 'plan', 'theme', 'unverified'])
-const levels = new Set(['dart-segments', 'web-sources', 'model-knowledge'])
+const levels = new Set(['dart-segments', 'dart-report', 'web-sources', 'model-knowledge'])
 const required = ['symbol', 'market', 'sector', 'businessSummary', 'aiComment', 'keyDrivers', 'watchPoints', 'sourceReferences', 'sourceDate', 'generatedAt', 'updatedAt']
 
 test('every stored comment is complete, 60-150 characters, uniquely keyed and honest about its evidence', () => {
@@ -24,7 +24,7 @@ test('every stored comment is complete, 60-150 characters, uniquely keyed and ho
       assert.ok(entry.sourceReferences.length > 0, entry.key)
       for (const ref of entry.sourceReferences) assert.ok(/^https?:\/\//.test(ref.url) && /^\d{4}-\d{2}-\d{2}$/.test(ref.accessedAt), entry.key)
     }
-    if (entry.verification === 'dart-segments') assert.ok(entry.sourceReferences.some(ref => ref.kind === 'filing'), entry.key)
+    if (entry.verification.startsWith('dart-')) assert.ok(entry.sourceReferences.some(ref => ref.kind === 'filing'), entry.key)
     if (entry.kind === 'etf') assert.ok(entry.etf?.index && entry.etf.holdings && entry.etf.features, entry.key)
   }
 })

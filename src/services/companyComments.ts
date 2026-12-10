@@ -44,9 +44,7 @@ export function loadCompanyComments(listings: MarketSymbol[]) {
   })
 }
 
-// A comment needs a rewrite when a newer annual report was filed after its sources (date from the cached DART profile).
-export const staleComment = (comment: CompanyComment | undefined, latestFiling: string | null | undefined) =>
-  !!comment?.sourceDate && !!latestFiling && latestFiling > comment.sourceDate
+export { commentOutdated as staleComment } from './commentFreshness'
 
 // Refresh requests are a local per-user list handed to the next writing batch.
 const requestKey = (userId?: string) => 'finance.commentRequests.' + (userId ?? 'guest')

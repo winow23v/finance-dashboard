@@ -5,6 +5,7 @@
 //
 // Verification levels (shown on screen):
 //   dart-segments   facts checked against the filed OPEN DART XBRL segment revenue (receipt cited)
+//   dart-report     revenue mix read from the filed 사업보고서 text (II. 사업의 내용, 주요 제품 표; receipt cited)
 //   web-sources     checked against the web pages / search summaries listed in sourceReferences (accessed 2026-12-10)
 //   model-knowledge written from Claude's training knowledge (to mid-2026); no source opened in this session
 // Basis of each driver / watch point: revenue (매출 발생), plan (계획·추진), theme (테마 편입, 실적 아님), unverified (미확인).
@@ -12,6 +13,7 @@
 const generatedAt = '2026-12-10T06:00:00.000Z'
 const accessedAt = '2026-12-10'
 const dart = rcept => ({ name: 'OPEN DART 사업보고서 XBRL (부문별 매출)', url: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${rcept}`, accessedAt, kind: 'filing' })
+const report = rcept => ({ name: 'OPEN DART 2025 사업보고서 (II. 사업의 내용 · 주요 제품 매출)', url: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${rcept}`, accessedAt, kind: 'filing' })
 const web = (name, url) => ({ name, url, accessedAt, kind: 'search-result' })
 const d = (text, basis) => ({ text, basis })
 
@@ -48,66 +50,66 @@ export const companyComments = [
   }),
   company('KR', '150900', '파수AI', {
     sector: '보안 소프트웨어', themes: ['사이버보안', 'AI 데이터 보안'],
-    businessSummary: '문서보안(DRM)·데이터 유출방지·개인정보 비식별화 소프트웨어, 기업용 LLM(엘름), 생성형 AI 정보유출 방지(AI-R DLP)',
-    aiComment: '문서보안(DRM)·유출방지 소프트웨어가 기존 매출 기반이며, 2026년 3월 사명을 파수AI로 바꾸고 기업용 LLM·AI 데이터 보안으로 사업 확장을 추진 중이다.',
-    keyDrivers: [d('문서보안·데이터 보호 소프트웨어 판매', 'revenue'), d('기업용 LLM·AI 거버넌스·에이전틱 AI 도입 지원', 'plan')],
-    watchPoints: [d('AI 신사업의 실제 매출 기여 규모는 미확인', 'unverified'), d('미국 법인과 현지 컨설팅사 합병(심볼로직) 이후 해외 성과', 'plan')],
-    verification: 'web-sources', sourceDate: '2026-03-30',
-    sourceReferences: [web('파수 보도자료: 파수AI로 사명 변경', 'https://www.fasoo.ai/press-release/20260330'), web('블로터: AI-R DLP 수상', 'https://www.bloter.net/news/articleView.html?idxno=675566'), web('보안뉴스: 사명 변경', 'https://www.boannews.com/news/articleView.html?idxno=142904')],
+    businessSummary: '데이터보안(DRM 등) 44.3%, 유지관리 34.8%, 애플리케이션보안(SPARROW) 18.1%, 정보보호컨설팅 2.8% (2025년 매출 467억원)',
+    aiComment: '2025년 매출 467억원 중 문서보안(DRM) 등 데이터보안이 44%, 유지관리 35%, 애플리케이션보안 18%다. 사명을 파수AI로 바꿨지만 AI 매출은 따로 공시되지 않는다.',
+    keyDrivers: [d('데이터보안 제품(FED 등) 매출 207억원(2025)', 'revenue'), d('유지관리 매출 162억원(2025)', 'revenue'), d('기업용 LLM·AI 거버넌스·에이전틱 AI 도입 지원', 'plan')],
+    watchPoints: [d('AI 신사업 매출은 사업보고서 제품 표에 별도 항목 없음', 'unverified'), d('미국 법인과 현지 컨설팅사 합병(심볼로직) 이후 해외 성과', 'plan')],
+    verification: 'dart-report', sourceDate: '2026-07-03',
+    sourceReferences: [report('20260703000477'), web('파수 보도자료: 파수AI로 사명 변경', 'https://www.fasoo.ai/press-release/20260330')],
   }),
   company('KR', '263860', '지니언스', {
     sector: '보안 소프트웨어', themes: ['사이버보안', '제로트러스트'],
-    businessSummary: '네트워크 접근제어(NAC)가 제품 매출의 약 80%, 엔드포인트 탐지·대응(EDR) 약 15% (보도 기준), ZTNA·통합 플랫폼(GSP)',
-    aiComment: '네트워크 접근제어(NAC)가 제품 매출의 약 80%를 차지하는 국내 NAC 선두 업체로, EDR·ZTNA를 묶은 통합 플랫폼과 구독형 판매로 성장을 노린다.',
-    keyDrivers: [d('NAC 라이선스 판매(공공 조달 점유율 높음)', 'revenue'), d('EDR 확대(금융권 보안 투자 수혜 전망)', 'revenue'), d('통합 플랫폼·구독형 전환', 'plan')],
-    watchPoints: [d('EDR 공공 점유율 수치가 자료마다 달라(78% vs 49%) 미확인', 'unverified'), d('공공 조달 예산 집행 시기에 따른 분기 실적 편차', 'unverified')],
-    verification: 'web-sources', sourceDate: '2026-10-28',
-    sourceReferences: [web('블로터: 구독형 사업 확장', 'https://www.bloter.net/news/articleView.html?idxno=678404'), web('아시아경제: 금융권 EDR 수혜 분석', 'https://view.asiae.co.kr/en/article/2026102808052664779'), web('디지털투데이: 신영증권 분석', 'https://www.digitaltoday.co.kr/news/articleView.html?idxno=578077')],
+    businessSummary: '네트워크보안 제품(NAC·EDR·GPI) 82.6%, 유지관리·기술지원 17.4% (2025년 매출 484억원)',
+    aiComment: 'NAC·EDR 등 네트워크보안 제품이 2025년 매출 484억원의 83%, 유지관리가 17%다. 국내 NAC 선두 업체로 EDR·ZTNA 확대와 구독형 전환을 추진한다.',
+    keyDrivers: [d('NAC·EDR 제품 매출 399억원(2025)', 'revenue'), d('금융권 등 EDR 도입 확대', 'unverified'), d('통합 플랫폼(GSP)·구독형 전환', 'plan')],
+    watchPoints: [d('제품 내 NAC·EDR 비중은 공시 표에 구분 없음(보도 기준 NAC 약 80%)', 'unverified'), d('공공 조달 예산 집행 시기에 따른 분기 실적 편차', 'unverified')],
+    verification: 'dart-report', sourceDate: '2026-03-16',
+    sourceReferences: [report('20260316000916'), web('블로터: 구독형 사업 확장', 'https://www.bloter.net/news/articleView.html?idxno=678404')],
   }),
   company('KR', '131760', '파인텍', {
     sector: '디스플레이 장비·부품', themes: ['OLED 장비', '2차전지 장비'],
-    businessSummary: 'OLED 본딩 장비(국내 장비사업부), 디지타이저·터치 부품(베트남 부품사업부), 2차전지 제조장비',
-    aiComment: 'OLED 본딩 장비와 디지타이저·터치 부품이 주력이고 2차전지 제조장비도 공급한다. 디스플레이 업체의 투자 일정에 따라 수주와 매출 변동이 크다.',
-    keyDrivers: [d('삼성디스플레이 등 OLED 본딩 장비 수주', 'revenue'), d('2차전지 자동화 설비 수주', 'revenue'), d('본딩 기술을 응용한 조리 자동화 로봇', 'plan')],
-    watchPoints: [d('디스플레이 투자 지연 시 수주잔고 감소(2025년 상반기 사례)', 'revenue'), d('부문별 매출 비중은 기준 시점이 불분명해 미확인', 'unverified')],
-    verification: 'web-sources', sourceDate: '2025-09-29',
-    sourceReferences: [web('교보증권 탐방 리포트(2025-09-29)', 'https://www.iprovest.com/upload/research/report/cominf/20250929/20250929_131760_20180044_500.pdf'), web('이데일리: 삼성디스플레이 본딩장비 수주', 'https://edaily.co.kr/News/Read?mediaCodeNo=257&newsId=02728966619408016')],
+    businessSummary: '디스플레이 본딩 장비 59.6%, 터치 시스템 26.7%, 2차전지 장비 7.7%, 디지타이저 4.5% (2025년 연결 매출 463억원)',
+    aiComment: '디스플레이 본딩 장비가 2025년 매출의 60%, 터치·디지타이저 부품이 31%다. 2025년 매출은 463억원으로 전년 710억원보다 35% 줄어 장비 수주 회복이 관건이다.',
+    keyDrivers: [d('디스플레이 본딩 장비 매출 276억원(2025)', 'revenue'), d('터치 시스템 부품 매출 124억원(2025)', 'revenue'), d('본딩 기술을 응용한 조리 자동화 로봇', 'plan')],
+    watchPoints: [d('2차전지 장비 매출 166억원(2024) → 36억원(2025)으로 급감', 'revenue'), d('디스플레이 업체 투자 일정에 따른 수주 변동', 'unverified')],
+    verification: 'dart-report', sourceDate: '2026-03-19',
+    sourceReferences: [report('20260319000647')],
   }),
   company('KR', '289220', '자이언트스텝', {
     sector: '콘텐츠 제작', themes: ['VFX', '버추얼 프로덕션', 'XR'],
-    businessSummary: '광고 VFX, 영화·드라마 VFX, 리얼타임 콘텐츠(버추얼 휴먼·XR 라이브·미디어아트); 콘텐츠 제작 매출 비중 79.6%(2025 사업보고서)',
-    aiComment: '광고·영화·드라마 VFX 제작이 매출의 대부분이며, 버추얼 휴먼·XR 등 리얼타임 콘텐츠는 아직 수익화 초기 단계로 평가된다. 영화 시장 침체가 부담이다.',
-    keyDrivers: [d('광고 VFX 수주', 'revenue'), d('리얼타임 콘텐츠·버추얼 스튜디오 사업화', 'plan')],
-    watchPoints: [d('영화·드라마 VFX 수요 둔화', 'revenue'), d('리얼타임 콘텐츠 매출 규모는 미확인', 'unverified')],
-    verification: 'web-sources', sourceDate: '2026-03-23',
-    sourceReferences: [web('KIND 사업보고서(2026-03-23)', 'https://kind.krx.co.kr/external/2026/03/23/001743/20260323007391/11011.htm')],
+    businessSummary: '콘텐츠 제작(광고·영상 VFX, 리얼타임 콘텐츠, 전시) 79.6%, 영상 기획 제작 10.9%, 방송장비 판매 9.5% (2025년 매출 367억원)',
+    aiComment: '광고·영상 VFX와 리얼타임 콘텐츠를 묶은 콘텐츠 제작이 2025년 매출 367억원의 80%다. 매출은 전년보다 27% 줄었고 버추얼 휴먼 등 리얼타임 매출은 따로 공시되지 않는다.',
+    keyDrivers: [d('콘텐츠 제작 매출 292억원(2025)', 'revenue'), d('버추얼 휴먼 XR 공연 등 새 사업모델', 'plan')],
+    watchPoints: [d('매출 501억원(2024) → 367억원(2025)', 'revenue'), d('리얼타임 콘텐츠 매출 규모는 공시 표에서 구분 안 됨', 'unverified')],
+    verification: 'dart-report', sourceDate: '2026-03-23',
+    sourceReferences: [report('20260323001226')],
   }),
   company('KR', '438700', '버넥트', {
     sector: '산업용 XR 소프트웨어', themes: ['XR', '디지털트윈', '로봇(협력)'],
-    businessSummary: '산업 현장 원격협업(Remote), 노코드 XR 콘텐츠 제작(Make), 3D 디지털트윈(Twin), 비전 SDK(Track)',
-    aiComment: '원격협업·디지털트윈 등 산업 현장용 XR 소프트웨어 업체로, 2023년 기술특례로 상장한 만큼 실제 매출 규모 확대와 적자 축소 여부가 핵심 관찰 대상이다.',
-    keyDrivers: [d('에너지·제조·국방 현장 XR 솔루션 공급', 'revenue'), d('휴머노이드 로봇 업체(유니트리)와 협력', 'theme')],
-    watchPoints: [d('매출 규모와 손익은 이번 조사에서 미확인', 'unverified'), d('한화의 투자(2대 주주)와 그룹 내 수요 연결 여부', 'unverified')],
-    verification: 'web-sources', sourceDate: null,
-    sourceReferences: [web('위키백과: 버넥트', 'https://ko.wikipedia.org/wiki/%EB%B2%84%EB%84%A5%ED%8A%B8'), web('버넥트 제품 소개', 'https://old.virnect.com/products/productsMain')],
+    businessSummary: '솔루션 31.1%, 라이선스 21.8%, 기타 27.0%, 상품 20.2% (2025년 매출 31억원; 원격협업·XR 저작·디지털트윈)',
+    aiComment: '원격협업·디지털트윈 등 산업용 XR 소프트웨어 업체로, 2025년 매출은 31억원으로 2023년 65억원, 2024년 46억원에서 계속 줄었다. 수출은 1억원 수준이다.',
+    keyDrivers: [d('제조·공공·방산 현장 XR 솔루션·라이선스 매출', 'revenue'), d('휴머노이드 로봇 업체와 협력', 'theme')],
+    watchPoints: [d('매출 감소 추세(65억 → 46억 → 31억원)', 'revenue'), d('손익 규모는 이번 조사에서 미확인', 'unverified')],
+    verification: 'dart-report', sourceDate: '2026-03-20',
+    sourceReferences: [report('20260320001235'), web('버넥트 제품 소개', 'https://old.virnect.com/products/productsMain')],
   }),
   company('KR', '041460', '한국전자인증', {
     sector: '전자인증', themes: ['인증·보안', 'AI 로보틱스(자회사)'],
-    businessSummary: '공동인증서·SSL 서버인증서 발급(자체 브랜드 TuringSign 포함), 생체인증·DID, 해외 자회사의 AI 로보틱스 개발',
-    aiComment: '공동인증서·SSL 서버인증서 발급이 핵심 수익원인 인증 업체로, AI 로보틱스는 해외 자회사를 통한 신사업이라 실적 기여는 아직 확인되지 않는다.',
-    keyDrivers: [d('공동인증서·SSL 인증서 발급 수수료', 'revenue'), d('양자내성암호 PKI·생체인증 신제품', 'plan')],
-    watchPoints: [d('AI 로보틱스 자회사(AIBrain 등)의 매출·손실 규모 미확인', 'unverified'), d('매출 감소 추세 보도(2024)', 'unverified')],
-    verification: 'web-sources', sourceDate: null,
-    sourceReferences: [web('한국전자인증 회사 소개', 'https://www.crosscert.com/company/06_1_04.jsp'), web('뉴스워커: 디지털인증 진단', 'http://www.newsworker.co.kr/news/articleView.html?idxno=376704')],
+    businessSummary: '공동인증서비스 62.6%, 글로벌인증서비스(SSL 등) 17.0%, 인증솔루션 및 기타 20.4% (2025년 매출 367억원)',
+    aiComment: '2025년 매출 367억원 중 공동인증서 63%, SSL 등 글로벌인증 17%로 인증서 발급이 80%를 차지한다. 매출은 4년째 370억원 안팎이며 AI 로봇 사업은 제품 표에 없다.',
+    keyDrivers: [d('공동인증서 발급 매출 230억원(2025)', 'revenue'), d('SSL 등 글로벌 인증서 매출 62억원(2025)', 'revenue')],
+    watchPoints: [d('매출 385억 → 383억 → 371억 → 367억원(2022~2025) 정체', 'revenue'), d('AI 로보틱스 자회사(AIBrain 등)의 매출·손실 규모', 'unverified')],
+    verification: 'dart-report', sourceDate: '2026-03-26',
+    sourceReferences: [report('20260326000238'), web('한국전자인증 회사 소개', 'https://www.crosscert.com/company/06_1_04.jsp')],
   }),
   company('KR', '067920', '이글루', {
     sector: '보안 서비스·솔루션', themes: ['사이버보안', 'AI 보안관제'],
-    businessSummary: 'SIEM(스파이더 TM)·SOAR 솔루션, 보안관제 서비스, AI 보안관제, 오픈 XDR',
-    aiComment: '국내 SIEM(보안 정보·이벤트 관리) 1세대 업체로 보안관제 서비스와 솔루션이 사업 기반이며, AI 보안관제·오픈 XDR로 제품 고도화를 추진하고 있다.',
-    keyDrivers: [d('SIEM 솔루션과 보안관제 서비스', 'revenue'), d('AI 기반 오픈 XDR', 'plan')],
-    watchPoints: [d('2026년 최신 사업 현황·매출 구성은 이번 조사에서 미확인', 'unverified'), d('관제 서비스 인력 비용과 수익성', 'unverified')],
-    verification: 'web-sources', sourceDate: '2025-04-15',
-    sourceReferences: [web('ZDNet: SIEM과 보안관제 선구자(2025)', 'https://zdnet.co.kr/view/?no=20250415144106'), web('이글루 보도자료: 사명 변경', 'https://www.igloo.co.kr/newsroom/press/%EB%B3%B4%EC%95%88%EA%B3%BC-%EB%8D%B0%EC%9D%B4%ED%84%B0%EB%A5%BC-%EC%95%84%EC%9A%B0%EB%A5%B4%EB%8A%94-%ED%98%81%EC%8B%A0%EC%A0%81%EC%9D%B8-%EB%94%94%EC%A7%80%ED%84%B8-%EA%B2%BD%ED%97%98-%EC%A0%9C/')],
+    businessSummary: '보안 서비스(관제·컨설팅) 78.1%, 통합보안관리 솔루션(SPiDER)·네트워크 장비 21.9% (2025년 매출 1,433억원)',
+    aiComment: '2025년 매출 1,433억원의 78%가 보안관제 등 보안 서비스, 22%가 SIEM·SOAR 솔루션과 네트워크 장비다. 인력 중심의 관제 비중이 높아 AI 자동화에 따른 수익성 변화가 관찰 포인트다.',
+    keyDrivers: [d('보안관제 서비스 매출 1,119억원(2025)', 'revenue'), d('SPiDER ExD·SOAR 솔루션 매출', 'revenue'), d('AI 기반 오픈 XDR', 'plan')],
+    watchPoints: [d('관제 서비스의 인건비와 수익성', 'unverified'), d('자회사 네트워크 장비(ADC·HCI) 실적', 'unverified')],
+    verification: 'dart-report', sourceDate: '2026-03-20',
+    sourceReferences: [report('20260320000590'), web('ZDNet: SIEM과 보안관제 선구자(2025)', 'https://zdnet.co.kr/view/?no=20250415144106')],
   }),
 
   // ---- Sector examples (model knowledge; stable core-business statements only, no figures) ----
@@ -244,7 +246,7 @@ export const companyComments = [
 ]
 
 const byKey = new Map(companyComments.map(entry => [entry.key, entry]))
-const verificationLabel = { 'dart-segments': '공시 부문 매출 확인', 'web-sources': '웹 검색 요약 확인(원문 미열람)', 'model-knowledge': '학습 지식 기반(원문 대조 전)' }
+const verificationLabel = { 'dart-segments': '공시 부문 매출 확인', 'dart-report': '사업보고서 원문 확인', 'web-sources': '웹 검색 요약 확인(원문 미열람)', 'model-knowledge': '학습 지식 기반(원문 대조 전)' }
 
 export function createCompanyComments({ entries = byKey, generator } = {}) {
   void generator // future automatic writer; reading never generates

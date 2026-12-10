@@ -237,7 +237,7 @@ export function sampleResponse(path: string, method: string): Response | undefin
       keyDrivers: [{ text: 'SAMPLE 주력 제품 판매', basis: 'revenue' }, { text: 'SAMPLE 신사업 계획', basis: 'plan' }],
       watchPoints: [{ text: 'SAMPLE 관찰 요소', basis: 'unverified' }, { text: 'SAMPLE 테마 편입', basis: 'theme' }],
       verification: 'web-sources', verificationLabel: 'SAMPLE 검증 수준', sourceReferences: [{ name: 'SAMPLE 자료', url: 'https://example.invalid/sample', accessedAt: '2026-12-10', kind: 'sample' }],
-      sourceDate, generatedAt: '2026-12-10T00:00:00.000Z', updatedAt: '2026-12-10T00:00:00.000Z', author: 'SAMPLE' })
+      sourceDate, generatedAt: sourceDate === '2025-03-01' ? '2026-01-05T00:00:00.000Z' : '2026-12-10T00:00:00.000Z', updatedAt: '2026-12-10T00:00:00.000Z', author: 'SAMPLE' })
     // 005930 is older than its SAMPLE profile filing (shows the refresh flag); 373220 has no comment (shows the handoff list).
     return json({ items: [comment('KR', '005930', 'company', '2025-03-01'), comment('KR', '000660', 'company', '2026-03-20'), comment('KR', '035420', 'company', null),
       comment('US', 'NVDA', 'company', null), comment('US', 'AAPL', 'etf', null)] })
