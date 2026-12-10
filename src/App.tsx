@@ -40,7 +40,9 @@ import { applyDocumentPreferences, themeCycle, themeLabels, useResolvedTheme } f
 import { type EquityMarket } from './types/marketSymbol'
 import { financialNumber, financialPercent } from './services/financialNumbers'
 import { latestRate, useFxLatest } from './services/fxRates'
-import type { FinanceSnapshot, KrxOverview, MarketIndex } from './types/finance'
+import { EconomyCompare, type KoreaRow } from './components/economy/EconomyCompare'
+import { FxConverter } from './components/economy/FxConverter'
+import type { FinanceSnapshot, FredIndicator, KrxOverview, MarketIndex } from './types/finance'
 import { TickerStrip } from './components/shell/TickerStrip'
 import { StatusDot, type DataTone } from './components/shell/StatusDot'
 import { SubTabs } from './components/SubTabs'
@@ -290,6 +292,8 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const krx = useMarketEntry(isApi && showKrxOverview ? tab : undefined, request,
     getKrxOverview, assessKrx, 'KRX 조회 실패', 'krx', onRefreshResult)
   const fxLatest = useFxLatest(request, isApi)
+  const [koreaRows, setKoreaRows] = useState<KoreaRow[]>()
+  const [usRows, setUsRows] = useState<FredIndicator[]>()
   const usdKrw = isApi ? latestRate(fxLatest?.data, 'USD', 'KRW') : undefined
   const marketQuotes = indices.entry?.display
   const krxOverview = krx.entry
@@ -591,13 +595,15 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {tab === 'watchlist' && <Watchlist {...watchlistProps} standalone storage={member ? 'account' : 'browser'} owner={!!member?.admin} userId={member?.userId} />}
         {tab === 'trends' && isApi && <HistoryChart simulated={false} items={trendKeywords.map(name => ({ id: name, name }))} revision={revision} />}
         {snapshot && tab === 'trends' && <HistoryChart simulated items={snapshot.trendTopics.map(name => ({ id: name, name }))} revision={revision} />}
-        {economyPage && isApi && <FxDashboard revision={economyRevision} detailed requestedPair={fxPair} onRefreshReady={setFxReady} onRefreshResult={onRefreshResult} />}
+        {economyPage && isApi && <FxDashboard revision={economyRevision} requestedPair={fxPair} onRefreshReady={setFxReady} onRefreshResult={onRefreshResult} />}
+        {economyPage && isApi && <FxConverter revision={economyRevision} />}
         </Suspense>
         </>}
         {(economyPage || visitedEconomy) && (isApi || snapshot) &&
           <div className="economy-stack" hidden={!economyPage}>
-          {isApi && <KoreaEconomy revision={economyRevision} visible={economyPage} onRefreshReady={setEcosReady} onRefreshResult={onRefreshResult} />}
-          <Economics api={isApi && economyPage} demo={snapshot?.indicators} detailed={economyPage} revision={economyRevision} onRefreshReady={setFredReady} onRefreshResult={onRefreshResult} />
+          {isApi && <EconomyCompare koreaRows={koreaRows} usRows={usRows} />}
+          {isApi && <KoreaEconomy revision={economyRevision} visible={economyPage} onRefreshReady={setEcosReady} onRefreshResult={onRefreshResult} onData={setKoreaRows} />}
+          <Economics api={isApi && economyPage} demo={snapshot?.indicators} detailed={economyPage} revision={economyRevision} onRefreshReady={setFredReady} onRefreshResult={onRefreshResult} onData={setUsRows} />
         </div>}
         {tab === 'members' && (member?.admin ? <MemberAdmin userId={member.userId} />
           : <p className="panel state">관리자 전용 화면입니다.</p>)}

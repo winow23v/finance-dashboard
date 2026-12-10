@@ -32,15 +32,11 @@ dialog[open]:not(#mobile-menu):not(.command-dialog) { animation: fd-scale var(--
 
 /* ---- Index / FX / economy cards: compact 2-up on phones, swipe with proximity snap ---- */
 @media (max-width: 780px) {
-  .index-carousel .overview-quotes, .market-overview .overview-quotes { scroll-snap-type: x proximity; gap: 8px; }
-  .overview-quotes::after, .index-carousel .overview-quotes::after { display: none; }
+  .market-overview .overview-quotes { scroll-snap-type: x proximity; gap: 8px; }
+  .overview-quotes::after { display: none; }
   .overview-quotes .index-slide { flex: 0 0 calc(50% - 4px); scroll-snap-align: start; }
   .overview-quotes .compact-market-quote { padding: 10px 12px; gap: 2px; min-height: 0; }
   .overview-quotes .compact-market-quote strong { font-size: 1.05rem; }
-  .index-carousel-controls { display: none; }
-}
-@media (min-width: 781px) {
-  .index-carousel .overview-quotes { scroll-snap-type: x proximity; }
 }
 
 /* ---- Bottom navigation: compact, safe-area, clear active state ---- */
@@ -172,5 +168,3 @@ html.sheet-open { overflow: hidden; overscroll-behavior: none; }
 /* Keyboard actions and market updates never wait for a visual transition. */
 .ws-chips button { transition: background-color var(--t-fade), color var(--t-fade); }
 .ws-chips button:not(:disabled):active { transform: scale(.98); }
-@media (prefers-reduced-motion: reduce) {
-}

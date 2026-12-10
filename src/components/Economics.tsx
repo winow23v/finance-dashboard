@@ -1,5 +1,5 @@
 import { financialNumber, financialPercent } from '../services/financialNumbers'
-import { ClientPages } from './ClientPages'
+import { InfoTip } from './InfoTip'
 import { LoadingSkeleton } from "./LoadingSkeleton"
 import { useEffect, useState } from 'react'
 import { ChartNoAxesCombined } from 'lucide-react'
@@ -13,8 +13,8 @@ type EconomyResult =
   | { status: 'loaded'; data: EconomyIndicators | null }
   | { status: 'error'; message: string; rateLimited: boolean }
 
-export function Economics({ api, demo, detailed, revision, onRefreshReady, onRefreshResult }: {
-  api: boolean; demo?: Indicator[]; detailed: boolean; revision: number; onRefreshReady: (ready: boolean) => void; onRefreshResult?: (key: string, failed: boolean) => void
+export function Economics({ api, demo, detailed, revision, onRefreshReady, onRefreshResult, onData }: {
+  onData?: (rows: EconomyIndicators['indicators'] | undefined) => void; api: boolean; demo?: Indicator[]; detailed: boolean; revision: number; onRefreshReady: (ready: boolean) => void; onRefreshResult?: (key: string, failed: boolean) => void
 }) {
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<{ revision: number; attempt: number; result: EconomyResult }>()
@@ -46,6 +46,7 @@ export function Economics({ api, demo, detailed, revision, onRefreshReady, onRef
 
   const live = current?.status === 'loaded' ? current.data : undefined
   const refreshFailed = current?.status === 'error'
+  useEffect(() => { onData?.(live?.indicators) }, [live, onData])
   useEffect(() => { if (ready) onRefreshResult?.('fred', refreshFailed) }, [ready, refreshFailed, revision, onRefreshResult])
   const rows = api ? live?.indicators : demo
   return <section className="panel economy-panel">
@@ -60,15 +61,21 @@ export function Economics({ api, demo, detailed, revision, onRefreshReady, onRef
     </div>}
     {api && live === null && <p className="state data-message" data-state="unavailable" role="status">FRED 실데이터 연동이 꺼져 있습니다.</p>}
     {(!api && !rows?.length) && <p className="state data-message" data-state="empty" role="status">표시할 경제지표가 없습니다.</p>}
-    {!!rows?.length && <ClientPages<Indicator | EconomyIndicators['indicators'][number]> items={rows} label="경제지표 페이지" pageSize={6} sizes={[6]}>{visible =>
-      <ul className="indicator-list indicator-detail economic-readings">
-      {visible.map(item => <li key={item.id}>
-        <div>
+    {!!rows?.length && <ul className="indicator-grid">
+      {rows.map((item: Indicator | EconomyIndicators['indicators'][number]) => <li key={item.id} className="indicator-card">
+        <header className="indicator-card-head">
           <h3>{item.name}</h3>
-          <small>{'frequency' in item && item.frequency && frequencyLabels[item.frequency]}
-            {'stale' in item && item.stale && ' · 오래된 관측값'}
-          </small>
-        </div>
+          <InfoTip label={item.name + ' 관측 정보'}>
+            <dl className="info-list">
+              {'frequency' in item && item.frequency && <div><dt>주기</dt><dd>{frequencyLabels[item.frequency]}</dd></div>}
+              <div><dt>관측일</dt><dd>{item.observationDate ?? '미확인'}</dd></div>
+              {'previousObservationDate' in item && item.previousObservationDate && <div><dt>비교 관측일</dt><dd>{item.previousObservationDate}</dd></div>}
+              {item.releaseDate && <div><dt>발표일</dt><dd>{item.releaseDate}</dd></div>}
+              {'source' in item && item.source && <div><dt>출처</dt><dd><a className="text-link" href={item.source.url}>{item.source.name}</a></dd></div>}
+            </dl>
+          </InfoTip>
+        </header>
+        {'stale' in item && item.stale && <small className="status-dot" data-tone="delayed"><i aria-hidden="true" />오래된 관측값</small>}
         <strong className="economic-value" data-state={item.value === null ? 'unpublished' : 'stale' in item && item.stale ? 'stale' : undefined}>{item.value === null
           ? (item.id === 'CPIAUCSL_YOY' && (!('missingReason' in item) || item.missingReason !== 'CURRENT_MISSING')
             ? '전년 동월 관측값 없음' : '미발표 / 관측값 없음') : item.unit === 'index'
@@ -82,17 +89,8 @@ export function Economics({ api, demo, detailed, revision, onRefreshReady, onRef
           {'comparisonPeriod' in item && item.comparisonPeriod && <div><dt>전년 동월 기준</dt>
             <dd><time dateTime={item.comparisonPeriod}>{item.comparisonPeriod.slice(0, 7)}</time></dd></div>}
         </dl>
-        {(detailed || 'source' in item) && <details className="indicator-observation">
-          <summary>관측 정보</summary>
-          <dl>
-            <div><dt>관측일</dt><dd>{item.observationDate ?? '미확인'}</dd></div>
-            {'previousObservationDate' in item && item.previousObservationDate && <div><dt>비교 관측일</dt><dd>{item.previousObservationDate}</dd></div>}
-            {item.releaseDate && <div><dt>발표일</dt><dd>{item.releaseDate}</dd></div>}
-            {'source' in item && item.source && <div><dt>출처</dt><dd><a className="text-link" href={item.source.url}>{item.source.name}</a></dd></div>}
-          </dl>
-        </details>}
       </li>)}
-    </ul>}</ClientPages>}
+    </ul>}
     {live && detailed && <div className="indicator-notice">
       <p>공식 발표일 확인에는 원 제공기관의 별도 발표 자료가 필요합니다.</p>
     </div>}

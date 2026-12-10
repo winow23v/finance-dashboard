@@ -324,3 +324,46 @@ main { gap: 16px; padding-block: 20px 40px; }
     background: color-mix(in srgb, var(--bg-surface) 94%, transparent); backdrop-filter: blur(12px);
   }
 }
+
+/* ---------- Economy: KR/US compare, indicator cards, FX converter ---------- */
+.economy-stack { display: grid; gap: 16px; }
+.economy-compare .panel-heading, .indicator-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.compare-table { width: 100%; border-collapse: collapse; }
+.compare-table :is(th, td) { padding: 12px 8px; border-top: 1px solid var(--border-subtle); text-align: end; vertical-align: top; }
+.compare-table thead th { border-top: 0; color: var(--muted); font-size: .75rem; font-weight: 650; }
+.compare-table :is(thead th:first-child, tbody th) { text-align: start; font-weight: 600; }
+.compare-table td strong { display: block; font-size: 1.125rem; }
+.compare-table td small { color: var(--muted); font-size: .75rem; }
+.indicator-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.indicator-card { display: grid; align-content: start; gap: 6px; padding: 14px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-elevated); }
+.indicator-card h3 { margin: 0; font-size: .875rem; font-weight: 600; }
+.indicator-card .economic-value { font-family: var(--font-mono); font-size: 1.25rem; }
+.indicator-card .economic-change { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; color: var(--muted); font-size: .75rem; }
+.indicator-card .economic-change div { display: flex; gap: 4px; }
+.indicator-card .economic-change dd { margin: 0; font-family: var(--font-mono); color: var(--text); }
+.quote-card .card-info { position: absolute; inset-block-start: 10px; inset-inline-end: 10px; }
+.quote-card:has(.card-info) { position: relative; }
+.info-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.info-list div { display: flex; justify-content: space-between; gap: 16px; }
+.info-list dt { color: var(--muted); }
+.info-list dd { margin: 0; font-family: var(--font-mono); }
+.fx-converter-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 8px; }
+.fx-converter .field { display: grid; gap: 4px; font-size: .75rem; color: var(--muted); }
+.fx-converter :is(input, select) { min-height: 44px; font-family: var(--font-mono); font-size: 1rem; color: var(--text); }
+.fx-converter-result { display: grid; gap: 4px; margin: 14px 0 0; }
+.fx-converter-result strong { font-size: 1.5rem; }
+.fx-converter-result small { color: var(--muted); font-size: .75rem; }
+@media (max-width: 780px) {
+  .fx-converter-row { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+  .fx-converter-row > .field:first-child { grid-column: 1 / -1; }
+  .compare-table td strong { font-size: 1rem; }
+}
+:is(.fx-converter, .economy-compare, .economy-panel) { padding: 16px; }
+:is(.fx-converter, .economy-compare, .economy-panel) > .panel-heading { padding: 0 0 12px; border: 0; }
+.fx-converter :is(input, select) { width: 100%; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--bg-canvas); }
+.fx-converter input:focus-visible, .fx-converter select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fx-converter .icon-button { width: 44px; height: 44px; }
+.chart-panel .chart-body:has(.price-chart) { height: auto; contain: none; }
+.chart-selects { display: flex; align-items: center; gap: 6px; }
+.compare-table td :is(.muted, strong) { white-space: nowrap; }
+.compare-table .muted { color: var(--muted); }
