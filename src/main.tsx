@@ -5,6 +5,7 @@ import { guestStorage } from './storage/guestStorage'
 import { applyDocumentPreferences } from './services/theme'
 import './styles.css'
 import './motion.css'
+import './styles/cockpit.css'
 
 // Apply the saved theme before the first paint (the CSP forbids an inline <script> in index.html).
 applyDocumentPreferences(guestStorage.loadSettings())

@@ -40,3 +40,39 @@ test('fully closed positions keep realized profit, have no cost basis, and total
   assert.equal(usd.unrealizedPnl, 20)
   assert.equal(usd.returnPercent, 5)
 })
+
+test('trade memo and tags survive parsing, are trimmed and bounded, and old rows without them still load', async () => {
+  const { parseTransactions, parseTags } = await import('./portfolio.ts')
+  assert.deepEqual(parseTags('#저평가 #실적, 분할매수 #저평가'), ['저평가', '실적', '분할매수'])
+  const base = tx('1', 'buy', '2026-01-02', 1, 100)
+  const [plain, reviewed, bad] = parseTransactions([base, { ...base, id: '2', memo: '  실적 개선 기대  ', tags: ['#실적', 7, '저평가'] },
+    { ...base, id: '3', memo: 42, tags: 'x' }])
+  assert.equal('memo' in plain, false)
+  assert.equal(reviewed.memo, '실적 개선 기대')
+  assert.deepEqual(reviewed.tags, ['실적', '저평가'])
+  assert.equal('memo' in bad || 'tags' in bad, false)
+  assert.equal(parseTransactions([{ ...base, memo: 'x'.repeat(500) }])[0].memo.length, 120)
+})
+
+test('averaging-down and target price calculators', async () => {
+  const { averageAfterBuy, targetPrice } = await import('./portfolio.ts')
+  assert.equal(averageAfterBuy(10, 100, 10, 80), 90)
+  assert.equal(averageAfterBuy(10, 100, 10, 80, 20), 91)
+  assert.equal(averageAfterBuy(10, 100, 0, 80), null)
+  assert.equal(targetPrice(90, 10), 99)
+  assert.equal(targetPrice(0, 10), null)
+  assert.equal(targetPrice(90, -100), null)
+})
+
+test('combined KRW view converts USD at the given rate and refuses to guess without one', async () => {
+  const { combinedKrw, dayChangeByCurrency } = await import('./portfolio.ts')
+  const totals = [
+    { currency: 'KRW', costBasis: 1000, marketValue: 1100, unrealizedPnl: 100, realizedPnl: 0, returnPercent: 10, priced: 1, open: 1 },
+    { currency: 'USD', costBasis: 10, marketValue: 12, unrealizedPnl: 2, realizedPnl: 0, returnPercent: 20, priced: 1, open: 1 },
+  ]
+  assert.deepEqual(combinedKrw(totals, 1400), { marketValue: 17900, costBasis: 15000, unrealizedPnl: 2900, returnPercent: 19.33333333, rate: 1400 })
+  assert.equal(combinedKrw(totals, null), null)
+  assert.equal(combinedKrw([totals[0]], null).marketValue, 1100)
+  const valued = [{ key: 'a', currency: 'KRW', quantity: 3 }, { key: 'b', currency: 'KRW', quantity: 2 }, { key: 'c', currency: 'USD', quantity: 0 }]
+  assert.deepEqual(dayChangeByCurrency(valued, { a: 10, b: null }), [{ currency: 'KRW', amount: 30, known: 1, open: 2 }])
+})

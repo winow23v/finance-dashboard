@@ -5,160 +5,24 @@ import { CompactMarketQuote } from './CompactMarketQuote'
 import { IndexCarousel } from './IndexCarousel'
 import { LoadingSkeleton } from "./LoadingSkeleton"
 import { useEffect, useRef, useId, useState } from 'react'
-import { Info, X } from 'lucide-react'
+import { Info, Settings2, X } from 'lucide-react'
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { isNumber, isRecord } from '../services/apiFinanceService'
-
-import { createRequestCache } from '../services/requestCache'
 import { guestPreferences } from '../storage/guestStorage'
 import { usePublicData } from '../services/usePublicData'
-
-const pairs = ['USD/KRW', 'EUR/KRW', 'USD/JPY']
-const currencies = ['KRW', 'USD', 'JPY', 'EUR', 'CNY', 'GBP', 'CHF', 'AUD', 'CAD'] as const
-type Currency = typeof currencies[number]
-const maxCurrencies = 5
-const fxKey = 'finance.fx'
-
-function isCurrency(value: unknown): value is Currency {
-  return currencies.some(code => code === value)
-}
-
-function loadPreferences() {
-  const stored = guestPreferences.load(fxKey)
-  const value = isRecord(stored) ? stored : {}
-  const reference = isCurrency(value.reference) ? value.reference : 'KRW'
-  const selected = Array.isArray(value.selected)
-    ? [...new Set(value.selected.filter(isCurrency))].filter(code => code !== reference).slice(0, maxCurrencies)
-    : []
-  const defaults: Currency[] = ['USD', 'JPY', 'EUR']
-  return { reference, selected: selected.length ? selected : defaults.filter(code => code !== reference), yen100: value.yen100 !== false }
-}
-const periods = { '1W': '7일', '1M': '1개월', '3M': '3개월', '1Y': '1년' }
-const detailFormat = new Intl.NumberFormat('ko-KR', { maximumSignificantDigits: 15 })
-const historyPath = (pair: string, period: keyof typeof periods) => {
-  const [base, quote] = pair.split('/')
-  return '/api/v1/fx/history?' + new URLSearchParams({ base, quote, period })
-}
-
-type Point = { observationDate: string; rate: number }
-type Rate = {
-  base: string; quote: string; unit: string; rate: number | null; observationDate: string | null
-  collectedAt: string; status: 'unavailable' | 'published_today' | 'previous_publication'; calculated: boolean
-}
-
-function isDate(value: unknown): value is string {
-  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value))
-}
-function isPoint(value: unknown): value is Point {
-  return isRecord(value) && isDate(value.observationDate) && isNumber(value.rate) && value.rate > 0
-}
-function isRate(value: unknown): value is Rate {
-  if (!isRecord(value) || !pairs.includes(`${value.base}/${value.quote}`)
-    || value.unit !== `${value.quote} / 1 ${value.base}` || value.kind !== 'reference'
-    || typeof value.calculated !== 'boolean' || typeof value.collectedAt !== 'string'
-    || !Number.isFinite(Date.parse(value.collectedAt))) return false
-  return value.status === 'unavailable' ? value.rate === null && value.observationDate === null
-    : (value.status === 'published_today' || value.status === 'previous_publication') && isPoint(value)
-}
-
-const refreshErrors: Readonly<Record<string, string>> = {
-  PROVIDER_UNAVAILABLE: '공급자 HTTP 오류',
-  PROVIDER_CONNECTION_ERROR: '공급자 연결 실패',
-  PROVIDER_TIMEOUT: '응답 시간 초과',
-  PROVIDER_RATE_LIMITED: '공급자 요청 제한',
-  PROVIDER_BUSY: '공급자 처리 중',
-  PROVIDER_INVALID_JSON: 'JSON 형식 오류',
-  PROVIDER_BODY_ERROR: '응답 본문 오류',
-  PROVIDER_RESPONSE_TOO_LARGE: '응답 크기 한도 초과',
-  INVALID_PROVIDER_RESPONSE: '관측값 검증 실패',
-}
-
-function refreshError(code: unknown) {
-  if (typeof code !== 'string') return undefined
-  return Object.hasOwn(refreshErrors, code) ? refreshErrors[code] : '공급자 갱신 오류'
-}
-
-function parseLatest(data: unknown) {
-  if (!isRecord(data) || !Array.isArray(data.rates) || !data.rates.every(isRate)
-    || new Set(data.rates.map(rate => `${rate.base}/${rate.quote}`)).size !== pairs.length
-    || data.rates.length !== pairs.length) throw new Error('Invalid reference rates')
-  const reference = data.reference
-  const error = refreshError(data.refreshError)
-  if (reference === undefined) return { rates: data.rates, refreshError: error }
-  if (!isRecord(reference) || reference.kind !== 'reference' || !isDate(reference.observationDate)
-    || typeof reference.collectedAt !== 'string' || !Number.isFinite(Date.parse(reference.collectedAt))
-    || (reference.status !== 'published_today' && reference.status !== 'previous_publication') || !isRecord(reference.rates)) {
-    throw new Error('Invalid ECB reference table')
-  }
-  const table: Partial<Record<Currency, Partial<Record<Currency, number | null>>>> = {}
-  for (const base of currencies) {
-    const row = reference.rates[base]
-    if (!isRecord(row)) throw new Error('Invalid ECB currency')
-    const values: Partial<Record<Currency, number | null>> = {}
-    for (const quote of currencies) {
-      if (quote === base) continue
-      const rate = row[quote]
-      if (rate !== null && (!isNumber(rate) || rate <= 0)) throw new Error('Invalid ECB cross rate')
-      values[quote] = rate
-    }
-    table[base] = values
-  }
-  return { rates: data.rates, refreshError: error, reference: {
-    observationDate: reference.observationDate, collectedAt: reference.collectedAt, status: reference.status, table,
-  } }
-}
-function parseHistory(data: unknown) {
-  if (!isRecord(data) || !Array.isArray(data.points) || !data.points.every(isPoint)) throw new Error('Invalid rate history')
-  const source = isRecord(data.source) && typeof data.source.agency === 'string' && typeof data.source.name === 'string'
-    ? data.source.name + ' · ' + data.source.agency : undefined
-  return {
-    points: data.points,
-    refreshError: refreshError(data.refreshError),
-    calculated: data.kind === 'reference' && typeof data.calculated === 'boolean' ? data.calculated : undefined,
-    base: typeof data.base === 'string' ? data.base : undefined,
-    quote: typeof data.quote === 'string' ? data.quote : undefined,
-    period: typeof data.period === 'string' ? data.period : undefined,
-    source,
-  }
-}
-
-const latestCache = createRequestCache<ReturnType<typeof parseLatest>>(3, 15 * 60_000)
-const historyCache = createRequestCache<ReturnType<typeof parseHistory>>(25, 15 * 60_000)
-
-function latestRate(latest: ReturnType<typeof parseLatest> | null | undefined, base: Currency, quote: Currency) {
-  if (latest?.reference) return {
-    ...latest.reference, rate: latest.reference.table[base]?.[quote] ?? null, calculated: base !== 'EUR',
-  }
-  const legacy = latest?.rates.find(row => row.base === base && row.quote === quote)
-  if (legacy) return legacy
-  const inverse = latest?.rates.find(row => row.base === quote && row.quote === base)
-  if (inverse?.rate != null) return { ...inverse, rate: 1 / inverse.rate, calculated: true }
-  const inKrw = latest?.rates.find(row => row.base === 'USD' && row.quote === 'KRW')
-  const inYen = latest?.rates.find(row => row.base === 'USD' && row.quote === 'JPY')
-  if (base === 'JPY' && quote === 'KRW' && inKrw?.rate != null && inYen?.rate != null && inKrw.observationDate === inYen.observationDate) {
-    return { ...inKrw, rate: inKrw.rate / inYen.rate, calculated: true }
-  }
-}
-
-function basisLabel(code: string, multiplier: number) {
-  return code === 'JPY' ? `${multiplier}엔당` : `${multiplier} ${code}당`
-}
-
-export default function FxDashboard({ revision, detailed, requestedPair, showSettings, onRefreshReady, onRefreshResult }: {
-  revision: number; detailed: boolean; requestedPair?: string; showSettings: boolean; onRefreshReady: (ready: boolean) => void; onRefreshResult?: (key: string, failed: boolean) => void
+import { basisLabel, currencies, detailFormat, fxKey, historyCache, historyPath, isCurrency, latestRate, pairs, refreshError, loadPreferences, maxCurrencies,
+  parseHistory, periods, useFxLatest, type Currency } from '../services/fxRates'
+export default function FxDashboard({ revision, detailed, requestedPair, onRefreshReady, onRefreshResult }: {
+  revision: number; detailed: boolean; requestedPair?: string; onRefreshReady: (ready: boolean) => void; onRefreshResult?: (key: string, failed: boolean) => void
 }) {
-  const settings = useRef<HTMLDetailsElement>(null)
-  useEffect(() => {
-    if (showSettings && settings.current) settings.current.open = true
-  }, [showSettings])
-  const [preferences, setPreferences] = useState(loadPreferences)
+  // Display preferences are edited in 설정 only; this view just reads them.
+  const [preferences] = useState(loadPreferences)
   const { reference, selected, yen100 } = preferences
   const [selection, setPair] = useState(pairs[0])
   const [requestedBase, requestedQuote] = requestedPair?.split('/') ?? []
   const directPair = isCurrency(requestedBase) && isCurrency(requestedQuote) && requestedBase !== requestedQuote
     ? requestedPair : undefined
   const [period, setPeriod] = useState<keyof typeof periods>('1M')
-  const latestResult = usePublicData('/api/v1/fx/latest', revision, parseLatest, undefined, true, latestCache)
+  const latestResult = useFxLatest(revision)
   const latest = latestResult?.data
   const infoId = useId()
   const tooltipTrigger = matchMedia('(hover: none)').matches ? 'click' : 'hover'
@@ -179,33 +43,9 @@ export default function FxDashboard({ revision, detailed, requestedPair, showSet
   useEffect(() => { if (ready) onRefreshResult?.('fx', refreshFailed) }, [ready, refreshFailed, revision, onRefreshResult])
   const chartMultiplier = base === 'JPY' && yen100 ? 100 : 1
 
-  useEffect(() => { guestPreferences.save(fxKey, preferences) }, [preferences])
-
   return <section className={detailed ? "market-sections" : "market-sections overview-fx"} aria-label="환율">
     {!detailed && <div className="section-heading"><h2>환율</h2></div>}
-    <details className="panel fx-settings" ref={settings} hidden={!detailed}>
-      <summary>환율 설정</summary>
-      <div className="fx-preferences">
-        <label>기준 통화 <select value={reference} onChange={event => {
-          const value = event.target.value
-          if (!isCurrency(value)) return
-          setPreferences(previous => {
-            const next = previous.selected.filter(code => code !== value)
-            return { ...previous, reference: value, selected: next.length ? next : [previous.reference] }
-          })
-        }}>{currencies.map(code => <option key={code}>{code}</option>)}</select></label>
-        <fieldset><legend>표시 통화 · 최대 {maxCurrencies}개</legend>
-          <div className="currency-options">{currencies.filter(code => code !== reference).map(code => {
-            const checked = selected.includes(code)
-            return <label key={code}><input type="checkbox" checked={checked}
-              disabled={checked ? selected.length === 1 : selected.length >= maxCurrencies}
-              onChange={() => setPreferences(previous => ({ ...previous, selected: checked
-                ? previous.selected.filter(item => item !== code) : [...previous.selected, code] }))} /> {code}</label>
-          })}</div>
-        </fieldset>
-        <label><input type="checkbox" checked={yen100} onChange={event => setPreferences({ ...preferences, yen100: event.target.checked })} /> 일본 엔화 100엔 기준</label>
-      </div>
-    </details>
+    {detailed && <p className="fx-settings-link"><a className="text-link" href="#settings/fx"><Settings2 size={14} strokeWidth={1.75} aria-hidden="true" />환율 표시 설정</a></p>}
     {!detailed && <div className="compact-fx-rates">
       <IndexCarousel label="환율" slides={selected.map(code => {
         const name = `${code}/${reference}`
@@ -316,4 +156,33 @@ export default function FxDashboard({ revision, detailed, requestedPair, showSet
       </details>}
     </div>}
   </section>
+}
+
+/** The single place to edit FX display preferences (rendered in 설정). */
+export function FxSettings() {
+  const [preferences, setPreferences] = useState(loadPreferences)
+  const { reference, selected, yen100 } = preferences
+  useEffect(() => { guestPreferences.save(fxKey, preferences) }, [preferences])
+  return <>
+      <div className="fx-preferences">
+      <label>기준 통화 <select value={reference} onChange={event => {
+        const value = event.target.value
+        if (!isCurrency(value)) return
+        setPreferences(previous => {
+          const next = previous.selected.filter(code => code !== value)
+          return { ...previous, reference: value, selected: next.length ? next : [previous.reference] }
+        })
+      }}>{currencies.map(code => <option key={code}>{code}</option>)}</select></label>
+      <fieldset><legend>표시 통화 · 최대 {maxCurrencies}개</legend>
+        <div className="currency-options">{currencies.filter(code => code !== reference).map(code => {
+          const checked = selected.includes(code)
+          return <label key={code}><input type="checkbox" checked={checked}
+            disabled={checked ? selected.length === 1 : selected.length >= maxCurrencies}
+            onChange={() => setPreferences(previous => ({ ...previous, selected: checked
+              ? previous.selected.filter(item => item !== code) : [...previous.selected, code] }))} /> {code}</label>
+        })}</div>
+      </fieldset>
+      <label><input type="checkbox" checked={yen100} onChange={event => setPreferences({ ...preferences, yen100: event.target.checked })} /> 일본 엔화 100엔 기준</label>
+    </div>
+  </>
 }

@@ -9,6 +9,8 @@ export type SettingsState = {
   market: 'overview' | 'domestic' | 'global'
   units: 'full' | 'compact'
   colors: 'green' | 'red'
+  /** Automatic refresh of the visible page, in seconds ('off' = manual only). */
+  autoRefresh: 'off' | '60' | '300'
 }
 
 type Stored<T> = { version: 1; data: T }
@@ -109,6 +111,7 @@ export const guestStorage: GuestStorage = {
       units: stored?.units === 'compact' ? 'compact' : 'full',
       // Korean convention (up red, down blue) unless the user chose the global green/red pair.
       colors: stored?.colors === 'green' ? 'green' : 'red',
+      autoRefresh: stored?.autoRefresh === '60' || stored?.autoRefresh === '300' ? stored.autoRefresh : 'off',
     }
   },
   saveSettings(settings: SettingsState): boolean {

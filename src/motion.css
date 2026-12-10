@@ -25,7 +25,6 @@ dialog[open]:not(#mobile-menu):not(.command-dialog) { animation: fd-scale var(--
   .command-trigger-label { display: none; }
   .brand-icon { width: 26px; height: 26px; }
   .brand-name { font-size: .8125rem; }
-  .command-dialog { width: calc(100vw - 16px); max-width: none; margin-top: max(8px, env(safe-area-inset-top)); }
   /* scroll offset so headings are not hidden under the sticky header */
   html { scroll-padding-top: calc(var(--header-height) + env(safe-area-inset-top) + 8px); }
 }
@@ -166,8 +165,8 @@ html.sheet-open { overflow: hidden; overscroll-behavior: none; }
 .breadth-markets h3 { margin: 0; font-size: .875rem; }
 .breadth-bar { display: flex; height: 10px; overflow: hidden; border-radius: 999px; background: var(--control); }
 .breadth-bar i { display: block; height: 100%; }
-.breadth-bar .krx-up-bg { background: var(--red); }
-.breadth-bar .krx-down-bg { background: var(--blue); }
+.breadth-bar .krx-up-bg { background: var(--up); }
+.breadth-bar .krx-down-bg { background: var(--down); }
 .breadth-bar .breadth-flat { background: var(--muted); opacity: .5; }
 .breadth-counts, .breadth-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 8px; margin: 0; }
 .breadth-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
