@@ -65,3 +65,26 @@ test('the persistent budget caps requests per window and survives a restart', as
   assert.equal(again.take(), false)
   now += 86_400_000; assert.equal(again.take(), true)
 })
+
+test('background fill enqueues the largest common stocks first (KRX market cap), skipping preferred shares', async t => {
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createDartProvider } = await import('./dart-provider.mjs')
+  const root = await mkdtemp(join(tmpdir(), 'dart-fill-'))
+  let dart
+  t.after(async () => { await dart?.collectionQueue?.stop(); await new Promise(resolve => setTimeout(resolve, 50)); await rm(root, { recursive: true, force: true, maxRetries: 3 }) })
+  const issues = [
+    { symbol: '900001', shareClass: '보통주', marketCap: 10e9 },        // small cap listed first
+    { symbol: '900002', shareClass: '보통주', marketCap: null },
+    { symbol: '900003', shareClass: '보통주', marketCap: 400e12 },
+    { symbol: '900004', shareClass: '우선주', marketCap: 900e12 },      // never filled
+    { symbol: '900005', shareClass: '보통주', marketCap: 50e12 },
+  ]
+  dart = createDartProvider({ key: 'test-key', financialRoot: root, autoFillPerDay: 2, clock: () => Date.parse('2026-12-10T03:00:00Z'),
+    issueFor: async () => null, listIssues: async () => issues,
+    fetchImpl: async () => new Response(JSON.stringify({ status: '013', message: 'no data' }), { headers: { 'content-type': 'application/json' } }) })
+  await dart.checkFilings()
+  const queue = dart.collectionQueue
+  assert.deepEqual(issues.map(issue => queue.has(issue.symbol)), [false, false, true, false, true])
+})

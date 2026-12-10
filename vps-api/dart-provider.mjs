@@ -243,7 +243,10 @@ export function createDartProvider({
         if (!autoFillPerDay || !listIssues) return
         const today = new Date(clock() + 9 * 3_600_000).toISOString().slice(0, 10)
         if (filledOn !== today) { filledOn = today; filled = 0 }
-        for (const issue of await listIssues()) {
+        // Largest companies first (latest KRX market cap); issues without a market cap go last in listing order.
+        const issues = [...await listIssues()].map((issue, index) => ({ issue, index }))
+          .sort((a, b) => (b.issue.marketCap ?? -1) - (a.issue.marketCap ?? -1) || a.index - b.index).map(entry => entry.issue)
+        for (const issue of issues) {
           if (filled >= autoFillPerDay || budget.status().remaining <= budget.status().limit / 2) break
           if (issue.shareClass !== '보통주' || queue.has(issue.symbol)) continue
           if (queue.enqueue(issue.symbol, 'other').accepted) filled++

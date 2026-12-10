@@ -1,3 +1,4 @@
+import { accessSnapshot } from './data-access-provider.mjs'
 import { join } from 'node:path'
 import { buildIssuerCandidates } from './issuer-candidates-provider.mjs'
 import { createIssuerMarketReader, loadIssuerCoverage } from './issuer-market-coverage-provider.mjs'
@@ -266,7 +267,7 @@ export async function buildApp({
     }
     app.get('/api/v1/admin/providers', {
       config: { access: 'admin' }, schema: { querystring: noQuery },
-    }, () => providerHealth.snapshot())
+    }, () => ({ ...providerHealth.snapshot(), access: accessSnapshot() }))
     app.get('/api/v1/admin/members', {
       config: { access: 'admin' },
       schema: { querystring: { type: 'object', additionalProperties: false,
