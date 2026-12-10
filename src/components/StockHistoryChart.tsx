@@ -38,7 +38,7 @@ function Candle({ x = 0, y = 0, width = 0, height = 0, payload, domestic }: Cand
     <rect x={x} y={top} width={width} height={Math.max(bottom - top, 1)} stroke="none" />
   </g>
 }
-const axisTick = { fill: 'var(--muted)', fontSize: 11 }
+const axisTick = { fill: 'var(--muted)', fontSize: 12 }
 const grid = { stroke: 'var(--line)', strokeDasharray: '4 5', vertical: false }
 const margin = { top: 6, right: 10, left: 4, bottom: 0 }
 

@@ -1,0 +1,35 @@
+{
+  "targets": [
+    {
+      "label": "SAMPLE 전자 상세·메모",
+      "width": 44,
+      "height": 44
+    },
+    {
+      "label": "SAMPLE 반도체 상세·메모",
+      "width": 44,
+      "height": 44
+    },
+    {
+      "label": "SAMPLE 플랫폼 상세·메모",
+      "width": 44,
+      "height": 44
+    },
+    {
+      "label": "SAMPLE 에너지 상세·메모",
+      "width": 44,
+      "height": 44
+    },
+    {
+      "label": "NVIDIA 상세·메모",
+      "width": 44,
+      "height": 44
+    },
+    {
+      "label": "Apple 상세·메모",
+      "width": 44,
+      "height": 44
+    }
+  ],
+  "mobileLargeTextOverflow": false
+}

@@ -389,8 +389,10 @@ export function App({ member, signOut, accountBusy, accountError }: {
           {sampleMode && <small className="brand-demo">SAMPLE 데이터</small>}
         </span>
       </a>
-      <span className="breadcrumb">{stock ? (stock.market === 'KR' ? '국내시장' : '해외시장')
-        : <>워크스페이스 <span aria-hidden="true">/</span> <strong>{pageLabel}</strong></>}</span>
+      <nav className="breadcrumb" aria-label="현재 위치">{stock ? <>
+        <a href={stock.market === 'KR' ? '#domestic' : '#global'}>{stock.market === 'KR' ? '국내시장' : '해외시장'}</a>
+        <span aria-hidden="true">/</span><strong aria-current="page">{stock.symbol}</strong></>
+        : <><a href="#overview">워크스페이스</a> <span aria-hidden="true">/</span> <strong aria-current="page">{pageLabel}</strong></>}</nav>
       <div className="top-actions">
         <CommandSearch entries={[
           ...[...tabs, ...(!isApi || tab === 'trends' ? [trends] : []), ...(member?.admin ? [memberAdminTab, providersTab] : [])]
@@ -398,6 +400,8 @@ export function App({ member, signOut, accountBusy, accountError }: {
           ...marketTabs.map(({ id, label }) => ({ label, href: '#' + id, detail: '시장' })),
           ...marketIndices.map(item => ({ label: item.name, href: '#index/' + item.id, detail: marketNames[item.market] + ' 지수', keywords: item.id })),
           ...marketListings.map(({ listing, name }) => ({ label: name, href: stockHref(listing), detail: listing.symbol + ' · ' + marketNames[listing.market], keywords: listing.symbol })),
+          ...watchlist.filter(listing => !marketListings.some(entry => favoriteKey(entry.listing) === favoriteKey(listing)))
+            .map(listing => ({ label: listing.symbol, href: stockHref(listing), detail: marketNames[listing.market] + ' 관심종목', keywords: listing.symbol })),
         ]} />
         {!stock && <button className="icon-button" onClick={refresh} disabled={refreshDisabled}
           aria-label={refreshLabel} title={refreshLabel}><RefreshCw className={refreshing ? "refresh-spin" : undefined} size={17} /></button>}
@@ -485,7 +489,10 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {showKrxOverview && krxOverview?.lastValid && krxOverview.lastCheck.message && <p className="heatmap-meta" role="status">{krxOverview.lastCheck.message}</p>}
         {isMarket && <>
           {overview ? <>
-            {tossBoard && <TossMarketBoard revision={request} closes={marketQuotes ?? []} summary />}
+            {tossBoard && <div className="overview-session-grid">
+              <TossMarketBoard revision={request} closes={marketQuotes ?? []} summary />
+              <KrSectorsFlows summary />
+            </div>}
             {!isApi && error && <p role="alert">데이터 갱신에 실패했습니다.</p>}
             <div className="overview-market-grid">
               <KrxMovers data={isApi ? krxOverview?.display : null}
@@ -494,7 +501,6 @@ export function App({ member, signOut, accountBusy, accountError }: {
                 : <MarketHeatmap market="KR" favorites={watchlist} summary />}
             </div>
             {isApi && <KrxBreadth data={krxOverview?.display} />}
-            {tossBoard && <KrSectorsFlows summary />}
           </> : <>
             {market === 'KR' && <>
               {tossBoard && <TossMarketBoard revision={request} closes={marketQuotes ?? []} />}
@@ -592,10 +598,12 @@ export function App({ member, signOut, accountBusy, accountError }: {
           onClick={() => menuDialog.current?.close()}><X size={18} /></button>
       </div>
       <nav className="side-navigation" aria-label="전체 메뉴">{navigationLinks(
-        [...tabs, ...(!isApi ? [trends] : []), ...(member?.admin ? [memberAdminTab, providersTab] : [])]
+        [...tabs, ...(!isApi ? [trends] : [])]
           .filter(item => !mobileTabs.some(mobileTab => mobileTab.id === item.id)),
         closeMobileMenuForNavigation,
       )}</nav>
+      {member?.admin && <nav className="side-navigation admin-group" aria-label="모바일 관리자 메뉴"><small className="nav-group-label">관리자</small>
+        {navigationLinks([memberAdminTab, providersTab], closeMobileMenuForNavigation)}</nav>}
     </dialog>
   </div>
 }

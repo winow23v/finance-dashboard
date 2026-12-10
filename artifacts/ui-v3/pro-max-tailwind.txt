@@ -1,0 +1,46 @@
+## UI Pro Max Stack Guidelines
+**Stack:** html-tailwind | **Query:** responsive table focus
+**Source:** stacks/html-tailwind.csv | **Found:** 3 results
+
+### Result 1
+- **Category:** Forms
+- **Guideline:** Focus states
+- **Description:** Always show focus indicators
+- **Do:** focus:ring-2 focus:ring-blue-500
+- **Don't:** Remove focus outline
+- **Code Good:** focus:ring-2 focus:ring-offset-2
+- **Code Bad:** focus:outline-none (no replacement)
+- **Severity:** High
+- **Docs URL:** https://tailwindcss.com/docs/hover-focus-and-other-states#focus
+- **Applies To:** html-tailwind 4.3
+- **Status:** active
+- **Verified At:** 2026-08-13
+
+### Result 2
+- **Category:** Accessibility
+- **Guideline:** Focus visible
+- **Description:** Show focus only for keyboard users
+- **Do:** focus-visible:ring-2
+- **Don't:** Focus on all interactions
+- **Code Good:** focus-visible:ring-2
+- **Code Bad:** focus:ring-2 (shows on click too)
+- **Severity:** Medium
+- **Docs URL:** 
+- **Applies To:** html-tailwind 4.3
+- **Status:** active
+- **Verified At:** 2026-08-13
+
+### Result 3
+- **Category:** Responsive
+- **Guideline:** Hidden/shown utilities
+- **Description:** Control visibility per breakpoint
+- **Do:** hidden md:block
+- **Don't:** Different content per breakpoint
+- **Code Good:** hidden md:flex
+- **Code Bad:** Separate mobile/desktop components
+- **Severity:** Low
+- **Docs URL:** https://tailwindcss.com/docs/display
+- **Applies To:** html-tailwind 4.3
+- **Status:** active
+- **Verified At:** 2026-08-13
+

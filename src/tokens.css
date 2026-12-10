@@ -1,0 +1,82 @@
+/* Finance Dashboard: shared light/dark financial terminal tokens. */
+:root {
+  color-scheme: dark;
+  --font-body: system-ui, "Noto Sans KR", "Noto Sans CJK KR", sans-serif;
+  font-family: var(--font-body);
+  font-variant-numeric: tabular-nums;
+  --background: #12161c;
+  --sidebar: #191f27;
+  --panel: #191f27;
+  --control: #232d39;
+  --line: #354152;
+  --text: #edf1f7;
+  --muted: #acb9cb;
+  --accent: #a7dbd1;
+  --accent-bg: #273c3d;
+  --green: #5de2a9;
+  --red: #ff8793;
+  --blue: #89bfff;
+  --favorite: #ffcf75;
+  --net-buy: #c4b0ff;
+  --flow-foreign: #6fd3d3;
+  --flow-institution: #f2a6d6;
+  /* System status colours, independent of the price up/down setting. */
+  --status-ok: var(--green);
+  --status-info: var(--blue);
+  --status-warn: var(--favorite);
+  --status-bad: var(--red);
+  --radius-control: 8px;
+  --radius-panel: 8px;
+  /* Shared 4px rhythm. Existing component names remain API-compatible aliases. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --surface: var(--panel);
+  --surface-elevated: var(--control);
+  --border: var(--line);
+  --text-primary: var(--text);
+  --text-secondary: var(--muted);
+  --positive: var(--red); /* Domestic market convention. System success stays green. */
+  --negative: var(--blue);
+  --warning: var(--favorite);
+  --disabled: var(--muted);
+  --focus-ring: var(--accent);
+  --space-control: var(--space-2);
+  --space-panel: var(--space-4);
+  --scrim: #04080bcc;
+  --subtle-scrim: #080b12a6;
+  --shadow-popover: 0 8px 24px #0005;
+  --google-surface: #fff;
+  --google-line: #747775;
+  --google-ink: #1f1f1f;
+  --google-hover: #e8eef7;
+  --text-caption: .75rem;
+  --up: var(--green);
+  --down: var(--red);
+  background: var(--background);
+  color: var(--text);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --background: #f3f5f8;
+  --sidebar: #fff;
+  --panel: #fff;
+  --control: #e9eef4;
+  --line: #b6c1ce;
+  --text: #182331;
+  --muted: #45566b;
+  --accent: #174f51;
+  --accent-bg: #dcecea;
+  --green: #087345;
+  --red: #ad293e;
+  --blue: #205caf;
+  --favorite: #885400;
+  --net-buy: #5b3fa8;
+  --flow-foreign: #0f6b73;
+  --flow-institution: #92306f;
+}
+:root[data-colors="red"] { --up: var(--red); --down: var(--blue); }
