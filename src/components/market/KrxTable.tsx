@@ -33,12 +33,12 @@ export function KrxTable({ data, selected, onToggle, blocked }: {
     column.accessor('name', { header: '종목', sortFn: 'text', cell: info => <a className="table-stock" href={stockHref(listing(info.row.original))}>
       <b>{info.getValue()}</b><small>{info.row.original.symbol} · {info.row.original.market}</small></a> }),
     column.accessor('price', { header: '종가', cell: info => financialNumber(info.getValue(), 0) + '원' }),
-    column.accessor('changePercent', { header: '등락률', sortUndefined: 'last', cell: info => {
+    column.accessor(row => row.changePercent ?? undefined, { id: 'changePercent', header: '등락률', sortUndefined: 'last', cell: info => {
       const value = info.getValue()
-      return value === null ? '—' : <span className="change-text" data-tone={tone(value)}>{value > 0 ? '+' : ''}{value.toFixed(2)}%</span>
+      return value === undefined ? '—' : <span className="change-text" data-tone={tone(value)}>{value > 0 ? '+' : ''}{value.toFixed(2)}%</span>
     } }),
-    column.accessor(row => row.turnover ?? null, { id: 'turnover', header: '거래대금', cell: info => info.getValue() == null ? '미제공' : formatWon(info.getValue()!) }),
-    column.accessor('marketCap', { header: '시가총액', cell: info => info.getValue() == null ? '미제공' : formatWon(info.getValue()!) }),
+    column.accessor(row => row.turnover ?? undefined, { id: 'turnover', header: '거래대금', sortUndefined: 'last', cell: info => info.getValue() == null ? '미제공' : formatWon(info.getValue()!) }),
+    column.accessor(row => row.marketCap ?? undefined, { id: 'marketCap', header: '시가총액', sortUndefined: 'last', cell: info => info.getValue() == null ? '미제공' : formatWon(info.getValue()!) }),
     column.display({ id: 'saved', header: () => <span className="sr-only">관심종목</span>, cell: info => {
       const item = listing(info.row.original); const on = saved.has(marketSymbolKey(item))
       return <button type="button" className="favorite-button" disabled={blocked} aria-pressed={on} aria-label={info.row.original.name + ' 관심종목'}

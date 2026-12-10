@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { PriceChart } from './charts/PriceChart'
 import { usePublicData } from '../services/usePublicData'
-import { financialAxis, financialNumber, financialPercent } from '../services/financialNumbers'
+import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { codeReason } from '../services/insights'
 import { LoadingSkeleton } from './LoadingSkeleton'
 
@@ -17,7 +17,7 @@ function parse(value: unknown): Candles {
 }
 const frames = [['1m', '당일 분봉'], ['20', '1개월'], ['60', '3개월'], ['120', '6개월'], ['240', '1년']] as const
 const kstTime = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-const axisTick = { fill: 'var(--muted)', fontSize: 11 }
+const formatIndex = (value: number) => financialNumber(value)
 
 export default function KrIndexHistory({ symbol }: { symbol: 'KOSPI' | 'KOSDAQ' }) {
   const [frame, setFrame] = useState<typeof frames[number][0]>('60')
@@ -27,6 +27,7 @@ export default function KrIndexHistory({ symbol }: { symbol: 'KOSPI' | 'KOSDAQ' 
     const bars = result?.data?.bars ?? []
     return (minute ? bars : bars.slice(-Number(frame))).map(bar => ({ ...bar, label: minute ? kstTime.format(new Date(bar.time)) : bar.tradingDate ?? bar.time.slice(0, 10) }))
   }, [result, frame, minute])
+  const chartBars = useMemo(() => points.map(point => ({ time: minute ? point.time : point.label, close: point.close })), [points, minute])
   const first = points[0]?.close, last = points.at(-1)?.close
   const change = first !== undefined && last !== undefined && first !== 0 ? (last - first) / first * 100 : null
   return <section className="stock-history" aria-label={symbol + ' 지수 추이'}>
@@ -43,20 +44,8 @@ export default function KrIndexHistory({ symbol }: { symbol: 'KOSPI' | 'KOSDAQ' 
             <p className="heatmap-meta">{points[0].label} → {points.at(-1)!.label} · {financialNumber(first)} → {financialNumber(last)}
               {change !== null && <span className={change > 0 ? 'krx-up' : change < 0 ? 'krx-down' : 'krx-flat'}> ({financialPercent(change, true)})</span>}
               {minute && result.data.tradingDate && ` · ${result.data.tradingDate} 세션`}</p>
-            <div className="chart-frame" style={{ height: 260 }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={points} margin={{ top: 8, right: 0, bottom: 0, left: 0 }}>
-                  <CartesianGrid stroke="var(--line)" strokeDasharray="2 4" vertical={false} />
-                  <XAxis dataKey="label" minTickGap={28} interval="preserveStartEnd" tick={axisTick} tickLine={false} axisLine={false}
-                    tickFormatter={value => minute ? String(value) : String(value).slice(5)} />
-                  <YAxis orientation="right" width={56} domain={['auto', 'auto']} tick={axisTick} tickLine={false} axisLine={false} tickFormatter={value => financialAxis(value, 0)} />
-                  {first !== undefined && <ReferenceLine y={first} stroke="var(--muted)" strokeDasharray="3 3" />}
-                  <Tooltip formatter={value => financialNumber(Number(value))} labelStyle={{ color: 'var(--text)' }}
-                    contentStyle={{ background: 'var(--panel)', border: '1px solid var(--line)' }} />
-                  <Line type="monotone" dataKey="close" name="지수" stroke="var(--blue)" dot={false} strokeWidth={1.6} isAnimationActive={false} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
+            <PriceChart label={symbol + ' 지수 추이'} mode="area" height={300} intraday={minute} baseline={first} formatPrice={formatIndex}
+              bars={chartBars} />
           </>}
   </section>
 }

@@ -23,8 +23,8 @@ function us(rows: FredIndicator[] | undefined, id: 'FEDFUNDS' | 'CPIAUCSL_YOY'):
 /** Side-by-side KR/US policy rate and CPI inflation. Only published observations; the gap is shown only when both exist. */
 export function EconomyCompare({ koreaRows, usRows }: { koreaRows?: KoreaRow[]; usRows?: FredIndicator[] }) {
   const lines = [
-    { label: '기준금리', kr: korea(koreaRows, 'base-rate'), us: us(usRows, 'FEDFUNDS'), note: '한국은행 기준금리 · 미국 연방기금 실효금리(월평균)' },
-    { label: '소비자물가 (전년 동월 대비)', kr: korea(koreaRows, 'cpi'), us: us(usRows, 'CPIAUCSL_YOY'), note: '한국 ECOS CPI · 미국 FRED CPIAUCSL, 각국 공표 기준월' },
+    { label: '정책금리', kr: korea(koreaRows, 'base-rate'), us: us(usRows, 'FEDFUNDS'), note: '한국은 한국은행 기준금리(목표치), 미국은 연방기금 실효금리 월평균(FEDFUNDS)으로 산출 방식이 다릅니다.' },
+    { label: '소비자물가 (전년 동월 대비)', kr: korea(koreaRows, 'cpi'), us: us(usRows, 'CPIAUCSL_YOY'), note: '한국 ECOS CPI 전년 동월 대비 · 미국 FRED CPIAUCSL 전년 동월 대비(계절조정), 각국 공표 기준월' },
   ]
   const cell = (side: Side) => side.value === null ? <span className="muted">미제공</span>
     : <><strong className="num">{financialNumber(side.value, 2)}%</strong>{side.basis && <small className="num">{side.basis}</small>}</>

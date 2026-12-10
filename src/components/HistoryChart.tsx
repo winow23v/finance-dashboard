@@ -1,13 +1,11 @@
-import { FinancialTooltip } from './FinancialTooltip'
-import { financialAxis, financialNumber } from '../services/financialNumbers'
+import { financialNumber } from '../services/financialNumbers'
+import { PriceChart } from './charts/PriceChart'
 import { LoadingSkeleton } from "./LoadingSkeleton"
-import { useEffect, useState } from 'react'
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { useEffect, useMemo, useState } from 'react'
 import { defaultHistoryPeriod, historyPeriods, marketHistory } from '../services/marketHistory'
 import type { Period, SeriesPoint } from '../types/finance'
 
-const date = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' })
-const time = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const formatScore = (value: number) => financialNumber(value)
 export default function HistoryChart({ items, simulated, revision }: {
   items: { id: string; name: string }[]; simulated: boolean; revision: number
 }) {
@@ -36,9 +34,13 @@ export default function HistoryChart({ items, simulated, revision }: {
   const comparisonCached = compareId ? marketHistory(compareId, period, true, revision).read() : []
   const points = result?.key === key ? result.points
     : primaryCached && comparisonCached ? alignSeries(primaryCached, comparisonCached) : undefined
-  const tick = (value: string) => (period === '1D' ? time : date).format(new Date(value))
   const primaryName = items.find(item => item.id === id)?.name
   const comparisonName = items.find(item => item.id === compareId)?.name
+  const intraday = !!points?.some(point => point.at.length > 10)
+  const lines = useMemo(() => !points ? [] : [
+    { id: 'value', label: primaryName ?? '', color: 'var(--accent)', points: points.flatMap(point => point.value === undefined ? [] : [{ time: point.at, value: point.value }]) },
+    ...(compareId ? [{ id: 'comparison', label: comparisonName ?? '', color: 'var(--favorite)', points: points.flatMap(point => point.comparison === undefined ? [] : [{ time: point.at, value: point.comparison }]) }] : []),
+  ], [points, primaryName, comparisonName, compareId])
   return <section className="panel chart-panel trend-chart" aria-label="키워드 추이">
     <div className="panel-heading">
       <div>
@@ -73,17 +75,7 @@ export default function HistoryChart({ items, simulated, revision }: {
       {!id || points?.length === 0 ? <p className="state" role="status">표시할 데이터가 없습니다.</p>
         : points === undefined ? <LoadingSkeleton message="차트 데이터를 불러오는 중입니다." shape="chart" contained />
         : points === null ? <div className="state"><p role="alert">차트를 불러오지 못했습니다.</p><button className="button" onClick={() => setRetry(value => value + 1)}>다시 시도</button></div>
-        : <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-          <AreaChart data={points} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
-            <CartesianGrid vertical={false} stroke="var(--line)" strokeDasharray="4 5" />
-            <XAxis dataKey="at" tickFormatter={tick} tick={{ fill: 'var(--muted)', fontSize: 12 }} minTickGap={30} axisLine={false} tickLine={false} tickMargin={10} />
-            <YAxis orientation="right" width={63} tickFormatter={value => financialAxis(value)} domain={[0, 100]} tick={{ fill: 'var(--muted)', fontSize: 12 }} axisLine={false} tickLine={false} />
-            <Tooltip isAnimationActive={false} wrapperClassName="terminal-chart-tooltip" allowEscapeViewBox={{ x: false, y: false }}
-              content={props => <FinancialTooltip {...props} formatValue={value => financialNumber(typeof value === 'number' ? value : null)} />} />
-            <Area name={primaryName} dataKey="value" stroke="var(--accent)" fill="var(--accent)" fillOpacity={0.09} strokeWidth={2} isAnimationActive={false} />
-            {compareId && <Area name={comparisonName} dataKey="comparison" stroke="var(--blue)" fill="none" strokeDasharray="5 4" strokeWidth={2} isAnimationActive={false} />}
-          </AreaChart>
-        </ResponsiveContainer>}
+        : <PriceChart label="검색 관심도 추이" mode="line" height={260} lines={lines} intraday={intraday} formatPrice={formatScore} />}
     </div>
     {compareId && points?.length && (!points.some(point => point.comparison !== undefined) || !points.some(point => point.value !== undefined))
       ? <p className="chart-note" role="status">선택한 키워드 중 일부의 데이터가 없습니다.</p> : null}

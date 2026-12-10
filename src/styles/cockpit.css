@@ -395,3 +395,5 @@ main { gap: 16px; padding-block: 20px 40px; }
   .data-grid td { padding: 6px 8px; }
   .data-grid :is(th, td):nth-child(4) { display: none; } /* turnover: keep the phone table readable */
 }
+.chart-body:has(.price-chart) { height: auto; contain: none; padding: 8px 0 0; }
+.trade-form :is(input, select), .calculator input, .seed-field input { width: 100%; min-width: 0; }

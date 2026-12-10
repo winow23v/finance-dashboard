@@ -11,7 +11,8 @@ import { StockPicker, type PickedStock } from './StockPicker'
 import { Dialog } from './Dialog'
 import { InfoTip } from './InfoTip'
 
-const today = () => new Date().toISOString().slice(0, 10)
+// Local calendar date (toISOString would give the UTC date, a day behind before 09:00 KST).
+const today = () => { const now = new Date(); return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10) }
 const tone = (value: number | null | undefined) => !value ? 'flat' : value > 0 ? 'up' : 'down'
 const quantityText = (value: number) => financialNumber(value, value % 1 ? 4 : 0)
 const defaultSeed = 10_000_000

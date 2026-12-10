@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import {
-  AreaSeries, CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, createChart,
+  AreaSeries, CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, TickMarkType, createChart,
   type IChartApi, type ISeriesApi, type MouseEventParams, type SeriesType, type Time, type UTCTimestamp,
 } from 'lightweight-charts'
 
@@ -16,6 +16,8 @@ type Props = {
   height?: number
   /** Minute bars carry ISO timestamps; daily bars carry YYYY-MM-DD dates. */
   intraday?: boolean
+  /** IANA zone for intraday axis labels (the canvas otherwise shows UTC). */
+  timeZone?: string
   baseline?: number
   label: string
   formatPrice?: (value: number) => string
@@ -23,6 +25,8 @@ type Props = {
 }
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+/** Line colours may be given as `var(--token)`; the canvas needs the resolved value. */
+const resolveColor = (color: string) => color.startsWith('var(') ? css(color.slice(4, -1)) || color : color
 const toTime = (value: string, intraday?: boolean): Time => intraday
   ? Math.floor(Date.parse(value) / 1000) as UTCTimestamp
   : value.slice(0, 10) as Time
@@ -49,7 +53,7 @@ function palette() {
  * TradingView Lightweight Charts wrapper. The attribution logo is disabled because it injects a <style>
  * element the CSP blocks; the visible caption below every chart keeps the required TradingView attribution.
  */
-export function PriceChart({ bars = [], lines = [], mode = 'area', volume = false, height = 300, intraday, baseline, label, formatPrice, onCrosshair }: Props) {
+export function PriceChart({ bars = [], lines = [], mode = 'area', volume = false, height = 300, intraday, timeZone = 'Asia/Seoul', baseline, label, formatPrice, onCrosshair }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const chart = useRef<IChartApi>(null)
   const crosshair = useRef(onCrosshair)
@@ -60,14 +64,21 @@ export function PriceChart({ bars = [], lines = [], mode = 'area', volume = fals
     const element = host.current
     if (!element) return
     const colors = palette()
+    const hm = new Intl.DateTimeFormat('ko-KR', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    const md = new Intl.DateTimeFormat('ko-KR', { timeZone, month: 'numeric', day: 'numeric' })
+    const instant = (time: Time) => new Date(Number(time) * 1000)
+    const zoned = intraday ? {
+      tickMarkFormatter: (time: Time, type: TickMarkType) => type <= TickMarkType.DayOfMonth ? md.format(instant(time)) : hm.format(instant(time)),
+    } : {}
     const api = createChart(element, {
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: colors.text, fontFamily: colors.font, fontSize: 11, attributionLogo: false },
       grid: { vertLines: { visible: false }, horzLines: { color: colors.grid } },
       rightPriceScale: { borderVisible: false, scaleMargins: { top: .12, bottom: volume ? .26 : .08 } },
-      timeScale: { borderVisible: false, timeVisible: !!intraday, secondsVisible: false, fixLeftEdge: true, fixRightEdge: true },
+      timeScale: { borderVisible: false, timeVisible: !!intraday, secondsVisible: false, fixLeftEdge: true, fixRightEdge: true, ...zoned },
       crosshair: { mode: CrosshairMode.Magnet, vertLine: { color: colors.line, labelBackgroundColor: colors.line }, horzLine: { color: colors.line, labelBackgroundColor: colors.line } },
-      localization: { locale: 'ko-KR', ...(formatPrice ? { priceFormatter: formatPrice } : {}) },
+      localization: { locale: 'ko-KR', dateFormat: 'yyyy-MM-dd', ...(formatPrice ? { priceFormatter: formatPrice } : {}),
+        ...(intraday ? { timeFormatter: (time: Time) => md.format(instant(time)) + ' ' + hm.format(instant(time)) } : {}) },
       handleScroll: { vertTouchDrag: false },
     })
     chart.current = api
@@ -100,7 +111,7 @@ export function PriceChart({ bars = [], lines = [], mode = 'area', volume = fals
       }
     }
     for (const line of lines) {
-      const item = api.addSeries(LineSeries, { color: line.color, lineWidth: 2, priceLineVisible: false, title: line.label })
+      const item = api.addSeries(LineSeries, { color: resolveColor(line.color), lineWidth: 1, priceLineVisible: false, title: line.label })
       item.setData(line.points.map(point => ({ time: toTime(point.time, intraday), value: point.value })))
       series.lines.set(line.id, item)
     }
@@ -125,7 +136,7 @@ export function PriceChart({ bars = [], lines = [], mode = 'area', volume = fals
       api.remove()
       chart.current = null
     }
-  }, [bars, lines, mode, volume, intraday, baseline, formatPrice, paletteVersion])
+  }, [bars, lines, mode, volume, intraday, timeZone, baseline, formatPrice, paletteVersion])
 
   return <figure className="price-chart">
     <div ref={host} className="price-chart-canvas" role="img" aria-label={label} style={{ height }} />

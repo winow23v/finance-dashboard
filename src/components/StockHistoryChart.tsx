@@ -1,5 +1,6 @@
 import { FinancialTooltip } from './FinancialTooltip'
-import { financialAxis, financialNumber, shareVolumeAxis } from '../services/financialNumbers'
+import { PriceChart } from './charts/PriceChart'
+import { financialAxis, financialNumber } from '../services/financialNumbers'
 import { ChartNoAxesCombined } from 'lucide-react'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { LoadingSkeleton } from './LoadingSkeleton'
@@ -20,24 +21,6 @@ const averages = [
   { days: 365, key: 'sma365', name: 'SMA 365', color: 'var(--muted)' },
 ] as const
 
-type CandleProps = {
-  x?: number; y?: number; width?: number; height?: number
-  payload?: { open: number; high: number; low: number; close: number }
-}
-
-function Candle({ x = 0, y = 0, width = 0, height = 0, payload, domestic }: CandleProps & { domestic: boolean }) {
-  if (!payload) return null
-  const { open, high, low, close } = payload
-  const color = close === open ? 'var(--muted)' : close > open
-    ? domestic ? 'var(--red)' : 'var(--green)' : domestic ? 'var(--blue)' : 'var(--red)'
-  const priceY = (value: number) => high === low ? y : y + height * (high - value) / (high - low)
-  const top = priceY(Math.max(open, close))
-  const bottom = priceY(Math.min(open, close))
-  return <g fill={color} stroke={color}>
-    <line x1={x + width / 2} x2={x + width / 2} y1={y} y2={y + height} />
-    <rect x={x} y={top} width={width} height={Math.max(bottom - top, 1)} stroke="none" />
-  </g>
-}
 const axisTick = { fill: 'var(--muted)', fontSize: 12 }
 const grid = { stroke: 'var(--line)', strokeDasharray: '4 5', vertical: false }
 const margin = { top: 6, right: 10, left: 4, bottom: 0 }
@@ -62,9 +45,16 @@ export default function StockHistoryChart({ history, symbol }: { history: Market
   const series = useMemo(() => technicalChartSeries(history), [history])
   const weeklySeries = useMemo(() => weekly
     ? technicalChartSeries({ ...history, bars: periodBars(history, frame === 'month' ? 'month' : 'week', includeOpen) }, false) : [], [history, weekly, frame, includeOpen])
-  const points = weekly ? weeklySeries.slice(-unitCount(period)) : series.slice(-period)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- unitCount only reads frame
+  const points = useMemo(() => weekly ? weeklySeries.slice(-unitCount(period)) : series.slice(-period), [weekly, weeklySeries, series, period, frame])
   const hasVolume = points.some(point => point.volume > 0)
-  const visibleAverages = averages.filter(({ key }) => selected.has(key) && points.some(point => point[key] !== null))
+  const chartBars = useMemo(() => points.map(point => ({ time: point.tradingDate, open: point.open, high: point.high, low: point.low, close: point.close,
+    volume: point.volume > 0 ? point.volume : undefined })), [points])
+  const chartLines = useMemo(() => weekly ? [] : averages.filter(({ key }) => selected.has(key)).flatMap(({ key, name, color }) => {
+    const values = points.flatMap(point => point[key] === null ? [] : [{ time: point.tradingDate, value: point[key]! }])
+    return values.length ? [{ id: key, label: name, color, points: values }] : []
+  }), [points, selected, weekly])
+  const formatPrice = useMemo(() => (value: number) => financialNumber(value, currency === 'KRW' ? 0 : 2), [currency])
   const momentumAvailable = points.some(point => momentum === 'rsi' ? point.rsi !== null : point.histogram !== null)
   const dateAxis = <XAxis dataKey="tradingDate" tickFormatter={value => String(value).slice(5)} minTickGap={24}
     interval="preserveStartEnd" tick={axisTick} tickMargin={7} tickLine={false} axisLine={false} />
@@ -117,38 +107,9 @@ export default function StockHistoryChart({ history, symbol }: { history: Market
             })}>{name}{!available && ' · 자료 부족'}</button>
         })}
       </div>}
-      <div className="stock-price-plot">
-        <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-          <ComposedChart data={points} margin={margin} title={basis + ' 차트'} accessibilityLayer syncId={id}>
-            <CartesianGrid {...grid} />
-            {dateAxis}
-            <YAxis {...axis} domain={['auto', 'auto']} />
-            <Tooltip trigger={tooltipTrigger} isAnimationActive={false} wrapperClassName="terminal-chart-tooltip" allowEscapeViewBox={{ x: false, y: false }} content={props => <FinancialTooltip {...props} formatValue={value => Array.isArray(value)
-                ? value.map(price => formatAnalysisPrice(typeof price === 'number' ? price : null, currency)).join(' ~ ')
-                : formatAnalysisPrice(typeof value === 'number' ? value : null, currency)} />} />
-            {priceView === 'candle' ? <Bar dataKey="candleRange" name={weekly ? unit + '간 범위' : '일중 범위'} maxBarSize={12} fill="var(--muted)"
-              shape={<Candle domestic={currency === 'KRW'} />} isAnimationActive={false} /> :
-              <Line dataKey="close" name={basis} stroke="var(--accent)" strokeWidth={2} dot={points.length === 1}
-                isAnimationActive={false} />}
-            {visibleAverages.map(({ key, name, color }) => <Line key={key} dataKey={key} name={name} stroke={color}
-              strokeWidth={2} strokeDasharray="5 3" dot={false} isAnimationActive={false} />)}
-          </ComposedChart>
-        </ResponsiveContainer>
-      </div>
-      <h3 className="stock-volume-heading">거래량 <small>단위 · 주</small></h3>
-      {hasVolume ? <div className="stock-volume-plot">
-        <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-          <ComposedChart data={points} margin={margin} title="거래량 차트" accessibilityLayer syncId={id}>
-            <CartesianGrid {...grid} />
-            {dateAxis}
-            <YAxis {...axis} tickFormatter={shareVolumeAxis} />
-            <Tooltip trigger={tooltipTrigger} isAnimationActive={false} wrapperClassName="terminal-chart-tooltip" allowEscapeViewBox={{ x: false, y: false }} content={props => <FinancialTooltip {...props} formatValue={value => formatVolume(typeof value === 'number' ? value : null)} />} />
-            <Bar dataKey="volume" name="거래량" fill="var(--blue)" isAnimationActive={false} />
-            {!weekly && <><Line dataKey="volume20" name="거래량 평균 20" stroke="var(--favorite)" dot={false} isAnimationActive={false} />
-            <Line dataKey="volume50" name="거래량 평균 50" stroke="var(--green)" dot={false} isAnimationActive={false} /></>}
-          </ComposedChart>
-        </ResponsiveContainer>
-      </div> : <p className="stock-history-range" data-state="insufficient">표시 구간에 양수 거래량이 없습니다.</p>}
+      <PriceChart label={basis + ' 차트 · 거래량 포함'} height={380} mode={priceView === 'candle' ? 'candle' : 'line'} volume={hasVolume}
+        bars={chartBars} lines={chartLines} formatPrice={formatPrice} />
+      {!hasVolume && <p className="stock-history-range" data-state="insufficient">표시 구간에 양수 거래량이 없습니다.</p>}
       <details className="chart-data">
         <summary>종가·거래량 데이터 표</summary>
         <div className="chart-data-scroll" tabIndex={0} role="region" aria-label="종가·거래량 데이터 표">
@@ -172,7 +133,7 @@ export default function StockHistoryChart({ history, symbol }: { history: Market
       </div>}
       {!weekly && momentum !== 'off' && (momentumAvailable ? <div className="stock-volume-plot">
         <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-          <ComposedChart data={points} margin={margin} title={momentum === 'rsi' ? 'RSI 14' : 'MACD'} accessibilityLayer syncId={id}>
+          <ComposedChart data={points} margin={margin} title={momentum === 'rsi' ? 'RSI 14' : 'MACD'} accessibilityLayer>
             <CartesianGrid {...grid} />{dateAxis}<YAxis {...axis} tickFormatter={value => financialAxis(value, momentum === 'rsi' ? 1 : 2)} domain={momentum === 'rsi' ? [0, 100] : ['auto', 'auto']} />
             <Tooltip trigger={tooltipTrigger} isAnimationActive={false} wrapperClassName="terminal-chart-tooltip" allowEscapeViewBox={{ x: false, y: false }}
               content={props => <FinancialTooltip {...props} formatValue={value => financialNumber(typeof value === 'number' ? value : null, momentum === 'rsi' ? 1 : 2)} />} />
@@ -194,6 +155,7 @@ export default function StockHistoryChart({ history, symbol }: { history: Market
 }
 
 const intervals = [1, 5, 15, 30, 60]
+const noBars: MinuteBar[] = []
 type MinuteBar = { time: string; close: number; volume: number | null; confirmed?: boolean }
 function parseMinutes(value: unknown): { bars: MinuteBar[]; source: string } {
   if (!isRecord(value) || !Array.isArray(value.bars) || !value.bars.every(bar => isRecord(bar) && typeof bar.time === 'string' && isNumber(bar.close))) throw new Error('Invalid minute bars')
@@ -211,9 +173,9 @@ function MinuteChartPanel({ currency, symbol, timeZone }: { currency: 'KRW' | 'U
   // Owner-only Toss minute bars (served only when the API has the Toss provider enabled and the signed-in user is the owner).
   const tz = timeZone === 'America/New_York' ? 'America/New_York' : 'Asia/Seoul'
   const live = usePublicData(!sampleMode && symbol ? `/api/v1/toss/candles/${encodeURIComponent(symbol)}?interval=${interval}m&count=120&tz=${tz}` : undefined, 0, parseMinutes, 15_000)
-  const bars = sampleMode ? sample : live?.data?.bars ?? []
-  const clock = new Intl.DateTimeFormat('ko-KR', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-  const chartData = bars.map(bar => ({ ...bar, label: clock.format(new Date(bar.time)) }))
+  const bars = sampleMode ? sample : live?.data?.bars ?? noBars
+  const chartData = bars
+  const minuteBars = useMemo(() => bars.map(bar => ({ time: bar.time, close: bar.close })), [bars])
   return <div className="minute-panel">
     <div className="periods" role="group" aria-label="분봉 간격">
       {intervals.map(value => <button type="button" key={value} aria-pressed={interval === value} onClick={() => setInterval(value)}>{value}분</button>)}
@@ -221,12 +183,7 @@ function MinuteChartPanel({ currency, symbol, timeZone }: { currency: 'KRW' | 'U
     {chartData.length > 0 ? <>
       {sampleMode ? <p className="sample-banner" role="note">샘플 분봉 — 가상 데이터입니다.</p>
         : <p className="stock-history-range">출처 {live?.data?.source} · {timeZone === 'America/New_York' ? '미국 동부' : '한국'} 시각 · 마지막 봉{chartData.at(-1)?.confirmed === false ? '은 진행 중(미확정)' : ' 확정'} · 수정주가 미적용</p>}
-      <div className="stock-price-plot"><ResponsiveContainer width="100%" height={220}>
-        <ComposedChart data={chartData} margin={margin}><CartesianGrid {...grid} />
-          <XAxis dataKey="label" interval="preserveStartEnd" tick={axisTick} tickLine={false} axisLine={false} />
-          <YAxis yAxisId="p" orientation="right" width={56} domain={['auto', 'auto']} tick={axisTick} tickLine={false} axisLine={false} />
-          <Tooltip /><Line yAxisId="p" dataKey="close" name="종가" stroke="var(--accent)" dot={false} isAnimationActive={false} />
-        </ComposedChart></ResponsiveContainer></div>
+      <PriceChart label="분봉 종가 차트" intraday timeZone={tz} mode="line" height={240} bars={minuteBars} />
     </> : !sampleMode && live === undefined && symbol ? <LoadingSkeleton message="분봉을 불러오는 중입니다." shape="chart" />
       : <div className="state" role="status" data-state="unavailable">
         <p>분봉 데이터를 제공하지 못합니다.</p>

@@ -1,7 +1,6 @@
-import { FinancialTooltip } from './FinancialTooltip'
-import { financialAxis, financialNumber } from '../services/financialNumbers'
-import { useEffect, useRef } from 'react'
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { financialNumber } from '../services/financialNumbers'
+import { useEffect, useMemo, useRef } from 'react'
+import { PriceChart } from './charts/PriceChart'
 
 export type EcosPoint = { period: string; value: number }
 
@@ -9,11 +8,10 @@ export default function EcosHistoryChart({ id, name, points, unit, onClose }: {
   id: string; name: string; points: EcosPoint[]; unit: string; onClose: () => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
-  const tooltipTrigger = matchMedia('(hover: none)').matches ? 'click' : 'hover'
   useEffect(() => { heading.current?.focus() }, [name])
   const daily = points[0].period.length === 10
-  const data = points.map(point => ({ ...point, at: Date.parse(daily ? point.period : point.period + '-01') }))
-  const dateLabel = (value: number) => Number.isFinite(value) ? new Date(value).toISOString().slice(0, daily ? 10 : 7) : ''
+  const bars = useMemo(() => points.map(point => ({ time: daily ? point.period : point.period + '-01', close: point.value })), [points, daily])
+  const format = useMemo(() => (value: number) => financialNumber(value) + (unit.includes('%') ? '%' : ''), [unit])
   return <section id={id} className="panel chart-panel" aria-labelledby={id + '-title'}>
     <div className="panel-heading">
       <div><h2 id={id + '-title'} ref={heading} tabIndex={-1}>{name} 추이</h2>
@@ -21,18 +19,7 @@ export default function EcosHistoryChart({ id, name, points, unit, onClose }: {
       <button type="button" className="button" onClick={onClose}>차트 닫기</button>
     </div>
     <div className="chart-body">
-      <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-        <LineChart data={data} accessibilityLayer margin={{ top: 14, right: 12, bottom: 8 }}>
-          <CartesianGrid vertical={false} stroke="var(--line)" strokeDasharray="4 5" />
-          <XAxis dataKey="at" type="number" scale="time" domain={['dataMin', 'dataMax']} tickFormatter={dateLabel}
-            minTickGap={24} tick={{ fill: 'var(--muted)', fontSize: 11 }} />
-          <YAxis width={48} domain={['auto', 'auto']} tickFormatter={value => financialAxis(value)} tick={{ fill: 'var(--muted)', fontSize: 11 }} />
-          <Tooltip trigger={tooltipTrigger} isAnimationActive={false} wrapperClassName="terminal-chart-tooltip" allowEscapeViewBox={{ x: false, y: false }}
-            content={props => <FinancialTooltip {...props} formatDate={value => dateLabel(Number(value))}
-              formatValue={value => typeof value === 'number' ? financialNumber(value) + (unit.includes('%') ? '%' : '') : '자료 부족'} />} />
-          <Line name={name} dataKey="value" stroke="var(--accent)" strokeWidth={2} dot={points.length <= 24} isAnimationActive={false} />
-        </LineChart>
-      </ResponsiveContainer>
+      <PriceChart label={name + ' 추이'} mode="line" height={280} bars={bars} formatPrice={format} />
     </div>
     <details className="chart-note chart-data">
       <summary>관측값 표</summary>
