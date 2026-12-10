@@ -88,3 +88,20 @@ test('background fill enqueues the largest common stocks first (KRX market cap),
   const queue = dart.collectionQueue
   assert.deepEqual(issues.map(issue => queue.has(issue.symbol)), [false, false, true, false, true])
 })
+
+test('fill target can be limited to the N largest common stocks', async t => {
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createDartProvider } = await import('./dart-provider.mjs')
+  const root = await mkdtemp(join(tmpdir(), 'dart-fill-top-'))
+  let dart
+  t.after(async () => { await dart?.collectionQueue?.stop(); await new Promise(resolve => setTimeout(resolve, 50)); await rm(root, { recursive: true, force: true, maxRetries: 3 }) })
+  const issues = [{ symbol: '910001', shareClass: '보통주', marketCap: 3 }, { symbol: '910002', shareClass: '보통주', marketCap: 2 },
+    { symbol: '910003', shareClass: '우선주', marketCap: 9 }, { symbol: '910004', shareClass: '보통주', marketCap: 1 }]
+  dart = createDartProvider({ key: 'test-key', financialRoot: root, autoFillPerDay: 10, autoFillTop: 2, clock: () => Date.parse('2026-12-10T03:00:00Z'),
+    issueFor: async () => null, listIssues: async () => issues,
+    fetchImpl: async () => new Response(JSON.stringify({ status: '013', message: 'no data' }), { headers: { 'content-type': 'application/json' } }) })
+  await dart.checkFilings()
+  assert.deepEqual(issues.map(issue => dart.collectionQueue.has(issue.symbol)), [true, true, false, false])
+})

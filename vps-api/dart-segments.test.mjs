@@ -29,7 +29,7 @@ function zip(files) {
 
 test('consolidated segment revenue and operating income are read exactly as filed, newest period first', () => {
   const periods = parseSegments(instance, labels)
-  assert.deepEqual(periods.map(period => [period.start, period.end, period.scope]), [['2024-01-01', '2024-12-31', 'consolidated'], ['2023-01-01', '2023-12-31', 'consolidated']])
+  assert.deepEqual(periods.map(period => [period.start, period.end, period.scope, period.basis]), [['2024-01-01', '2024-12-31', 'consolidated', 'operating-segments'], ['2023-01-01', '2023-12-31', 'consolidated', 'operating-segments']])
   const [latest] = periods
   assert.deepEqual(latest.segments.map(row => row.name), ['DX 부문', 'DS 부문', 'SDC', 'Harman'])
   const ds = latest.segments.find(row => row.name === 'DS 부문')
@@ -53,4 +53,24 @@ test('the XBRL ZIP is read without extra dependencies and malformed archives are
   assert.equal(readZipEntries(zip({ 'a.txt': 'hello' })).get('a.txt'), 'hello')
   assert.throws(() => readZipEntries(Buffer.from('not a zip')), /ZIP_END_NOT_FOUND/)
   assert.throws(() => segmentsFromXbrlZip(zip({ 'a.txt': 'x' })), /XBRL_INSTANCE_MISSING/)
+})
+
+test('segments tagged on the standard ifrs-full:SegmentsAxis are read the same way', () => {
+  const periods = parseSegments(instance.replaceAll('ifrs-full:SegmentConsolidationItemsAxis', 'ifrs-full:SegmentsAxis'), labels)
+  assert.deepEqual(periods[0].segments.map(row => row.name), ['DX 부문', 'DS 부문', 'SDC', 'Harman'])
+})
+
+test('product revenue disaggregation is labelled as such and not merged with operating segments', () => {
+  // Shape seen in 000660's 2024 filing: products on SegmentsAxis under DisclosureOfRevenueFromContracts.
+  const product = (id, member, value) => `<xbrli:context id="${id}"><xbrli:entity><xbrli:segment><xbrldi:explicitMember dimension="ifrs-full:ConsolidatedAndSeparateFinancialStatementsAxis">ifrs-full:ConsolidatedMember</xbrldi:explicitMember><xbrldi:explicitMember dimension="ifrs-full:SegmentsAxis">${member}</xbrldi:explicitMember></xbrli:segment></xbrli:entity><xbrli:period><xbrli:startDate>2024-01-01</xbrli:startDate><xbrli:endDate>2024-12-31</xbrli:endDate></xbrli:period></xbrli:context><ifrs-full:Revenue contextRef="${id}" unitRef="KRW" decimals="-6">${value}</ifrs-full:Revenue>`
+  const xml = '<xbrli:xbrl>' + product('a', 'entity00164779:DramMemberOfSegmentsMemberOfDisclosureOfRevenueFromContractsTableOfMember', '44731664000000')
+    + product('b', 'entity00164779:NandFlashMemberOfSegmentsMemberOfDisclosureOfRevenueFromContractsTableOfMember', '19274112000000') + '</xbrli:xbrl>'
+  const [period] = parseSegments(xml, '')
+  assert.equal(period.basis, 'revenue-disaggregation'); assert.equal(period.scope, 'consolidated')
+  assert.deepEqual(period.segments.map(row => row.revenue), [44731664000000, 19274112000000])
+  assert.equal(parseSegments(instance + xml, labels)[0].basis, 'operating-segments')  // operating segments win when both exist
+})
+
+test('a filer without segment facts yields no periods (observed for 105560, a financial holding company)', () => {
+  assert.deepEqual(parseSegments('<xbrli:xbrl></xbrli:xbrl>', ''), [])
 })

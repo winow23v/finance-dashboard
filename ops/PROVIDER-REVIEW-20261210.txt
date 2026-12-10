@@ -85,16 +85,23 @@ P2 거래원·IPO         : 미검토 (공식 무료 API 미확인).
   실측 비용(운영 .request-budget.json, 24h): statement 9, period 9, shareholder 8, shares 7, company 2, filing-scan 5, filing-index 3
   -> 신규 종목 1개 약 12~13회.
 수정: listIssues 에 같은 거래일 KRX 시가총액 추가, 채우기를 시가총액 내림차순으로 (보통주만, 큐에 있는 종목·unmapped 7일 재시도 제외 유지).
-운영 적용 제안(승인 필요, api.env + API 재시작):
-  DART_AUTO_FILL_PER_DAY=20, DART_FINANCIAL_DAILY_BUDGET=600
-  -> 채우기는 예산 300 이상 남을 때만: 하루 약 20종목, 시가총액 상위 200종목 약 10일, 보통주 약 2,600종목 약 130일.
-  OPEN DART 공식 한도(일반적으로 20,000건/일) 대비 3% 수준.
-사업부문 매출: OPEN DART fnlttXbrl.xml (재무제표 원본파일 XBRL ZIP) 에 구조화된 부문 데이터가 있음을 확인.
-  005930 사업보고서 2024.12 (rcept_no 20250311001085): ifrs-full:SegmentConsolidationItemsAxis,
-  ifrs-full:Revenue / dart:OperatingIncomeLoss, 연결 2024: DX 174.89조, DS 111.07조, SDC 29.16조, Harman 14.27조,
-  중요한 조정사항 -28.52조 (부문 합계에 더하지 않음). 확인용 호출 3회(list 1, XBRL 2).
-  구현: vps-api/dart-segments-provider.mjs (의존성 없는 ZIP 리더 + 파서), 실제 값 fixture 테스트.
-  아직 수집 파이프라인에 연결하지 않음: 종목·연도당 1회 추가 호출(약 0.75MB ZIP) -> 예산 결정 후 연결.
+운영 적용 제안(승인 필요, api.env + API 재시작). 큐 상한 5,000(전 종목 수용 가능)이지만 유지 비용이 문제:
+  채운 종목은 모두 추적 대상이 되어 정기보고서(연 4회)마다 재수집(종목당 최대 약 13회)되고, 마감 주간에 몰림.
+  전 종목(약 2,600) 추적 시 연 약 135,000회, 마감 2주에 하루 2,000회 이상 -> 예산 소진 시 큐 전체 정지(사용자 조회 포함).
+  그래서 채우기 대상 상한 DART_AUTO_FILL_TOP 추가 (기본 0 = 상한 없음, 채우기 자체는 기본 꺼짐).
+  권장: DART_AUTO_FILL_PER_DAY=20, DART_AUTO_FILL_TOP=300, DART_FINANCIAL_DAILY_BUDGET=600
+  -> 채우기는 예산 300 이상 남을 때만 동작: 시가총액 상위 300종목 약 15일.
+     유지 비용: 300 x 4회/년 x 최대 13 = 연 약 15,600회, 마감 2주에 하루 약 280회 (예산 600 이내).
+     공식 한도(오류 020 기준 일반적으로 20,000건/일)의 3% 수준. 필터링 스캔(최대 60페이지 x 2회/일)도 같은 예산.
+사업부문 매출: OPEN DART fnlttXbrl.xml (재무제표 원본파일 XBRL ZIP) 확인 결과 (확인용 호출 합계 7회, 서비스 예산 밖)
+  005930 사업보고서 2024.12: 영업부문(IFRS 8) ifrs-full:SegmentConsolidationItemsAxis, 연결 2024
+    DX 174.89조, DS 111.07조, SDC 29.16조, Harman 14.27조 (매출), 중요한 조정사항 -28.52조는 따로 둠.
+  000660 사업보고서 2024.12: 영업부문 태그 없음(단일 부문). 수익 분해(IFRS 15) ifrs-full:SegmentsAxis 제품별
+    DRAM 44.73조, NAND Flash 19.27조, 기타 2.19조 = 66.19조 (연결 매출과 일치) -> basis 'revenue-disaggregation' 로 구분 표시.
+  105560 KB금융(금융지주) [기재정정]사업보고서: 해당 형식 부문 매출 0건 -> 금융업은 미지원(이자·수수료 손익 구조 다름).
+  -> 3개 중 2개 비금융 기업에서 구조화 데이터 확보. 타 기업 태깅 방식은 기업별로 다를 수 있어 수집 시 basis·scope 를 함께 표시해야 함.
+  구현: vps-api/dart-segments-provider.mjs (의존성 없는 ZIP 리더 + 파서, 두 축 지원, 부문/제품 분해 구분, 연결 우선).
+  아직 수집 파이프라인에 연결하지 않음: 종목·연도당 1회 추가 호출(0.1~1MB ZIP) -> 예산 결정 후 연결.
 
 ==========================================================================
 6. 미확인 공급자 인터페이스

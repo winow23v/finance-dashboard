@@ -42,7 +42,8 @@ export function readZipEntries(buffer, wanted = () => true) {
 }
 
 const decode = text => text.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim()
-const SEGMENT_AXIS = 'ifrs-full:SegmentConsolidationItemsAxis'
+// Filers tag segments on either axis (005930 uses SegmentConsolidationItemsAxis; SegmentsAxis is the IFRS standard one).
+const SEGMENT_AXES = ['ifrs-full:SegmentConsolidationItemsAxis', 'ifrs-full:SegmentsAxis']
 const SCOPE_AXIS = 'ifrs-full:ConsolidatedAndSeparateFinancialStatementsAxis'
 const concepts = { 'ifrs-full:Revenue': 'revenue', 'dart:OperatingIncomeLoss': 'operatingIncome' }
 
@@ -65,11 +66,12 @@ export function parseSegments(instanceXml, labelXml) {
   for (const match of instanceXml.matchAll(/<xbrli:context id="([^"]+)">([\s\S]*?)<\/xbrli:context>/g)) {
     const [, id, body] = match
     const members = Object.fromEntries([...body.matchAll(/<xbrldi:explicitMember dimension="([^"]+)">([^<]+)<\/xbrldi:explicitMember>/g)].map(m => [m[1], m[2].trim()]))
-    if (!members[SEGMENT_AXIS]) continue
+    const axis = SEGMENT_AXES.find(name => members[name])
+    if (!axis) continue
     const start = body.match(/<xbrli:startDate>([^<]+)</)?.[1], end = body.match(/<xbrli:endDate>([^<]+)</)?.[1]
     // Only plain segment × scope contexts: extra dimensions (products, regions) are a different breakdown.
-    if (!start || !end || Object.keys(members).some(axis => axis !== SEGMENT_AXIS && axis !== SCOPE_AXIS)) continue
-    contexts.set(id, { member: members[SEGMENT_AXIS], scope: members[SCOPE_AXIS] === 'ifrs-full:SeparateMember' ? 'separate' : 'consolidated', start, end })
+    if (!start || !end || Object.keys(members).some(name => name !== axis && name !== SCOPE_AXIS)) continue
+    contexts.set(id, { member: members[axis], scope: members[SCOPE_AXIS] === 'ifrs-full:SeparateMember' ? 'separate' : 'consolidated', start, end })
   }
   const rows = new Map()
   for (const match of instanceXml.matchAll(/<((?:ifrs-full|dart):[A-Za-z]+)\s([^>]*)>([^<]*)<\/\1>/g)) {
@@ -79,18 +81,24 @@ export function parseSegments(instanceXml, labelXml) {
     if (!field || !context || !/unitRef="KRW"/.test(attrs) || !/^-?\d+$/.test(raw.trim())) continue
     const key = [context.scope, context.start, context.end, context.member].join('|')
     const row = rows.get(key) ?? { scope: context.scope, start: context.start, end: context.end, member: context.member,
-      name: labels.get(context.member) ?? context.member.split(':')[1], reconciling: !/OperatingSegments|SegmentsMember$/.test(context.member) || /Reconciling|Elimination/.test(context.member),
+      name: labels.get(context.member) ?? context.member.split(':')[1], reconciling: /Reconciling|Elimination|Unallocated|Adjustment|ConsolidationItems?Member$/i.test(context.member),
+      // Operating segments (IFRS 8) and revenue disaggregation by product (IFRS 15, e.g. 000660 DRAM/NAND) are different
+      // breakdowns; they are never mixed in one list.
+      basis: /OperatingSegments/.test(context.member) ? 'operating-segments' : /RevenueFromContracts/.test(context.member) ? 'revenue-disaggregation' : 'other',
       revenue: null, operatingIncome: null, decimals: null }
     row[field] = Number(raw.trim())
     row.decimals ??= attrs.match(/decimals="([^"]+)"/)?.[1] ?? null
     rows.set(key, row)
   }
-  const all = [...rows.values()]
+  const found = [...rows.values()]
+  const basis = ['operating-segments', 'revenue-disaggregation', 'other'].find(name => found.some(row => !row.reconciling && row.basis === name))
+  // Reconciling members carry no basis of their own; they belong to the operating-segment table when that is chosen.
+  const all = found.filter(row => row.reconciling ? basis === 'operating-segments' : row.basis === basis)
   const scope = all.some(row => row.scope === 'consolidated' && !row.reconciling) ? 'consolidated' : 'separate'
   const periods = new Map()
   for (const row of all.filter(row => row.scope === scope)) {
     const key = row.start + '|' + row.end
-    const period = periods.get(key) ?? { start: row.start, end: row.end, scope, segments: [], reconciling: [] }
+    const period = periods.get(key) ?? { start: row.start, end: row.end, scope, basis, segments: [], reconciling: [] }
     const { member, name, revenue, operatingIncome, decimals } = row
     ;(row.reconciling ? period.reconciling : period.segments).push({ member, name, revenue, operatingIncome, decimals })
     periods.set(key, period)

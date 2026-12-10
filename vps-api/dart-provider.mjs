@@ -96,6 +96,9 @@ function financialsFrom(rows, year, period, company) {
 export function createDartProvider({
   key = process.env.DART_API_KEY, fetchImpl = fetch, clock = Date.now, issueFor, listIssues, financialCollectionEnabled = true,
   autoFillPerDay = Math.min(Math.max(Math.trunc(Number(process.env.DART_AUTO_FILL_PER_DAY)) || 0, 0), 50),
+  // Optional ceiling on the fill target: only the N largest common stocks (0 = no ceiling). Tracking every listed company
+  // would re-collect thousands of issuers in each periodic-report deadline week.
+  autoFillTop = Math.max(Math.trunc(Number(process.env.DART_AUTO_FILL_TOP)) || 0, 0),
   scanDelayMs = 5 * 60_000, scanIntervalMs = 12 * 3_600_000,
   financialRoot = process.env.DART_FINANCIAL_CACHE_DIR || fileURLToPath(new URL('.dart-cache/', import.meta.url)),
 } = {}) {
@@ -246,7 +249,8 @@ export function createDartProvider({
         // Largest companies first (latest KRX market cap); issues without a market cap go last in listing order.
         const issues = [...await listIssues()].map((issue, index) => ({ issue, index }))
           .sort((a, b) => (b.issue.marketCap ?? -1) - (a.issue.marketCap ?? -1) || a.index - b.index).map(entry => entry.issue)
-        for (const issue of issues) {
+          .filter(issue => issue.shareClass === '보통주')
+        for (const issue of autoFillTop ? issues.slice(0, autoFillTop) : issues) {
           if (filled >= autoFillPerDay || budget.status().remaining <= budget.status().limit / 2) break
           if (issue.shareClass !== '보통주' || queue.has(issue.symbol)) continue
           if (queue.enqueue(issue.symbol, 'other').accepted) filled++
