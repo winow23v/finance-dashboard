@@ -318,3 +318,93 @@ test('a single failed KRX endpoint is reported as a partial collection', () => {
   assert.equal(row.status, 'Stale')
   assert.deepEqual(row.endpoints, { ok: 5, total: 6, failed: [{ endpoint: 'idx/kospi_dd_trd', code: 'PROVIDER_TIMEOUT' }] })
 })
+
+test('FRED and SEC rows: codes kept, unknown tickers ignored, Retry-After and stale answers reported', async () => {
+  let now = Date.parse('2026-12-10T01:00:00Z')
+  const health = createProviderHealth({ clock: () => now })
+  const row = name => health.snapshot().providers.find(item => item.provider === name)
+  await health.observe('fred', () => ({ indicators: [
+    { id: 'a', value: 4.1, observationDate: '2026-12-08', collectedAt: '2026-12-10T00:59:00.000Z' },
+    { id: 'b', value: 3.0, observationDate: '2026-11-01', collectedAt: '2026-12-10T00:59:00.000Z' }] }))
+  assert.equal(row('fred').status, 'Healthy')
+  assert.equal(row('fred').observationDate, '2026-12-08')
+  assert.equal(row('fred').succeededAt, '2026-12-10T00:59:00.000Z')
+  const fredError = Object.assign(new Error('x'), { code: 'FRED_RATE_LIMITED', statusCode: 503 })
+  await assert.rejects(health.observe('fred', () => { throw fredError }))
+  assert.equal(row('fred').status, 'Rate Limited')
+  assert.equal(row('fred').errorCode, 'FRED_RATE_LIMITED')
+
+  await assert.rejects(health.observe('sec', () => { throw new ProviderError(404, 'SEC_ISSUER_NOT_FOUND') }))
+  assert.equal(row('sec').status, 'Not Yet Collected')
+  const limited = Object.assign(new ProviderError(503, 'SEC_RATE_LIMITED'), { retryAfter: 600 })
+  await assert.rejects(health.observe('sec', () => { throw limited }))
+  assert.equal(row('sec').status, 'Rate Limited')
+  assert.equal(row('sec').retryAfterAt, '2026-12-10T01:10:00.000Z')
+  assert.equal(row('sec').nextRefreshAt, '2026-12-10T01:10:00.000Z')
+  await health.observe('sec', () => ({ collectedAt: '2026-12-09T00:00:00.000Z', stale: true, staleReason: 'SEC_RATE_LIMITED',
+    filings: [{ filedAt: '2026-12-05' }] }))
+  assert.equal(row('sec').status, 'Rate Limited')
+  now += 11 * 60_000
+  assert.equal(row('sec').retryAfterAt, null) // an expired Retry-After is not shown
+  await health.observe('sec', () => ({ collectedAt: new Date(now).toISOString(), filings: [{ filedAt: '2026-12-09' }] }))
+  assert.equal(row('sec').status, 'Healthy')
+  assert.equal(row('sec').observationDate, '2026-12-09')
+  assert.deepEqual(row('sec').refresh, { mode: 'on-demand', ttlMs: 600_000 })
+  assert.equal(row('sec').nextRefreshAt, new Date(now + 600_000).toISOString())
+})
+
+test('a cache hit does not move the last attempt, and KRX shows its next weekday collection slot', async () => {
+  let now = Date.parse('2026-12-10T01:00:00Z')
+  const health = createProviderHealth({ clock: () => now })
+  const row = name => health.snapshot().providers.find(item => item.provider === name)
+  const collected = { reference: { observationDate: '2026-12-09', collectedAt: '2026-12-10T01:00:00.000Z' } }
+  await health.observe('ecos', () => withHealthMetadata({ ...collected }, { attempted: true, usedCache: false }))
+  now += 60_000
+  await health.observe('ecos', () => withHealthMetadata({ ...collected }, { attempted: false, usedCache: true }))
+  assert.equal(row('ecos').attemptedAt, '2026-12-10T01:00:00.000Z')
+  assert.equal(row('ecos').nextRefreshAt, '2026-12-10T01:05:00.000Z')
+  now = Date.parse('2026-12-10T07:31:00Z') // Thu 16:31 KST -> 17:30 KST
+  assert.equal(row('krx').nextRefreshAt, '2026-12-10T08:30:00.000Z')
+  now = Date.parse('2026-12-11T10:01:00Z') // Fri 19:01 KST -> Mon 16:30 KST
+  assert.equal(row('krx').nextRefreshAt, '2026-12-14T07:30:00.000Z')
+})
+
+test('a restart keeps an active Retry-After', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'health-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const stateFile = join(dir, 'state.json')
+  const now = Date.parse('2026-12-10T01:00:00Z')
+  const first = createProviderHealth({ clock: () => now, stateFile })
+  await assert.rejects(first.observe('sec', () => { throw Object.assign(new ProviderError(503, 'SEC_RATE_LIMITED'), { retryAfter: 600 }) }))
+  await first.flush()
+  const second = createProviderHealth({ clock: () => now + 60_000, stateFile })
+  const row = second.snapshot().providers.find(item => item.provider === 'sec')
+  assert.equal(row.status, 'Rate Limited')
+  assert.equal(row.retryAfterAt, '2026-12-10T01:10:00.000Z')
+})
+
+test('start-up refreshes the restored ECOS and DART rows with one real observation each', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'health-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const stateFile = join(dir, 'state.json')
+  await writeFile(stateFile, JSON.stringify({ providers: [
+    { provider: 'ecos', status: 'Healthy', succeededAt: '2026-12-01T00:00:00.000Z' },
+    { provider: 'dart', status: 'Healthy', succeededAt: '2026-12-01T00:00:00.000Z' }] }))
+  const providerHealth = createProviderHealth({ stateFile, configured: { ecos: true, dart: true } })
+  const before = providerHealth.snapshot().providers
+  assert.deepEqual(before.filter(row => ['ecos', 'dart'].includes(row.provider)).map(row => row.status), ['Restored', 'Restored'])
+  let ecosCalls = 0
+  let catalogCalls = 0
+  const dart = Object.assign(async () => ({}), { catalogCompanies: async () => { catalogCalls++; return [{ id: '1' }] } })
+  const ecos = async () => { ecosCalls++; return { indicators: [{ status: 'published', observationDate: '2026-12-09', collectedAt: new Date().toISOString() }] } }
+  const app = await buildApp({ logger: false, providerHealth, dart, ecos, warmProviders: true,
+    membership: { verify: () => null, read: () => null } })
+  t.after(() => app.close())
+  await app.ready()
+  await new Promise(resolve => setTimeout(resolve, 10))
+  const rows = providerHealth.snapshot().providers
+  assert.equal(rows.find(row => row.provider === 'ecos').status, 'Healthy')
+  assert.equal(rows.find(row => row.provider === 'ecos').observationDate, '2026-12-09')
+  assert.equal(rows.find(row => row.provider === 'dart').status, 'Healthy')
+  assert.deepEqual([ecosCalls, catalogCalls], [1, 1])
+})

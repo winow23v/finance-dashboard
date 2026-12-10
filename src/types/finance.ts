@@ -182,6 +182,18 @@ export interface KrxOverview {
   leaders: { advances: KrxMarketRow[]; declines: KrxMarketRow[]; volume: KrxMarketRow[]; turnover?: KrxMarketRow[] } | null
   tiles: KrxMarketRow[]
   marketTiles: Record<KrxMarket, KrxMarketRow[]>
+  /** Counted from the same trading day's traded stocks; turnover/volume are null when any row lacked a value. */
+  breadth?: Record<KrxMarket, KrxBreadth>
+}
+
+export interface KrxBreadth {
+  traded: number
+  advances: number
+  declines: number
+  unchanged: number
+  unknown: number
+  turnover: number | null
+  volume: number | null
 }
 
 export interface FredIndicator {

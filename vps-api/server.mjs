@@ -19,7 +19,7 @@ import { createEcosProvider } from './ecos-provider.mjs'
 import { createDartProvider, dartPeriods } from './dart-provider.mjs'
 import { verifyDartFinancialCache } from './dart-financials-provider.mjs'
 import { createMembership, memberStatuses, uuidPattern } from './membership-provider.mjs'
-import { ProviderError } from './public-provider.mjs'
+import { ProviderError, withHealthMetadata } from './public-provider.mjs'
 import { createIndexSnapshot, marketIndices } from './market-index-provider.mjs'
 import { configureMemberUsMarket, usTickerSchema } from './us-market-provider.mjs'
 import { configureMemberKrx, createKrxProvider, memberKrxCacheDir } from './krx-provider.mjs'
@@ -99,7 +99,11 @@ export async function buildApp({
   dart = createDartProvider(),
   providerHealth = createProviderHealth({ configured: {
     krx: Boolean(memberKrx || localKrx), yfinance: Boolean(memberUs), 'kr-intraday': false,
+    fred: Boolean(memberFred), sec: Boolean(sec),
   } }),
+  // Refresh the on-demand provider rows once at start so a restart does not leave them as "previous record" until a member
+  // happens to open the screen. Off by default so tests never reach a provider.
+  warmProviders = false,
 } = {}) {
   if (memberKrx && (!membership || privateOnly)) {
     throw new Error('Member KRX requires membership authentication')
@@ -110,6 +114,15 @@ export async function buildApp({
     memberUs = Object.fromEntries(['index', 'indexAnalysis', 'history', 'stock', 'request'].flatMap(method =>
       typeof provider[method] === 'function'
         ? [[method, (...args) => providerHealth.observe('yfinance', () => provider[method](...args), args[0])]] : []))
+  }
+  if (memberFred) {
+    const load = memberFred
+    memberFred = () => providerHealth.observe('fred', load)
+  }
+  if (sec) {
+    const provider = sec
+    sec = { ...provider, filings: symbol => providerHealth.observe('sec', () => provider.filings(symbol)),
+      companyFacts: symbol => providerHealth.observe('sec', () => provider.companyFacts(symbol)) }
   }
   const memberSnapshot = (memberKrx || memberUs) && createIndexSnapshot(undefined, memberKrx,
     memberUs ? 'Market indices' : 'KRX OPEN API', memberUs)
@@ -366,7 +379,17 @@ export async function buildApp({
       },
     } },
   }, request => providerHealth.observe('dart', () => dart(request.query)))
-  app.addHook('onReady', async () => { void dart.warm?.() }) // company catalog loads at start, not inside the first member request
+  app.addHook('onReady', async () => {
+    // The company catalog loads at start, not inside the first member request. Its result is the DART health row's evidence
+    // after a restart (the same single download as before, no extra request).
+    if (!warmProviders || typeof dart.catalogCompanies !== 'function') return void dart.warm?.()
+    void providerHealth.observe('dart', async () => {
+      const companies = await dart.catalogCompanies()
+      return withHealthMetadata({ companies: [], catalogSize: companies.length }, { attempted: true, usedCache: false })
+    }).catch(() => {})
+    // One ECOS load (3 requests) per start; it fills the 5-minute cache the first member view would otherwise fetch.
+    void providerHealth.observe('ecos', ecos).catch(() => {})
+  })
 
   if (membership && dart.collectFinancials) {
     app.post('/api/v1/financials/kr/:symbol/collect', {
@@ -733,9 +756,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       ? await import('../research/market-data/provider.mjs') : null
     const krx = !privateFred && process.env.FINANCE_LOCAL_KRX === '1' ? createKrxProvider() : undefined
     const memberUs = privateFred ? undefined : configureMemberUsMarket()
+    const sec = privateFred ? undefined : configureSec()
+    const memberFred = privateFred ? undefined : configureMemberFred()
     const providerHealth = createProviderHealth({ configured: {
       krx: process.env.FINANCE_MEMBER_KRX === '1' || Boolean(krx), yfinance: Boolean(memberUs),
       ecos: Boolean(process.env.ECOS_API_KEY?.trim()), dart: Boolean(process.env.DART_API_KEY?.trim()), 'kr-intraday': false,
+      fred: Boolean(memberFred && process.env.FRED_API_KEY?.trim()), sec: Boolean(sec),
     }, stateFile: process.env.FINANCE_MEMBER_KRX === '1' ? join(memberKrxCacheDir(), 'provider-health.json') : undefined })
     const memberKrx = privateFred ? undefined : configureMemberKrx({ log: entry => {
       console.info(JSON.stringify(entry))
@@ -762,7 +788,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           ? Number(process.env.OCI_MONITOR_STATUS_OWNER_UID) : undefined,
       },
       providerHealth,
-      memberFred: configureMemberFred(),
+      memberFred,
+      warmProviders: true,
       ...((process.env.DART_FINANCIAL_SAMPLE === '1' || process.env.FINANCE_STORAGE_SYNC === '1') && memberKrx && {
         dart: createDartProvider({ issueFor: (symbol, date) => memberKrx.cachedIssue(symbol, date), listIssues: () => memberKrx.listIssues(),
           financialCollectionEnabled: process.env.DART_FINANCIAL_SAMPLE === '1' }),
@@ -770,7 +797,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       localKrx: krx,
       memberKrx,
       memberUs,
-      sec: configureSec(),
+      sec,
       ...(privateFred ? {} : (() => { const toss = configureToss(); return { toss, tossStream: configureTossStream(toss) } })()),
       trends: configureTrends(),
       localIndexResearch: research || krx ? createIndexSnapshot(research?.createResearchProvider(), krx) : undefined,
