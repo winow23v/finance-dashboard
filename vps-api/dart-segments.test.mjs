@@ -74,3 +74,21 @@ test('product revenue disaggregation is labelled as such and not merged with ope
 test('a filer without segment facts yields no periods (observed for 105560, a financial holding company)', () => {
   assert.deepEqual(parseSegments('<xbrli:xbrl></xbrli:xbrl>', ''), [])
 })
+
+test('2025-style tagging (segment on SegmentsAxis, qualified by OperatingSegmentsMember) is read; the all-segments total is not a segment', () => {
+  const ctx = (id, dims) => `<xbrli:context id="${id}"><xbrli:entity><xbrli:segment>${dims.map(([axis, member]) => `<xbrldi:explicitMember dimension="${axis}">${member}</xbrldi:explicitMember>`).join('')}</xbrli:segment></xbrli:entity><xbrli:period><xbrli:startDate>2025-01-01</xbrli:startDate><xbrli:endDate>2025-12-31</xbrli:endDate></xbrli:period></xbrli:context>`
+  const fact = (id, value) => `<ifrs-full:Revenue contextRef="${id}" unitRef="KRW" decimals="-6">${value}</ifrs-full:Revenue>`
+  const scope = ['ifrs-full:ConsolidatedAndSeparateFinancialStatementsAxis', 'ifrs-full:ConsolidatedMember']
+  const items = member => ['ifrs-full:SegmentConsolidationItemsAxis', member]
+  const segment = member => ['ifrs-full:SegmentsAxis', member]
+  const xml = '<xbrli:xbrl>'
+    + ctx('dx', [scope, items('ifrs-full:OperatingSegmentsMember'), segment('entity00126380:DxDivisionMemberOfReportableSegmentsMemberOfDisclosureOfOperatingSegmentsTableOfMember')]) + fact('dx', '187970000000000')
+    + ctx('ds', [scope, items('ifrs-full:OperatingSegmentsMember'), segment('entity00126380:DsDivisionMemberOfReportableSegmentsMemberOfDisclosureOfOperatingSegmentsTableOfMember')]) + fact('ds', '130130000000000')
+    + ctx('total', [scope, items('ifrs-full:OperatingSegmentsMember')]) + fact('total', '363720000000000')
+    + ctx('adj', [scope, items('ifrs-full:MaterialReconcilingItemsMember')]) + fact('adj', '-30110000000000')
+    + '</xbrli:xbrl>'
+  const [period] = parseSegments(xml, '')
+  assert.equal(period.basis, 'operating-segments')
+  assert.deepEqual(period.segments.map(row => row.revenue), [187970000000000, 130130000000000])
+  assert.deepEqual(period.reconciling.map(row => row.revenue), [-30110000000000])
+})

@@ -46,6 +46,7 @@ const decode = text => text.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace
 // Filers tag segments on either axis (005930 uses SegmentConsolidationItemsAxis; SegmentsAxis is the IFRS standard one).
 const SEGMENT_AXES = ['ifrs-full:SegmentConsolidationItemsAxis', 'ifrs-full:SegmentsAxis']
 const SCOPE_AXIS = 'ifrs-full:ConsolidatedAndSeparateFinancialStatementsAxis'
+const GROUP_MEMBERS = /^ifrs-full:(?:OperatingSegmentsMember|ReportableSegmentsMember|SegmentsMember)$/
 const concepts = { 'ifrs-full:Revenue': 'revenue', 'dart:OperatingIncomeLoss': 'operatingIncome' }
 
 function labelsFrom(labelXml = '') {
@@ -67,12 +68,20 @@ export function parseSegments(instanceXml, labelXml) {
   for (const match of instanceXml.matchAll(/<xbrli:context id="([^"]+)">([\s\S]*?)<\/xbrli:context>/g)) {
     const [, id, body] = match
     const members = Object.fromEntries([...body.matchAll(/<xbrldi:explicitMember dimension="([^"]+)">([^<]+)<\/xbrldi:explicitMember>/g)].map(m => [m[1], m[2].trim()]))
-    const axis = SEGMENT_AXES.find(name => members[name])
-    if (!axis) continue
+    // Two tagging styles are seen: 2024 filings put each segment on SegmentConsolidationItemsAxis; 2025 filings (005930)
+    // put it on SegmentsAxis and add SegmentConsolidationItemsAxis = OperatingSegmentsMember as a qualifier.
+    const [itemsAxis, segmentsAxis] = SEGMENT_AXES
+    const qualifier = members[itemsAxis]
+    const qualified = members[segmentsAxis] && (!qualifier || GROUP_MEMBERS.test(qualifier))
+    const member = qualified ? members[segmentsAxis] : members[itemsAxis] ?? members[segmentsAxis]
+    if (!member) continue
+    const used = qualified ? [segmentsAxis, ...(qualifier ? [itemsAxis] : [])] : [members[itemsAxis] ? itemsAxis : segmentsAxis]
     const start = body.match(/<xbrli:startDate>([^<]+)</)?.[1], end = body.match(/<xbrli:endDate>([^<]+)</)?.[1]
     // Only plain segment × scope contexts: extra dimensions (products, regions) are a different breakdown.
-    if (!start || !end || Object.keys(members).some(name => name !== axis && name !== SCOPE_AXIS)) continue
-    contexts.set(id, { member: members[axis], scope: members[SCOPE_AXIS] === 'ifrs-full:SeparateMember' ? 'separate' : 'consolidated', start, end })
+    if (!start || !end || Object.keys(members).some(name => !used.includes(name) && name !== SCOPE_AXIS)) continue
+    // The all-segments total (e.g. 영업부문 = OperatingSegmentsMember) is not a segment of its own.
+    if (GROUP_MEMBERS.test(member)) continue
+    contexts.set(id, { member, scope: members[SCOPE_AXIS] === 'ifrs-full:SeparateMember' ? 'separate' : 'consolidated', start, end })
   }
   const rows = new Map()
   for (const match of instanceXml.matchAll(/<((?:ifrs-full|dart):[A-Za-z]+)\s([^>]*)>([^<]*)<\/\1>/g)) {
