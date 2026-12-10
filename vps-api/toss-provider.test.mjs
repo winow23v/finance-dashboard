@@ -231,3 +231,136 @@ test('KR rankings take names from cached KRX listings and leave unknown symbols 
   assert.equal(response.statusCode, 200)
   assert.deepEqual(response.json().rankings.map(row => [row.symbol, row.name, row.listedMarket]), [['005930', '삼성전자', 'KOSPI'], ['999999', null, null]])
 })
+
+// ---- Index change from the same provider's daily bars (P0 market overview) ----
+const indicatorApi = ({ prices, daily = {}, minute = {}, calendar, investor } = {}) => (path, calls) => {
+  if (path === '/api/v1/market-indicators/prices') return ok(prices)
+  const match = path.match(/^\/api\/v1\/market-indicators\/([A-Z0-9_]+)\/(candles|investor-trading)$/)
+  if (match?.[2] === 'candles') {
+    const interval = calls.at(-1).query.interval
+    const source = interval === '1d' ? daily : minute
+    return source[match[1]] instanceof Response ? source[match[1]] : ok({ nextBefore: null, candles: source[match[1]] ?? [] })
+  }
+  if (match?.[2] === 'investor-trading') return ok(investor ?? { records: [] })
+  if (path === '/api/v1/market-calendar/KR') return ok(calendar ?? {})
+  return ok([])
+}
+const dayBar = (date, close) => ({ timestamp: `${date}T00:00:00+09:00`, openPrice: String(close), highPrice: String(close), lowPrice: String(close), closePrice: String(close), volume: '1' })
+
+test('kstDay converts UTC and +09:00 stamps to the Korean calendar date', async () => {
+  const { kstDay } = await import('./toss-provider.mjs')
+  assert.equal(kstDay('2026-12-09T15:30:00Z'), '2026-12-10')       // 00:30 KST next day
+  assert.equal(kstDay('2026-12-10T00:00:00+09:00'), '2026-12-10')  // midnight KST is still that KST day
+  assert.equal(kstDay('2026-12-10T08:59:00Z'), '2026-12-10')
+  assert.equal(kstDay('nope'), null)
+})
+
+test('index change uses the previous KST trading day close from Toss daily bars, during and after the session', async () => {
+  const daily = { KOSPI: [dayBar('2026-12-10', 5300), dayBar('2026-12-09', 5260.88), dayBar('2026-12-08', 5328.41)],
+    KOSDAQ: [dayBar('2026-12-09', 724.63), dayBar('2026-12-08', 729.53)], KR_BOND_3Y: [dayBar('2026-12-09', 2.85)] }
+  const { toss, calls } = harness({ api: indicatorApi({ daily, prices: [
+    { symbol: 'KOSPI', lastPrice: '5300.00', timestamp: '2026-12-10T10:00:00+09:00' },  // in session: today's bar exists and is skipped
+    { symbol: 'KOSDAQ', lastPrice: '730.00', timestamp: '2026-12-09T06:30:00Z' },       // after close of 12-09 (UTC stamp)
+    { symbol: 'KR_BOND_3Y', lastPrice: '2.83', timestamp: '2026-12-10T01:00:00Z' }] }) })
+  const [kospi, kosdaq, bond] = await toss.indicators(['KOSPI', 'KOSDAQ', 'KR_BOND_3Y'])
+  assert.deepEqual([kospi.tradingDate, kospi.previousTradingDate, kospi.previousClose, kospi.change, kospi.changePercent], ['2026-12-10', '2026-12-09', 5260.88, 39.12, 0.74])
+  assert.deepEqual([kosdaq.tradingDate, kosdaq.previousTradingDate, kosdaq.change, kosdaq.changePercent], ['2026-12-09', '2026-12-08', 0.47, 0.06])
+  assert.deepEqual([bond.unit, bond.change, bond.changePercent], ['percent', -0.02, null])  // yields: %p change only
+  // Daily bars are cached: a second poll issues a prices call but no new candle calls.
+  const before = calls.filter(call => call.path.endsWith('/candles')).length
+  await toss.indicators(['KOSPI', 'KOSDAQ', 'KR_BOND_3Y'])
+  assert.equal(calls.filter(call => call.path.endsWith('/candles')).length, before)
+})
+
+test('index change is null (never guessed) when the previous daily bar is missing or the candle call fails', async () => {
+  const { toss } = harness({ api: indicatorApi({
+    daily: { KOSPI: [dayBar('2026-12-10', 5300)], KOSDAQ: new Response('', { status: 500 }) },
+    prices: [{ symbol: 'KOSPI', lastPrice: '5300', timestamp: '2026-12-10T10:00:00+09:00' }, { symbol: 'KOSDAQ', lastPrice: '730', timestamp: '2026-12-10T10:00:00+09:00' }] }) })
+  const [kospi, kosdaq] = await toss.indicators(['KOSPI', 'KOSDAQ'])
+  assert.equal(kospi.value, 5300); assert.equal(kospi.change, null); assert.equal(kospi.changePercent, null); assert.equal(kospi.changeError, 'TOSS_PREVIOUS_CLOSE_MISSING')
+  assert.equal(kosdaq.value, 730); assert.equal(kosdaq.change, null); assert.ok(kosdaq.changeError)
+})
+
+test('indicator candle stamps are bar START times; bonds have no minute bars', async () => {
+  const { toss } = harness({ api: indicatorApi({ minute: { KOSPI: [{ timestamp: '2026-12-10T09:00:00+09:00', openPrice: '1', highPrice: '1', lowPrice: '1', closePrice: '1', volume: '1' }] } }) })
+  const { bars } = await toss.indicatorCandles('KOSPI', { interval: '1m', count: 10 })
+  assert.equal(bars[0].time, '2026-12-10T00:00:00.000Z'); assert.equal(bars[0].tradingDate, '2026-12-10')
+  await assert.rejects(toss.indicatorCandles('KR_BOND_3Y', { interval: '1m' }), { code: 'TOSS_UNSUPPORTED_INTERVAL' })
+  await assert.rejects(toss.indicatorCandles('005930', { interval: '1d' }), { code: 'TOSS_UNSUPPORTED_SYMBOL' })
+})
+
+test('KR session phase comes from the Toss calendar and is unknown when the calendar is not for today', async () => {
+  const today = { date: '2026-12-10', integrated: { preMarket: { startTime: '2026-12-10T08:00:00+09:00', endTime: '2026-12-10T08:50:00+09:00' },
+    regularMarket: { startTime: '2026-12-10T09:00:00+09:00', endTime: '2026-12-10T15:30:00+09:00' },
+    afterMarket: { startTime: '2026-12-10T15:30:00+09:00', endTime: '2026-12-10T20:00:00+09:00' } } }
+  const { toss } = harness({ api: indicatorApi({ calendar: { today, nextBusinessDay: { date: '2026-12-11' }, previousBusinessDay: { date: '2026-12-09' } } }) })
+  const at = text => Date.parse(text)
+  assert.equal((await toss.krSession(at('2026-12-10T10:00:00+09:00'))).phase, 'regular')
+  assert.equal((await toss.krSession(at('2026-12-10T08:55:00+09:00'))).phase, 'before-open')
+  assert.equal((await toss.krSession(at('2026-12-10T16:00:00+09:00'))).phase, 'after')
+  assert.equal((await toss.krSession(at('2026-12-10T21:00:00+09:00'))).phase, 'closed')
+  assert.equal((await toss.krSession(at('2026-12-11T10:00:00+09:00'))).phase, 'unknown')
+  const holiday = harness({ api: indicatorApi({ calendar: { today: { date: '2026-12-10', integrated: null } } }) })
+  assert.equal((await holiday.toss.krSession(at('2026-12-10T10:00:00+09:00'))).phase, 'holiday')
+})
+
+test('owner index routes: four symbols with session; intraday candles keep only the latest trading day', async t => {
+  const daily = { KOSPI: [dayBar('2026-12-09', 5000)], KOSDAQ: [dayBar('2026-12-09', 700)], KR_BOND_3Y: [], KR_BOND_10Y: [] }
+  const minute = { KOSPI: [
+    { timestamp: '2026-12-09T15:29:00+09:00', openPrice: '1', highPrice: '1', lowPrice: '1', closePrice: '4990', volume: '1' },
+    { timestamp: '2026-12-10T09:00:00+09:00', openPrice: '1', highPrice: '1', lowPrice: '1', closePrice: '5010', volume: '1' },
+    { timestamp: '2026-12-10T09:01:00+09:00', openPrice: '1', highPrice: '1', lowPrice: '1', closePrice: '5020', volume: '1' }] }
+  const { toss } = harness({ api: indicatorApi({ daily, minute, prices: [
+    { symbol: 'KOSPI', lastPrice: '5020', timestamp: '2026-12-10T09:01:30+09:00' }, { symbol: 'KOSDAQ', lastPrice: '701', timestamp: '2026-12-10T09:01:30+09:00' },
+    { symbol: 'KR_BOND_3Y', lastPrice: '2.8', timestamp: '2026-12-10T09:01:30+09:00' }, { symbol: 'KR_BOND_10Y', lastPrice: '3.1', timestamp: '2026-12-10T09:01:30+09:00' }] }) })
+  let admin = false
+  const membership = { verify: () => ({ id: 'u1' }), read: () => ({ status: 'approved' }), isAdmin: () => admin }
+  const app = await buildApp({ logger: false, membership, toss })
+  t.after(() => app.close())
+  const headers = { authorization: 'Bearer a.b.c' }
+  assert.equal((await app.inject({ url: '/api/v1/toss/kr/indicators', headers })).statusCode, 403)
+  assert.equal((await app.inject({ url: '/api/v1/toss/kr/indicators/KOSPI/candles', headers })).statusCode, 403)
+  admin = true
+  const body = (await app.inject({ url: '/api/v1/toss/kr/indicators', headers })).json()
+  assert.deepEqual(body.indicators.map(row => [row.symbol, row.change]), [['KOSPI', 20], ['KOSDAQ', 1], ['KR_BOND_3Y', null], ['KR_BOND_10Y', null]])
+  assert.ok(body.session && typeof body.session.phase === 'string')
+  const candles = (await app.inject({ url: '/api/v1/toss/kr/indicators/KOSPI/candles?interval=1m', headers })).json()
+  assert.equal(candles.tradingDate, '2026-12-10'); assert.deepEqual(candles.bars.map(bar => bar.close), [5010, 5020])
+  assert.equal((await app.inject({ url: '/api/v1/toss/kr/indicators/KR_BOND_3Y/candles', headers })).statusCode, 400)
+})
+
+test('KR sectors/flows from Toss keep missing flow values and dates null instead of zero or today', async t => {
+  const { toss } = harness({ api: (path, calls) => {
+    if (path === '/api/v1/sectors/rankings') return ok({ rankings: [{ rank: 1, sectorId: '1', name: '반도체', changeRate: '0.02', tradingAmount: null, currency: 'KRW' }] })
+    if (path === '/api/v1/market-indicators/KOSPI/investor-trading') return ok({ records: [{ date: '2026-12-09', updatedAt: '2026-12-09T09:00:00Z',
+      foreigner: { buyAmount: '100', sellAmount: '40' }, institution: { buyAmount: '10' }, individual: null }] })
+    return ok({ records: [] })
+  } })
+  const membership = { verify: () => ({ id: 'u1' }), read: () => ({ status: 'approved' }), isAdmin: () => true }
+  const app = await buildApp({ logger: false, membership, toss })
+  t.after(() => app.close())
+  const body = (await app.inject({ url: '/api/v1/market/kr/sectors', headers: { authorization: 'Bearer a.b.c' } })).json()
+  assert.equal(body.tradingDate, '2026-12-09')
+  assert.deepEqual([body.flows.KOSPI.foreign, body.flows.KOSPI.institution, body.flows.KOSPI.individual], [60, null, null])
+  assert.deepEqual([body.flows.KOSDAQ.foreign, body.flows.KOSDAQ.tradingDate], [null, null])
+  assert.equal(body.sectors[0].turnover, null)
+})
+
+test('failing index daily bars or calendar are not retried on every poll and never open the circuit for prices', async () => {
+  let candleCalls = 0, calendarCalls = 0
+  const { toss, advance } = harness({ api: path => {
+    if (path === '/api/v1/market-indicators/prices') return ok([{ symbol: 'KOSPI', lastPrice: '5300', timestamp: '2026-12-10T10:00:00+09:00' }])
+    if (path.endsWith('/candles')) { candleCalls++; return new Response('', { status: 500 }) }
+    if (path === '/api/v1/market-calendar/KR') { calendarCalls++; return new Response('', { status: 503 }) }
+    return ok([])
+  } })
+  for (let poll = 0; poll < 8; poll++) {
+    const [kospi] = await toss.indicators(['KOSPI'])
+    assert.equal(kospi.value, 5300); assert.equal(kospi.change, null)
+    await assert.rejects(toss.krSession())
+    advance(30_000)
+  }
+  assert.ok(candleCalls <= 2 * 4, `candle calls ${candleCalls}`)  // at most one per 2-minute window (each call may retry internally)
+  assert.ok(calendarCalls <= 2 * 4, `calendar calls ${calendarCalls}`)
+  assert.equal(toss.status().circuitOpen, false)
+})

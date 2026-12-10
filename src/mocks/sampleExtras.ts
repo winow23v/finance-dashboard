@@ -83,8 +83,33 @@ export function sampleExtras(route: string, q: URLSearchParams, _method: string,
       movers: usStocks.slice(0, 6).map(stock => ({ symbol: stock.symbol, name: stock.name, price: stock.price, changePercent: Math.round((random() - 0.45) * 600) / 100, volume: stock.vol })) })
   }
 
-  if (route === '/api/v1/toss/kr/indicators') return json({ source: 'SAMPLE', collectedAt: now(),
-    indicators: [{ symbol: 'KOSPI', value: 2591.4, observedAt: now() }, { symbol: 'KOSDAQ', value: 745.2, observedAt: now() }] })
+  if (route === '/api/v1/toss/kr/indicators') {
+    const yesterday = new Date(); yesterday.setDate(yesterday.getDate() - 1)
+    const prev = iso(lastSession(yesterday))
+    const row = (symbol: string, value: number, previousClose: number, unit = 'point') => ({ symbol, value, observedAt: now(), tradingDate: now().slice(0, 10), unit,
+      previousClose, previousTradingDate: prev, change: Math.round((value - previousClose) * 1000) / 1000,
+      changePercent: unit === 'point' ? Math.round((value - previousClose) / previousClose * 10000) / 100 : null })
+    return json({ source: 'SAMPLE', collectedAt: now(), session: { phase: 'regular', date: now().slice(0, 10),
+      regularStart: now().slice(0, 10) + 'T00:00:00.000Z', regularEnd: now().slice(0, 10) + 'T06:30:00.000Z', nextBusinessDay: null },
+      indicators: [row('KOSPI', 2591.4, 2570.12), row('KOSDAQ', 745.2, 749.9), row('KR_BOND_3Y', 2.835, 2.851, 'percent'), row('KR_BOND_10Y', 3.012, 3.004, 'percent')] })
+  }
+  {
+    const candles = route.match(/^\/api\/v1\/toss\/kr\/indicators\/(KOSPI|KOSDAQ)\/candles$/)
+    if (candles) {
+      const minute = q.get('interval') !== '1d'
+      const random = seeded(hashSeed('idx' + candles[1] + (minute ? 'm' : 'd')))
+      const base = candles[1] === 'KOSPI' ? 2570 : 750
+      let level = base
+      const count = minute ? 240 : 240
+      const start = minute ? Date.parse(now().slice(0, 10) + 'T00:00:00Z') : Date.now() - count * 86_400_000 * 1.4
+      const bars = Array.from({ length: count }, (_, i) => {
+        level = level * (1 + (random() - 0.49) * (minute ? 0.0012 : 0.012))
+        const time = new Date(minute ? start + i * 60_000 : start + i * 86_400_000 * 1.4).toISOString()
+        return { time, tradingDate: time.slice(0, 10), open: level, high: level, low: level, close: Math.round(level * 100) / 100, volume: null }
+      })
+      return json({ symbol: candles[1], interval: minute ? '1m' : '1d', source: 'SAMPLE', tradingDate: minute ? now().slice(0, 10) : null, bars })
+    }
+  }
   if (route === '/api/v1/toss/rankings') {
     const sign = q.get('type') === 'TOP_LOSERS' ? -1 : 1
     return json({ source: 'SAMPLE', rankedAt: now(), rankings: krStocks.slice(0, Number(q.get('count') ?? 20)).map((stock, index) => ({
@@ -94,8 +119,9 @@ export function sampleExtras(route: string, q: URLSearchParams, _method: string,
   if (route === '/api/v1/market/kr/sectors') {
     const random = seeded(hashSeed('krsec' + iso(lastSession())))
     const names = [['반도체', 'KOSPI'], ['자동차', 'KOSPI'], ['금융', 'KOSPI'], ['화학', 'KOSPI'], ['바이오', 'KOSDAQ'], ['2차전지', 'KOSDAQ'], ['IT 서비스', 'KOSDAQ']] as const
-    const flow = () => { const foreign = Math.round((random() - 0.5) * 8e11), institution = Math.round((random() - 0.5) * 6e11); return { foreign, institution, individual: -(foreign + institution) } }
-    return json({ source: 'SAMPLE (가상 업종·수급)', tradingDate: iso(lastSession()), collectedAt: now(), flows: { KOSPI: flow(), KOSDAQ: flow() },
+    const flow = () => { const foreign = Math.round((random() - 0.5) * 8e11), institution = Math.round((random() - 0.5) * 6e11)
+      return { foreign, institution, individual: -(foreign + institution), tradingDate: iso(lastSession()), updatedAt: now(), provisional: false } }
+    return json({ source: 'SAMPLE (가상 업종·수급)', tradingDate: iso(lastSession()), collectedAt: now(), sectorBasis: 'toss-top-trading-amount-1d', flows: { KOSPI: flow(), KOSDAQ: { ...flow(), individual: null } },
       sectors: names.map(([name, market]) => ({ name, market, changePercent: Math.round((random() - 0.45) * 500) / 100, turnover: Math.round((0.5 + random() * 4) * 1e12) })) })
   }
 
@@ -138,11 +164,17 @@ export function sampleExtras(route: string, q: URLSearchParams, _method: string,
     return json({ interim, annualYear: '2025', symbol: analysis[2], market, currency: kr ? 'KRW' : 'USD', asOf: iso(lastSession()), collectedAt: now(),
       sources: [kr ? { name: 'OPEN DART (SAMPLE)', url: 'https://opendart.fss.or.kr/' } : { name: 'SEC EDGAR (SAMPLE)', url: 'https://www.sec.gov/edgar' }],
       annual,
+      ...(kr && { segments: { basis: 'operating-segments', basisLabel: '영업부문(IFRS 8)', scope: 'consolidated', year: '2025', fiscalEnd: '2025-12-31',
+        period: { start: '2025-01-01', end: '2025-12-31' }, receiptId: '20260310000001', filedAt: '2026-03-10', shareBase: '표시 부문 매출 합계 대비 (내부거래·조정 전)',
+        rows: [{ name: 'SAMPLE A 부문', revenue: 1.75e14, operatingIncome: 1.2e13, sharePercent: 55.0, operatingMarginPercent: 6.9, growthPercent: 4.1 },
+          { name: 'SAMPLE B 부문', revenue: 1.11e14, operatingIncome: 1.5e13, sharePercent: 35.0, operatingMarginPercent: 13.5, growthPercent: 22.3 },
+          { name: 'SAMPLE C 부문', revenue: 3.2e13, operatingIncome: null, sharePercent: 10.0, operatingMarginPercent: null, growthPercent: null }],
+        reconciling: [{ name: '내부거래 조정', revenue: -2.8e13, operatingIncome: null }] } }),
       valuation: { per: 14.2, pbr: 1.3, psr: 1.1, fairLow: kr ? 68000 : 212, fairHigh: kr ? 84000 : 258, price: kr ? 72400 : 236.4,
         ttmPer: 13.1, ttmPsr: 1.05, marketDate: iso(lastSession()),
         basis: '샘플: 동종업종 PER 12~16배 가정 (실제 평가 아님)' },
       questions: [
-        q(1, '무엇으로 돈을 버는가?', 'partial', '사업부문별 매출 비중 (샘플).', [{ label: '주력 부문', value: '반도체·IT 제품 62%' }, { label: '두 번째 부문', value: '서비스·기타 25%' }], '부문별 원문 주석 확보 전 일부만 표시'),
+        q(1, '무엇으로 돈을 버는가?', kr ? 'available' : 'unavailable', kr ? '2025년 사업보고서 연결 기준 영업부문(IFRS 8) 매출입니다 (샘플).' : '사업부문 매출 미제공 (샘플).', []),
         q(2, '성장은 어디서 오는가?', 'available', '매출과 영업이익이 함께 증가하는 구조 (샘플).', [{ label: '매출 성장률', value: pct((last.revenue / prev.revenue - 1) * 100) }, { label: '영업이익 성장률', value: pct((last.operatingIncome / prev.operatingIncome - 1) * 100) }]),
         q(3, '투자한 돈이 성과를 내는가?', 'partial', '자본 대비 수익성 (샘플).', [{ label: 'ROE', value: pct(last.netIncome / last.revenue * 100 * 1.6) }, { label: '영업이익률', value: pct(last.operatingIncome / last.revenue * 100) }, { label: 'ROIC', value: '산출 불가' }], 'ROIC는 영업투하자본·세율 검증 전'),
         q(4, '이익이 현금으로 들어오는가?', 'available', '영업현금흐름이 순이익을 상회합니다 (샘플).', [{ label: '영업CF/순이익', value: (last.operatingCashFlow / last.netIncome).toFixed(2) + '배' }, { label: 'FCF 마진', value: pct(last.freeCashFlow / last.revenue * 100) }]),

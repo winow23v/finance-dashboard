@@ -6,6 +6,7 @@ import { classifyPeriodicReport, interimCodes, kstDay } from './dart-filing-watc
 import { buildInterim } from './dart-interim-provider.mjs'
 import { parseDividends, parseTreasury, readShareCounts } from './dart-shareholder-provider.mjs'
 import { isDay, ProviderError } from './public-provider.mjs'
+import { segmentsFromXbrlZip } from './dart-segments-provider.mjs'
 
 const sample = new Map([
   ['005930', 'non-financial'],
@@ -129,14 +130,14 @@ export function sectorFromIndustryCode(code) {
   return ['64', '65', '66'].includes(code.trim().slice(0, 2)) ? 'financial-insurance' : 'non-financial'
 }
 
-export function createDartFinancialCollector({ root, issueFor, catalog, requestRows, requestCompany, budget, clock, source, cacheFs, logCacheError, filings: filingState }) {
+export function createDartFinancialCollector({ root, issueFor, catalog, requestRows, requestFile, requestCompany, budget, clock, source, cacheFs, logCacheError, filings: filingState }) {
   const { prepare, read, saveSnapshot } = financialCache(root, cacheFs, logCacheError)
   let running
   const requests = []
   const annualPath = (symbol, year) => join(root, symbol + '-' + (Number(year) % 3) + '.json')
   const interimPath = symbol => join(root, symbol + '-interim.json')
   const extrasPath = symbol => join(root, symbol + '-extras.json')
-  async function request(path, params, kind = 'statement') {
+  async function request(path, params, kind = 'statement', load = requestRows) {
     for (let attempt = 0; ; attempt++) {
       const now = clock()
       while (requests.length && now - requests[0] >= dayMs) requests.shift()
@@ -144,7 +145,7 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
       if (budget ? !budget.take(now, attempt ? 'retry' : kind) : requests.length >= 100) throw new ProviderError(503, 'DART_FINANCIAL_BUDGET_EXHAUSTED')
       if (!budget) requests.push(now)
       try {
-        return await requestRows(path, params)
+        return await load(path, params)
       } catch (error) {
         if (attempt || !['PROVIDER_TIMEOUT', 'DART_UPSTREAM_TRANSIENT'].includes(error.code)) throw error
         // The provider's shared limiter supplies the minimum interval before retry.
@@ -322,23 +323,50 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
     const previous = await read(extrasPath(symbol), [String(thisYear), String(thisYear - 1), String(thisYear - 2), String(thisYear - 3)])
     const saved = previous?.corpCode === corpCode && !expired(previous) ? previous.statement : null
     const sameAnnual = saved?.annualReceipt === latest.receipt.id
-    if (sameAnnual && saved.sharesReceipt === newest.receipt?.id && (saved.shares || saved.sharesRule === shareRule)) return
+    const sameShares = sameAnnual && saved.sharesReceipt === newest.receipt?.id && (saved.shares || saved.sharesRule === shareRule)
+    // Each part keeps its own saved value while its source receipt is unchanged, so adding segments to an existing cache
+    // costs one request, not a re-collection of every part.
+    const sameSegments = sameAnnual && saved.segments?.receipt === latest.receipt.id
+    if (sameShares && sameSegments) return
     const params = report => ({ corp_code: corpCode, bsns_year: report.year, reprt_code: report.reportCode })
     // Only a report that leaves the table out is passed over; a table that cannot be verified stops here.
     // An older count is still used only if it equals today's KRX listed shares (issuer coverage checks that).
     const sources = !interim ? [latest] : [interim,
       ...(interim.reportCode === '11014' ? [{ year: interim.year, reportCode: '11012' }] : []), latest]
-    let shares, sharesReason
-    for (const report of sources) {
+    let shares = sameShares ? saved.shares : undefined, sharesReason = sameShares ? (saved.sharesStatus === 'collected' ? undefined : saved.sharesStatus) : undefined
+    for (const report of sameShares ? [] : sources) {
       ({ shares, reason: sharesReason } = readShareCounts(await request('stockTotqySttus.json', params(report), 'shares'), corpCode))
       if (sharesReason !== 'not-published') break
     }
+    const segments = sameSegments ? saved.segments : await collectSegments(latest)
     const dividends = sameAnnual ? saved.dividends : parseDividends(await request('alotMatter.json', params(latest), 'shareholder'), corpCode, latest.year)
     const treasury = sameAnnual ? saved.treasury : parseTreasury(await request('tesstkAcqsDspsSttus.json', params(latest), 'shareholder'), corpCode, latest.year)
     await saveSnapshot(extrasPath(symbol), { version, corpCode, year: latest.year, savedAt: clock(), mapping,
       statement: { year: latest.year, status: 'available', accounts: [], annualReceipt: latest.receipt.id,
         sharesReceipt: newest.receipt?.id ?? null, sharesRule: shareRule, sharesStatus: sharesReason ?? 'collected',
-        shares, dividends, treasury } })
+        shares, dividends, treasury, ...(segments && { segments }) } })
+  }
+
+  // Operating-segment revenue (or product revenue disaggregation) from the annual report's filed XBRL. Only the parsed
+  // rows are stored, never the archive. "not-provided" is kept until a new annual report arrives; a transport failure
+  // stores nothing, so the next collection tries again. Budget exhaustion still stops the whole collection.
+  async function collectSegments(report) {
+    if (!requestFile) return null
+    const base = { receipt: report.receipt.id, filedAt: report.receipt.filedAt ?? null, year: report.year, fiscalEnd: report.fiscalEnd ?? null }
+    let archive
+    try {
+      archive = await request('fnlttXbrl.xml', { rcept_no: report.receipt.id, reprt_code: annualCode }, 'segments', requestFile)
+    } catch (error) {
+      if (error?.code === 'DART_FINANCIAL_BUDGET_EXHAUSTED' || error?.code === 'DART_PROVIDER_LIMITED') throw error
+      // An archive over the client's size limit (reported as an invalid response) or a malformed body fails the same way
+      // every time for this receipt: remember it like an unreadable file instead of paying for it on every collection.
+      if (['PROVIDER_RESPONSE_TOO_LARGE', 'INVALID_PROVIDER_RESPONSE'].includes(error?.code)) return { ...base, status: 'unreadable' }
+      return null
+    }
+    if (!archive) return { ...base, status: 'not-provided' }
+    let periods
+    try { periods = segmentsFromXbrlZip(archive) } catch { return { ...base, status: 'unreadable' } }
+    return periods.length ? { ...base, status: 'available', periods: periods.slice(0, 2) } : { ...base, status: 'not-provided' }
   }
 
   const run = async symbol => {
@@ -400,8 +428,10 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
       shares: asOf(extras.statement.shares) && { ...extras.statement.shares, corpCode: extras.corpCode },
       dividends: asOf(extras.statement.dividends), treasury: asOf(extras.statement.treasury),
       sharesStatus: extras.statement.sharesStatus ?? (extras.statement.shares ? 'collected' : 'not-recorded') } : null
+    const filedSegments = shareholder && extras.statement.segments
+    const segments = filedSegments && (!filedSegments.filedAt || filedSegments.filedAt <= evaluationDate) ? filedSegments : null
     return { mapping: candidate.mapping, years, ...(interim && !interimStatus && { interim }),
-      ...(interimStatus && { interimStatus }), ...(shareholder && { shareholder }) }
+      ...(interimStatus && { interimStatus }), ...(shareholder && { shareholder }), ...(segments && { segments }) }
   }
 
   // Issuers that already have cached statements: the set the filing scan watches.

@@ -79,6 +79,50 @@ function shareholderQuestion(dividends, treasury) {
     : { id: 6, title, status: 'unavailable', metrics: [], summary: '배당·자기주식 공시를 아직 수집하지 못했습니다.', reason: '배당·자사주 공시 데이터 미수집' }
 }
 
+const segmentStatusText = { 'not-provided': '이 기업의 공시 XBRL에 부문별 매출 태그가 없습니다(단일 부문·금융업 등)',
+  unreadable: '공시 XBRL 원본을 해석하지 못했습니다' }
+const basisText = { 'operating-segments': '영업부문(IFRS 8)', 'revenue-disaggregation': '제품·서비스별 매출 분해(IFRS 15)', other: '부문 구분(기준 미확인)' }
+
+// Question 1 from the annual report's filed XBRL. Shares are of the listed segments' sum before reconciling items,
+// never of consolidated revenue; reconciling items are listed apart and never added in.
+export function segmentAnalysis(segments) {
+  if (!segments || segments.status !== 'available' || !segments.periods?.length) return null
+  const [current, prior] = segments.periods
+  const rows = current.segments.filter(row => Number.isFinite(row.revenue))
+  const total = rows.reduce((sum, row) => sum + Math.max(row.revenue, 0), 0)
+  const priorBy = new Map((prior?.basis === current.basis && prior?.scope === current.scope ? prior.segments : []).map(row => [row.member, row]))
+  const percent = (value, base) => base > 0 && Number.isFinite(value) ? Math.round(value / base * 1000) / 10 : null
+  return {
+    basis: current.basis, basisLabel: basisText[current.basis] ?? current.basis, scope: current.scope,
+    year: segments.year, fiscalEnd: segments.fiscalEnd, period: { start: current.start, end: current.end },
+    receiptId: segments.receipt, filedAt: segments.filedAt, shareBase: '표시 부문 매출 합계 대비 (내부거래·조정 전)',
+    rows: rows.map(row => {
+      const before = priorBy.get(row.member)
+      return { name: row.name, revenue: row.revenue, operatingIncome: row.operatingIncome ?? null,
+        sharePercent: percent(Math.max(row.revenue, 0), total),
+        operatingMarginPercent: row.operatingIncome != null ? percent(row.operatingIncome, row.revenue) : null,
+        growthPercent: before?.revenue > 0 ? Math.round((row.revenue / before.revenue - 1) * 1000) / 10 : null }
+    }),
+    reconciling: current.reconciling.map(row => ({ name: row.name, revenue: row.revenue ?? null, operatingIncome: row.operatingIncome ?? null })),
+  }
+}
+
+function segmentQuestion(segments) {
+  const title = '무엇으로 돈을 버는가?'
+  const data = segmentAnalysis(segments)
+  if (!data) {
+    const reason = segments ? segmentStatusText[segments.status] ?? '사업부문 매출 미제공' : '사업부문 매출 미수집(다음 공시 수집 때 확보)'
+    return { id: 1, title, status: 'unavailable', metrics: [], summary: '사업보고서 XBRL의 부문별 매출이 아직 없습니다.', reason }
+  }
+  const scope = data.scope === 'consolidated' ? '연결' : '별도'
+  return { id: 1, title, status: 'available',
+    summary: `${data.year}년 사업보고서 ${scope} 기준 ${data.basisLabel} 매출입니다. 비중은 ${data.shareBase}이며, 조정 항목은 따로 표시합니다(접수번호 ${data.receiptId}).`,
+    metrics: [...data.rows.map(row => ({ label: row.name, value: compactWon(row.revenue),
+      note: [row.sharePercent !== null && '비중 ' + row.sharePercent.toFixed(1) + '%', row.growthPercent !== null && '전년 대비 ' + (row.growthPercent > 0 ? '+' : '') + row.growthPercent.toFixed(1) + '%',
+        row.operatingMarginPercent !== null && '영업이익률 ' + row.operatingMarginPercent.toFixed(1) + '%'].filter(Boolean).join(' · ') || undefined })),
+    ...data.reconciling.filter(row => row.revenue !== null).map(row => ({ label: row.name + ' (조정)', value: compactWon(row.revenue), note: '부문 합계에 더하지 않음' }))] }
+}
+
 export function buildKrAnalysis(fundamentals, symbol) {
   const metrics = Object.fromEntries(fundamentals.metrics.map(metric => [metric.id, metric]))
   const supplement = fundamentals.supplement ?? {}
@@ -114,8 +158,7 @@ export function buildKrAnalysis(fundamentals, symbol) {
     symbol, market: 'KR', currency: 'KRW', asOf: fundamentals.evaluationDate, collectedAt: fundamentals.calculatedAt,
     sources: [{ name: 'OPEN DART', url: 'https://opendart.fss.or.kr/' }, { name: 'KRX OPEN API', url: 'https://openapi.krx.co.kr/' }],
     questions: [
-      { id: 1, title: '무엇으로 돈을 버는가?', summary: '사업부문별 매출 구성은 공시 주석 원문이 필요해 아직 수집하지 않습니다.',
-        ...unsupported('사업부문·제품별 매출 데이터 미수집') },
+      segmentQuestion(fundamentals.segments),
       question(2, '성장은 어디서 오는가?', ['revenueGrowth'], '전년 대비 매출 성장률입니다.'),
       question(3, '투자한 돈이 성과를 내는가?', ['roe', 'operatingMargin'], '자기자본 대비 수익성과 영업이익률입니다.',
         [extra('ROA', supplement.roa, percentText), extra('순이익률', supplement.netMargin, percentText),
@@ -128,6 +171,7 @@ export function buildKrAnalysis(fundamentals, symbol) {
       { id: 8, title: '포지션 청산·수급 충격 위험은?', summary: '투자자별 포지션·신용잔고·공매도 데이터가 필요합니다.', ...unsupported('공개 분석 API에는 수급·신용·공매도 데이터가 없습니다(토스 데이터는 소유자 전용). 소유자 로그인 시 아래 진단 패널에 표시됩니다') },
     ],
     annual: trend,
+    ...(segmentAnalysis(fundamentals.segments) && { segments: segmentAnalysis(fundamentals.segments) }),
     ...(fundamentals.interim && { interim: fundamentals.interim }),
     ...(fundamentals.interimStatus && { interimStatus: fundamentals.interimStatus }),
     ...((dividends || treasury) && { shareholder: { dividends, treasury } }),

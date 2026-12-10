@@ -41,6 +41,14 @@ const number = value => {
 const percent = value => { const n = number(value); return n === null ? null : Math.round(n * 1e8) / 1e6 }
 const iso = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null
 const day = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null
+// KST calendar date of an instant, whatever offset the provider wrote (`...+09:00` or `...Z`).
+export const kstDay = value => {
+  const time = typeof value === 'string' ? Date.parse(value) : NaN
+  return Number.isFinite(time) ? new Date(time + 9 * 3_600_000).toISOString().slice(0, 10) : null
+}
+const round = (value, digits) => value === null ? null : Math.round(value * 10 ** digits) / 10 ** digits
+const indicatorPattern = /^(?:KOSPI|KOSDAQ|KR_BOND_(?:2|3|5|10|20|30)Y)$/
+const bondIndicator = symbol => symbol.startsWith('KR_BOND_')
 
 export function tossConfig(env = process.env) {
   const enabled = env.TOSS_API_ENABLED === '1'
@@ -163,6 +171,10 @@ export function createTossProvider({
     inflight.set(key, promise)
     return promise
   }
+  // Optional lookups (previous close, calendar) that failed are not retried for 2 minutes.
+  const MISS_TTL_MS = 120_000
+  const candleMisses = new Map()
+  let calendarMiss = null
   const checkSymbol = symbol => { if (!symbolPattern.test(symbol ?? '')) fail(400, 'TOSS_INVALID_SYMBOL'); return symbol.toUpperCase() }
 
   const api = {
@@ -257,11 +269,79 @@ export function createTossProvider({
     },
 
     // ---- Market indicators (KOSPI, KOSDAQ and KR government bonds only) ----
+    // Indicator candles: `timestamp` is the bar START (stock 1m candles carry the bar end; do not shift these).
+    async indicatorCandles(symbol, { interval = '1d', count = 100 } = {}) {
+      if (!indicatorPattern.test(symbol ?? '')) fail(400, 'TOSS_UNSUPPORTED_SYMBOL')
+      if (!['1m', '1d'].includes(interval) || (interval === '1m' && bondIndicator(symbol))) fail(400, 'TOSS_UNSUPPORTED_INTERVAL')
+      const want = Math.min(Math.max(Math.trunc(count) || 100, 1), 400)
+      const seen = new Map()
+      let before
+      for (let page = 0; page < 3 && seen.size < want; page++) {
+        const result = await cached(`mic:${symbol}:${interval}:${want}:${before ?? ''}`, interval === '1d' ? 600_000 : 60_000,
+          () => request(`/api/v1/market-indicators/${symbol}/candles`, { interval, count: Math.min(200, want - seen.size + (seen.size ? 1 : 0)), before }))
+        for (const bar of result.candles ?? []) {
+          const time = iso(bar.timestamp); const close = number(bar.closePrice)
+          if (!time || close === null || seen.has(time)) continue
+          seen.set(time, { time, tradingDate: kstDay(bar.timestamp), open: number(bar.openPrice), high: number(bar.highPrice), low: number(bar.lowPrice), close, volume: number(bar.volume) })
+        }
+        if (!result.nextBefore || !(result.candles?.length)) break
+        before = result.nextBefore
+      }
+      const bars = [...seen.values()].sort((a, b) => a.time.localeCompare(b.time)).slice(-want)
+      return { symbol, interval, bars, complete: bars.length >= want, source: 'Toss Securities Open API' }
+    },
+    // Current value plus the change against the previous trading day's close from the SAME provider's daily bars.
+    // `previous` = the last daily bar whose KST date is before the KST date of the current value's timestamp, so the
+    // figure stays right before the open and after the close. If that bar is missing the change is null, never guessed.
     async indicators(symbols = ['KOSPI', 'KOSDAQ']) {
       const list = symbols.map(String)
-      if (!list.every(symbol => /^(?:KOSPI|KOSDAQ|KR_BOND_(?:2|3|5|10|20|30)Y)$/.test(symbol))) fail(400, 'TOSS_UNSUPPORTED_SYMBOL')
+      if (!list.every(symbol => indicatorPattern.test(symbol))) fail(400, 'TOSS_UNSUPPORTED_SYMBOL')
       const rows = await cached('mi:' + list.join(), 5000, () => request('/api/v1/market-indicators/prices', { symbols: list.join(',') }))
-      return rows.map(row => ({ symbol: row.symbol, value: number(row.lastPrice), observedAt: iso(row.timestamp) }))
+      return Promise.all(rows.map(async row => {
+        const value = number(row.lastPrice), observedAt = iso(row.timestamp), tradingDate = kstDay(row.timestamp)
+        const bond = bondIndicator(String(row.symbol))
+        let previous = null, changeError = null
+        const miss = candleMisses.get(row.symbol)
+        if (miss && miss.until > clock()) changeError = miss.code
+        else if (value !== null && tradingDate && indicatorPattern.test(String(row.symbol))) {
+          try {
+            const { bars } = await api.indicatorCandles(row.symbol, { interval: '1d', count: 5 })
+            previous = bars.filter(bar => bar.tradingDate && bar.tradingDate < tradingDate).at(-1) ?? null
+            if (!previous) changeError = 'TOSS_PREVIOUS_CLOSE_MISSING'
+          } catch (error) {
+            // A failed daily-bar call is not retried on every 30 s poll: the value is still shown, the change waits.
+            changeError = error?.code ?? 'TOSS_INVALID_RESPONSE'
+            candleMisses.set(row.symbol, { until: clock() + MISS_TTL_MS, code: changeError })
+          }
+        }
+        const change = previous ? round(value - previous.close, bond ? 3 : 2) : null
+        return { symbol: row.symbol, value, observedAt, tradingDate, unit: bond ? 'percent' : 'point',
+          previousClose: previous?.close ?? null, previousTradingDate: previous?.tradingDate ?? null, change,
+          // A yield's change is shown in percentage points only; a percent change of a percent is not meaningful.
+          changePercent: previous && !bond && previous.close !== 0 ? round((value - previous.close) / previous.close * 100, 2) : null,
+          changeError }
+      }))
+    },
+    // KR trading hours (KRX+NXT integrated, KST) from the Toss calendar; phase is evaluated at `now`.
+    async krSession(now = clock()) {
+      if (calendarMiss && calendarMiss.until > clock()) fail(503, calendarMiss.code)
+      let calendar
+      try { calendar = await api.calendar('KR') } catch (error) {
+        calendarMiss = { until: clock() + MISS_TTL_MS, code: error?.code ?? 'TOSS_INVALID_RESPONSE' }
+        throw error
+      }
+      const today = calendar?.today ?? null
+      const regular = today?.integrated?.regularMarket ?? null
+      const pre = today?.integrated?.preMarket ?? null
+      const after = today?.integrated?.afterMarket ?? null
+      const inside = session => session && Date.parse(session.startTime) <= now && now < Date.parse(session.endTime)
+      const date = typeof today?.date === 'string' ? today.date : null
+      const phase = !date ? 'unknown' : date !== kstDay(new Date(now).toISOString()) ? 'unknown'
+        : !today.integrated ? 'holiday' : inside(regular) ? 'regular' : inside(pre) ? 'pre' : inside(after) ? 'after'
+          : regular && now < Date.parse(regular.startTime) ? 'before-open' : 'closed'
+      return { date, phase, regularStart: iso(regular?.startTime), regularEnd: iso(regular?.endTime),
+        nextBusinessDay: typeof calendar?.nextBusinessDay?.date === 'string' ? calendar.nextBusinessDay.date : null,
+        previousBusinessDay: typeof calendar?.previousBusinessDay?.date === 'string' ? calendar.previousBusinessDay.date : null }
     },
 
     // Market-wide investor trading amounts (KRW) for KOSPI / KOSDAQ. Latest record may be provisional.
@@ -270,8 +350,12 @@ export function createTossProvider({
       const result = await cached('mit:' + symbol, 60_000, () => request(`/api/v1/market-indicators/${symbol}/investor-trading`, { interval: '1d', count: 1 }))
       const record = result.records?.[0]
       if (!record) return null
-      const net = value => value ? (number(value.buyAmount) ?? 0) - (number(value.sellAmount) ?? 0) : null
-      return { tradingDate: day(record.date), updatedAt: iso(record.updatedAt), foreign: net(record.foreigner), institution: net(record.institution),
+      // A missing buy or sell amount makes the net figure unknown (null), not zero.
+      const net = value => { const buy = number(value?.buyAmount), sell = number(value?.sellAmount); return buy === null || sell === null ? null : buy - sell }
+      const tradingDate = day(record.date)
+      // Same-day records may still change until the market closes (Toss docs); the caller labels them provisional.
+      return { tradingDate, updatedAt: iso(record.updatedAt), sameDay: tradingDate !== null && tradingDate === kstDay(new Date(clock()).toISOString()),
+        foreign: net(record.foreigner), institution: net(record.institution),
         individual: net(record.individual), otherCorporation: net(record.otherCorporation) }
     },
 

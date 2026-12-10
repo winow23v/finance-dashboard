@@ -1513,6 +1513,22 @@ span.chart-body { display: block; }
 .toss-index-grid dd { margin: 0; overflow-wrap: anywhere; }
 .toss-index-grid strong { font-size: 1.15rem; }
 .toss-index-grid small { display: block; font-size: var(--text-caption); color: var(--muted); }
+.toss-index-card dd > span { white-space: nowrap; }
+.index-spark { display: block; width: 100%; height: 40px; margin-top: 6px; }
+.index-spark polyline { stroke: currentColor; stroke-width: 1.5; }
+.index-spark-base { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.index-spark-empty { display: block; margin-top: 6px; }
+.market-session { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 8px; }
+.market-session small { font-size: var(--text-caption); color: var(--muted); }
+.session-chip { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: var(--text-caption); font-weight: 600; border: 1px solid var(--line, currentColor); }
+.session-regular { color: var(--red); }
+.session-closed, .session-holiday, .session-unknown { color: var(--muted); }
+.bond-strip { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 10px 0 0; font-size: var(--text-caption); }
+.bond-strip div { display: flex; gap: 6px; align-items: baseline; }
+.bond-strip dt { color: var(--muted); }
+.bond-strip dd { margin: 0; }
+.sub-heading { margin: 12px 12px 6px; font-size: .92rem; }
+.sub-heading small { font-weight: 400; color: var(--muted); font-size: var(--text-caption); }
 .toss-rank-value { display: grid; justify-items: end; text-align: right; }
 .toss-market .mover-name { display: block; }
 .toss-market .stock-list { padding: 0; }
@@ -1557,3 +1573,108 @@ span.chart-body { display: block; }
 .stock-list .watch-row:not(:has(.watch-metrics)):has(> .watch-analysis):not(:has(> .watch-analysis > small)) > .favorite-button { grid-column: 3; grid-row: 1; }
 
 .stock-list .watch-row[data-pending] .favorite-button { opacity: .6; cursor: progress; }
+
+/* Admin: data-access (terms) review table */
+.access-review { margin-top: 16px; padding-inline: 12px; min-width: 0; max-width: 100%; }
+.access-review .table-scroll { max-width: 100%; overflow-x: auto; }
+.access-review .notice { overflow-wrap: anywhere; }
+.access-review h3 { font-size: .95rem; margin: 0 0 8px; }
+.access-review h3 small { font-weight: 400; color: var(--muted); font-size: var(--text-caption); }
+.access-table { display: table; width: 100%; font-size: .8rem; }
+.access-table td, .access-table th { vertical-align: top; text-align: left; white-space: nowrap; }
+.access-table td:last-child { white-space: normal; min-width: 220px; }
+.access-table tr[data-mismatch] th, .access-table tr[data-mismatch] td:nth-child(5) { color: var(--favorite); }
+
+/* Segment revenue bars (analysis question 1, watchlist profile) */
+.segment-bars { margin: 8px 0 0; }
+.segment-bars figcaption { font-size: var(--text-caption); color: var(--muted); margin-bottom: 6px; }
+.segment-bars ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.segment-bars li { display: grid; grid-template-columns: minmax(80px, 9rem) 1fr auto; gap: 4px 10px; align-items: center; }
+.segment-name { font-weight: 600; overflow-wrap: anywhere; }
+.segment-track { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--muted) 20%, transparent); overflow: hidden; }
+.segment-track > span { display: block; height: 100%; background: var(--accent, #4c8dff); }
+.segment-value { font-variant-numeric: tabular-nums; text-align: right; }
+.segment-extra { grid-column: 2 / -1; color: var(--muted); }
+
+/* Watchlist workspace: groups, compact table on desktop, cards on mobile */
+.ws { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; max-width: 100%; }
+.ws > *, .ws-toolbar > * { min-width: 0; }
+.ws-toolbar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.ws-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+.ws-chips button { flex: none; border: 1px solid var(--line, #3334); background: transparent; color: inherit; border-radius: 999px; padding: 4px 10px; font-size: .82rem; cursor: pointer; }
+.ws-chips button[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
+.ws-chips small { color: var(--muted); margin-left: 2px; }
+.ws-filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; }
+.ws-filters input[type="search"] { min-width: 12rem; }
+.ws-actions { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+.ws-overview h3, .ws-group-head h3 { font-size: .95rem; margin: 0; }
+.ws-overview h3 small, .ws-group-head h3 small { font-weight: 400; color: var(--muted); font-size: var(--text-caption); }
+.ws-overview .data-table { display: table; width: 100%; font-size: .8rem; }
+.ws-overview .data-table td, .ws-overview .data-table th { text-align: left; }
+.ws-overview .text-link { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; }
+.ws-group { border-top: 1px solid var(--line, #3334); padding-top: 10px; min-width: 0; }
+.ws-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 6px; }
+.ws-group-actions { display: flex; gap: 4px; margin-left: auto; align-items: center; }
+.ws-stats { overflow-wrap: anywhere; min-width: 0; margin: 0; font-size: var(--text-caption); color: var(--muted); display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.ws-stats b { font-weight: 600; }
+.ws-table { display: table; width: 100%; font-size: .84rem; table-layout: auto; }
+.ws-table th, .ws-table td { vertical-align: top; padding: 6px 8px; }
+.ws-table thead th { text-align: left; white-space: nowrap; color: var(--muted); font-weight: 500; }
+.ws-table tbody th { text-align: left; font-weight: 400; min-width: 8rem; }
+.ws-table small { display: block; color: var(--muted); font-size: .72rem; }
+.ws-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ws-name { font-weight: 600; }
+.ws-table td.ws-summary { max-width: 22rem; min-width: 12rem; font-size: .78rem; white-space: normal; text-align: left; }
+.ws-table td.ws-note { white-space: normal; text-align: left; }
+.ws-table tr.ws-detail > td { text-align: left; white-space: normal; }
+.ws-detail-grid label { white-space: normal; }
+.ws-table td.ws-note { max-width: 14rem; min-width: 6rem; }
+.ws-note span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: .78rem; }
+.ws-row-actions { white-space: nowrap; text-align: right; }
+.ws-row-actions .icon-button { width: 28px; height: 28px; }
+.ws-table tr[data-open] > * { background: color-mix(in srgb, var(--accent-bg) 45%, transparent); }
+.ws-detail > td { padding: 10px 12px 14px; }
+.ws-detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px 20px; }
+.ws-detail-grid h4 { margin: 0 0 6px; font-size: .85rem; }
+.ws-detail-grid h4 small { font-weight: 400; color: var(--muted); }
+.ws-detail textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
+.ws-membership { border: 0; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 2px 8px; font-size: .8rem; }
+.ws-move { display: block; font-size: .8rem; margin-bottom: 8px; }
+.ws-note-actions { display: flex; gap: 6px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+.ws-note-actions small { color: var(--muted); }
+.ws-live[data-live="false"] { opacity: .75; }
+.ws-empty { margin: 4px 0 0; font-size: .82rem; }
+@media (max-width: 780px) {
+  .ws-actions { margin-left: 0; }
+  .ws-filters label { flex: 1 1 40%; }
+  .ws-filters input[type="search"] { min-width: 0; width: 100%; }
+  .ws-group-actions { margin-left: 0; width: 100%; }
+  .ws-table thead { display: none; }
+  .ws-table, .ws-table tbody { display: block; }
+  .ws-table tbody tr:not(.ws-detail) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 8px 4px; border-bottom: 1px solid var(--line, #3334); }
+  .ws-table tbody tr:not(.ws-detail) > * { padding: 0; border: 0; text-align: left; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .ws-table tbody tr:not(.ws-detail) > th { grid-column: 1; }
+  .ws-table tbody tr:not(.ws-detail) > td[data-label="현재가"] { grid-column: 2; grid-row: 1; text-align: right; }
+  .ws-table tbody tr:not(.ws-detail) > td[data-label="등락"] { grid-column: 2; grid-row: 2; text-align: right; }
+  .ws-table tbody tr:not(.ws-detail) > td[data-label="거래량"], .ws-table tbody tr:not(.ws-detail) > td[data-label="거래대금"] { display: none; }
+  .ws-table tbody tr:not(.ws-detail) > td.ws-summary, .ws-table tbody tr:not(.ws-detail) > td.ws-note { grid-column: 1 / -1; max-width: none; }
+  .ws-table tbody tr:not(.ws-detail) > td.ws-note:has(> small) { display: none; }
+  .ws-table tbody tr:not(.ws-detail) > td.ws-row-actions { grid-column: 1 / -1; text-align: right; }
+  .ws-detail { display: block; }
+  .ws-detail > td { display: block; padding: 8px 4px 12px; }
+}
+.analysis-questions .segment-bars li { border: 0; padding: 0; margin: 0; background: none; box-shadow: none; }
+.stock-notes textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
+.stock-notes summary small { color: var(--muted); margin-left: 6px; font-weight: 400; }
+
+.ws-comment { display: grid; gap: 3px; }
+.ws-comment strong { font-size: .76rem; color: var(--muted); font-weight: 600; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.ws-comment p { margin: 0; line-height: 1.45; }
+.ws-watch { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: .76rem; }
+.ws-watch li span { display: inline-block; padding: 0 5px; border-radius: 4px; font-size: .68rem; border: 1px solid var(--border, #ccc); color: var(--muted); }
+.ws-watch li[data-basis="revenue"] span { border-color: currentColor; color: inherit; }
+.ws-comment-label { color: var(--muted); font-size: .68rem; }
+.ws-comment-stale { color: #b7791f; font-size: .7rem; }
+.ws-sources { margin: 4px 0; padding-left: 1rem; font-size: .76rem; }
+.ws-detail h5 { margin: 8px 0 2px; font-size: .78rem; }
+.ws-table td.ws-summary { max-width: 30rem; }

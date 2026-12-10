@@ -1070,7 +1070,9 @@ export function createKrxProvider({
           const trade = byCode.get(row.symbol)
           out.push({ market, symbol: row.symbol, isin: row.isin ?? null, shareClass: row.shareClass || null,
             name: listingDisplayName(row.symbol, row), asOf: listing.date,
-            listedShares: trade && trades.data.date >= listing.date && validTradeValue(trade.listedShares) ? trade.listedShares : null })
+            listedShares: trade && trades.data.date >= listing.date && validTradeValue(trade.listedShares) ? trade.listedShares : null,
+            // Same trade row and date rule as listedShares; used only to order background work, never displayed from here.
+            marketCap: trade && trades.data.date >= listing.date && validTradeValue(trade.marketCap) ? trade.marketCap : null })
         }
       }
       return out

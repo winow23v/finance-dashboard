@@ -8,11 +8,12 @@ import { UsAnalysis } from './UsAnalysis'
 import { KrxAnalysis } from './KrxAnalysis'
 import { StockFundamentals } from './StockFundamentals'
 import type { FundamentalAccess } from '../services/fundamentals'
+import { StockNotes } from './StockNotes'
 
-export function StockDetail({ listing, saved, onToggle, liveQuote, usQuote, favoriteDisabled, revision, onRefresh, refreshDisabled, refreshing, refreshLabel, onRefreshResult, fundamentalAccess = 'guest' }: {
+export function StockDetail({ listing, saved, onToggle, liveQuote, usQuote, favoriteDisabled, revision, onRefresh, refreshDisabled, refreshing, refreshLabel, onRefreshResult, fundamentalAccess = 'guest', userId }: {
   listing: MarketSymbol; saved: boolean; onToggle: () => void; liveQuote?: boolean; usQuote?: boolean; favoriteDisabled?: boolean
   revision: number; onRefresh: () => void; refreshDisabled: boolean; refreshing: boolean; refreshLabel: string; onRefreshResult: (key: string, failed: boolean) => void
-  fundamentalAccess?: FundamentalAccess
+  fundamentalAccess?: FundamentalAccess; userId?: string
 }) {
   const { name, segment, currency } = registeredObservation(listing)
   const market = listing.market === 'KR' ? '국내시장' : '해외시장'
@@ -29,9 +30,10 @@ export function StockDetail({ listing, saved, onToggle, liveQuote, usQuote, favo
       <RefreshCw className={refreshing ? "refresh-spin" : undefined} size={16} aria-hidden="true" /> 새로고침
     </button>}
   </div>
+  const notes = <StockNotes key={'notes' + listing.market + listing.symbol} listing={listing} userId={userId} />
   const fundamentals = <StockFundamentals key={listing.market + listing.symbol} symbol={listing.symbol} market={listing.market} access={fundamentalAccess} revision={revision} />
-  if (liveQuote) return <><StockAnchors /><KrxAnalysis key={listing.symbol} symbol={listing.symbol} actions={actions} refresh={revision} onRefreshResult={onRefreshResult} evidence={fundamentals} /><TossTechnical key={'tt' + listing.symbol} symbol={listing.symbol} /></>
-  if (usQuote) return <><StockAnchors /><LiveTossQuote symbol={listing.symbol} market="US" /><UsAnalysis key={listing.symbol} symbol={listing.symbol} stock={{ name: label, meta, actions }} refresh={revision} onRefreshResult={onRefreshResult} evidence={fundamentals} /></>
+  if (liveQuote) return <><StockAnchors /><KrxAnalysis key={listing.symbol} symbol={listing.symbol} actions={actions} refresh={revision} onRefreshResult={onRefreshResult} evidence={fundamentals} />{notes}<TossTechnical key={'tt' + listing.symbol} symbol={listing.symbol} /></>
+  if (usQuote) return <><StockAnchors /><LiveTossQuote symbol={listing.symbol} market="US" /><UsAnalysis key={listing.symbol} symbol={listing.symbol} stock={{ name: label, meta, actions }} refresh={revision} onRefreshResult={onRefreshResult} evidence={fundamentals} />{notes}</>
   return <section className="panel stock-detail terminal-detail" aria-label="종목 정보">
     <header className="stock-identity"><h1>{label}</h1><small>{meta}</small>{actions}</header>
     <p className="state" role="status">실제 일봉 데이터가 연결되면 기술적 분석을 표시합니다.</p>
