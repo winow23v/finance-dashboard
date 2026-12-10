@@ -1,5 +1,12 @@
 // Owner-only Toss market board: index current values and rankings. Pure parsing and labels; no fetching here.
-export type TossIndex = { symbol: 'KOSPI' | 'KOSDAQ'; value: number | null; observedAt: string | null }
+export type TossIndexSymbol = 'KOSPI' | 'KOSDAQ' | 'KR_BOND_3Y' | 'KR_BOND_10Y'
+// change / changePercent are against the previous trading day's close from Toss daily bars (same provider); null = not available.
+export type TossIndex = { symbol: TossIndexSymbol; value: number | null; observedAt: string | null; tradingDate: string | null
+  unit: 'point' | 'percent'; previousClose: number | null; previousTradingDate: string | null; change: number | null; changePercent: number | null }
+export type KrSessionPhase = 'pre' | 'before-open' | 'regular' | 'after' | 'closed' | 'holiday' | 'unknown'
+export type KrSession = { phase: KrSessionPhase; date: string | null; regularStart: string | null; regularEnd: string | null; nextBusinessDay: string | null }
+export type TossIndices = { indices: TossIndex[]; session: KrSession | null }
+export type TossIntraday = { symbol: 'KOSPI' | 'KOSDAQ'; tradingDate: string | null; bars: { time: string; close: number }[] }
 export type TossRankRow = { rank: number; symbol: string; name: string | null; listedMarket: string | null
   price: number | null; changePercent: number | null; tradingVolume: number | null; tradingAmount: number | null }
 export type TossRanking = { rankedAt: string | null; rankings: TossRankRow[] }
@@ -19,13 +26,28 @@ const numberOrNull = (value: unknown) => typeof value === 'number' && Number.isF
 const textOrNull = (value: unknown) => typeof value === 'string' && value.trim() ? value : null
 const timeOrNull = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : null
 
-export function parseTossIndices(value: unknown): TossIndex[] {
+const symbols: TossIndexSymbol[] = ['KOSPI', 'KOSDAQ', 'KR_BOND_3Y', 'KR_BOND_10Y']
+const phases: KrSessionPhase[] = ['pre', 'before-open', 'regular', 'after', 'closed', 'holiday', 'unknown']
+const dayOrNull = (value: unknown) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null
+export function parseTossIndices(value: unknown): TossIndices {
   if (!record(value) || !Array.isArray(value.indicators)) throw new Error('Invalid Toss indicators')
-  const rows = value.indicators.flatMap(row => record(row) && (row.symbol === 'KOSPI' || row.symbol === 'KOSDAQ') && numberOrNull(row.value) !== null
-    ? [{ symbol: row.symbol, value: numberOrNull(row.value), observedAt: timeOrNull(row.observedAt) } as TossIndex] : [])
-  if (!rows.length) throw new Error('Empty Toss indicators')
-  return rows
+  const indices = value.indicators.flatMap(row => record(row) && symbols.includes(row.symbol as TossIndexSymbol) && numberOrNull(row.value) !== null
+    ? [{ symbol: row.symbol as TossIndexSymbol, value: numberOrNull(row.value), observedAt: timeOrNull(row.observedAt), tradingDate: dayOrNull(row.tradingDate),
+      unit: row.unit === 'percent' || String(row.symbol).startsWith('KR_BOND_') ? 'percent' : 'point', previousClose: numberOrNull(row.previousClose),
+      previousTradingDate: dayOrNull(row.previousTradingDate), change: numberOrNull(row.change), changePercent: numberOrNull(row.changePercent) } as TossIndex] : [])
+  if (!indices.some(row => row.symbol === 'KOSPI' || row.symbol === 'KOSDAQ')) throw new Error('Empty Toss indicators')
+  const raw = record(value.session) ? value.session : null
+  const session = raw && phases.includes(raw.phase as KrSessionPhase) ? { phase: raw.phase as KrSessionPhase, date: dayOrNull(raw.date),
+    regularStart: timeOrNull(raw.regularStart), regularEnd: timeOrNull(raw.regularEnd), nextBusinessDay: dayOrNull(raw.nextBusinessDay) } : null
+  return { indices, session }
 }
+export function parseTossIntraday(value: unknown): TossIntraday {
+  if (!record(value) || (value.symbol !== 'KOSPI' && value.symbol !== 'KOSDAQ') || !Array.isArray(value.bars)) throw new Error('Invalid Toss intraday')
+  return { symbol: value.symbol, tradingDate: dayOrNull(value.tradingDate), bars: value.bars.flatMap(bar => record(bar) && timeOrNull(bar.time) && numberOrNull(bar.close) !== null
+    ? [{ time: bar.time as string, close: bar.close as number }] : []) }
+}
+export const sessionLabel: Record<KrSessionPhase, string> = { pre: '프리마켓', 'before-open': '장 시작 전', regular: '정규장', after: '애프터마켓', closed: '장 마감', holiday: '휴장', unknown: '장 상태 미확인' }
+export const indexName: Record<TossIndexSymbol, string> = { KOSPI: 'KOSPI', KOSDAQ: 'KOSDAQ', KR_BOND_3Y: '국고채 3년', KR_BOND_10Y: '국고채 10년' }
 
 export function parseTossRanking(value: unknown): TossRanking {
   if (!record(value) || !Array.isArray(value.rankings)) throw new Error('Invalid Toss rankings')

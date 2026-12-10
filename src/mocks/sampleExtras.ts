@@ -83,8 +83,33 @@ export function sampleExtras(route: string, q: URLSearchParams, _method: string,
       movers: usStocks.slice(0, 6).map(stock => ({ symbol: stock.symbol, name: stock.name, price: stock.price, changePercent: Math.round((random() - 0.45) * 600) / 100, volume: stock.vol })) })
   }
 
-  if (route === '/api/v1/toss/kr/indicators') return json({ source: 'SAMPLE', collectedAt: now(),
-    indicators: [{ symbol: 'KOSPI', value: 2591.4, observedAt: now() }, { symbol: 'KOSDAQ', value: 745.2, observedAt: now() }] })
+  if (route === '/api/v1/toss/kr/indicators') {
+    const yesterday = new Date(); yesterday.setDate(yesterday.getDate() - 1)
+    const prev = iso(lastSession(yesterday))
+    const row = (symbol: string, value: number, previousClose: number, unit = 'point') => ({ symbol, value, observedAt: now(), tradingDate: now().slice(0, 10), unit,
+      previousClose, previousTradingDate: prev, change: Math.round((value - previousClose) * 1000) / 1000,
+      changePercent: unit === 'point' ? Math.round((value - previousClose) / previousClose * 10000) / 100 : null })
+    return json({ source: 'SAMPLE', collectedAt: now(), session: { phase: 'regular', date: now().slice(0, 10),
+      regularStart: now().slice(0, 10) + 'T00:00:00.000Z', regularEnd: now().slice(0, 10) + 'T06:30:00.000Z', nextBusinessDay: null },
+      indicators: [row('KOSPI', 2591.4, 2570.12), row('KOSDAQ', 745.2, 749.9), row('KR_BOND_3Y', 2.835, 2.851, 'percent'), row('KR_BOND_10Y', 3.012, 3.004, 'percent')] })
+  }
+  {
+    const candles = route.match(/^\/api\/v1\/toss\/kr\/indicators\/(KOSPI|KOSDAQ)\/candles$/)
+    if (candles) {
+      const minute = q.get('interval') !== '1d'
+      const random = seeded(hashSeed('idx' + candles[1] + (minute ? 'm' : 'd')))
+      const base = candles[1] === 'KOSPI' ? 2570 : 750
+      let level = base
+      const count = minute ? 240 : 240
+      const start = minute ? Date.parse(now().slice(0, 10) + 'T00:00:00Z') : Date.now() - count * 86_400_000 * 1.4
+      const bars = Array.from({ length: count }, (_, i) => {
+        level = level * (1 + (random() - 0.49) * (minute ? 0.0012 : 0.012))
+        const time = new Date(minute ? start + i * 60_000 : start + i * 86_400_000 * 1.4).toISOString()
+        return { time, tradingDate: time.slice(0, 10), open: level, high: level, low: level, close: Math.round(level * 100) / 100, volume: null }
+      })
+      return json({ symbol: candles[1], interval: minute ? '1m' : '1d', source: 'SAMPLE', tradingDate: minute ? now().slice(0, 10) : null, bars })
+    }
+  }
   if (route === '/api/v1/toss/rankings') {
     const sign = q.get('type') === 'TOP_LOSERS' ? -1 : 1
     return json({ source: 'SAMPLE', rankedAt: now(), rankings: krStocks.slice(0, Number(q.get('count') ?? 20)).map((stock, index) => ({
@@ -94,8 +119,9 @@ export function sampleExtras(route: string, q: URLSearchParams, _method: string,
   if (route === '/api/v1/market/kr/sectors') {
     const random = seeded(hashSeed('krsec' + iso(lastSession())))
     const names = [['반도체', 'KOSPI'], ['자동차', 'KOSPI'], ['금융', 'KOSPI'], ['화학', 'KOSPI'], ['바이오', 'KOSDAQ'], ['2차전지', 'KOSDAQ'], ['IT 서비스', 'KOSDAQ']] as const
-    const flow = () => { const foreign = Math.round((random() - 0.5) * 8e11), institution = Math.round((random() - 0.5) * 6e11); return { foreign, institution, individual: -(foreign + institution) } }
-    return json({ source: 'SAMPLE (가상 업종·수급)', tradingDate: iso(lastSession()), collectedAt: now(), flows: { KOSPI: flow(), KOSDAQ: flow() },
+    const flow = () => { const foreign = Math.round((random() - 0.5) * 8e11), institution = Math.round((random() - 0.5) * 6e11)
+      return { foreign, institution, individual: -(foreign + institution), tradingDate: iso(lastSession()), updatedAt: now(), provisional: false } }
+    return json({ source: 'SAMPLE (가상 업종·수급)', tradingDate: iso(lastSession()), collectedAt: now(), sectorBasis: 'toss-top-trading-amount-1d', flows: { KOSPI: flow(), KOSDAQ: { ...flow(), individual: null } },
       sectors: names.map(([name, market]) => ({ name, market, changePercent: Math.round((random() - 0.45) * 500) / 100, turnover: Math.round((0.5 + random() * 4) * 1e12) })) })
   }
 

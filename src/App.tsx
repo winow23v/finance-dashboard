@@ -40,6 +40,7 @@ import type { FinanceSnapshot, KrxOverview, MarketIndex } from './types/finance'
 
 const FxDashboard = lazy(() => import('./components/FxDashboard'))
 const HistoryChart = lazy(() => import('./components/HistoryChart'))
+const KrIndexHistory = lazy(() => import('./components/KrIndexHistory'))
 const isApi = apiBacked
 const sampleMode = import.meta.env.VITE_DATA_MODE === 'sample' // literal so production builds drop the banner
 
@@ -444,7 +445,9 @@ export function App({ member, signOut, accountBusy, accountError }: {
               <a href={index.market === 'KR' ? '#domestic' : '#global'}>시장으로 돌아가기</a>
             </div>
             {isApi && index.market === 'US' ? <UsAnalysis key={index.id} symbol={index.name} indexId={index.id} />
-              : <p className="state" role="status">지수 시계열 공급자 미연결</p>}
+              : tossBoard && (index.name === 'KOSPI' || index.name === 'KOSDAQ')
+                ? <Suspense fallback={<LoadingSkeleton message="차트를 준비하는 중입니다." shape="chart" />}><KrIndexHistory key={index.id} symbol={index.name as 'KOSPI' | 'KOSDAQ'} /></Suspense>
+                : <p className="state" role="status">국내 지수 시계열은 KRX 확정 종가(전일·당일 2거래일)만 보관하고 있어 차트를 제공하지 않습니다.</p>}
           </section> : <>
         {localError && <p className="notice data-message" data-state="error" role="status">
           관심종목을 이 브라우저에 저장하지 못했습니다. 변경은 현재 화면에서만 유지됩니다.
@@ -492,11 +495,12 @@ export function App({ member, signOut, accountBusy, accountError }: {
                 : <MarketHeatmap market="KR" favorites={watchlist} summary />}
             </div>
             {isApi && <KrxBreadth data={krxOverview?.display} />}
+            {tossBoard && <KrSectorsFlows summary />}
           </> : <>
             {market === 'KR' && <>
               {tossBoard && <TossMarketBoard revision={request} closes={marketQuotes ?? []} />}
               {isApi && <KrxBreadth data={krxOverview?.display} />}
-              {isApi && <KrSectorsFlows />}
+              {tossBoard && <KrSectorsFlows />}
               {isApi && <KrxStocks {...watchlistProps} />}
               <KrxMovers data={isApi ? krxOverview?.display : null}
                 message={isApi ? krxOverview?.lastCheck.message : 'KRX 공급자 미연결'} />
