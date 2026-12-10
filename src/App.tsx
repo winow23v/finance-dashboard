@@ -5,7 +5,7 @@ import { LoadingSkeleton } from "./components/LoadingSkeleton"
 import { CommandSearch } from "./components/CommandSearch"
 import { IndexCarousel } from "./components/IndexCarousel"
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { Activity, ArrowLeftRight, BarChart3, ChevronDown, LayoutDashboard, Menu, Moon, PanelLeftClose, PanelLeftOpen, RefreshCw, Settings, ShieldCheck, Star, Sun, TrendingUp, UserRound, Wallet, X } from 'lucide-react'
+import { Activity, ArrowLeftRight, BarChart3, ChevronDown, LayoutDashboard, Menu, MonitorSmartphone, Moon, PanelLeftClose, PanelLeftOpen, RefreshCw, Settings, ShieldCheck, Star, Sun, TrendingUp, UserRound, Wallet, X } from 'lucide-react'
 import { apiBacked, dataMode } from './services/financeService'
 import { getKrxOverview, getMarketIndices } from './services/apiFinanceService'
 import { mockFinanceService } from './mocks/mockFinance'
@@ -33,6 +33,7 @@ import { favoriteKey, isWatchlistSymbol } from './services/watchlist'
 import { ActivityNotice, WatchlistStatus } from './components/WatchlistStatus'
 import { Change, marketNames } from './components/QuoteDisplay'
 import { guestStorage, type SettingsState } from './storage/guestStorage'
+import { applyDocumentPreferences, themeCycle, themeLabels, useResolvedTheme } from './services/theme'
 import { type EquityMarket } from './types/marketSymbol'
 import { financialNumber, financialPercent } from './services/financialNumbers'
 import type { FinanceSnapshot, KrxOverview, MarketIndex } from './types/finance'
@@ -289,10 +290,9 @@ export function App({ member, signOut, accountBusy, accountError }: {
     return () => window.removeEventListener('hashchange', change)
   }, [])
   const previousSettings = useRef(settings)
+  const resolvedTheme = useResolvedTheme(settings.theme)
+  useEffect(() => { applyDocumentPreferences(settings, resolvedTheme) }, [settings, resolvedTheme])
   useEffect(() => {
-    document.documentElement.dataset.theme = settings.theme
-    document.documentElement.dataset.fontSize = settings.fontSize
-    document.documentElement.dataset.colors = settings.colors
     const saved = guestStorage.saveSettings(settings)
     setSettingsFailure(!saved)
     if (previousSettings.current !== settings) {
@@ -368,7 +368,8 @@ export function App({ member, signOut, accountBusy, accountError }: {
       }}>
       <Icon className="navigation-icon" size={19} strokeWidth={1.75} aria-hidden="true" /><span>{label}</span>
     </a>)
-  const themeLabel = settings.theme === 'dark' ? '라이트 테마로 전환' : '다크 테마로 전환'
+  const themeLabel = `테마: ${themeLabels[settings.theme]} · ${themeLabels[themeCycle[settings.theme]]}(으)로 전환`
+  const ThemeIcon = settings.theme === 'system' ? MonitorSmartphone : settings.theme === 'dark' ? Moon : Sun
   const refreshLabel = refreshing ? '데이터 새로고침 진행 중'
     : canRefresh && refreshUntil ? '데이터 새로고침 제한 시간 대기 중'
       : refreshDisabled ? '새로고침할 데이터 없음' : '데이터 새로고침'
@@ -406,8 +407,8 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {!stock && <button className="icon-button" onClick={refresh} disabled={refreshDisabled}
           aria-label={refreshLabel} title={refreshLabel}><RefreshCw className={refreshing ? "refresh-spin" : undefined} size={17} /></button>}
         <button className="icon-button" aria-label={themeLabel} title={themeLabel}
-          onClick={() => setSettings(previous => ({ ...previous, theme: previous.theme === 'dark' ? 'light' : 'dark' }))}>
-          {settings.theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+          onClick={() => setSettings(previous => ({ ...previous, theme: themeCycle[previous.theme] }))}>
+          <ThemeIcon size={18} strokeWidth={1.75} aria-hidden="true" />
         </button>
         <a className="icon-button" href="#settings" aria-label={member ? '승인 회원 계정 및 설정' : '설정'}
           title={member ? '승인 회원 계정 및 설정' : '설정'}>
@@ -555,6 +556,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
             </div>
             <div className="setting"><strong>테마</strong>
               <div className="periods" role="group" aria-label="테마">
+                <button aria-pressed={settings.theme === 'system'} onClick={() => setSettings({ ...settings, theme: 'system' })}><MonitorSmartphone size={15} /> 시스템 설정 따르기</button>
                 <button aria-pressed={settings.theme === 'dark'} onClick={() => setSettings({ ...settings, theme: 'dark' })}><Moon size={15} /> 다크</button>
                 <button aria-pressed={settings.theme === 'light'} onClick={() => setSettings({ ...settings, theme: 'light' })}><Sun size={15} /> 라이트</button>
               </div>
@@ -562,7 +564,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
             <SettingSelect label="글자 크기" value={settings.fontSize}
               options={{ normal: '기본', large: '크게' }} onChange={fontSize => setSettings(previous => ({ ...previous, fontSize }))} />
             <SettingSelect label="기본 표시 시장" value={settings.market} options={{ overview: '개요', domestic: '국내시장', global: '해외시장' }} onChange={market => setSettings({ ...settings, market })} />
-            <SettingSelect label="상승·하락 색상" value={settings.colors} options={{ green: '상승 초록 · 하락 빨강', red: '상승 빨강 · 하락 파랑' }} onChange={colors => setSettings({ ...settings, colors })} />
+            <SettingSelect label="상승·하락 색상" value={settings.colors} options={{ red: '한국형 · 상승 빨강 · 하락 파랑', green: '글로벌 · 상승 초록 · 하락 빨강' }} onChange={colors => setSettings({ ...settings, colors })} />
             {isApi && <div className="setting"><strong>환율 설정</strong><a href="#economy/fx-settings" className="button">환율 설정 열기</a></div>}
           </section>
         </>}

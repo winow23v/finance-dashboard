@@ -106,7 +106,7 @@ h1 { font-size: 1.5rem; line-height: 1.4; font-weight: 700; letter-spacing: -.02
 .badge, .market-status { white-space: nowrap; color: var(--accent); border: 1px solid var(--line); background: var(--accent-bg); border-radius: 6px; padding: 5px 9px; font-size: var(--text-caption); font-weight: 700; }
 .notice { display: flex; gap: var(--space-control); align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-control); color: var(--muted); font-size: .875rem; }
 .notice svg { color: var(--accent); flex: none; }
-.panel { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--panel); }
+.panel { min-width: 0; border: 1px solid var(--border-subtle); border-radius: var(--radius-panel); background: var(--panel); }
 .section-heading { margin-bottom: 10px; }
 h2 { display: flex; align-items: center; gap: var(--space-control); font-size: 1rem; font-weight: 700; }
 h2 svg { flex: none; color: var(--accent); }

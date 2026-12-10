@@ -1,7 +1,12 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Membership } from './components/Membership'
+import { guestStorage } from './storage/guestStorage'
+import { applyDocumentPreferences } from './services/theme'
 import './styles.css'
 import './motion.css'
+
+// Apply the saved theme before the first paint (the CSP forbids an inline <script> in index.html).
+applyDocumentPreferences(guestStorage.loadSettings())
 
 createRoot(document.getElementById('root')!).render(<StrictMode><Membership /></StrictMode>)

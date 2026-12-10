@@ -8,6 +8,7 @@ import { invalidateMemberData, setMemberOwner, setMemberSession } from '../servi
 import { loadAuthClient, membershipApi, MemberApiError, type MemberSession } from '../services/membership'
 import { decideGate } from '../services/memberGate'
 import { providerStatuses } from '../services/providerStatus'
+import { applyDocumentPreferences } from '../services/theme'
 import { guestStorage } from '../storage/guestStorage'
 import { informationPages, SiteInformation, type InformationPage } from './SiteInformation'
 
@@ -40,12 +41,17 @@ function MemberGate() {
   const activeMember = member?.userId === identity ? member : undefined
 
   useEffect(() => {
-    const { theme, fontSize } = guestStorage.loadSettings()
-    document.documentElement.dataset.theme = theme
-    document.documentElement.dataset.fontSize = fontSize
+    // Before sign-in the App is not mounted: keep following OS theme changes here.
+    const apply = () => applyDocumentPreferences(guestStorage.loadSettings())
+    const scheme = window.matchMedia?.('(prefers-color-scheme: dark)')
+    apply()
+    scheme?.addEventListener('change', apply)
     const onHash = () => setPage(location.hash.slice(1))
     window.addEventListener('hashchange', onHash)
-    return () => window.removeEventListener('hashchange', onHash)
+    return () => {
+      window.removeEventListener('hashchange', onHash)
+      scheme?.removeEventListener('change', apply)
+    }
   }, [])
 
   useEffect(() => {

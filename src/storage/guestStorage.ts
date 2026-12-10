@@ -1,8 +1,10 @@
 import type { MarketSymbol } from '../types/marketSymbol'
 import { mergeFavorites, type FavoriteRepository } from './favorites'
 
+export type ThemePreference = 'system' | 'dark' | 'light'
+
 export type SettingsState = {
-  theme: 'dark' | 'light'
+  theme: ThemePreference
   fontSize: 'normal' | 'large'
   market: 'overview' | 'domestic' | 'global'
   units: 'full' | 'compact'
@@ -101,11 +103,12 @@ export const guestStorage: GuestStorage = {
       ? (payload.version === 1 ? record(payload.data) : undefined)
       : payload
     return {
-      theme: stored?.theme === 'light' ? 'light' : 'dark',
+      theme: stored?.theme === 'light' || stored?.theme === 'dark' ? stored.theme : 'system',
       fontSize: stored?.fontSize === 'large' ? 'large' : 'normal',
       market: stored?.market === 'domestic' || stored?.market === 'global' ? stored.market : 'overview',
       units: stored?.units === 'compact' ? 'compact' : 'full',
-      colors: stored?.colors === 'red' ? 'red' : 'green',
+      // Korean convention (up red, down blue) unless the user chose the global green/red pair.
+      colors: stored?.colors === 'green' ? 'green' : 'red',
     }
   },
   saveSettings(settings: SettingsState): boolean {
