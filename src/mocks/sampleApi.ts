@@ -229,6 +229,19 @@ export function sampleResponse(path: string, method: string): Response | undefin
       segmentStatus: areas ? 'available' : 'not-provided', source: { name: 'OPEN DART 사업보고서 XBRL (SAMPLE)', receiptId: '20260310000001', filedAt: '2026-03-10' }, asOf: '2026-03-10' })
     return json({ generatedAt: now(), items: [profile('005930', [['A 부문', 55], ['B 부문', 35], ['C 부문', 10]]), profile('000660', null), { symbol: '373220', status: 'not-collected' }] })
   }
+  if (route === '/api/v1/companies/comments' && sampleAdmin) {
+    // SAMPLE placeholders only: the real comments live behind the owner-only API, never in the bundle.
+    const comment = (market: string, symbol: string, kind: 'company' | 'etf', sourceDate: string | null) => ({ key: market + ':' + symbol, market, symbol, status: 'available', kind,
+      sector: 'SAMPLE 업종', themes: ['SAMPLE 테마'], businessSummary: 'SAMPLE 사업부문 A 60%, B 40%',
+      aiComment: 'SAMPLE 코멘트입니다. 실제 화면에서는 공시와 자료를 근거로 작성한 한두 문장의 기업 설명과 관찰 요소가 이 자리에 표시됩니다.',
+      keyDrivers: [{ text: 'SAMPLE 주력 제품 판매', basis: 'revenue' }, { text: 'SAMPLE 신사업 계획', basis: 'plan' }],
+      watchPoints: [{ text: 'SAMPLE 관찰 요소', basis: 'unverified' }, { text: 'SAMPLE 테마 편입', basis: 'theme' }],
+      verification: 'web-sources', verificationLabel: 'SAMPLE 검증 수준', sourceReferences: [{ name: 'SAMPLE 자료', url: 'https://example.invalid/sample', accessedAt: '2026-12-10', kind: 'sample' }],
+      sourceDate, generatedAt: '2026-12-10T00:00:00.000Z', updatedAt: '2026-12-10T00:00:00.000Z', author: 'SAMPLE' })
+    // 005930 is older than its SAMPLE profile filing (shows the refresh flag); 373220 has no comment (shows the handoff list).
+    return json({ items: [comment('KR', '005930', 'company', '2025-03-01'), comment('KR', '000660', 'company', '2026-03-20'), comment('KR', '035420', 'company', null),
+      comment('US', 'NVDA', 'company', null), comment('US', 'AAPL', 'etf', null)] })
+  }
   return sampleExtras(route, q, method, json)
 }
 

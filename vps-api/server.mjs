@@ -1,5 +1,6 @@
 import { accessSnapshot } from './data-access-provider.mjs'
 import { createCompanyProfiles } from './company-profile-provider.mjs'
+import { createCompanyComments } from './company-comments-provider.mjs'
 import { join } from 'node:path'
 import { buildIssuerCandidates } from './issuer-candidates-provider.mjs'
 import { createIssuerMarketReader, loadIssuerCoverage } from './issuer-market-coverage-provider.mjs'
@@ -471,6 +472,14 @@ export async function buildApp({
   }
 
   if (membership) {
+    // Owner workspace: stored AI company comments (written in batches, never generated at request time).
+    const comments = createCompanyComments()
+    app.post('/api/v1/companies/comments', {
+      config: { access: 'admin' },
+      schema: { querystring: noQuery, body: { type: 'object', additionalProperties: false, required: ['listings'],
+        properties: { listings: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'object', additionalProperties: false, required: ['market', 'symbol'],
+          properties: { market: { enum: ['KR', 'US'] }, symbol: { type: 'string', pattern: '^[0-9A-Z]{1,10}(?:-[A-Z0-9]{1,5})?$' } } } } } } },
+    }, request => comments(request.body.listings))
     // Admin-only, like the fundamentals it is derived from, until the redistribution scope is reviewed.
     const analysis = createAnalysisProvider({ fundamentals: fundamentalsProvider, sec, marketDate: marketDateFor })
     app.get('/api/v1/financials/:market/:symbol/analysis', {

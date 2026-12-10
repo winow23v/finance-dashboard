@@ -1666,3 +1666,15 @@ span.chart-body { display: block; }
 .analysis-questions .segment-bars li { border: 0; padding: 0; margin: 0; background: none; box-shadow: none; }
 .stock-notes textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
 .stock-notes summary small { color: var(--muted); margin-left: 6px; font-weight: 400; }
+
+.ws-comment { display: grid; gap: 3px; }
+.ws-comment strong { font-size: .76rem; color: var(--muted); font-weight: 600; }
+.ws-comment p { margin: 0; line-height: 1.45; }
+.ws-watch { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: .76rem; }
+.ws-watch li span { display: inline-block; padding: 0 5px; border-radius: 4px; font-size: .68rem; border: 1px solid var(--border, #ccc); color: var(--muted); }
+.ws-watch li[data-basis="revenue"] span { border-color: currentColor; color: inherit; }
+.ws-comment-label { color: var(--muted); font-size: .68rem; }
+.ws-comment-stale { color: #b7791f; font-size: .7rem; }
+.ws-sources { margin: 4px 0; padding-left: 1rem; font-size: .76rem; }
+.ws-detail h5 { margin: 8px 0 2px; font-size: .78rem; }
+.ws-table td.ws-summary { max-width: 30rem; }
