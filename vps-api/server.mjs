@@ -556,10 +556,12 @@ export async function buildApp({
       if (toss?.enabled && toss.configured && membership?.isAdmin(request.memberUser?.id)) {
         const [rows, kospi, kosdaq] = await Promise.all([toss.sectorRankings({ market: 'KR', duration: '1d', type: 'MARKET_TRADING_AMOUNT' }),
           toss.marketInvestorTrading('KOSPI'), toss.marketInvestorTrading('KOSDAQ')])
-        const flow = value => ({ foreign: value?.foreign ?? 0, institution: value?.institution ?? 0, individual: value?.individual ?? 0 })
+        // Missing values stay null ("미제공"); no zero fill and no wall-clock trading date.
+        const flow = value => ({ foreign: value?.foreign ?? null, institution: value?.institution ?? null, individual: value?.individual ?? null,
+          tradingDate: value?.tradingDate ?? null, updatedAt: value?.updatedAt ?? null, provisional: value?.sameDay ?? null })
         return { source: 'Toss Securities (sectors: Toss classification, not an official industry index)', collectedAt: new Date().toISOString(),
-          tradingDate: kospi?.tradingDate ?? new Date().toISOString().slice(0, 10), flows: { KOSPI: flow(kospi), KOSDAQ: flow(kosdaq) },
-          sectors: rows.filter(row => row.changePercent !== null).map(row => ({ name: row.name, market: 'TOSS', changePercent: row.changePercent, turnover: row.tradingAmount ?? 0 })) }
+          tradingDate: kospi?.tradingDate ?? kosdaq?.tradingDate ?? null, sectorBasis: 'toss-top-trading-amount-1d', flows: { KOSPI: flow(kospi), KOSDAQ: flow(kosdaq) },
+          sectors: rows.filter(row => row.changePercent !== null).map(row => ({ name: row.name, market: 'TOSS', changePercent: row.changePercent, turnover: row.tradingAmount })) }
       }
       return reply.code(503).send({ code: 'KRX_SECTORS_UNSUPPORTED' })
     }
@@ -630,7 +632,24 @@ export async function buildApp({
       return { asOf: new Date().toISOString(), source: 'Toss Securities Open API', stream: tossStream.status(), quotes: tossStream.read([...focus, ...watch]) }
     })
     app.get('/api/v1/toss/kr/indicators', { config: owner, schema: { querystring: noQuery } },
-      () => guard(async () => ({ source: 'Toss Securities Open API', collectedAt: new Date().toISOString(), indicators: await toss.indicators(['KOSPI', 'KOSDAQ']) })))
+      () => guard(async () => {
+        // One prices call for all four symbols; each symbol's daily bars (previous close) are cached for 10 minutes.
+        const [indicators, session] = await Promise.all([toss.indicators(['KOSPI', 'KOSDAQ', 'KR_BOND_3Y', 'KR_BOND_10Y']),
+          toss.krSession().catch(error => ({ phase: 'unknown', error: error?.code ?? 'TOSS_INVALID_RESPONSE' }))])
+        return { source: 'Toss Securities Open API', collectedAt: new Date().toISOString(), session, indicators }
+      }))
+    app.get('/api/v1/toss/kr/indicators/:symbol/candles', { config: owner, schema: {
+      params: { type: 'object', required: ['symbol'], properties: { symbol: { enum: ['KOSPI', 'KOSDAQ'] } } },
+      querystring: { type: 'object', additionalProperties: false, properties: { interval: { enum: ['1m', '1d'], default: '1m' },
+        count: { type: 'integer', minimum: 1, maximum: 400, default: 400 } } } } },
+    request => guard(async () => {
+      const { interval, count } = request.query
+      const result = await toss.indicatorCandles(request.params.symbol, { interval, count })
+      // Intraday view: only the latest trading day's minute bars, never stitched across sessions.
+      const latest = interval === '1m' ? result.bars.at(-1)?.tradingDate ?? null : null
+      return { ...result, collectedAt: new Date().toISOString(), tradingDate: latest,
+        bars: latest ? result.bars.filter(bar => bar.tradingDate === latest) : result.bars }
+    }))
     app.get('/api/v1/toss/sectors/rankings', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false, properties: {
       market: { enum: ['KR', 'US'], default: 'KR' }, duration: { enum: ['1d', '1w', '1mo', '3mo', '6mo', '1y'], default: '1d' },
       type: { enum: ['TOP_GAINERS', 'MARKET_TRADING_AMOUNT'], default: 'TOP_GAINERS' } } } } },
