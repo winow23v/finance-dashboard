@@ -2,7 +2,7 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { compactMoney, compactShares, type AnnualPoint, type FlowRow } from '../services/insights'
 
 const tooltipStyle = { contentStyle: { background: 'var(--panel)', color: 'var(--text)', border: '1px solid var(--line)', borderRadius: 8 }, itemStyle: { color: 'var(--text)' }, labelStyle: { color: 'var(--muted)' }, wrapperStyle: { zIndex: 5 }, cursor: { fill: 'var(--line)', fillOpacity: 0.45 } }
-const tick = { fill: 'var(--muted)', fontSize: 11 }
+const tick = { fill: 'var(--muted)', fontSize: 12 }
 type Props = { kind: 'flows'; rows: FlowRow[]; unit?: 'shares' | 'KRW' } | { kind: 'annual'; rows: AnnualPoint[]; currency: 'KRW' | 'USD' }
 
 export default function InsightCharts(props: Props) {

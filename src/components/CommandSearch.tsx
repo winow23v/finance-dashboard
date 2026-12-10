@@ -42,6 +42,7 @@ export function CommandSearch({ entries }: { entries: SearchEntry[] }) {
     setQuery('')
     setSelected(0)
     element.showModal()
+    document.documentElement.classList.add('sheet-open')
     input.current?.focus()
   }
   useEffect(() => {
@@ -52,13 +53,19 @@ export function CommandSearch({ entries }: { entries: SearchEntry[] }) {
       }
     }
     window.addEventListener('keydown', shortcut)
-    return () => window.removeEventListener('keydown', shortcut)
+    return () => {
+      window.removeEventListener('keydown', shortcut)
+      document.documentElement.classList.remove('sheet-open')
+    }
   }, [])
   return <>
     <button type="button" className="icon-button command-trigger" aria-label="통합 검색" title="통합 검색 (Ctrl+K / ⌘K)" aria-haspopup="dialog"
-      aria-keyshortcuts="Meta+K Control+K" onClick={open}><Search size={18} aria-hidden="true" /><span className="command-trigger-label">통합 검색</span></button>
+      aria-keyshortcuts="Meta+K Control+K" onClick={open}><Search size={18} aria-hidden="true" /><span className="command-trigger-label">통합 검색 <kbd>⌘ / Ctrl K</kbd></span></button>
     <dialog className="panel command-dialog" ref={dialog} aria-label="통합 검색"
-      onClose={() => previousFocus.current?.focus({ preventScroll: true })}
+      onClose={() => {
+        document.documentElement.classList.remove('sheet-open')
+        previousFocus.current?.focus({ preventScroll: true })
+      }}
       onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close() }}>
       <div className="command-content">
         <div className="command-field">

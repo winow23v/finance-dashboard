@@ -87,3 +87,13 @@ python3 -I ops/supabase/verify-backup-evidence.py /private/backup \
 - Toss 폴링: 거래 중이 아니면(최근 체결 없음 5회 연속) 15초 주기(서버 감시 임대 20초 이내)로 완화, 탭 복귀 시 즉시 1회. 거래 중 주기는 유지.
 - 서버 계측: `Server-Timing`(token, member, total, 값은 시간만). 인증 경로: 동일 토큰·회원 조회의 동시 요청 공유(완료 후 재사용 없음), 회원 조회를 토큰 확인과 동시에 시작(검증된 사용자 id와 일치할 때만 사용).
 - 미적용: 인증 결과 TTL 캐시(승인 취소 반영 지연 위험, Server-Timing 실측 후 판단), Toss 서버 캐시 SWR(수집 시각 표시 계약 변경 필요), CORS(nginx 설정이 이 저장소에 없음, 프리플라이트는 URL별 캐시).
+
+## UI-V3 · 2026-12-10
+- 담당: Codex. 목적: 금융 터미널 UI/UX 및 Unslop 품질 개선.
+- Base: acaaafbee3b9c104911ecb0677c67d49a9b4ebb5 (origin/main, PR #63).
+- Branch: feat/ui-design-system-v3; isolated worktree /tmp/finance-ui-design-system-v3.
+- 범위: frontend tokens/layout/motion/watchlist/charts/search/login; review artifacts and browser checks.
+- 제외: API/provider/cache/polling/auth/RLS/DB/VM/workflows; FINANCE_STORAGE_SYNC=0, Phase18-3 BLOCKED 유지.
+- 완료: four installed skills applied, browser before/after + six widths/two themes, relevant checks/build, commit/push. User creates PR and deploys.
+- 결과: shared tokens/shell/workspace/research/motion updated. Browser matrix 120 + login 24 + expanded analysis 12; 44 contrast pairs; 11 interaction groups PASS.
+- 관련 테스트 6개 파일, typecheck/build/static audit PASS. Evidence: artifacts/ui-v3/AUDIT.txt and comparison.html. Production and protected data untouched.
