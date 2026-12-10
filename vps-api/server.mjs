@@ -1,3 +1,6 @@
+import { accessSnapshot } from './data-access-provider.mjs'
+import { createCompanyProfiles } from './company-profile-provider.mjs'
+import { createCompanyComments } from './company-comments-provider.mjs'
 import { join } from 'node:path'
 import { buildIssuerCandidates } from './issuer-candidates-provider.mjs'
 import { createIssuerMarketReader, loadIssuerCoverage } from './issuer-market-coverage-provider.mjs'
@@ -96,6 +99,9 @@ export async function buildApp({
   fx = createFxProvider(),
   ecos = createEcosProvider(),
   issuerCoverage,
+  // Personal mode: every member route answers only the owner (admin) account. Default off; the session route still
+  // answers so the browser can show why access is refused.
+  ownerOnly = process.env.FINANCE_OWNER_ONLY === '1',
   dart = createDartProvider(),
   providerHealth = createProviderHealth({ configured: {
     krx: Boolean(memberKrx || localKrx), yfinance: Boolean(memberUs), 'kr-intraday': false,
@@ -223,8 +229,8 @@ export async function buildApp({
       const member = answer ? answer.member : await membership.read(user.id)
       request.timing.member = performance.now() - memberStart
       if (member?.status !== 'approved') return reply.code(403).send({ code: 'MEMBER_NOT_APPROVED' })
-      if (access === 'admin' && !membership.isAdmin(user.id)) {
-        return reply.code(403).send({ code: 'ADMIN_REQUIRED' })
+      if ((access === 'admin' || ownerOnly) && !membership.isAdmin(user.id)) {
+        return reply.code(403).send({ code: ownerOnly && access !== 'admin' ? 'OWNER_ONLY_MODE' : 'ADMIN_REQUIRED' })
       }
     })
 
@@ -266,7 +272,7 @@ export async function buildApp({
     }
     app.get('/api/v1/admin/providers', {
       config: { access: 'admin' }, schema: { querystring: noQuery },
-    }, () => providerHealth.snapshot())
+    }, () => ({ ...providerHealth.snapshot(), access: accessSnapshot() }))
     app.get('/api/v1/admin/members', {
       config: { access: 'admin' },
       schema: { querystring: { type: 'object', additionalProperties: false,
@@ -451,6 +457,13 @@ export async function buildApp({
       },
     }, request => fundamentals(request.params.symbol, request.query.asOf))
     fundamentalsProvider = fundamentals
+    // Owner workspace: business areas and one-line summary from the cached DART data only (never a live DART call).
+    const profiles = createCompanyProfiles({ readFinancials })
+    app.post('/api/v1/companies/kr/profiles', {
+      config: { access: 'admin' },
+      schema: { querystring: noQuery, body: { type: 'object', additionalProperties: false, required: ['symbols'],
+        properties: { symbols: { type: 'array', minItems: 1, maxItems: 50, uniqueItems: true, items: { type: 'string', pattern: '^[0-9A-Z]{6}$' } } } } },
+    }, request => profiles(request.body.symbols))
     // The newest KRX trading date actually collected for this issue: valuation needs a same-date market cap.
     marketDateFor = async symbol => {
       const issue = await memberKrx.cachedIssue?.(symbol)
@@ -459,6 +472,14 @@ export async function buildApp({
   }
 
   if (membership) {
+    // Owner workspace: stored AI company comments (written in batches, never generated at request time).
+    const comments = createCompanyComments()
+    app.post('/api/v1/companies/comments', {
+      config: { access: 'admin' },
+      schema: { querystring: noQuery, body: { type: 'object', additionalProperties: false, required: ['listings'],
+        properties: { listings: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'object', additionalProperties: false, required: ['market', 'symbol'],
+          properties: { market: { enum: ['KR', 'US'] }, symbol: { type: 'string', pattern: '^[0-9A-Z]{1,10}(?:-[A-Z0-9]{1,5})?$' } } } } } } },
+    }, request => comments(request.body.listings))
     // Admin-only, like the fundamentals it is derived from, until the redistribution scope is reviewed.
     const analysis = createAnalysisProvider({ fundamentals: fundamentalsProvider, sec, marketDate: marketDateFor })
     app.get('/api/v1/financials/:market/:symbol/analysis', {
@@ -556,10 +577,12 @@ export async function buildApp({
       if (toss?.enabled && toss.configured && membership?.isAdmin(request.memberUser?.id)) {
         const [rows, kospi, kosdaq] = await Promise.all([toss.sectorRankings({ market: 'KR', duration: '1d', type: 'MARKET_TRADING_AMOUNT' }),
           toss.marketInvestorTrading('KOSPI'), toss.marketInvestorTrading('KOSDAQ')])
-        const flow = value => ({ foreign: value?.foreign ?? 0, institution: value?.institution ?? 0, individual: value?.individual ?? 0 })
+        // Missing values stay null ("미제공"); no zero fill and no wall-clock trading date.
+        const flow = value => ({ foreign: value?.foreign ?? null, institution: value?.institution ?? null, individual: value?.individual ?? null,
+          tradingDate: value?.tradingDate ?? null, updatedAt: value?.updatedAt ?? null, provisional: value?.sameDay ?? null })
         return { source: 'Toss Securities (sectors: Toss classification, not an official industry index)', collectedAt: new Date().toISOString(),
-          tradingDate: kospi?.tradingDate ?? new Date().toISOString().slice(0, 10), flows: { KOSPI: flow(kospi), KOSDAQ: flow(kosdaq) },
-          sectors: rows.filter(row => row.changePercent !== null).map(row => ({ name: row.name, market: 'TOSS', changePercent: row.changePercent, turnover: row.tradingAmount ?? 0 })) }
+          tradingDate: kospi?.tradingDate ?? kosdaq?.tradingDate ?? null, sectorBasis: 'toss-top-trading-amount-1d', flows: { KOSPI: flow(kospi), KOSDAQ: flow(kosdaq) },
+          sectors: rows.filter(row => row.changePercent !== null).map(row => ({ name: row.name, market: 'TOSS', changePercent: row.changePercent, turnover: row.tradingAmount })) }
       }
       return reply.code(503).send({ code: 'KRX_SECTORS_UNSUPPORTED' })
     }
@@ -630,7 +653,24 @@ export async function buildApp({
       return { asOf: new Date().toISOString(), source: 'Toss Securities Open API', stream: tossStream.status(), quotes: tossStream.read([...focus, ...watch]) }
     })
     app.get('/api/v1/toss/kr/indicators', { config: owner, schema: { querystring: noQuery } },
-      () => guard(async () => ({ source: 'Toss Securities Open API', collectedAt: new Date().toISOString(), indicators: await toss.indicators(['KOSPI', 'KOSDAQ']) })))
+      () => guard(async () => {
+        // One prices call for all four symbols; each symbol's daily bars (previous close) are cached for 10 minutes.
+        const [indicators, session] = await Promise.all([toss.indicators(['KOSPI', 'KOSDAQ', 'KR_BOND_3Y', 'KR_BOND_10Y']),
+          toss.krSession().catch(error => ({ phase: 'unknown', error: error?.code ?? 'TOSS_INVALID_RESPONSE' }))])
+        return { source: 'Toss Securities Open API', collectedAt: new Date().toISOString(), session, indicators }
+      }))
+    app.get('/api/v1/toss/kr/indicators/:symbol/candles', { config: owner, schema: {
+      params: { type: 'object', required: ['symbol'], properties: { symbol: { enum: ['KOSPI', 'KOSDAQ'] } } },
+      querystring: { type: 'object', additionalProperties: false, properties: { interval: { enum: ['1m', '1d'], default: '1m' },
+        count: { type: 'integer', minimum: 1, maximum: 400, default: 400 } } } } },
+    request => guard(async () => {
+      const { interval, count } = request.query
+      const result = await toss.indicatorCandles(request.params.symbol, { interval, count })
+      // Intraday view: only the latest trading day's minute bars, never stitched across sessions.
+      const latest = interval === '1m' ? result.bars.at(-1)?.tradingDate ?? null : null
+      return { ...result, collectedAt: new Date().toISOString(), tradingDate: latest,
+        bars: latest ? result.bars.filter(bar => bar.tradingDate === latest) : result.bars }
+    }))
     app.get('/api/v1/toss/sectors/rankings', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false, properties: {
       market: { enum: ['KR', 'US'], default: 'KR' }, duration: { enum: ['1d', '1w', '1mo', '3mo', '6mo', '1y'], default: '1d' },
       type: { enum: ['TOP_GAINERS', 'MARKET_TRADING_AMOUNT'], default: 'TOP_GAINERS' } } } } },

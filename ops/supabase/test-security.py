@@ -24,6 +24,26 @@ PHASE18 = MIGRATIONS / '202611300001_finance_filing_only.sql'
 DENY = MIGRATIONS / '202612090001_finance_explicit_client_deny.sql'
 DENY_TABLES = ['finance_annual_accounts', 'finance_annual_filing_observations', 'finance_annual_filings', 'finance_fundamental_snapshots', 'finance_instruments',
                'finance_issuers', 'finance_member_watchlist', 'finance_members']
+# Reviewed and applied in production (SEC-HOTFIX-02, 36fb617). Any edit to it must fail here, not be re-applied.
+DENY_SHA256 = '61c99a2104c29780a43e5770d90a1b505c2e1d4972835ac630a670f8413d1289'
+# Prepared, not applied. Every migration ordered after DENY must be listed here and rehearsed at the end of main().
+WORKSPACE = MIGRATIONS / '202612100001_finance_member_workspace.sql'
+WORKSPACE_TABLE = 'finance_member_workspace'
+WORKSPACE_FUNCTIONS = ['finance_read_workspace(uuid)', 'finance_write_workspace(uuid,integer,jsonb)', 'finance_read_watchlist_dates(uuid)']
+AFTER_DENY = [WORKSPACE]
+
+
+def migration_order():
+    """Versions unique and well formed; security migrations in their required order; DENY pinned; nothing unreviewed after it."""
+    names = sorted(p.name for p in MIGRATIONS.glob('*.sql'))
+    versions = [n.split('_')[0] for n in names]
+    assert all(re.fullmatch(r'\d{12}_[a-z0-9_]+\.sql', n) for n in names), names
+    assert len(set(versions)) == len(versions), 'duplicate migration version'
+    assert all(p.name in names for p in (PHASE18, SEC, DENY, *AFTER_DENY))
+    order = [p.name.split('_')[0] for p in (PHASE18, SEC, DENY, *AFTER_DENY)]
+    assert order == sorted(order) and len(set(order)) == len(order)
+    assert hashlib.sha256(DENY.read_bytes()).hexdigest() == DENY_SHA256, 'DENY migration changed'
+    assert [n for n in names if n > DENY.name] == [p.name for p in AFTER_DENY], 'unreviewed migration after DENY'
 
 
 def literal(value):
@@ -108,27 +128,80 @@ def denied(stmt):
     return "do $denied$ begin begin execute " + literal(stmt) + "; raise exception 'unexpected access'; exception when insufficient_privilege then null; end; end $denied$;\n"
 
 
-def deny_policy_sql():
+def deny_policy_sql(tables=DENY_TABLES):
     # Even if a later mistake grants table access and adds a permissive policy, the restrictive policy still denies.
     sql = 'begin;\n'
-    for t in DENY_TABLES:
+    for t in tables:
         sql += f'grant select,insert,update,delete on public.{t} to anon,authenticated; create policy sec_mistake on public.{t} using (true) with check (true);\n'
     for role in ['anon', 'authenticated']:
         sql += f'set local role {role};\n'
-        for t in DENY_TABLES:
+        for t in tables:
             sql += check(f'(select count(*)=0 from public.{t})', role + ' reads nothing from ' + t)
             sql += denied(f'insert into public.{t} default values')
         sql += 'reset role;\n'
     return sql + 'rollback;\n'
 
 
-def deny_result_sql():
-    names = ','.join(literal(t) for t in DENY_TABLES)
-    return check("(select count(*)=8 and bool_and(c.relname in (" + names + ") and c.relrowsecurity and p.polname='deny_direct_client_access'"
+def deny_result_sql(tables=DENY_TABLES, label='exactly the eight expected deny policies'):
+    names = ','.join(literal(t) for t in tables)
+    return check("(select count(*)=" + str(len(tables)) + " and bool_and(c.relname in (" + names + ") and c.relrowsecurity and p.polname='deny_direct_client_access'"
                  " and not p.polpermissive and p.polcmd='*' and pg_get_expr(p.polqual,p.polrelid)='false' and pg_get_expr(p.polwithcheck,p.polrelid)='false'"
                  " and (select array_agg(r.rolname::text order by r.rolname) from pg_roles r where r.oid=any(p.polroles))=array['anon','authenticated'])"
                  " from pg_policy p join pg_class c on c.oid=p.polrelid where c.relnamespace='public'::regnamespace and c.relname like 'finance_%')",
-                 'exactly the eight expected deny policies')
+                 label)
+
+
+def workspace_catalog_sql():
+    # Migration 202612100001: RLS on, same restrictive deny shape, service_role select/insert/update only, functions
+    # invoker-rights with an empty search_path and executable by service_role alone.
+    t = 'public.' + WORKSPACE_TABLE
+    sql = check(f"(select relrowsecurity from pg_class where oid='{t}'::regclass)", 'workspace RLS on')
+    for role in ['public', 'anon', 'authenticated']:
+        sql += check(f"not exists (select 1 from aclexplode((select relacl from pg_class where oid='{t}'::regclass)) a where a.grantee="
+                     + ("0" if role == 'public' else f"'{role}'::regrole") + ")", 'no workspace table grant to ' + role)
+    sql += check(f"(select array_agg(a.privilege_type::text order by a.privilege_type) from aclexplode((select relacl from pg_class where oid='{t}'::regclass)) a"
+                 " where a.grantee='service_role'::regrole)=array['INSERT','SELECT','UPDATE']", 'service_role select/insert/update only')
+    sql += check(f"not exists (select 1 from pg_attribute where attrelid='{t}'::regclass and attacl is not null)", 'no column grants on workspace')
+    for fn in WORKSPACE_FUNCTIONS:
+        f = f"'public.{fn}'::regprocedure"
+        sql += check(f"(select not prosecdef and proconfig=array['search_path=\"\"'] from pg_proc where oid={f})", fn + ' invoker, empty search_path')
+        sql += check(f"(select array_agg(distinct a.grantee::regrole::text) from aclexplode((select proacl from pg_proc where oid={f})) a"
+                     " where a.grantee<>(select proowner from pg_proc where oid=" + f + "))=array['service_role']", fn + ' executable by service_role only')
+    return sql
+
+
+def workspace_runtime_sql():
+    # Invoker-rights functions over an RLS table: prove service_role really reaches rows, and clients reach nothing.
+    uid = '99999999-0000-4000-8000-000000000002'
+    doc = literal(json.dumps(dict(version=1, groups=[], notes={}, addedAt={}, updatedAt=None)))
+    sql = 'begin; set local role postgres;\n'
+    sql += f"insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data,is_anonymous) values ('{uid}','ws@example.test',now(),'{{\"provider\":\"google\"}}',false);\n"
+    sql += 'set local role service_role;\n'
+    sql += f"insert into public.finance_members(user_id,email,status) values ('{uid}','ws@example.test','approved');\n"
+    sql += f"insert into public.finance_member_watchlist(user_id,market,exchange,symbol) values ('{uid}','KR','XKRX','999991');\n"
+    w = f"public.finance_write_workspace('{uid}',%d,{doc}::jsonb)"
+    sql += check((w % 0) + '=1', 'workspace first write')
+    sql += check((w % 0) + ' is null', 'second create refused')
+    sql += check((w % 1) + '=2', 'workspace write at current revision')
+    sql += check((w % 1) + ' is null', 'stale revision refused')
+    sql += check(f"(public.finance_read_workspace('{uid}')->>'revision')='2' and public.finance_read_workspace('{uid}')->'document'={doc}::jsonb", 'workspace read')
+    sql += check(f"jsonb_array_length(public.finance_read_watchlist_dates('{uid}'))=1", 'watchlist dates read')
+    sql += f"do $c$ begin begin perform public.finance_write_workspace('{uid}',2,'{{\"version\":\"2\",\"groups\":[]}}'::jsonb); raise exception 'bad document accepted'; exception when check_violation then null; end; end $c$;\n"
+    sql += denied(f"delete from public.{WORKSPACE_TABLE}")
+    sql += 'reset role; set local role postgres;\n'
+    claims = literal(json.dumps(dict(sub=uid, role='authenticated', app_metadata=dict(provider='google'))))
+    for role in ['anon', 'authenticated']:
+        sql += f'set local role {role};\n'
+        sql += "select set_config('request.jwt.claims'," + claims + ',true);\n'
+        sql += denied(f'select * from public.{WORKSPACE_TABLE}')
+        sql += denied(f"insert into public.{WORKSPACE_TABLE}(user_id,document) values ('{uid}',{doc}::jsonb)")
+        sql += denied(f"update public.{WORKSPACE_TABLE} set revision=revision")
+        sql += denied(f"select public.finance_read_workspace('{uid}')")
+        sql += denied('select ' + (w % 2))
+        sql += denied(f"select public.finance_read_watchlist_dates('{uid}')")
+        sql += 'reset role; set local role postgres;\n'
+    sql += check(f"(select revision=2 from public.{WORKSPACE_TABLE} where user_id='{uid}')", 'client attempts changed nothing')
+    return sql + 'rollback;\n'
 
 
 def observation_server_sql():
@@ -278,8 +351,9 @@ where c.relkind='r' and (n.nspname in ('auth','supabase_migrations') or (n.nspna
         assert schema() == baseline
         summary['inheritedColumnAccessFailsClosed'] = 'PASS'
         sql('set role postgres;\n' + original)
-        versions = [p.name.split('_')[0] for p in (PHASE18, SEC, DENY)]
-        assert versions == sorted(versions) and max(MIGRATIONS.glob('*.sql')) == DENY
+        migration_order()
+        summary['denyMigrationSha256'] = DENY_SHA256
+        summary['migrationOrderAndDenyIntegrity'] = 'PASS'
         # Production state: SEC pre-applied. Without 202611300001 the deny migration must fail and create nothing.
         if sql("select to_regclass('public.finance_annual_filing_observations') is null").strip() == 't':
             secured, before_deny = schema(), fingerprint()
@@ -299,6 +373,30 @@ where c.relkind='r' and (n.nspname in ('auth','supabase_migrations') or (n.nspna
         sql('set role postgres;\n' + DENY.read_text(), 'Unexpected existing policy')
         assert fingerprint() == data_before_deny
         summary['explicitClientDenyOnEightTables'] = 'PASS'
+        # Workspace migration 202612100001 (prepared, never applied to production) on top of the deny state.
+        before_ws, before_ws_data, before_ws_acl = schema(), fingerprint(), sql(acl)
+        failure = re.sub(r'\ncommit;\s*$', '\nselect 1/0;\ncommit;\n', WORKSPACE.read_text())
+        sql('set role postgres;\n' + failure, 'division by zero')
+        assert schema() == before_ws and fingerprint() == before_ws_data
+        sql('set role postgres;\n' + WORKSPACE.read_text())
+        # fingerprint() lists one query and one result line per table: existing tables unchanged, the new table empty.
+        ws_print = fingerprint().splitlines()
+        assert [x for x in ws_print if WORKSPACE_TABLE not in x] == before_ws_data.splitlines()
+        assert [x for x in ws_print if x.startswith('public.' + WORKSPACE_TABLE + '|')] == ['public.' + WORKSPACE_TABLE + '|0|' + hashlib.md5(b'').hexdigest()]
+        assert re.sub(WORKSPACE_TABLE + r':[^;]*;?', '', sql(acl)) == before_ws_acl, 'workspace migration changed existing tables'
+        sql(deny_result_sql(DENY_TABLES + [WORKSPACE_TABLE], 'eight existing deny policies plus workspace'))
+        sql(workspace_catalog_sql())
+        sql(workspace_runtime_sql())
+        sql(deny_policy_sql([WORKSPACE_TABLE]))
+        sql(runtime_sql())
+        after_ws, after_ws_data = schema(), fingerprint()
+        sql('set role postgres;\n' + WORKSPACE.read_text(), 'finance_member_workspace already exists')
+        sql('set role postgres;\n' + DENY.read_text(), 'Unexpected existing policy')
+        assert schema() == after_ws and fingerprint() == after_ws_data
+        sql('set role postgres;\n' + (HERE / 'workspace/rollback-202612100001.sql').read_text())
+        assert schema() == before_ws and fingerprint() == before_ws_data and sql(acl) == before_ws_acl
+        summary['workspaceMigrationSha256'] = hashlib.sha256(WORKSPACE.read_bytes()).hexdigest()
+        summary['workspaceMigrationRlsGrantsDenyCompatibleRollback'] = 'PASS'
         summary['status'] = 'PASS'
     finally:
         if started or (data / 'postmaster.pid').exists():

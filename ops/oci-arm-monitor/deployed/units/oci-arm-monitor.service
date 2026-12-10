@@ -1,0 +1,19 @@
+[Unit]
+Description=OCI resource, cost and policy monitor (creation permanently retired)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=rocky
+Group=rocky
+Environment=HOME=/home/rocky
+WorkingDirectory=/home/rocky/oci-arm-monitor
+ExecStart=/usr/bin/python /home/rocky/oci-arm-monitor/operations_monitor.py
+CPUQuota=10%
+MemoryMax=200M
+Nice=10
+TimeoutStartSec=900
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077

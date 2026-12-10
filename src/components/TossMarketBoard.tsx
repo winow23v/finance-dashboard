@@ -3,12 +3,12 @@ import { getJson } from '../services/apiFinanceService'
 import { financialNumber, financialPercent, shareVolume } from '../services/financialNumbers'
 import { formatWon } from '../services/formatWon'
 import { stockHref } from '../services/marketListings'
-import { kstStamp, parseTossIndices, parseTossRanking, rankingPath, rankingViews, type TossRankRow } from '../services/tossMarket'
+import { indexName, kstStamp, parseTossIndices, parseTossIntraday, parseTossRanking, rankingPath, rankingViews, sessionLabel, type KrSession, type TossIndex, type TossIntraday, type TossRankRow } from '../services/tossMarket'
 import type { MarketIndex } from '../types/finance'
 
 // Owner-only. Rendered by App only for the owner account, so other users never call /api/v1/toss/*.
 // Toss current values and KRX confirmed closes are shown separately and never merged into one list.
-function usePolled<T>(path: string, parse: (value: unknown) => T, revision: number) {
+function usePolled<T>(path: string, parse: (value: unknown) => T, revision: number, everyMs = 30_000) {
   const [state, setState] = useState<{ path: string; data: T | null; failed: boolean }>()
   useEffect(() => {
     const controller = new AbortController()
@@ -24,15 +24,53 @@ function usePolled<T>(path: string, parse: (value: unknown) => T, revision: numb
           if (!controller.signal.aborted) setState(previous => ({ path, data: previous?.path === path ? previous.data : null, failed: true }))
         }
       }
-      if (!controller.signal.aborted) timer = setTimeout(tick, 30_000)
+      // everyMs 0 = load once (e.g. minute bars while the market is closed).
+      if (!controller.signal.aborted && everyMs > 0) timer = setTimeout(tick, everyMs)
     }
     void tick()
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [path, parse, revision])
+  }, [path, parse, revision, everyMs])
   return state?.path === path ? state : undefined
 }
 
 const movement = (value: number | null) => value === null || value === 0 ? 'krx-flat' : value > 0 ? 'krx-up' : 'krx-down'
+
+const hm = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value))
+const yieldFormat = new Intl.NumberFormat('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 3 })
+// Minute bars of the latest session; the dashed line is the previous close the change is measured against.
+function Sparkline({ data, previousClose }: { data: TossIntraday; previousClose: number | null }) {
+  const values = data.bars.map(bar => bar.close)
+  if (values.length < 2) return <small className="index-spark-empty">장중 분봉 없음</small>
+  const all = previousClose === null ? values : [...values, previousClose]
+  const low = Math.min(...all), high = Math.max(...all), span = high - low || 1
+  const y = (value: number) => 2 + (1 - (value - low) / span) * 36
+  const points = values.map((value, index) => `${(index / (values.length - 1) * 120).toFixed(1)},${y(value).toFixed(1)}`).join(' ')
+  const last = values.at(-1)!
+  const tone = previousClose === null ? 'krx-flat' : movement(last - previousClose)
+  return <svg className={'index-spark ' + tone} viewBox="0 0 120 40" preserveAspectRatio="none" role="img"
+    aria-label={`${data.tradingDate ?? ''} 장중 분봉 ${values.length}개`}>
+    {previousClose !== null && <line x1="0" x2="120" y1={y(previousClose)} y2={y(previousClose)} className="index-spark-base" />}
+    <polyline points={points} fill="none" vectorEffect="non-scaling-stroke" />
+  </svg>
+}
+
+function IndexCard({ index, session, revision }: { index: TossIndex; session: KrSession | null; revision: number }) {
+  const live = session?.phase === 'regular' || session?.phase === 'pre' || session?.phase === 'after'
+  // Minute bars refresh every 60 s only while a session is open; otherwise the last session is loaded once.
+  const intraday = usePolled(`/api/v1/toss/kr/indicators/${index.symbol}/candles?interval=1m`, parseTossIntraday, revision, live ? 60_000 : 0)
+  return <div className="toss-index-card">
+    <dt>{indexName[index.symbol]}</dt>
+    <dd>
+      <strong>{financialNumber(index.value)}</strong>
+      {index.change === null ? <span className="krx-flat"> 전일 대비 미제공</span>
+        : <span className={movement(index.change)}> {financialNumber(index.change, 2, true)} ({financialPercent(index.changePercent, true)})</span>}
+      <small>{live ? '토스 장중 현재가' : '토스 최근 값'} · {kstStamp(index.observedAt)}</small>
+      {index.previousClose !== null && <small>기준: {index.previousTradingDate} 종가 {financialNumber(index.previousClose)} (토스 일봉)</small>}
+      {intraday?.data ? <Sparkline data={intraday.data} previousClose={index.previousClose} />
+        : intraday && <small className="index-spark-empty">장중 차트 사용 불가</small>}
+    </dd>
+  </div>
+}
 
 function Indices({ revision, closes }: { revision: number; closes: MarketIndex[] }) {
   const result = usePolled('/api/v1/toss/kr/indicators', parseTossIndices, revision)
@@ -47,10 +85,20 @@ function Indices({ revision, closes }: { revision: number; closes: MarketIndex[]
           <small>{quote.tradingDate} 종가 · {quote.source}</small></dd></div>)}</dl>}
     </>
   }
+  const { indices, session } = result.data
+  const main = indices.filter(index => index.unit === 'point')
+  const bonds = indices.filter(index => index.unit === 'percent')
   return <>
-    {result.failed && <p className="heatmap-meta" role="status">갱신에 실패해 이전 값을 표시합니다.</p>}
-    <dl className="toss-index-grid">{result.data.map(index => <div key={index.symbol}>
-      <dt>{index.symbol}</dt><dd><strong>{financialNumber(index.value)}</strong><small>토스 현재가 · {kstStamp(index.observedAt)}</small></dd></div>)}</dl>
+    <p className="market-session" role="status">
+      <span className={'session-chip session-' + (session?.phase ?? 'unknown')}>{sessionLabel[session?.phase ?? 'unknown']}</span>
+      {session?.regularStart && session.regularEnd && <small>정규장 {hm(session.regularStart)}–{hm(session.regularEnd)} KST (KRX+NXT 통합)</small>}
+      {result.failed && <small> · 갱신에 실패해 이전 값을 표시합니다.</small>}
+    </p>
+    <dl className="toss-index-grid">{main.map(index => <IndexCard key={index.symbol} index={index} session={session} revision={revision} />)}</dl>
+    {!!bonds.length && <dl className="bond-strip" aria-label="국고채 금리">{bonds.map(bond => <div key={bond.symbol}>
+      <dt>{indexName[bond.symbol]}</dt>
+      <dd><strong>{bond.value === null ? '—' : yieldFormat.format(bond.value)}%</strong>
+        {bond.change !== null && <span className={movement(bond.change)}> {financialNumber(bond.change * 100, 1, true)}bp</span>}</dd></div>)}</dl>}
   </>
 }
 

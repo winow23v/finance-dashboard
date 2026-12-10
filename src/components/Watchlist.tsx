@@ -1,7 +1,7 @@
 import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { SearchButton, useSearchComposition } from './SearchButton'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Plus, Search, Star, X } from 'lucide-react'
 import type { KrxMarket, KrxStock } from '../types/finance'
 import { marketSymbolKey, type EquityMarket, type MarketSymbol } from '../types/marketSymbol'
@@ -18,8 +18,9 @@ import { memberDataEpoch } from '../services/memberTransport'
 import { chunk, missingItems } from '../storage/watchlistMutations'
 import { createRequestCache } from '../services/requestCache'
 import { summarizeWatchlistHistory, storeWatchlistAnalysis, type AnalysisSummary } from '../services/watchlistAnalysis'
-import { rankWatchlist, type WatchlistSort, type WatchlistTrend } from '../services/watchlistView'
+import { type WatchlistTrend } from '../services/watchlistView'
 import { technicalQualityMessage } from '../services/technicalIndicators'
+import { WatchlistWorkspace } from './WatchlistWorkspace'
 
 const analysisCache = createRequestCache<AnalysisSummary | null>(64, 5 * 60_000)
 const trendLabels: Record<WatchlistTrend, string> = {
@@ -35,6 +36,8 @@ type Props = {
   selected: MarketSymbol[]; onToggle: (symbol: MarketSymbol) => void; market?: EquityMarket
   blocked?: boolean; pending?: ReadonlySet<string>; loading?: boolean; live?: boolean; summary?: boolean
   standalone?: boolean; storage?: 'account' | 'browser'
+  // Standalone page only: the grouped personal workspace replaces the plain KR/US list.
+  owner?: boolean; userId?: string
 }
 
 type Row = { listing: MarketSymbol; observation?: Observation }
@@ -89,11 +92,7 @@ function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteSt
   </ul>
 }
 
-export function Watchlist({ selected, onToggle, market, blocked, pending, loading, live, summary, standalone, storage }: Props) {
-  const [order, setOrder] = useState<WatchlistSort>('saved')
-  const [region, setRegion] = useState<'all' | EquityMarket>('all')
-  const [direction, setDirection] = useState('all')
-  const [trend, setTrend] = useState<'all' | WatchlistTrend>('all')
+export function Watchlist({ selected, onToggle, market, blocked, pending, loading, live, summary, standalone, storage, owner, userId }: Props) {
   const [analysisKey, setAnalysisKey] = useState<string>()
   const [analysisFailed, setAnalysisFailed] = useState(false)
   const [analysisBusy, setAnalysisBusy] = useState(false)
@@ -131,21 +130,7 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
   const inMarket = (listing: MarketSymbol) => !market || market === listing.market
   const marketRows = selected.filter(inMarket)
   const toss = useTossLive([], standalone ? marketRows.filter(item => item.market === 'KR').map(item => item.symbol) : [], 5_000)
-  const quoteFor = (item: MarketSymbol) => observations.get(marketSymbolKey(item))?.quote
-  const matchesDirection = (item: MarketSymbol) => {
-    const change = quoteFor(item)?.changePercent ?? 0
-    return direction === 'all' || (direction === 'up' ? change > 0 : change < 0)
-  }
-  const rows = summary ? marketRows.slice(0, 3) : standalone
-    ? rankWatchlist(marketRows.filter(item => (region === 'all' || item.market === region)
-      && matchesDirection(item)
-      && (trend === 'all' || (analysisFor(item)?.trend ?? 'unavailable') === trend)), order,
-      item => observations.get(marketSymbolKey(item))?.name ?? registeredObservation(item).name ?? item.symbol,
-      item => {
-        const quote = quoteFor(item)
-        return order === 'price' ? quote?.price : quote?.changePercent
-      })
-    : marketRows
+  const rows = summary ? marketRows.slice(0, 3) : marketRows
   const term = query.trim().slice(0, 64)
   const domesticSearch = !composingInput && !!live && market !== 'US' && term.length > 0
   const searchResult = domesticSearch && search?.query === term ? search : undefined
@@ -264,11 +249,8 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
   }
   const title = market === 'KR' ? '국내 관심종목' : market === 'US' ? '해외 관심종목' : '관심종목'
 
-  const renderRows = (items: MarketSymbol[], label: string) => <StockList
-    rows={items.map(listing => ({ listing, observation: observations.get(marketSymbolKey(listing)) }))}
-    saved={saved} onToggle={onToggle} label={label} blocked={blocked} pending={pending} toss={toss}
-    showQuoteStatus={standalone && live && quoteStatus === 'ready'}
-    analysisControls={standalone && live ? listing => {
+  // Technical summary from confirmed daily bars, shown in the workspace detail panel.
+  const technical = (listing: MarketSymbol) => {
       const expanded = analysisKey === analysisIdentity(listing)
       const data = analysisFor(listing)
       return <div className="watch-analysis">
@@ -281,51 +263,35 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
             {data.refreshFailure === 'provider-error' && ' · 최신 일봉 수집 실패, 이전 일봉 사용'}
             {data.refreshFailure === 'rate-limited' && ' · 최신 일봉 수집 요청 한도 도달, 이전 일봉 사용'}</>}</small>}
       </div>
-    } : undefined} />
+  }
+
+  const searchClosed = useRef<() => void>(undefined)
+  const registerSearchClose = useCallback((callback: () => void) => { searchClosed.current = callback }, [])
+  function openSearch() {
+    resetSearch()
+    editor.current?.showModal()
+    input.current?.focus()
+  }
+
+  const renderRows = (items: MarketSymbol[], label: string) => <StockList
+    rows={items.map(listing => ({ listing, observation: observations.get(marketSymbolKey(listing)) }))}
+    saved={saved} onToggle={onToggle} label={label} blocked={blocked} pending={pending} toss={toss}
+    showQuoteStatus={standalone && live && quoteStatus === 'ready'}
+    />
 
   return <section className={summary ? 'panel watch-panel overview-watch' : standalone ? 'panel watch-panel watch-workspace' : 'panel watch-panel'}>
     <div className="panel-heading">
       <div><h2><Star size={17} aria-hidden="true" /> {standalone ? '저장한 종목' : title}</h2>
         {!loading && <p>{marketRows.length}개 종목{storage && (storage === 'account' ? ' · 회원 계정에 저장' : ' · 이 브라우저에 저장')}</p>}</div>
-      <button type="button" className="button" onClick={() => {
-        resetSearch()
-        editor.current?.showModal()
-        input.current?.focus()
-      }}><Plus size={16} aria-hidden="true" /> 종목 검색</button>
+      <button type="button" className="button" onClick={openSearch}><Plus size={16} aria-hidden="true" /> 종목 검색</button>
     </div>
-    {standalone && marketRows.length > 0 && <div className="watch-view-controls terminal-filters">
-      <label>시장 <select value={region} onChange={event => setRegion(event.target.value as typeof region)}>
-        <option value="all">전체</option><option value="KR">국내</option><option value="US">해외</option>
-      </select></label>
-      <label>정렬 <select value={order} onChange={event => setOrder(event.target.value as WatchlistSort)}>
-        <option value="saved">등록 순서</option><option value="name">종목명</option><option value="price">가격</option><option value="change">등락률</option>
-      </select></label>
-      {live && <label>등락 <select value={direction} onChange={event => setDirection(event.target.value)}>
-        <option value="all">전체</option><option value="up">상승</option><option value="down">하락</option>
-      </select></label>}
-      {live && <label>확인한 추세 <select value={trend} onChange={event => setTrend(event.target.value as typeof trend)}>
-        <option value="all">전체</option>{Object.entries(trendLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-      </select></label>}
-    </div>}
-    {standalone && rows.length > 0 && (quoteStatus === 'loading' || quoteStatus === 'error') &&
-      <p className="data-message watch-quote-message" data-state={quoteStatus} role="status">
-        {quoteStatus === 'loading' ? '종가 정보를 불러오는 중입니다.' : '일부 종가를 조회하지 못했습니다. 기존 조회값은 계속 표시합니다.'}
-      </p>}
-    {rows.length ? standalone ? (['KR', 'US'] as const).map(region => {
-      const items = rows.filter(item => item.market === region)
-      if (!items.length) return null
-      const label = region === 'KR' ? '국내 관심종목' : '해외 관심종목'
-      return <section className="watch-market-group" key={region} aria-label={label}>
-        <h3>{label} <small>{items.length}개</small></h3>
-        {renderRows(items, label)}
-      </section>
-    }) : renderRows(rows, title)
-      : !loading && <div className="state watch-empty" data-state="empty">
-        <strong>{marketRows.length ? '조건에 맞는 종목이 없습니다.' : '등록된 관심종목이 없습니다.'}</strong>
-        {standalone && <p>종목 검색에서 이름이나 코드를 입력하고 별 버튼으로 추가하세요.</p>}
-      </div>}
+    {standalone && <WatchlistWorkspace selected={selected} onToggle={onToggle} blocked={blocked} observations={observations} live={live} toss={toss} technical={live ? technical : undefined}
+      owner={owner} userId={userId} ready={!loading && !blocked} openSearch={openSearch} registerSearchClose={registerSearchClose} />}
+    {standalone && quoteStatus === 'error' && <p className="data-message watch-quote-message" data-state="error" role="status">일부 종가를 조회하지 못했습니다. 기존 조회값은 계속 표시합니다.</p>}
+    {!standalone && (rows.length ? renderRows(rows, title)
+      : !loading && <div className="state watch-empty" data-state="empty"><strong>등록된 관심종목이 없습니다.</strong></div>)}
     {summary && <a className="text-link overview-watch-link" href="#watchlist">관심종목 전체 보기</a>}
-    <dialog className="stock-search-dialog" ref={editor} aria-labelledby={titleId} onClose={resetSearch} onClick={event => {
+    <dialog className="stock-search-dialog" ref={editor} aria-labelledby={titleId} onClose={() => { resetSearch(); searchClosed.current?.() }} onClick={event => {
       if (event.target instanceof Element && event.target.closest('a')) editor.current?.close()
     }}>
       <div className="panel-heading"><h2 id={titleId}>종목 검색</h2><button type="button" className="icon-button" aria-label="닫기"

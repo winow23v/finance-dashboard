@@ -1,0 +1,12 @@
+[Unit]
+Description=Hourly OCI resource and cost observation
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=3600s
+AccuracySec=1s
+RandomizedDelaySec=0
+Unit=oci-arm-monitor.service
+
+[Install]
+WantedBy=timers.target

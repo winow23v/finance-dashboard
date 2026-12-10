@@ -1,0 +1,173 @@
+Finance Dashboard — 2026-12-10 integration and production handoff
+
+Release branch: release/20261210-finance-workspace
+Base / code rollback SHA: a1659ebb0c39c166b8ca443f1d38625e49268fd3
+Validated integration code tree: 44c168842120ad5e2117a491e1a65cc98d4b02d6
+The final documentation commit adds only this handoff and PR text; obtain its exact SHA with git rev-parse HEAD.
+Preparation checkout: /tmp/finance-release-20261210 (independent clone).
+The original dirty main checkout and other working branches were preserved. No force-push, branch deletion,
+production restart, deployment, migration, owner-mode activation or infrastructure cut-over was performed.
+
+1. Included source heads and relationship
+----------------------------------------
+origin/main                      a1659ebb0c39c166b8ca443f1d38625e49268fd3
+fix/market-overview-data          24b4f12ba94c54a27848b13128ae84edbd4fff3d
+feat/data-provider-review         2618e55d9705d5a7fa9e4a3f49966d16abb56fa0
+feat/watchlist-workspace          563c7b51f570306e9a91f7064db1420a8036cff0
+infra/arm-alerts-monitor-isolation 386a34b91396fb068c1763a638afdef56f2cf3f3
+
+The market head is an ancestor of the provider head, which is an ancestor of the watchlist head.
+Merge the watchlist head once; no separate merges or cherry-picks of the two preceding branches.
+All five heads are ancestors of the release. Two conflict-free merges preserve the source histories:
+  a386a41 Integrate market data, provider review and watchlist workspace
+  44c1688 Include infrastructure monitor snapshots without production activation
+18 source commits are included (16 feature, 2 infrastructure); git log --no-merges <base>..HEAD lists them.
+AI comments include cf79850 and final 563c7b5; segment parser correction is 2563943.
+The combined source tree equals the watchlist tree plus the infrastructure delta; no duplicated patches were introduced.
+
+2. Final integration verification
+---------------------------------
+PASS npm test, including the VPS API suite and release packaging/rollback simulation.
+  Node 26 reports 22 root test files, then 2 transport / 7 watchlist-analysis / 9 fundamentals tests,
+  and 26 VPS API test files; all pass, fail=0. These are reporter units, not a claim of 66 individual cases.
+PASS npm run typecheck.
+PASS VITE_DATA_MODE=api VITE_API_BASE_URL=https://winow.duckdns.org PAGES_BASE_PATH=/finance-dashboard/ npm run build.
+  Existing bundle-size warning remains; build succeeds. Local build did not verify repository Supabase variables.
+PASS python3 .github/scripts/pages-audit.py --dist dist: 24 files, 0 findings.
+PASS monitor unittest discovery: existing 20 + imported apps 6 + isolated queue 5 = 31 tests.
+PASS packaged production server.mjs boots; real local HTTP /health=200 and five unauthenticated paths=401.
+  Used synthetic membership configuration and a fetch blocker; no upstream provider/production calls.
+PASS workflow payload: 69 tracked files; all 74 relative runtime imports resolved, including five new providers.
+PASS changed-file credential/private-key scan: 108 source paths, 0 findings; git diff --check clean.
+PASS public API-mode JS: no finance-sample-admin, sample-token, or any of the 48 stored comment texts.
+PASS local Chromium integration (actual new API handlers with synthetic identity, sample price fixtures):
+  - Existing 3-symbol list and browser note retained; filed/unverified/missing comments render separately.
+  - Multiple memberships, moving membership without unwatching, group creation/rename/deletion.
+  - Stock-detail link and its note editor use the same browser workspace.
+  - Desktop 1440px / mobile 390px: no page overflow; zero page errors.
+  - New UI + simulated old API 404: explicit comment-read error while the watchlist remains usable.
+  - API mode keeps its membership gate even with finance-sample-admin=1.
+  This is fixture verification, not a real owner login or production-data verification.
+Existing successful no-flicker, real-market and filing extraction evidence is reused from the three source branches;
+no fresh DART/SEC calls, database writes, or repeated extraction were made for this integration.
+
+3. Review findings and limitations
+-----------------------------------
+Integration self-review found no additional merge-blocking code defect within the reviewed changes.
+This is not a separate independent human/Claude approval. Remote PR CI remains pending until the user creates a PR.
+All .github workflows and release scripts are byte-identical to the base.
+New routes remain admin-only; unauthenticated access is 401, approved non-admin access is 403 (API tests).
+Owner-only mode defaults off; enabling it preserves the session route and refuses non-owner data routes.
+The existing Supabase owner identity/authentication implementation is retained; real OAuth is pending after deployment.
+
+Financial data: existing source tests cover index previous-close dates, missing/null flows, bonds, sessions,
+intraday bars, breadth, turnover, FX/economics and provider reporting. KRX confirmed closes remain distinct from
+Toss provisional quotes. Missing provider data is not filled with zero. No new supplier was activated.
+Existing operating evidence: ops/MARKET-DATA-INVENTORY-20261210.txt. Its observations predate this release;
+do not report them as post-deployment verification. Pre-open and live-session index behaviour still needs a market window.
+
+AI comments: 48 total; 10 marked dart-segments/dart-report with filing links; 38 are not filing-verified.
+Those 38 may have web-summary or model-knowledge evidence; they must not be described as filing-verified.
+Unwritten watched symbols show a missing-comment state. The comment corpus is server-only, separate from private notes.
+DART search menu is removed, integrated stock search and existing DART API/queue remain.
+2025 Samsung/Doosan axis parsing correction and SK hynix product-revenue differentiation are included.
+Segment versus product basis, reconciliation/internal-trade adjustments, period and source stay explicit.
+
+Infrastructure: source snapshots, alert tests and isolation candidates are included, not installed by the finance workflow.
+ISOLATION-PLAN.txt still has unresolved account/ownership/systemd cut-over work. ARM deploy tooling is not installed,
+and its runner is not registered. Do not run install/deploy scripts, enable account isolation or activate Cloudflare/WAF
+as part of this release. The tracked Cloudflare runbook is documentation only.
+
+4. Migration and storage decision
+----------------------------------
+202612100001_finance_member_workspace.sql is PREPARED ONLY; server/client device-sync routes are absent.
+DEFER this migration in this production release. Cross-device sync is not complete; groups/notes are per-account
+localStorage with export/import. Existing account watchlist rows and browser notes are preserved.
+Keep FINANCE_STORAGE_SYNC=0. Do not rerun Phase 19 migrations. Keep Phase 18-3 BLOCKED.
+The PR's security rehearsal uses disposable PostgreSQL; it does not authorize production migration.
+
+5. PR and CI
+-------------
+User creates the single PR, merges it and runs both production workflows.
+Create URL: https://github.com/winow23v/finance-dashboard/compare/main...release/20261210-finance-workspace?expand=1
+Suggested title/body: ops/RELEASE-20261210-PR.txt
+Branch CI: https://github.com/winow23v/finance-dashboard/actions?query=branch%3Arelease%2F20261210-finance-workspace
+Pages: https://github.com/winow23v/finance-dashboard/actions/workflows/pages.yml
+VPS: https://github.com/winow23v/finance-dashboard/actions/workflows/oracle-vps.yml
+Pages pull_request/push(main) run build/test/audit only. Publishing requires workflow_dispatch on main/master.
+VPS is workflow_dispatch only on main. No production deploy is triggered by pushing this release or merging main.
+The new migration paths also trigger Supabase security rehearsal on the PR; wait for all required checks.
+
+6. Deployment files and order
+------------------------------
+Pages: API-mode dist/ generated by the unchanged Pages workflow, using existing VITE_SUPABASE_URL,
+VITE_SUPABASE_PUBLISHABLE_KEY, VITE_API_BASE_URL=https://winow.duckdns.org and base path configuration.
+VPS: server.mjs, market-cache.mjs, krx-backfill.mjs, all *-provider.mjs except retired sec-provider.mjs,
+package.json/package-lock.json; *.test.mjs are in the workflow payload but the receiver installs runtime files only.
+New required runtime files (all covered by the existing provider glob):
+  company-comments-provider.mjs, company-profile-provider.mjs, dart-segments-provider.mjs,
+  data-access-provider.mjs, supplementary-market-provider.mjs.
+No new dependencies, secret keys, infrastructure services or frontend env variables are required.
+
+Recommended sequence:
+  1. Create PR; pass Pages build/audit and Supabase rehearsal; review and merge. Record full final main SHA M.
+  2. Export existing workspace notes/groups and keep a record of the existing watchlist count.
+     Back up the existing api.env and record the currently healthy runtime/Pages identities and SEC cooldown.
+  3. Run Oracle VPS API on main with mode=validate, expected_sha=M (stages/checks, no runtime replacement).
+     It may read upstream metadata through existing collector packaging; it is not a new collector activation.
+  4. Run GitHub Pages on main with expected_sha=M; require deploy and audit-deployment success.
+  5. If the owner explicitly approves env changes and current quota evidence passes, stage them as described below.
+  6. Run Oracle VPS API on main with mode=deploy, expected_sha=M. It installs the API and performs the one restart.
+     If deploying unchanged code with approved new env later, use mode=redeploy (also one restart).
+  7. Perform the post-deployment checks below. Do not deploy the intermediate feature/infrastructure branches.
+
+Mixed versions: deploy Pages first, following the source-branch handoff. The new UI tolerates old index responses
+(new metadata is optional), and old API missing company/candle routes render unavailable/error states.
+The old UI's sector parser rejects new null flow values, so API-first can temporarily hide that owner's panel.
+Both versions preserve watchlist routes/storage and existing membership semantics. Avoid prolonged mixed versions.
+Use the same M for both workflow_dispatch runs; each workflow checks expected_sha before proceeding.
+
+7. Optional environment activation — not applied
+-------------------------------------------------
+Required default for this release: FINANCE_STORAGE_SYNC=0 (unchanged). No mandatory env change.
+Conditional, only on owner approval: FINANCE_OWNER_ONLY=1.
+Conditional DART proposal, only after validating the actual configured key's quota and shared usage:
+  DART_AUTO_FILL_PER_DAY=20
+  DART_AUTO_FILL_TOP=300
+  DART_FINANCIAL_DAILY_BUDGET=600
+Prior same-day evidence is in ops/WORKSPACE-20261210.txt / ops/PROVIDER-REVIEW-20261210.txt:
+autofill absent/off, local budget default 100; report cites OPEN DART's general 20,000-request error threshold.
+That general threshold is not a fresh verification of this key's remaining allowance. Read the current persisted
+request budget and collection/status (owner) immediately before activation, and include calls by other key users.
+The new cap/market-cap ordering must be present in the candidate before enabling autofill.
+Budget half-reserve protects watchlist/viewed work; 300 initial companies and later filing refreshes still need observation.
+
+Before changes: sudo -n cp -a /etc/finance-dashboard/api.env /etc/finance-dashboard/api.env.bak-<UTC-stamp>
+Keep the backup path private and retain its permissions. Edit/replace exactly one assignment per approved key;
+do not blindly append duplicate settings. Preserve all unrelated entries, admin UUID, API keys and FINANCE_STORAGE_SYNC=0.
+Stage approved settings after validate/Pages and immediately before VPS deploy so they take effect in its one restart.
+If activation is not approved, leave existing values; no extra restart is needed.
+
+8. Rollback and production acceptance — PENDING
+------------------------------------------------
+Rollback code target: a1659ebb0c39c166b8ca443f1d38625e49268fd3, plus the corresponding previously healthy
+Pages artifact and the exact pre-deploy VPS backup printed by the receiver (vps-api.backup.*).
+The receiver automatically restores its prior tree if release health/cache checks fail. For a later rollback,
+use the existing approved server rollback procedure to restore that whole API backup and the saved api.env,
+then restart once and confirm health. It preserves the local config, prior dependencies and DART cache.
+Disable/remove the newly approved autofill/owner settings by restoring api.env before restarting old code.
+Publish a previously verified matching Pages artifact or use a user-approved main revert plus normal workflows;
+the production Pages workflow cannot directly publish an arbitrary old branch. Never reset/force-push main.
+Do not delete persistent DART/KRX/US caches, watchlist rows or localStorage. No database rollback is needed.
+
+After the user deploys, record evidence with timestamps:
+  - main M equals both workflow heads; Pages deploy + public artifact audit succeed.
+  - Runtime module hashes equal M (deployment stamp is a content digest, not a Git SHA); /health alone proves no SHA.
+  - Public/local /health HTTP 200; nginx and finance-dashboard-api active; existing monitor/timer units unchanged.
+  - Real owner OAuth succeeds; non-login denied; non-owner denied if owner-only was approved/activated.
+  - Existing watchlist count retained; group edits, private notes, 48 comments/10 verified labels, missing comments work.
+  - No DART independent menu; integrated search, company analysis, segment/product revenue and provider status work.
+  - Collection queue progresses within the actual approved budget; prior SEC cooldown retained; no new 429/5xx pattern.
+  - Pre-open / regular trading checks using ops/market/owner-overview-check.js; record confirmed versus provisional data.
+Current result: NOT DEPLOYED by this integration task; real production login/data, runtime SHA, queue progression,
+market-window behaviour and post-release error observations are not yet verified.

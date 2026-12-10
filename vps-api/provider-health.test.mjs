@@ -95,6 +95,12 @@ test('US index snapshot observes stale provider state on the admin health endpoi
   assert.equal(us.status, 'Stale')
   assert.equal(us.observationDate, '2026-11-25')
   assert.equal(us.consecutiveFailures, 1)
+  // Data-access registry rides along for the admin screen; it is descriptive and lists member-visible mismatches.
+  const access = health.json().access
+  assert.equal(access.termsCheckedAt, '2026-12-10')
+  assert.ok(access.flagged.includes('krx') && access.flagged.includes('fred') && access.flagged.includes('yfinance'))
+  assert.ok(!access.flagged.includes('sec') && !access.flagged.includes('toss'))
+  assert.ok(access.providers.filter(row => row.status !== 'active').every(row => row.exposure === 'none'))
 })
 
 test('FX malformed refresh remains stale even while its diagnostic code is redacted', async () => {

@@ -27,6 +27,29 @@ test('KR analysis maps existing calculations, withholds unsupported answers, and
   assert.deepEqual(analysis.valuation, { per: 9.5, pbr: 1.2, psr: null, ttmPer: null, ttmPsr: null, marketDate: null, reason: null,
     fairLow: null, fairHigh: null, price: null, basis: analysis.valuation.basis })
   assert.deepEqual(analysis.annual, [{ year: '2025', revenue: 3e14, operatingIncome: 3e13, netIncome: 2.5e13, freeCashFlow: null }])
+  assert.equal(analysis.segments, undefined)
+  assert.match(byId(1).reason, /미수집/)
+})
+
+test('question 1 shows filed segment revenue with an explicit share base, growth, and reconciling items kept apart', () => {
+  const row = (member, name, revenue, operatingIncome) => ({ member, name, revenue, operatingIncome, decimals: '-6' })
+  const segments = { status: 'available', receipt: '20250311001085', filedAt: '2025-03-11', year: '2024', fiscalEnd: '2024-12-31', periods: [
+    { start: '2024-01-01', end: '2024-12-31', scope: 'consolidated', basis: 'operating-segments',
+      segments: [row('a:Dx', 'DX 부문', 300, 30), row('a:Ds', 'DS 부문', 100, -10)], reconciling: [row('a:Adj', '조정', -50, null)] },
+    { start: '2023-01-01', end: '2023-12-31', scope: 'consolidated', basis: 'operating-segments',
+      segments: [row('a:Dx', 'DX 부문', 250, 20), row('a:Ds', 'DS 부문', 0, -5)], reconciling: [] }] }
+  const analysis = buildKrAnalysis({ ...fundamentals, segments }, '005930')
+  const q1 = analysis.questions.find(question => question.id === 1)
+  assert.equal(q1.status, 'available')
+  assert.match(q1.summary, /연결 기준 영업부문/)
+  assert.deepEqual(analysis.segments.rows.map(item => [item.name, item.sharePercent, item.growthPercent, item.operatingMarginPercent]),
+    [['DX 부문', 75, 20, 10], ['DS 부문', 25, null, -10]])
+  assert.deepEqual(analysis.segments.reconciling, [{ name: '조정', revenue: -50, operatingIncome: null }])
+  assert.equal(q1.metrics.at(-1).note, '부문 합계에 더하지 않음')
+  for (const status of ['not-provided', 'unreadable']) {
+    const none = buildKrAnalysis({ ...fundamentals, segments: { status } }, '005930')
+    assert.equal(none.questions[0].status, 'unavailable'); assert.equal(none.segments, undefined)
+  }
 })
 
 function secFetch(calls) {

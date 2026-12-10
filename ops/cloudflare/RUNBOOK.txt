@@ -1,0 +1,40 @@
+# Cloudflare hardening: prepared, not applied
+
+State on 2026-12-09: API at `winow.duckdns.org` (nginx 1.20.1 → Node on 127.0.0.1:3000, TLS 1.2/1.3, HTTP/1.1 only, Let's Encrypt via Certbot).
+Nothing here is applied. Applying needs things only the owner can provide (see "Owner steps").
+
+## What each piece does
+| File | Purpose |
+|---|---|
+| `cloudflared-config.example.yml` | Tunnel: origin has no inbound 80/443, Cloudflare dials out to it |
+| `waf-rules.example.json` | Custom rule, two rate limits, cache bypass for `/api/*` |
+| `nginx-origin-lock.conf.example` | Only for proxied-record mode: real client IP + Authenticated Origin Pulls |
+
+## Protocol notes
+- HTTP/2 and HTTP/3 are terminated at Cloudflare's edge (Zone → Network: HTTP/3 on). nginx 1.20.1 cannot do H3 and need not.
+- Auth API caching: the API already sends `Cache-Control: no-store`; the cache rule makes that explicit at the edge. Never use "Cache Everything" on `/api/*`.
+- CORS is enforced by the API/nginx (`https://winow23v.github.io`); keep Cloudflare's "Browser Integrity Check" on, but do not enable Rocket Loader/Auto Minify for API responses.
+
+## Cut-over (after the owner steps)
+1. Create the tunnel, add DNS `api.<domain>` → tunnel (proxied). Keep `winow.duckdns.org` serving as is.
+2. Test `https://api.<domain>/health` and one authenticated call (Bearer from the app). Check WAF events in "Log" mode first (set rule actions to `log`), then switch to `block`/`managed_challenge`.
+3. Build the frontend with the new API base URL; deploy Pages; keep the DuckDNS path as the fallback for one release.
+4. Only after a week without errors: close inbound 80/443 for non-Cloudflare sources in the OCI security list (a network change: approve separately).
+
+## Rollback
+- Frontend: redeploy the previous Pages build (old API base URL).
+- DNS: set the `api.<domain>` record to DNS-only or delete it; the DuckDNS host was never changed.
+- Tunnel: `systemctl disable --now cloudflared`; nginx keeps working unchanged.
+- WAF: set each rule to disabled; rate limits are independent of the API's own 429 handling.
+
+## Owner steps (the only blocked items)
+1. Buy/choose a domain and put it on a Cloudflare account (domain purchase costs money: needs approval).
+2. API token with the minimum scopes, bound to that one zone, no account-wide rights:
+   - Zone: DNS Edit; Zone: Zone WAF Edit; Zone: Zone Settings Edit (for HTTP/3 only); Zone: Cache Rules/Config Rules Edit
+   - Account: Cloudflare Tunnel Edit (only if the tunnel is created by automation)
+   - Set an IP allow-list for the token and a short expiry. Store it as a GitHub *environment* secret `CLOUDFLARE_API_TOKEN`
+     for an environment with required reviewers; never as a repository-wide secret.
+3. Tell the agent when ready; it then applies the files above with the token and records the result.
+
+## GitHub Actions link
+Not wired yet by design: a workflow that edits DNS/WAF must run only from `workflow_dispatch` in a protected environment.

@@ -1,0 +1,20 @@
+[Unit]
+Description=OCI ARM Telegram Notification Sender
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=rocky
+Group=rocky
+Environment=HOME=/home/rocky
+EnvironmentFile=/home/rocky/oci-arm-monitor/telegram.env
+WorkingDirectory=/home/rocky/oci-arm-monitor
+ExecStart=/usr/bin/python /home/rocky/oci-arm-monitor/telegram_sender.py
+CPUQuota=5%
+MemoryMax=80M
+Nice=15
+TimeoutStartSec=90
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077

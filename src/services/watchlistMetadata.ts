@@ -11,7 +11,8 @@ export type Observation = {
   regular?: { source: string; collectedAt: string | null; reason: string | null
     lastAttemptAt?: string; usingPreviousClose?: boolean }
   afterHours?: KrxAfterHours[]
-  quote?: { price: number; changePercent: number | null; tradingDate: string }
+  // change, volume and turnover come from the KRX confirmed close (KR only); US rows leave them out.
+  quote?: { price: number; changePercent: number | null; tradingDate: string; change?: number | null; volume?: number | null; turnover?: number | null }
 }
 
 export function registeredObservation(listing: MarketSymbol): Observation {
@@ -56,7 +57,9 @@ async function fetchWatchlistObservations(items: MarketSymbol[]) {
     if (isRecord(quote) && isNumber(quote.price) && quote.price > 0
       && (quote.changePercent === null || isNumber(quote.changePercent))
       && typeof quote.tradingDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(quote.tradingDate)) {
-      observation.quote = { price: quote.price, changePercent: quote.changePercent, tradingDate: quote.tradingDate }
+      const optional = (value: unknown) => isNumber(value) ? value : null
+      observation.quote = { price: quote.price, changePercent: quote.changePercent, tradingDate: quote.tradingDate,
+        ...(row.listing.market === 'KR' && { change: optional(quote.change), volume: optional(quote.volume), turnover: optional(quote.turnover) }) }
     }
     if (row.listing.market === 'KR' && typeof row.name === 'string' && row.name.trim()
       && (row.segment === 'KOSPI' || row.segment === 'KOSDAQ') && row.currency === 'KRW') {
