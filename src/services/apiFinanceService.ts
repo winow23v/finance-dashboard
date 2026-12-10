@@ -162,7 +162,13 @@ export async function getKrxOverview(signal: AbortSignal): Promise<KrxOverview> 
       && (data.leaders.turnover === undefined || rows(data.leaders.turnover, 5))))
     || !rows(data.tiles, 60) || !isRecord(data.marketTiles)
     || !rows(data.marketTiles.KOSPI, 60) || !rows(data.marketTiles.KOSDAQ, 60)) throw new Error('Invalid KRX overview')
-  return data as unknown as KrxOverview
+  // Breadth is optional (older servers omit it); an invalid block is dropped rather than failing the whole overview.
+  const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0
+  const breadthRow = (value: unknown) => isRecord(value) && ['traded', 'advances', 'declines', 'unchanged', 'unknown'].every(key => count(value[key]))
+    && (value.advances as number) + (value.declines as number) + (value.unchanged as number) + (value.unknown as number) === value.traded
+    && [value.turnover, value.volume].every(item => item === null || (isNumber(item) && item >= 0))
+  const breadth = isRecord(data.breadth) && breadthRow(data.breadth.KOSPI) && breadthRow(data.breadth.KOSDAQ) ? data.breadth : undefined
+  return { ...data, breadth } as unknown as KrxOverview
 }
 
 export async function getMarketIndices(signal: AbortSignal): Promise<MarketIndex[]> {

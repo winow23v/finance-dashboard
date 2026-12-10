@@ -87,6 +87,32 @@ dialog[open]:not(#mobile-menu):not(.command-dialog) { animation: fd-scale var(--
 .provider-brief div { display: flex; gap: 6px; } .provider-brief dd { margin: 0; color: var(--text); }
 .provider-cards details > dl { margin: 0; padding: 0 12px 12px; animation: fd-fade var(--t-fade) ease-out both; }
 .provider-cards details[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.provider-cards .stock-detail-fields, .provider-cards details > .state { padding: 0 12px 12px; }
+/* Admin menu: AdminNav renders links, which .periods (button styles only) left unpadded, so the two labels ran together. */
+.admin-nav { flex-wrap: wrap; margin-bottom: 12px; }
+.periods a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; color: var(--muted); font-size: .8125rem; border-radius: 6px; text-decoration: none; white-space: nowrap; }
+.periods a[aria-current="page"], .periods a:hover { background: var(--accent-bg); color: var(--accent); }
+.provider-generated { color: var(--muted); font-size: var(--text-caption); font-variant-numeric: tabular-nums; }
+.provider-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
+.provider-summary li { display: flex; align-items: baseline; gap: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-control); }
+.provider-summary strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.provider-summary span { color: var(--muted); font-size: var(--text-caption); }
+.provider-summary [data-tone="ok"] strong { color: var(--status-ok); }
+.provider-summary [data-tone="warn"] strong { color: var(--status-warn); }
+.provider-summary [data-tone="bad"] strong { color: var(--status-bad); }
+/* Compact rows: name | badge | three facts, one line per provider on wide screens. */
+.provider-rows { grid-template-columns: 1fr; gap: 6px; }
+.provider-rows summary { grid-template-columns: minmax(0, 1.3fr) 92px minmax(0, 2.7fr); gap: 4px 12px; padding: 8px 12px; }
+.provider-rows .provider-badge { justify-self: start; text-align: center; min-width: 72px; }
+.provider-name small { display: block; margin-top: 2px; color: var(--muted); font-size: .6875rem; font-weight: 400; }
+.provider-rows .provider-brief { grid-column: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 12px; }
+.provider-rows .provider-brief div { flex-direction: column; gap: 0; min-width: 0; }
+.provider-brief dd { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+@media (max-width: 780px) {
+  .provider-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .provider-rows summary { grid-template-columns: minmax(0, 1fr) auto; }
+  .provider-rows .provider-brief { grid-column: 1 / -1; }
+}
 
 /* ---- Stock detail: sticky section anchors ---- */
 .stock-anchors { position: sticky; top: calc(var(--header-height) + env(safe-area-inset-top)); z-index: 4; display: flex; gap: 6px; overflow-x: auto; padding: 6px 0; background: var(--bg, var(--sidebar)); scrollbar-width: none; scroll-snap-type: x proximity; }
@@ -155,3 +181,18 @@ html.sheet-open { overflow: hidden; overscroll-behavior: none; }
 .member-empty { display: grid; place-items: center; gap: 4px; padding: 20px 12px; border: 1px dashed var(--line); border-radius: var(--radius-control); color: var(--muted); text-align: center; }
 .member-empty strong { color: var(--text); }
 @media (min-width: 781px) { .member-filter { grid-template-columns: minmax(220px, 1fr) auto 160px; } .member-filter .status-field { grid-column: auto; } }
+
+/* ---- Market breadth (advance/decline, turnover) ---- */
+.breadth-markets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
+.breadth-markets article { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-control); }
+.breadth-markets h3 { margin: 0; font-size: .875rem; }
+.breadth-bar { display: flex; height: 10px; overflow: hidden; border-radius: 999px; background: var(--control); }
+.breadth-bar i { display: block; height: 100%; }
+.breadth-bar .krx-up-bg { background: var(--red); }
+.breadth-bar .krx-down-bg { background: var(--blue); }
+.breadth-bar .breadth-flat { background: var(--muted); opacity: .5; }
+.breadth-counts, .breadth-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 8px; margin: 0; }
+.breadth-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.breadth-counts div, .breadth-totals div { display: grid; gap: 0; min-width: 0; }
+.breadth-counts dt, .breadth-totals dt { color: var(--muted); font-size: var(--text-caption); }
+.breadth-counts dd, .breadth-totals dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }

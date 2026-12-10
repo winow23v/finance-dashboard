@@ -113,7 +113,14 @@ export function sampleResponse(path: string, method: string): Response | undefin
       [...rows].sort((left, right) => direction * ((right[key] ?? 0) - (left[key] ?? 0))).slice(0, 5)
     return json({ source: 'KRX OPEN API', tradingDate: rows.length ? lastSession().toISOString().slice(0, 10) : null, collectedAt: now(), reason: null,
       leaders: { advances: sorted('changePercent', 1), declines: sorted('changePercent', -1), volume: sorted('volume', 1), turnover: sorted('turnover', 1) },
-      tiles: rows, marketTiles: { KOSPI: byMarket('KOSPI'), KOSDAQ: byMarket('KOSDAQ') } })
+      tiles: rows, marketTiles: { KOSPI: byMarket('KOSPI'), KOSDAQ: byMarket('KOSDAQ') },
+      breadth: Object.fromEntries((['KOSPI', 'KOSDAQ'] as const).map(market => {
+        const list = byMarket(market)
+        return [market, { traded: list.length, advances: list.filter(row => (row.changePercent ?? 0) > 0).length,
+          declines: list.filter(row => (row.changePercent ?? 0) < 0).length, unchanged: list.filter(row => row.changePercent === 0).length,
+          unknown: list.filter(row => row.changePercent === null).length,
+          turnover: list.reduce((total, row) => total + (row.turnover ?? 0), 0), volume: list.reduce((total, row) => total + row.volume, 0) }]
+      })) })
   }
 
   if (route === '/api/v1/market/kr/stocks') {
@@ -173,7 +180,26 @@ export function sampleResponse(path: string, method: string): Response | undefin
     return json({ kind: 'reference', calculated: b !== 'EUR', base: b, quote, period, source: { name: 'Frankfurter (SAMPLE)', agency: 'ECB' }, points })
   }
 
-  if (route === '/api/v1/session') return json({ userId: 'sample-user', email: 'sample@example.invalid', status: 'approved', admin: false })
+  // localStorage 'finance-sample-admin' = '1' previews the admin screens with fixed sample provider rows.
+  const sampleAdmin = typeof localStorage !== 'undefined' && localStorage.getItem('finance-sample-admin') === '1'
+  if (route === '/api/v1/session') return json({ userId: 'sample-user', email: 'sample@example.invalid', status: 'approved', admin: sampleAdmin })
+  if (route === '/api/v1/admin/providers' && sampleAdmin) {
+    const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString()
+    const base = { responseMs: 180, httpStatus: 200, errorCode: null, usedCache: false, retries: 0, consecutiveFailures: 0, retryAfterAt: null }
+    const onDemand = (ttl: number) => ({ mode: 'on-demand', ttlMs: ttl * 60_000 })
+    return json({ generatedAt: now(), alerts: { mode: 'test', events: [] }, providers: [
+      { ...base, provider: 'krx', status: 'Healthy', attemptedAt: at(-200), succeededAt: at(-200), observationDate: lastSession().toISOString().slice(0, 10),
+        refresh: { mode: 'scheduled' }, nextRefreshAt: at(300), nameMapping: { KOSPI: { mapped: 950, total: 952 }, KOSDAQ: { mapped: 1790, total: 1795 } } },
+      { ...base, provider: 'fx', status: 'Healthy', attemptedAt: at(-3), succeededAt: at(-3), observationDate: lastSession().toISOString().slice(0, 10), refresh: onDemand(15), nextRefreshAt: at(12) },
+      { ...base, provider: 'ecos', status: 'Restored', attemptedAt: at(-900), succeededAt: at(-900), observationDate: '2026-12-09', refresh: onDemand(5), nextRefreshAt: null },
+      { ...base, provider: 'dart', status: 'Healthy', attemptedAt: at(-1), succeededAt: at(-1), observationDate: null, refresh: onDemand(5), nextRefreshAt: at(4) },
+      { ...base, provider: 'fred', status: 'Not Yet Collected', attemptedAt: null, succeededAt: null, observationDate: null, responseMs: null, httpStatus: null, refresh: onDemand(5), nextRefreshAt: null },
+      { ...base, provider: 'sec', status: 'Rate Limited', attemptedAt: at(-2), succeededAt: at(-2000), observationDate: '2026-12-05', httpStatus: 503,
+        errorCode: 'SEC_RATE_LIMITED', consecutiveFailures: 1, retryAfterAt: at(8), refresh: onDemand(10), nextRefreshAt: at(8) },
+      { ...base, provider: 'yfinance', status: 'Stale', attemptedAt: at(-60), succeededAt: at(-1500), observationDate: '2026-12-08', usedCache: true,
+        refresh: { mode: 'scheduled' }, nextRefreshAt: null, laggingSymbols: [{ symbol: 'AAPL', observationDate: '2026-12-08' }] },
+    ] })
+  }
   if (route === '/api/v1/watchlist') return method === 'GET' ? json([]) : json({}, 204)
   return sampleExtras(route, q, method, json)
 }

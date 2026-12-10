@@ -18,7 +18,13 @@ const statusMessage = {
 }
 
 export function Membership() {
-  return dataMode === 'api' ? <MemberGate /> : <App />  // 'sample' and 'mock' bypass login; production builds use 'api'
+  if (dataMode === 'api') return <MemberGate />
+  // 'sample' and 'mock' bypass login; production builds use 'api'. The literal env check lets the bundler drop this preview path.
+  // localStorage 'finance-sample-admin' = '1' opens the admin screens over fixed sample rows.
+  if (import.meta.env.VITE_DATA_MODE === 'sample' && localStorage.getItem('finance-sample-admin') === '1') {
+    return <App member={{ userId: 'sample-user', email: 'sample@example.invalid', status: 'approved', admin: true }} />
+  }
+  return <App />
 }
 
 function MemberGate() {

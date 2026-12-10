@@ -22,7 +22,7 @@ import { UsAnalysis } from './components/UsAnalysis'
 import { marketListings, parseStockPage, stockHref } from './services/marketListings'
 import { StockDetail } from './components/StockDetail'
 import { KrxStocks, krxStateLabels } from './components/KrxStocks'
-import { KrxHeatmap, KrxMovers, krxOverviewReason } from './components/KrxMarketOverview'
+import { KrxBreadth, KrxHeatmap, KrxMovers, krxOverviewReason } from './components/KrxMarketOverview'
 import { MarketHeatmap } from './components/MarketHeatmap'
 import { TossMarketBoard } from './components/TossMarketBoard'
 import { UsMarketPanel } from './components/UsMarketPanel'
@@ -491,9 +491,11 @@ export function App({ member, signOut, accountBusy, accountError }: {
               {isApi ? <KrxHeatmap data={krxOverview?.display} message={krxOverview?.lastCheck.message} summary />
                 : <MarketHeatmap market="KR" favorites={watchlist} summary />}
             </div>
+            {isApi && <KrxBreadth data={krxOverview?.display} />}
           </> : <>
             {market === 'KR' && <>
               {tossBoard && <TossMarketBoard revision={request} closes={marketQuotes ?? []} />}
+              {isApi && <KrxBreadth data={krxOverview?.display} />}
               {isApi && <KrSectorsFlows />}
               {isApi && <KrxStocks {...watchlistProps} />}
               <KrxMovers data={isApi ? krxOverview?.display : null}
