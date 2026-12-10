@@ -82,10 +82,13 @@ export function addMember(workspace: Workspace, id: string, key: string, now: st
 export function removeMember(workspace: Workspace, id: string, key: string, now: string): Workspace {
   return mapGroup(workspace, id, now, group => ({ ...group, members: group.members.filter(member => member !== key) }))
 }
-/** Moves a symbol from one group to another (from = UNASSIGNED when it had no group). */
+/** Moves a symbol from one group to another (from = UNASSIGNED when it had no group). The symbol leaves the source
+ *  group only once the target holds it (newly added or already there); if the target is missing, full or the key is
+ *  invalid, the workspace is returned unchanged so the symbol is never dropped from both groups. */
 export function transferMember(workspace: Workspace, from: string, to: string, key: string, now: string): Workspace {
   if (from === to) return workspace
   const added = addMember(workspace, to, key, now)
+  if (!added.groups.some(group => group.id === to && group.members.includes(key))) return workspace
   return from === UNASSIGNED ? added : removeMember(added, from, key, now)
 }
 export function moveMember(workspace: Workspace, id: string, key: string, offset: number, now: string): Workspace {

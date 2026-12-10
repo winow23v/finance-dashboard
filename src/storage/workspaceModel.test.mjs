@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addGroup, addMember, createWorkspace, defaultGroupNames, groupStats, groupsOf, moveGroup, moveMember, parseWorkspace, recordAdded,
+import { addGroup, addMember, createWorkspace, defaultGroupNames, groupStats, groupsOf, limits, moveGroup, moveMember, parseWorkspace, recordAdded,
   removeGroup, removeMember, renameGroup, setNote, transferMember, unassigned, UNASSIGNED, visibleMembers } from './workspaceModel.ts'
 
 const now = '2026-12-10T01:00:00.000Z'
@@ -46,6 +46,50 @@ test('members: multiple groups, move between groups, reorder, remove from one gr
   assert.deepEqual(visibleMembers(workspace.groups[0], new Set()), [])
   assert.deepEqual(workspace.groups[0].members, ['KR:005930'])
   assert.equal(addMember(workspace, 'g0', 'bad key', now), workspace)
+})
+
+test('transferMember: normal move removes the symbol from the source only after the target holds it', () => {
+  let workspace = addMember(createWorkspace(ids), 'g0', 'KR:005930', now)
+  workspace = transferMember(workspace, 'g0', 'g1', 'KR:005930', now)
+  assert.deepEqual([workspace.groups[0].members, workspace.groups[1].members], [[], ['KR:005930']])
+  assert.deepEqual(groupsOf(workspace, 'KR:005930'), ['g1'])
+})
+
+test('transferMember: a target at the 200-symbol limit refuses the move and the source group is preserved', () => {
+  let workspace = addMember(createWorkspace(ids), 'g0', 'KR:005930', now)
+  for (let i = 0; i < limits.members; i += 1) workspace = addMember(workspace, 'g1', 'KR:' + String(100000 + i), now)
+  assert.equal(workspace.groups[1].members.length, limits.members)
+  const before = structuredClone(workspace)
+  const after = transferMember(workspace, 'g0', 'g1', 'KR:005930', '2026-12-10T02:00:00.000Z')
+  assert.equal(after, workspace)
+  assert.deepEqual(after, before)
+  assert.deepEqual(after.groups[0].members, ['KR:005930'])
+  assert.equal(after.groups[1].members.length, limits.members)
+  assert.ok(!after.groups[1].members.includes('KR:005930'))
+  // From 미분류 into a full group: nothing changes either.
+  assert.equal(transferMember(workspace, UNASSIGNED, 'g1', 'US:NVDA', now), workspace)
+})
+
+test('transferMember: a symbol already in the target (even a full one) just leaves the source, without duplicates', () => {
+  let workspace = addMember(addMember(createWorkspace(ids), 'g0', 'KR:005930', now), 'g1', 'KR:005930', now)
+  workspace = transferMember(workspace, 'g0', 'g1', 'KR:005930', now)
+  assert.deepEqual([workspace.groups[0].members, workspace.groups[1].members], [[], ['KR:005930']])
+  let full = addMember(createWorkspace(ids), 'g0', 'KR:005930', now)
+  for (let i = 0; i < limits.members - 1; i += 1) full = addMember(full, 'g1', 'KR:' + String(100000 + i), now)
+  full = addMember(full, 'g1', 'KR:005930', now)
+  assert.equal(full.groups[1].members.length, limits.members)
+  full = transferMember(full, 'g0', 'g1', 'KR:005930', now)
+  assert.deepEqual(full.groups[0].members, [])
+  assert.equal(full.groups[1].members.filter(key => key === 'KR:005930').length, 1)
+  assert.equal(full.groups[1].members.length, limits.members)
+})
+
+test('transferMember: a failed move (missing target group, invalid key) preserves the source group unchanged', () => {
+  const workspace = addMember(createWorkspace(ids), 'g0', 'KR:005930', now)
+  assert.equal(transferMember(workspace, 'g0', 'no-such-group', 'KR:005930', now), workspace)
+  assert.deepEqual(workspace.groups[0].members, ['KR:005930'])
+  assert.equal(transferMember(workspace, 'g0', 'g1', 'bad key', now), workspace)
+  assert.equal(transferMember(workspace, 'g0', 'g0', 'KR:005930', now), workspace)
 })
 
 test('notes are separate from company data, survive unwatching, and an empty note deletes it', () => {
