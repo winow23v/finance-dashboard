@@ -296,6 +296,9 @@ test('history excludes closed dates, stops at an invalid session, and ranks only
   assert.equal(overview.marketTiles.KOSPI[0].mapped, true)
   assert.ok(overview.marketTiles.KOSDAQ.every(row => row.market === 'KOSDAQ'))
   assert.equal(overview.leaders.declines[0].symbol, '247540')
+  // Breadth is counted from the same traded rows; a missing trade value leaves the total unknown instead of guessing it.
+  assert.deepEqual(overview.breadth.KOSPI, { traded: 1, advances: 1, declines: 0, unchanged: 0, unknown: 0, turnover: null, volume: 1000 })
+  assert.deepEqual(overview.breadth.KOSDAQ, { traded: 1, advances: 0, declines: 1, unchanged: 0, unknown: 0, turnover: null, volume: 1000 })
   const before = requested.length
   const app = await buildApp({ logger: false, localKrx: krx, membership: {
     verify: token => ({ id: token }), read: id => ({ status: id === 'test.stop.token' ? 'suspended' : 'approved' }),

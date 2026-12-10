@@ -933,6 +933,17 @@ export function createKrxProvider({
     const top = (field, direction, filter = () => true) => rows.filter(filter)
       .sort((a, b) => direction * (a[field] - b[field]) || a.symbol.localeCompare(b.symbol))
     const tiles = top('marketCap', -1, row => row.marketCap > 0 && Number.isFinite(row.changePercent))
+    // Market breadth and totals come from the same stock trade rows (no extra request). Only stocks that traded that day are
+    // counted; the totals are the sum over listed stocks, not KRX's own market total (which also covers other products).
+    const sum = values => values.every(Number.isFinite) ? values.reduce((total, value) => total + value, 0) : null
+    const breadth = Object.fromEntries(markets.map(market => {
+      const list = rows.filter(row => row.market === market)
+      return [market, { traded: list.length,
+        advances: list.filter(row => row.changePercent > 0).length, declines: list.filter(row => row.changePercent < 0).length,
+        unchanged: list.filter(row => row.changePercent === 0).length,
+        unknown: list.filter(row => !Number.isFinite(row.changePercent)).length,
+        turnover: sum(list.map(row => row.turnover)), volume: sum(list.map(row => row.volume)) }]
+    }))
     return { source, tradingDate: date, lastAttemptAt, usingPreviousClose: date < target.date, collectedAt: datasets.map(state => state.data.collectedAt).sort().at(-1),
       reason: datasets.map(state => metadata(state, target).reason).find(Boolean) ?? null,
       leaders: {
@@ -941,6 +952,7 @@ export function createKrxProvider({
         volume: top('volume', -1).slice(0, 5),
         turnover: top('turnover', -1, row => row.turnover > 0).slice(0, 5),
       },
+      breadth,
       tiles: tiles.slice(0, 60),
       marketTiles: Object.fromEntries(markets.map(market => [market, tiles.filter(row => row.market === market).slice(0, 60)])) }
   }

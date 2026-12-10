@@ -4,7 +4,29 @@ import { performance } from 'node:perf_hooks'
 import { krxCollectionEndpoints } from './krx-provider.mjs'
 import { isDay, ProviderError, healthMetadata } from './public-provider.mjs'
 
-const providers = ['krx', 'fx', 'ecos', 'dart', 'yfinance', 'kr-intraday']
+const providers = ['krx', 'fx', 'ecos', 'dart', 'fred', 'sec', 'yfinance', 'kr-intraday']
+// How each row is refreshed. On-demand providers are asked only when a member opens the screen and their answer is cached for
+// ttlMs; scheduled providers are collected by the server on a timetable. Shown so an old date is not mistaken for a failure.
+const refresh = {
+  krx: { mode: 'scheduled' }, yfinance: { mode: 'scheduled' }, 'kr-intraday': { mode: 'scheduled' },
+  fx: { mode: 'on-demand', ttlMs: 15 * 60_000 }, ecos: { mode: 'on-demand', ttlMs: 5 * 60_000 },
+  dart: { mode: 'on-demand', ttlMs: 5 * 60_000 }, fred: { mode: 'on-demand', ttlMs: 5 * 60_000 },
+  sec: { mode: 'on-demand', ttlMs: 10 * 60_000 },
+}
+// KRX collection slots (KST, Mon-Fri). Exchange holidays are not modelled here: the UI says so.
+const krxSlots = [16 * 60 + 30, 17 * 60 + 30, 19 * 60]
+export function nextKrxSlot(now) {
+  const kst = 9 * 3_600_000
+  const dayStart = Math.floor((now + kst) / 86_400_000) * 86_400_000 - kst
+  for (let day = 0; day < 8; day++) {
+    const start = dayStart + day * 86_400_000
+    const weekday = new Date(start + kst).getUTCDay()
+    if (weekday === 0 || weekday === 6) continue
+    const slot = krxSlots.map(minute => start + minute * 60_000).find(time => time > now)
+    if (slot) return new Date(slot).toISOString()
+  }
+  return null
+}
 const incidentStatuses = new Set(['Degraded', 'Stale', 'Unavailable', 'Rate Limited'])
 const usIndices = new Set(['^GSPC', '^IXIC', '^DJI'])
 const usStockLimit = 64
@@ -13,7 +35,7 @@ const awaiting = 'Pending Publication'
 const restored = 'Restored'
 const savedStatuses = new Set([...incidentStatuses, 'Healthy', awaiting, restored])
 const symbolPattern = /^(?:\^[A-Z]{3,5}|[A-Z][A-Z0-9]{0,9}(?:-[A-Z0-9]{1,5})?)$/
-const codePattern = /^(?:PROVIDER_|KRX_|FX_|ECOS_|DART_|US_)[A-Z0-9_]{1,48}$/
+const codePattern = /^(?:PROVIDER_|KRX_|FX_|ECOS_|DART_|US_|FRED_|SEC_)[A-Z0-9_]{1,48}$/
 const safeCode = value => typeof value === 'string' && codePattern.test(value) ? value : null
 const limited = code => code === 'DART_PROVIDER_LIMITED' || code?.endsWith('RATE_LIMITED')
 const timestamp = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null
@@ -47,6 +69,8 @@ function restoreRows(file, rows, incidents, fromDisk, now) {
       attemptedAt: timestamp(entry.attemptedAt), succeededAt: timestamp(entry.succeededAt),
       observationDate: isDay(entry.observationDate) ? entry.observationDate : null,
       errorCode: safeCode(entry.errorCode),
+      // A provider's Retry-After outlives a restart; asking again early would only extend the block.
+      retryAfterAt: timestamp(entry.retryAfterAt),
       consecutiveFailures: Number.isSafeInteger(entry.consecutiveFailures) && entry.consecutiveFailures > 0 ? entry.consecutiveFailures : 0 })
     fromDisk.add(entry.provider)
     if (incidentStatuses.has(entry.status)) incidents.set(entry.provider, { start: now, notified: entry.incidentNotified === true })
@@ -57,7 +81,7 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
   const rows = new Map(providers.map(provider => [provider, {
     provider, status: configured[provider] === false ? 'Not Configured' : idle,
     attemptedAt: null, succeededAt: null, observationDate: null, responseMs: null, httpStatus: null,
-    errorCode: null, usedCache: null, retries: 0, consecutiveFailures: 0,
+    errorCode: null, usedCache: null, retries: 0, consecutiveFailures: 0, retryAfterAt: null,
   }]))
   const incidents = new Map()
   const fromDisk = new Set()
@@ -110,19 +134,28 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
   function recordResult(provider, data, error, responseMs, scope) {
     if (provider === 'dart' && error instanceof ProviderError && error.statusCode === 404 && error.code === 'COMPANY_NOT_FOUND') return
     if (provider === 'yfinance' && data?.reason === 'unsupported') return
+    // An unknown company or ticker is the member's query, not a provider failure.
+    if (provider === 'sec' && ['SEC_ISSUER_NOT_FOUND', 'SEC_NOT_FOUND'].includes(error?.code)) return
     const metadata = data?.[healthMetadata] ?? error?.[healthMetadata]
     const detail = data?.reference ?? data
-    const errorCode = safeCode(data?.refreshError) ?? (error instanceof ProviderError ? safeCode(error.code) : null)
-    const status = error && !errorCode ? 'Unavailable' : resultStatus(data, errorCode, configured[provider] !== false, Boolean(data?.refreshError))
-    const published = provider === 'ecos' ? (data?.indicators ?? []).filter(item => item.status === 'published') : []
+    // SEC answers from its last good copy during a cool-down and says why (staleReason).
+    const refreshError = safeCode(data?.refreshError) ?? (data?.stale === true || data?.staleSince ? safeCode(data?.staleReason) : null)
+    // FRED and SEC errors are not ProviderError instances; only codes matching the public pattern are kept.
+    const errorCode = refreshError ?? (error instanceof Error ? safeCode(error.code) : null)
+    const status = error && !errorCode ? 'Unavailable' : resultStatus(data, errorCode, configured[provider] !== false, Boolean(data?.refreshError || refreshError))
+    const published = provider === 'ecos' ? (data?.indicators ?? []).filter(item => item.status === 'published')
+      : provider === 'fred' ? (data?.indicators ?? []).filter(item => item?.value !== null && item?.value !== undefined) : []
     const newest = values => values.filter(Boolean).sort().at(-1)
     const date = detail?.observationDate ?? data?.tradingDate ?? data?.quote?.tradingDate ?? data?.latestDate
       ?? newest(published.map(item => isDay(item.observationDate) ? item.observationDate : null))
-      ?? (provider === 'dart' && newest((data?.filings ?? []).map(item => isDay(item.filedAt) ? item.filedAt : null)))
+      ?? ((provider === 'dart' || provider === 'sec') && newest((data?.filings ?? []).map(item => isDay(item.filedAt) ? item.filedAt : null)))
     const succeededAt = timestamp(detail?.collectedAt) ?? newest(published.map(item => timestamp(item.collectedAt)))
       ?? (provider === 'dart' && status === 'Healthy' && metadata?.attempted !== false ? new Date(clock()).toISOString() : null)
+    const retryAfter = Number(error?.retryAfter)
     const fields = {
-      attemptedAt: timestamp(metadata?.attemptedAt), succeededAt, observationDate: isDay(date) ? date : null,
+      // A cache hit is not an upstream attempt: it must not move "last attempt" (and so the next refresh time) forward.
+      attemptedAt: timestamp(metadata?.attemptedAt) ?? (metadata?.attempted === false ? rows.get(provider)?.attemptedAt ?? undefined : undefined),
+      succeededAt, retryAfterAt: Number.isFinite(retryAfter) && retryAfter > 0 ? new Date(clock() + retryAfter * 1000).toISOString() : null, observationDate: isDay(date) ? date : null,
       responseMs, httpStatus: error ? error.statusCode ?? 500 : 200,
       errorCode: errorCode ?? safeCode(data?.filingsError) ?? safeCode(data?.financialsError)
         ?? (provider === 'ecos' ? (data?.indicators ?? []).map(item => safeCode(item.code)).find(Boolean) : null),
@@ -213,8 +246,18 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
         .map(([endpoint, value]) => ({ endpoint, code: value.code ?? null }))
       const krxDetail = { ...(krxNameMapping.size && { nameMapping: Object.fromEntries(krxNameMapping) }),
         ...(failedEndpoints.length && { endpoints: { ok: [...krxEndpoints.values()].filter(value => value.status === 'Healthy').length, total: krxCollectionEndpoints.length, failed: failedEndpoints } }) }
-      return { providers: [...rows.values()].map(row => row.provider === 'krx' ? { ...row, ...krxDetail }
-        : row.provider === 'yfinance' && lagging.length ? { ...row, laggingSymbols: lagging } : row), alerts: { mode: 'test', events: [...events] } }
+      const now = clock()
+      const schedule = row => {
+        const plan = refresh[row.provider] ?? { mode: 'scheduled' }
+        const retry = row.retryAfterAt && Date.parse(row.retryAfterAt) > now ? row.retryAfterAt : null
+        // On-demand: the earliest time a member request will reach the provider again (null = the next request does).
+        const expires = plan.ttlMs && row.attemptedAt ? Date.parse(row.attemptedAt) + plan.ttlMs : NaN
+        const nextRefreshAt = retry ?? (row.provider === 'krx' && row.status !== 'Not Configured' ? nextKrxSlot(now)
+          : plan.mode === 'on-demand' && expires > now ? new Date(expires).toISOString() : null)
+        return { ...row, retryAfterAt: retry, refresh: plan, nextRefreshAt }
+      }
+      return { generatedAt: new Date(now).toISOString(), providers: [...rows.values()].map(row => schedule(row.provider === 'krx' ? { ...row, ...krxDetail }
+        : row.provider === 'yfinance' && lagging.length ? { ...row, laggingSymbols: lagging } : row)), alerts: { mode: 'test', events: [...events] } }
     },
   }
 }
