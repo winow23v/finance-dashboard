@@ -5,7 +5,7 @@ import { LoadingSkeleton } from "./components/LoadingSkeleton"
 import { CommandSearch } from "./components/CommandSearch"
 import { IndexCarousel } from "./components/IndexCarousel"
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { Activity, ArrowLeftRight, BarChart3, ChevronDown, FileSearch, LayoutDashboard, Menu, Moon, PanelLeftClose, PanelLeftOpen, RefreshCw, Settings, ShieldCheck, Star, Sun, TrendingUp, UserRound, Wallet, X } from 'lucide-react'
+import { Activity, ArrowLeftRight, BarChart3, ChevronDown, LayoutDashboard, Menu, Moon, PanelLeftClose, PanelLeftOpen, RefreshCw, Settings, ShieldCheck, Star, Sun, TrendingUp, UserRound, Wallet, X } from 'lucide-react'
 import { apiBacked, dataMode } from './services/financeService'
 import { getKrxOverview, getMarketIndices } from './services/apiFinanceService'
 import { mockFinanceService } from './mocks/mockFinance'
@@ -13,7 +13,6 @@ import type { MemberSession } from './services/membership'
 import { MemberAdmin } from './components/MemberAdmin'
 import { Dialog } from './components/Dialog'
 import { ProviderHealth } from './components/ProviderHealth'
-import { Disclosures } from './components/Disclosures'
 import { KoreaEconomy } from './components/KoreaEconomy'
 import { DataStatus } from './components/DataStatus'
 import { Economics } from './components/Economics'
@@ -26,7 +25,7 @@ import { KrxBreadth, KrxHeatmap, KrxMovers, krxOverviewReason } from './componen
 import { MarketHeatmap } from './components/MarketHeatmap'
 import { TossMarketBoard } from './components/TossMarketBoard'
 import { UsMarketPanel } from './components/UsMarketPanel'
-import { KrSectorsFlows, UsDisclosures } from './components/MarketExtras'
+import { KrSectorsFlows } from './components/MarketExtras'
 import { Watchlist } from './components/Watchlist'
 import { Portfolio } from './components/Portfolio'
 import { useWatchlist } from './storage/useWatchlist'
@@ -47,7 +46,6 @@ const sampleMode = import.meta.env.VITE_DATA_MODE === 'sample' // literal so pro
 const tabs = [
   { id: 'overview', label: '시장 개요', icon: LayoutDashboard },
   { id: 'market', label: '시장', icon: BarChart3 },
-  { id: 'companies', label: '기업 검색·공시', icon: FileSearch },
   { id: 'economy', label: '경제지표', icon: ArrowLeftRight },
   { id: 'watchlist', label: '관심종목', icon: Star },
   { id: 'portfolio', label: '포트폴리오', icon: Wallet },
@@ -58,7 +56,7 @@ const providersTab = { id: 'providers', label: '공급자 운영 상태', icon: 
 const trendKeywords = ['반도체', '미국 금리', '환율', '코스피', '엔비디아', '배당주']
 const trends = { id: 'trends', label: '키워드 트렌드', icon: TrendingUp } as const
 const mobileTabs = [
-  { ...tabs[0], label: '개요' }, tabs[1], { ...tabs[4], label: '관심' },
+  { ...tabs[0], label: '개요' }, tabs[1], { ...tabs[3], label: '관심' },
 ] as const
 const refreshInterval = 30_000
 const compactRailQuery = '(min-width: 781px) and (max-width: 1300px)'
@@ -150,6 +148,8 @@ function hashPage(defaultMarket: SettingsState['market']): Page | undefined {
   if (hash === 'market') return defaultMarket === 'global' ? 'global' : 'domestic'
   if (hash === 'domestic' || hash === 'global') return hash
   if (hash === 'companies/us') return 'global'
+  // The standalone DART search page was removed: old links land on the market overview.
+  if (hash === 'companies') return 'overview'
   if (parseStockPage(hash)) return hash as `stock/${string}`
   if (indexPage(hash)) return hash as `index/${string}`
   if (Object.hasOwn(informationPages, hash)) return hash as InformationPage
@@ -168,8 +168,6 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const [snapshot, setSnapshot] = useState<FinanceSnapshot>()
   const [revision, setRevision] = useState(0)
   const [request, setRequest] = useState(0)
-  const [dartRevision, setDartRevision] = useState(0)
-  const [dartReady, setDartReady] = useState(false)
   const [fxReady, setFxReady] = useState(false)
   const [ecosReady, setEcosReady] = useState(false)
   const [fredReady, setFredReady] = useState(false)
@@ -240,7 +238,6 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const fxPair = tab.startsWith('economy/fx/') ? tab.slice('economy/fx/'.length) : undefined
   const overview = tab === 'overview'
   const showFx = overview || economyPage
-  const companyPage = tab === 'companies'
   const market = tab === 'domestic' ? 'KR' : tab === 'global' ? 'US' : undefined
   const isMarket = tab === 'overview' || market !== undefined
   const showKrxOverview = isMarket && market !== 'US'
@@ -318,17 +315,17 @@ export function App({ member, signOut, accountBusy, accountError }: {
     return () => { active = false }
   }, [request])
   const stock = parseStockPage(tab)
-  const canRefresh = isApi ? !!stock || overview || showKrxOverview || economyPage || companyPage : showFx || tab === 'trends'
+  const canRefresh = isApi ? !!stock || overview || showKrxOverview || economyPage : showFx || tab === 'trends'
   const loading = pending || (isApi && (indices.loading || krx.loading || (showFx && !fxReady) || (economyPage && !(ecosReady && fredReady))))
   const refreshing = canRefresh && (loading || refreshingPage === tab)
-  const refreshDisabled = !canRefresh || refreshing || !!refreshUntil || (tab === 'companies' && !dartReady)
+  const refreshDisabled = !canRefresh || refreshing || !!refreshUntil
   const refresh = () => {
     if (refreshDisabled || Date.now() < refreshLock.current) return
     refreshLock.current = Date.now() + refreshInterval
     setRefreshUntil(refreshLock.current)
     const keys = !isApi ? ['demo'] : [
       ...(overview ? ['indices'] : []), ...(showKrxOverview ? ['krx'] : []),
-      ...(stock ? ['stock'] : []), ...(companyPage ? ['dart'] : []),
+      ...(stock ? ['stock'] : []),
       ...(showFx ? ['fx'] : []), ...(economyPage ? ['ecos', 'fred'] : []),
     ]
     refreshWork.current = { page: tab, keys: new Set(keys), failed: false }
@@ -339,7 +336,6 @@ export function App({ member, signOut, accountBusy, accountError }: {
       setRequest(value => value + 1)
     }
     if (isApi && (isMarket || stock)) setRequest(value => value + 1)
-    if (tab === 'companies') setDartRevision(value => value + 1)
     if (showFx) setEconomyRevision(value => value + 1)
   }
 
@@ -516,17 +512,13 @@ export function App({ member, signOut, accountBusy, accountError }: {
               {!isApi && <MarketHeatmap market="US" favorites={watchlist} />}
             </>}
           </>}
-          {market === 'KR' && <a className="text-link" href="#companies">기업 검색·공시 보기</a>}
         </>}
         {tab === 'portfolio' && <Portfolio live={isApi} storage={member ? 'account' : 'browser'} userId={member?.userId} />}
         {tab === 'watchlist' && <Watchlist {...watchlistProps} standalone storage={member ? 'account' : 'browser'} />}
-        {companyPage && !isApi && <p className="panel state">기업 공시 공급자 미연결</p>}
         {tab === 'trends' && isApi && <HistoryChart simulated={false} items={trendKeywords.map(name => ({ id: name, name }))} revision={revision} />}
         {snapshot && tab === 'trends' && <HistoryChart simulated items={snapshot.trendTopics.map(name => ({ id: name, name }))} revision={revision} />}
         </Suspense>
         </>}
-        {isApi && <div hidden={tab !== 'companies'}><Disclosures revision={dartRevision} visible={tab === 'companies'} onRefreshReady={setDartReady} onRefreshResult={onRefreshResult} /></div>}
-        {isApi && tab === 'companies' && <UsDisclosures />}
         {(economyPage || visitedEconomy || (overview && !isApi)) && (isApi || snapshot) &&
           <div className="economy-stack" hidden={!economyPage && !(overview && !isApi)}>
           {isApi && <KoreaEconomy revision={economyRevision} visible={economyPage} onRefreshReady={setEcosReady} onRefreshResult={onRefreshResult} />}

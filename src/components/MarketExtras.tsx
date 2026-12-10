@@ -1,12 +1,10 @@
-import { useState } from 'react'
 import { isNumber, isRecord } from '../services/apiFinanceService'
 import { createRequestCache } from '../services/requestCache'
 import { usePublicData } from '../services/usePublicData'
 import { codeReason, compactMoney } from '../services/insights'
-import { marketListings } from '../services/marketListings'
 import { SectorBars } from './SectorBars'
 import { LoadingSkeleton } from './LoadingSkeleton'
-import { UsFilingsPanel, Unconnected } from './StockInsights'
+import { Unconnected } from './StockInsights'
 
 // Net buy amounts (KRW). null = provider did not supply the value (shown as "미제공", never as 0).
 type Flow = { foreign: number | null; institution: number | null; individual: number | null
@@ -60,16 +58,5 @@ export function KrSectorsFlows({ summary }: { summary?: boolean } = {}) {
           </> : <p className="state" role="status">업종 등락 데이터가 없습니다.</p>}
           <p className="heatmap-meta">기준일 {result.data.tradingDate ?? '공급자 미제공'} · 출처 {result.data.source} · 공식 업종지수가 아닙니다.</p>
         </>}
-  </section>
-}
-
-export function UsDisclosures() {
-  const symbols = marketListings.filter(entry => entry.listing.market === 'US' && entry.listing.exchange !== 'ARCX')
-  const [symbol, setSymbol] = useState(symbols[0].listing.symbol)
-  return <section className="panel" aria-label="미국 기업 공시">
-    <div className="panel-heading"><h2>미국 기업 공시 (SEC EDGAR)</h2></div>
-    <label>종목 <select value={symbol} onChange={event => setSymbol(event.target.value)}>
-      {symbols.map(entry => <option key={entry.listing.symbol} value={entry.listing.symbol}>{entry.name} ({entry.listing.symbol})</option>)}</select></label>
-    <UsFilingsPanel key={symbol} symbol={symbol} />
   </section>
 }
