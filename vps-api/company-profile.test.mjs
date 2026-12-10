@@ -47,3 +47,17 @@ test('the profile route is owner-only and validates symbols', async t => {
   assert.equal(ok.statusCode, 200)
   assert.match(ok.json().items[0].summary, /DX 부문 60\.0%/)
 })
+
+test('owner-only mode: approved non-owner members are refused on every member route, the session route still answers', async t => {
+  let owner = false
+  const membership = { verify: token => token === 'a.b.c' ? { id: 'u1' } : null, read: () => ({ status: 'approved' }), isAdmin: () => owner,
+    register: async () => ({ status: 'approved' }), watchlist: async () => [] }
+  const app = await buildApp({ logger: false, membership, ownerOnly: true })
+  t.after(() => app.close())
+  const headers = { authorization: 'Bearer a.b.c' }
+  const denied = await app.inject({ url: '/api/v1/watchlist', headers })
+  assert.equal(denied.statusCode, 403); assert.equal(denied.json().code, 'OWNER_ONLY_MODE')
+  assert.equal((await app.inject({ url: '/api/v1/session', headers })).statusCode, 200)
+  owner = true
+  assert.equal((await app.inject({ url: '/api/v1/watchlist', headers })).statusCode, 200)
+})

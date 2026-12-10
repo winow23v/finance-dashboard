@@ -1,0 +1,38 @@
+Finance Dashboard — 개인 투자 워크스페이스 (2026-12-10)
+Branch feat/watchlist-workspace, stacked on feat/data-provider-review -> fix/market-overview-data (3단 스택, 아래부터 병합)
+
+1. DART 자동 수집 설정 (적용 준비, 미적용)
+---------------------------------------------------------------
+운영 읽기 전용 확인 2026-12-10:
+  - 배포본 dart-provider.mjs 에 autoFillTop 없음, dart-segments-provider.mjs 없음 -> 세 브랜치 미배포.
+  - api.env 에 DART_AUTO_FILL_PER_DAY / DART_AUTO_FILL_TOP / DART_FINANCIAL_DAILY_BUDGET 없음 (채우기 0, 예산 100).
+  - /var/lib/finance-dart/financials: 최근 24시간 5회(filing-scan 5) / 100, 수집 종목 10, extras 8.
+  - OPEN DART 공식 한도: 오류 020 기준 "일반적으로 20,000건 이상".
+지금 적용하지 않는 이유: 배포본에 상한(TOP)·시가총액 순서가 없어 PER_DAY=20 을 넣으면 상장목록 순서로
+  무제한 채우기가 시작된다(검토 보고서 5절의 마감 주간 예산 소진 시나리오). 안전 조건 미충족.
+세 브랜치 배포 후 적용 (소유자 승인 범위: 값 3개 + API 재시작 1회):
+  sudo -n cp -a /etc/finance-dashboard/api.env /etc/finance-dashboard/api.env.bak-$(date +%Y%m%d%H%M)
+  printf 'DART_AUTO_FILL_PER_DAY=20\nDART_AUTO_FILL_TOP=300\nDART_FINANCIAL_DAILY_BUDGET=600\n' | sudo -n tee -a /etc/finance-dashboard/api.env >/dev/null
+  sudo -n systemctl restart finance-dashboard-api && systemctl is-active finance-dashboard-api
+  확인: 관리자 화면 공급자 상태(DART) 또는 GET /api/v1/financials/kr/collection/status 의 budget.limit=600
+되돌리기: 백업 파일로 api.env 복원 후 재시작.
+수집 우선순위 (기존 큐 그대로, 서버 쪽 별도 "섹터 대표" 목록은 만들지 않음):
+  1 관심종목(watchlist, 그룹에 넣은 종목 포함) 2 최근 조회(viewed, 신규 정기보고서 재수집도 이 순위)
+  3 시가총액 상위 채우기(예산 절반 이상 남을 때만, 상위 300) -> 사용자 조회·신규 보고서용 예산 절반을 항상 남김.
+사업부문 매출: 연간 보고서 접수번호마다 fnlttXbrl 1회(kind 'segments'). 기존 10종목은 다음 수집 때 1회씩 추가.
+
+2. 워크스페이스 저장
+---------------------------------------------------------------
+현재: 브라우저 localStorage, 계정별 키 finance.workspace.<userId>, JSON 내보내기/가져오기.
+기기 간 동기화: supabase/migrations/202612100001_finance_member_workspace.sql (준비만, 미적용)
+  + ops/supabase/workspace/{rollback,verify}-202612100001.sql. 서버·클라이언트 동기화 경로는 적용 후 후속 작업.
+FINANCE_STORAGE_SYNC=0, Phase 18-3 BLOCKED 유지. 기존 finance_member_watchlist 행은 변경하지 않음.
+
+3. API 접근 권한 점검
+---------------------------------------------------------------
+비로그인: /health 및 CORS preflight 외 모든 /api/v1/* 는 401.
+승인 회원(기본): 시장 시세·지수·KRX·환율·경제지표·관심종목(본인 것만) 등 31개 경로.
+소유자(admin) 전용 12개+: Toss 전 경로, DART 재무·분석·수집 상태, 공급자 상태, 회원 관리, 기업 프로필(신규).
+신규 경로: POST /api/v1/companies/kr/profiles — admin, 캐시만 읽음, 최대 50종목.
+개인 전용 모드: FINANCE_OWNER_ONLY=1 이면 승인 회원이라도 소유자가 아니면 모든 회원 경로 403 OWNER_ONLY_MODE
+  (세션 확인 경로만 응답). 기본 꺼짐. 켜면 KRX·FRED·yfinance 데이터의 제3자 표시 문제도 해소된다(검토 보고서 1절).

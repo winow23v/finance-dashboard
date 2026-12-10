@@ -107,6 +107,7 @@ export function compactMoney(value: number, currency: 'KRW' | 'USD') {
 const codeReasons: Record<string, string> = {
   ADMIN_REQUIRED: '재무 분석은 현재 관리자 계정에만 제공됩니다',
   MEMBER_NOT_APPROVED: '승인된 회원만 조회할 수 있습니다',
+  OWNER_ONLY_MODE: '개인 전용 모드라 소유자 계정만 조회할 수 있습니다',
   US_FINANCIALS_UNAVAILABLE: '미국 재무(SEC XBRL) 연동 전',
   KRX_SECTORS_UNSUPPORTED: 'KRX 업종 데이터 서비스가 연결되어 있지 않습니다',
   INVESTOR_FLOWS_UNSUPPORTED: 'KRX 투자자별 매매동향 서비스가 연결되어 있지 않습니다',

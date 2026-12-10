@@ -98,6 +98,9 @@ export async function buildApp({
   fx = createFxProvider(),
   ecos = createEcosProvider(),
   issuerCoverage,
+  // Personal mode: every member route answers only the owner (admin) account. Default off; the session route still
+  // answers so the browser can show why access is refused.
+  ownerOnly = process.env.FINANCE_OWNER_ONLY === '1',
   dart = createDartProvider(),
   providerHealth = createProviderHealth({ configured: {
     krx: Boolean(memberKrx || localKrx), yfinance: Boolean(memberUs), 'kr-intraday': false,
@@ -225,8 +228,8 @@ export async function buildApp({
       const member = answer ? answer.member : await membership.read(user.id)
       request.timing.member = performance.now() - memberStart
       if (member?.status !== 'approved') return reply.code(403).send({ code: 'MEMBER_NOT_APPROVED' })
-      if (access === 'admin' && !membership.isAdmin(user.id)) {
-        return reply.code(403).send({ code: 'ADMIN_REQUIRED' })
+      if ((access === 'admin' || ownerOnly) && !membership.isAdmin(user.id)) {
+        return reply.code(403).send({ code: ownerOnly && access !== 'admin' ? 'OWNER_ONLY_MODE' : 'ADMIN_REQUIRED' })
       }
     })
 
