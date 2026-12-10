@@ -345,3 +345,22 @@ test('KR sectors/flows from Toss keep missing flow values and dates null instead
   assert.deepEqual([body.flows.KOSDAQ.foreign, body.flows.KOSDAQ.tradingDate], [null, null])
   assert.equal(body.sectors[0].turnover, null)
 })
+
+test('failing index daily bars or calendar are not retried on every poll and never open the circuit for prices', async () => {
+  let candleCalls = 0, calendarCalls = 0
+  const { toss, advance } = harness({ api: path => {
+    if (path === '/api/v1/market-indicators/prices') return ok([{ symbol: 'KOSPI', lastPrice: '5300', timestamp: '2026-12-10T10:00:00+09:00' }])
+    if (path.endsWith('/candles')) { candleCalls++; return new Response('', { status: 500 }) }
+    if (path === '/api/v1/market-calendar/KR') { calendarCalls++; return new Response('', { status: 503 }) }
+    return ok([])
+  } })
+  for (let poll = 0; poll < 8; poll++) {
+    const [kospi] = await toss.indicators(['KOSPI'])
+    assert.equal(kospi.value, 5300); assert.equal(kospi.change, null)
+    await assert.rejects(toss.krSession())
+    advance(30_000)
+  }
+  assert.ok(candleCalls <= 2 * 4, `candle calls ${candleCalls}`)  // at most one per 2-minute window (each call may retry internally)
+  assert.ok(calendarCalls <= 2 * 4, `calendar calls ${calendarCalls}`)
+  assert.equal(toss.status().circuitOpen, false)
+})

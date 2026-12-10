@@ -24,7 +24,8 @@ function usePolled<T>(path: string, parse: (value: unknown) => T, revision: numb
           if (!controller.signal.aborted) setState(previous => ({ path, data: previous?.path === path ? previous.data : null, failed: true }))
         }
       }
-      if (!controller.signal.aborted) timer = setTimeout(tick, everyMs)
+      // everyMs 0 = load once (e.g. minute bars while the market is closed).
+      if (!controller.signal.aborted && everyMs > 0) timer = setTimeout(tick, everyMs)
     }
     void tick()
     return () => { controller.abort(); clearTimeout(timer) }
@@ -54,8 +55,9 @@ function Sparkline({ data, previousClose }: { data: TossIntraday; previousClose:
 }
 
 function IndexCard({ index, session, revision }: { index: TossIndex; session: KrSession | null; revision: number }) {
-  const intraday = usePolled(`/api/v1/toss/kr/indicators/${index.symbol}/candles?interval=1m`, parseTossIntraday, revision, 60_000)
   const live = session?.phase === 'regular' || session?.phase === 'pre' || session?.phase === 'after'
+  // Minute bars refresh every 60 s only while a session is open; otherwise the last session is loaded once.
+  const intraday = usePolled(`/api/v1/toss/kr/indicators/${index.symbol}/candles?interval=1m`, parseTossIntraday, revision, live ? 60_000 : 0)
   return <div className="toss-index-card">
     <dt>{indexName[index.symbol]}</dt>
     <dd>

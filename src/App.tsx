@@ -447,7 +447,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
             {isApi && index.market === 'US' ? <UsAnalysis key={index.id} symbol={index.name} indexId={index.id} />
               : tossBoard && (index.name === 'KOSPI' || index.name === 'KOSDAQ')
                 ? <Suspense fallback={<LoadingSkeleton message="차트를 준비하는 중입니다." shape="chart" />}><KrIndexHistory key={index.id} symbol={index.name as 'KOSPI' | 'KOSDAQ'} /></Suspense>
-                : <p className="state" role="status">국내 지수 시계열은 KRX 확정 종가(전일·당일 2거래일)만 보관하고 있어 차트를 제공하지 않습니다.</p>}
+                : <p className="state" role="status">국내 지수 시계열은 KRX 확정 종가 최근 2거래일만 보관하고 있어 차트를 제공하지 않습니다.</p>}
           </section> : <>
         {localError && <p className="notice data-message" data-state="error" role="status">
           관심종목을 이 브라우저에 저장하지 못했습니다. 변경은 현재 화면에서만 유지됩니다.

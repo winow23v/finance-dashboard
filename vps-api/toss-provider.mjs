@@ -171,6 +171,10 @@ export function createTossProvider({
     inflight.set(key, promise)
     return promise
   }
+  // Optional lookups (previous close, calendar) that failed are not retried for 2 minutes.
+  const MISS_TTL_MS = 120_000
+  const candleMisses = new Map()
+  let calendarMiss = null
   const checkSymbol = symbol => { if (!symbolPattern.test(symbol ?? '')) fail(400, 'TOSS_INVALID_SYMBOL'); return symbol.toUpperCase() }
 
   const api = {
@@ -297,12 +301,18 @@ export function createTossProvider({
         const value = number(row.lastPrice), observedAt = iso(row.timestamp), tradingDate = kstDay(row.timestamp)
         const bond = bondIndicator(String(row.symbol))
         let previous = null, changeError = null
-        if (value !== null && tradingDate && indicatorPattern.test(String(row.symbol))) {
+        const miss = candleMisses.get(row.symbol)
+        if (miss && miss.until > clock()) changeError = miss.code
+        else if (value !== null && tradingDate && indicatorPattern.test(String(row.symbol))) {
           try {
             const { bars } = await api.indicatorCandles(row.symbol, { interval: '1d', count: 5 })
             previous = bars.filter(bar => bar.tradingDate && bar.tradingDate < tradingDate).at(-1) ?? null
             if (!previous) changeError = 'TOSS_PREVIOUS_CLOSE_MISSING'
-          } catch (error) { changeError = error?.code ?? 'TOSS_INVALID_RESPONSE' }
+          } catch (error) {
+            // A failed daily-bar call is not retried on every 30 s poll: the value is still shown, the change waits.
+            changeError = error?.code ?? 'TOSS_INVALID_RESPONSE'
+            candleMisses.set(row.symbol, { until: clock() + MISS_TTL_MS, code: changeError })
+          }
         }
         const change = previous ? round(value - previous.close, bond ? 3 : 2) : null
         return { symbol: row.symbol, value, observedAt, tradingDate, unit: bond ? 'percent' : 'point',
@@ -314,7 +324,12 @@ export function createTossProvider({
     },
     // KR trading hours (KRX+NXT integrated, KST) from the Toss calendar; phase is evaluated at `now`.
     async krSession(now = clock()) {
-      const calendar = await api.calendar('KR')
+      if (calendarMiss && calendarMiss.until > clock()) fail(503, calendarMiss.code)
+      let calendar
+      try { calendar = await api.calendar('KR') } catch (error) {
+        calendarMiss = { until: clock() + MISS_TTL_MS, code: error?.code ?? 'TOSS_INVALID_RESPONSE' }
+        throw error
+      }
       const today = calendar?.today ?? null
       const regular = today?.integrated?.regularMarket ?? null
       const pre = today?.integrated?.preMarket ?? null

@@ -14,12 +14,20 @@ Branch fix/market-overview-data (from origin/main a1659eb = PR #62 merged)
   종목명 매핑: KOSPI 909/909, KOSDAQ 1747/1747 (krx-name-mapping 로그).
 - KRX 지수 수집: 12-09 08:10 KST(23:10 UTC) KOSPI 지수·KOSPI/KOSDAQ 시세·KOSDAQ 기본정보가 30초 타임아웃 3회
   (before-headers). 10:10 KST 재시도에서 전부 성공. 관찰 사항이며 코드 수정 없음.
-- DART: 공시 목록 스캔 .filing-state.json lastScanComplete=true, lastSuccessAt 04:20 UTC (공시 목록 수집 성공).
-  재무 캐시(실제 재무 데이터)는 10개 종목(005930 006340 034020 041460 067920 131760 150900 263860 289220 438700)만 존재.
-  -> "공시기업 목록/공시 목록 성공" 과 "재무 데이터 확보" 는 별개이며 재무는 10종목 한정.
-- SEC: cooldown.json until=2026-12-09 14:13 UTC 이후 갱신 없음(재시작 후 새 SEC_RATE_LIMITED 기록 없음). SEC 추가 호출 안 함.
-- ECOS/FRED/SEC/DART 상태 행, 응답시간, 인증 실패 vs 미배포 구분: /api/v1/admin/providers 는 관리자 세션 필요 -> UNVERIFIED.
-  (서버 로그 레벨상 요청 로그 없음. 사용자 관리자 화면 또는 owner-check.js 로 확인 필요)
+- 공급자 상태 (운영 /var/lib/finance-krx/member/provider-health.json, API 재시작 04:15 UTC 이후 기록)
+  krx  Healthy  성공 01:11 UTC, 관측일 12-09
+  fx   Restored 성공 03:33 UTC, 관측일 12-09
+  ecos Healthy  시도·성공 04:15:25 UTC, HTTP 200, 응답 22,477ms, 관측일 12-07  <- 재시작 직후 기록됨(1차 수정 동작 확인). 응답이 느림.
+  dart Healthy  시도·성공 04:15:24 UTC, HTTP 200, 응답 21,705ms, 관측일 12-03  <- 시작 시 공시기업 목록(corpCode) 확인 기록
+  fred / sec  Not Yet Collected (행은 표시됨. 재시작 이후 해당 화면 요청이 없어 호출 0회. 인증 실패·미배포 아님)
+  yfinance Restored 22:00 UTC(12-09), kr-intraday Not Configured
+  -> ECOS/DART 기록, FRED/SEC 행 추가는 운영에서 확인. FRED/SEC 실제 응답시간·오류는 첫 호출 후 확인 필요(UNVERIFIED).
+- DART 구분:
+  공시기업 목록(corpCode): 위 dart 행, 성공.
+  공시 목록 스캔: .filing-state.json lastScanComplete=true, lastSuccessAt 04:20 UTC, corps={} = 추적 기업의 신규 정기보고서 0건
+    (스캔 성공이며 반영 대기 보고서 없음. 공시 데이터 0건 수집 오류 아님).
+  재무 데이터: 캐시 10개 종목(005930 006340 034020 041460 067920 131760 150900 263860 289220 438700)만 존재.
+- SEC: cooldown.json until=2026-12-09 14:13 UTC 이후 갱신 없음. SEC 추가 호출 안 함.
 - sample 관리자 모드: sampleMode = import.meta.env.VITE_DATA_MODE === 'sample' (빌드 상수). api 모드 빌드 번들에
   'finance-sample-admin' 문자열 0건 확인. 서버는 모든 /api/v1/toss/* 와 admin 라우트를 membership.isAdmin 으로 검사.
   -> sample 모드가 운영 인증·권한을 우회할 수 없음.
@@ -73,3 +81,17 @@ Branch fix/market-overview-data (from origin/main a1659eb = PR #62 merged)
 6 주주 환원   : 배당·자사주(DART 부가 API) -> A(수집된 종목)
 7 밸류에이션 : PER·PBR(DART + KRX 시가총액, 기준일) -> A. 적정 가치 범위는 근거 모델 없음 -> 제공 안 함(임의 생성 금지).
 8 청산·수급   : 종목 수급·공매도·신용·대차(Toss) -> A(소유자 전용 진단 패널). 공개 분석 API 에는 D/E.
+
+6. 핵심 기능 점검 (sample 빌드, 데스크톱 1440px, headless Chromium)
+-----------------------------------------------------------
+국내 종목 상세(005930), 미국 종목 상세(AAPL), 기업 검색·공시, 관심종목, 경제지표, 통합 검색("삼성" -> 삼성전자):
+  페이지 오류·콘솔 오류 0건, 로딩 스켈레톤 잔류 0.
+관심종목 추가·삭제(종목 상세 별 버튼): 토글 중·후 본문 길이 동일(2,724자), 전체 로딩 전환 없음 (PR #56 수정 유지 확인).
+실데이터 경로(회원 세션 필요)는 UNVERIFIED. 수정 대상 없음.
+
+7. 배포 후 확인 방법
+-----------------------------------------------------------
+배포 순서: Pages(workflow_dispatch) 먼저, 그 다음 Oracle VPS API. (구 UI는 null 수급 값을 거부하므로 소유자 수급 카드만 영향)
+ops/market/owner-overview-check.js 를 소유자 로그인 탭 콘솔에서 장 시작 전 1회, 장중 1회 실행:
+  - tradingDate / previousTradingDate 가 장 시작 전에도 올바른지 (Toss 가 장 전 lastPrice 에 어떤 timestamp 를 주는지 미확인)
+  - KOSPI change 가 KRX 확정 종가(krxIndices) 와 같은 기준인지 비교
