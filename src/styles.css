@@ -1584,3 +1584,14 @@ span.chart-body { display: block; }
 .access-table td, .access-table th { vertical-align: top; text-align: left; white-space: nowrap; }
 .access-table td:last-child { white-space: normal; min-width: 220px; }
 .access-table tr[data-mismatch] th, .access-table tr[data-mismatch] td:nth-child(5) { color: var(--favorite); }
+
+/* Segment revenue bars (analysis question 1, watchlist profile) */
+.segment-bars { margin: 8px 0 0; }
+.segment-bars figcaption { font-size: var(--text-caption); color: var(--muted); margin-bottom: 6px; }
+.segment-bars ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.segment-bars li { display: grid; grid-template-columns: minmax(80px, 9rem) 1fr auto; gap: 4px 10px; align-items: center; }
+.segment-name { font-weight: 600; overflow-wrap: anywhere; }
+.segment-track { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--muted) 20%, transparent); overflow: hidden; }
+.segment-track > span { display: block; height: 100%; background: var(--accent, #4c8dff); }
+.segment-value { font-variant-numeric: tabular-nums; text-align: right; }
+.segment-extra { grid-column: 2 / -1; color: var(--muted); }

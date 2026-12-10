@@ -5,7 +5,8 @@ import { inflateRawSync } from 'node:zlib'
 // Verified against 005930's 2024 사업보고서 (rcept_no 20250311001085): segment members sit on
 // ifrs-full:SegmentConsolidationItemsAxis with Revenue / dart:OperatingIncomeLoss facts per segment.
 
-const MAX_ENTRY_BYTES = 64 * 1024 * 1024
+// The API host has 1 GB of memory: an entry larger than this is refused before it is inflated.
+const MAX_ENTRY_BYTES = 32 * 1024 * 1024
 
 // Minimal ZIP reader (central directory; stored and deflate entries). Throws on anything unexpected.
 export function readZipEntries(buffer, wanted = () => true) {

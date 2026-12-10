@@ -36,6 +36,24 @@ export type CompanyAnalysis = {
   interim?: InterimResult
   interimStatus?: string
   annualYear?: string | null
+  segments?: SegmentRevenue
+}
+// Filed segment revenue (OPEN DART XBRL). Shares are of the listed segments' sum before reconciling items.
+export type SegmentRevenue = {
+  basis: 'operating-segments' | 'revenue-disaggregation' | 'other'; basisLabel: string; scope: 'consolidated' | 'separate'
+  year: string; fiscalEnd: string | null; period: { start: string; end: string }; receiptId: string; filedAt: string | null; shareBase: string
+  rows: { name: string; revenue: number; operatingIncome: number | null; sharePercent: number | null; operatingMarginPercent: number | null; growthPercent: number | null }[]
+  reconciling: { name: string; revenue: number | null; operatingIncome: number | null }[]
+}
+const nullableNumber = (value: unknown) => value === null || isNumber(value)
+export function validSegments(value: unknown): value is SegmentRevenue {
+  return isRecord(value) && ['operating-segments', 'revenue-disaggregation', 'other'].includes(value.basis as string)
+    && ['consolidated', 'separate'].includes(value.scope as string) && typeof value.basisLabel === 'string' && typeof value.year === 'string'
+    && typeof value.receiptId === 'string' && /^\d{14}$/.test(value.receiptId) && typeof value.shareBase === 'string'
+    && isRecord(value.period) && dateText(value.period.start) && dateText(value.period.end)
+    && Array.isArray(value.rows) && value.rows.length > 0 && value.rows.every(row => isRecord(row) && typeof row.name === 'string' && isNumber(row.revenue)
+      && [row.operatingIncome, row.sharePercent, row.operatingMarginPercent, row.growthPercent].every(nullableNumber))
+    && Array.isArray(value.reconciling) && value.reconciling.every(row => isRecord(row) && typeof row.name === 'string' && nullableNumber(row.revenue) && nullableNumber(row.operatingIncome))
 }
 export type InterimResult = {
   year: string; period: 'q1' | 'half' | 'q3'; fiscalEnd: string | null; scope: 'CFS' | 'OFS'; trailingReason: string | null
@@ -60,7 +78,8 @@ export function parseAnalysis(value: unknown): CompanyAnalysis {
     throw new Error('Invalid company analysis')
   }
   const analysis = value as unknown as CompanyAnalysis
-  return validInterim(value.interim) ? analysis : { ...analysis, interim: undefined }
+  // Optional blocks: a malformed one is dropped without hiding the rest of the analysis.
+  return { ...analysis, interim: validInterim(value.interim) ? analysis.interim : undefined, segments: validSegments(value.segments) ? analysis.segments : undefined }
 }
 
 export type UsFiling = { id: string; form: string; title: string; filedAt: string; url: string }

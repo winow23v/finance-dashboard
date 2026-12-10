@@ -59,13 +59,13 @@ const memberKrx = (listed = 1000) => ({
   listIssues: async () => [{ ...issue, listedShares: listed }, { ...preferred, listedShares: 100 }],
 })
 
-async function setup(t, krx = memberKrx()) {
+async function setup(t, krx = memberKrx(), requestFile) {
   const root = await mkdtemp(join(tmpdir(), 'company-analysis-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const calls = []
   const collect = createDartFinancialCollector({ root, issueFor: async () => issue, clock, source: 'fixture',
     catalog: async () => [{ ticker: issue.symbol, id: corpCode, name: '비식별' }], requestCompany: async () => ({ induty_code: '28' }),
-    requestRows: async (path, params) => rowsFor(path, params, calls) })
+    requestRows: async (path, params) => rowsFor(path, params, calls), ...(requestFile && { requestFile: async (path, params) => { calls.push(path); return requestFile(path, params) } }) })
   const readMarket = createIssuerMarketReader(krx, [], async (symbol, date) => (await collect.readCached(symbol, date)).shareholder?.shares ?? null)
   const fundamentals = createFundamentalsProvider({ readFinancials: collect.readCached, readMarket, clock })
   const analysis = createAnalysisProvider({ fundamentals, marketDate: async () => tradingDate, clock })
@@ -242,4 +242,64 @@ test('an unverifiable quarterly table is not replaced by an older one, and the f
   const read = await collect.readCached('005930', '2026-12-07')
   assert.equal(read.shareholder.shares, null)
   assert.equal(read.shareholder.sharesStatus, 'count-unverified')
+})
+
+// Minimal ZIP writer for the fixture (deflate entries), so the collector reads a real archive.
+async function zipOf(files) {
+  const { deflateRawSync, crc32 } = await import('node:zlib')
+  const locals = [], centrals = []
+  let offset = 0
+  for (const [name, text] of Object.entries(files)) {
+    const data = Buffer.from(text), packed = deflateRawSync(data), nameBytes = Buffer.from(name)
+    const header = Buffer.alloc(30); header.writeUInt32LE(0x04034b50, 0); header.writeUInt16LE(8, 8)
+    header.writeUInt32LE(crc32(data), 14); header.writeUInt32LE(packed.length, 18); header.writeUInt32LE(data.length, 22); header.writeUInt16LE(nameBytes.length, 26)
+    const central = Buffer.alloc(46); central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(8, 10)
+    central.writeUInt32LE(crc32(data), 16); central.writeUInt32LE(packed.length, 20); central.writeUInt32LE(data.length, 24)
+    central.writeUInt16LE(nameBytes.length, 28); central.writeUInt32LE(offset, 42)
+    locals.push(header, nameBytes, packed); centrals.push(central, nameBytes)
+    offset += 30 + nameBytes.length + packed.length
+  }
+  const directory = Buffer.concat(centrals), end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(centrals.length / 2, 8); end.writeUInt16LE(centrals.length / 2, 10)
+  end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16)
+  return Buffer.concat([...locals, directory, end])
+}
+
+test('segment revenue is collected once per annual receipt and reaches question 1; a filer without segments is remembered', async t => {
+  const fixture = name => readFile(new URL('./test-fixtures/' + name, import.meta.url), 'utf8')
+  const archive = await zipOf({ 'x.xbrl': await fixture('dart-segments-005930-2024.xbrl'), 'x_lab-ko.xml': await fixture('dart-segments-005930-2024_lab-ko.xml') })
+  const asked = []
+  const { collect, calls, analysis } = await setup(t, memberKrx(), async (path, params) => { asked.push(params); return archive })
+  await collect(issue.symbol)
+  assert.deepEqual(asked, [{ rcept_no: receipts['2025|11011'], reprt_code: '11011' }])
+  const data = await analysis()
+  assert.equal(data.questions[0].status, 'available')
+  assert.deepEqual(data.segments.rows.map(row => row.name), ['DX 부문', 'DS 부문', 'SDC', 'Harman'])
+  assert.equal(data.segments.receiptId, receipts['2025|11011'])
+  assert.equal(data.segments.reconciling[0].revenue, -28515480000000)
+  calls.length = 0
+  await collect(issue.symbol)
+  assert.deepEqual(calls, [])
+
+  const none = await setup(t, memberKrx(), async () => null)
+  await none.collect(issue.symbol)
+  assert.equal((await none.analysis()).questions[0].status, 'unavailable')
+  assert.match((await none.analysis()).questions[0].reason, /태그가 없습니다/)
+  none.calls.length = 0
+  await none.collect(issue.symbol)
+  assert.deepEqual(none.calls, [])
+})
+
+test('an existing extras cache gains segments with one request; shares, dividends and treasury are not requested again', async t => {
+  const calls = []
+  const legacy = await setup(t, memberKrx())
+  await legacy.collect(issue.symbol)
+  // Same cache directory semantics: run the segment-aware collector over a cache written without segments.
+  const { root } = legacy
+  const upgraded = createDartFinancialCollector({ root, issueFor: async () => issue, clock, source: 'fixture',
+    catalog: async () => [{ ticker: issue.symbol, id: corpCode, name: '비식별' }], requestCompany: async () => ({ induty_code: '28' }),
+    requestRows: async (path, params) => rowsFor(path, params, calls), requestFile: async path => { calls.push(path); return null } })
+  calls.length = 0
+  await upgraded(issue.symbol)
+  assert.deepEqual(calls, ['fnlttXbrl.xml'])
 })

@@ -221,8 +221,16 @@ export function createDartProvider({
     }
     const filings = createFilingState({ store: stores?.filings, clock,
       onError: error => console.warn(JSON.stringify({ event: 'dart-filing-state-persist-error', osCode: error?.code ?? 'UNKNOWN' })) })
+    // Binary download (XBRL ZIP). A JSON body instead of a ZIP is a provider status: 013 means no file for the receipt.
+    const requestFile = async (path, params) => {
+      const body = await request(path, params, 15_000)
+      if (body.length >= 4 && body.readUInt32LE(0) === 0x04034b50) return body
+      const rows = checkedRows(json(body))
+      if (rows.length === 0) return null
+      throw invalidResponse()
+    }
     const financials = createDartFinancialCollector({
-      root: financialRoot, issueFor, catalog: readCatalog, requestRows, requestCompany, budget, clock, source, filings,
+      root: financialRoot, issueFor, catalog: readCatalog, requestRows, requestFile, requestCompany, budget, clock, source, filings,
     })
     query.readCachedFinancials = financials.readCached
     if (financialCollectionEnabled) {

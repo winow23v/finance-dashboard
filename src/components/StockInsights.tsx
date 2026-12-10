@@ -1,7 +1,7 @@
 import { lazy, Suspense, type ReactNode } from 'react'
 import { createRequestCache } from '../services/requestCache'
 import { usePublicData } from '../services/usePublicData'
-import { codeReason, compactMoney, compactShares, parseAnalysis, parseFlows, parseUsFilings, type CompanyAnalysis, type InterimResult, type InvestorFlows, type UsFilings } from '../services/insights'
+import { codeReason, compactMoney, compactShares, parseAnalysis, parseFlows, parseUsFilings, type CompanyAnalysis, type InterimResult, type InvestorFlows, type SegmentRevenue, type UsFilings } from '../services/insights'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { financialPercent } from '../services/financialNumbers'
 import { SegmentTabs } from './SegmentTabs'
@@ -94,6 +94,24 @@ function Periods({ data }: { data: CompanyAnalysis }) {
       <Multiples items={[['TTM PER', valuation?.ttmPer], ['TTM PSR', valuation?.ttmPsr]]} note={marketNote} /></> : missing },
   ]} />
 }
+// Bars are proportional to each segment's share of the listed segments' sum (reconciling items excluded).
+export function SegmentBars({ segments }: { segments: SegmentRevenue }) {
+  return <figure className="segment-bars" aria-label={segments.basisLabel + ' 매출 비중'}>
+    <figcaption>{segments.year}년 {segments.scope === 'consolidated' ? '연결' : '별도'} · {segments.basisLabel} · {segments.shareBase}</figcaption>
+    <ul>{segments.rows.map(row => <li key={row.name}>
+      <span className="segment-name">{row.name}</span>
+      <span className="segment-track" aria-hidden="true"><span style={{ width: Math.max(0, Math.min(100, row.sharePercent ?? 0)) + '%' }} /></span>
+      <span className="segment-value">{compactMoney(row.revenue, 'KRW')}{row.sharePercent !== null && <small> {row.sharePercent.toFixed(1)}%</small>}</span>
+      <small className="segment-extra">{row.growthPercent !== null ? '전년 대비 ' + financialPercent(row.growthPercent, true) : '전년 비교 없음'}
+        {row.operatingMarginPercent !== null && ' · 영업이익률 ' + row.operatingMarginPercent.toFixed(1) + '%'}</small>
+    </li>)}</ul>
+    {segments.reconciling.length > 0 && <p className="heatmap-meta">조정 항목(합계에 더하지 않음): {segments.reconciling.filter(row => row.revenue !== null)
+      .map(row => row.name + ' ' + compactMoney(row.revenue!, 'KRW')).join(' · ') || '금액 없음'}</p>}
+    <p className="heatmap-meta">출처 OPEN DART 사업보고서 XBRL · 접수번호 <a href={`https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${segments.receiptId}`} rel="noopener noreferrer">{segments.receiptId}</a>
+      {segments.filedAt && <> · 접수일 <time dateTime={segments.filedAt}>{segments.filedAt}</time></>}</p>
+  </figure>
+}
+
 function Analysis({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
   const result = usePublicData(`/api/v1/financials/${market.toLowerCase()}/${encodeURIComponent(symbol)}/analysis`, 0, parseAnalysis, 15_000, false, analysisCache)
   if (!result) return <LoadingSkeleton message="기업 분석을 불러오는 중입니다." shape="detail" />
@@ -121,6 +139,7 @@ function Analysis({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
           {question.reason && <p>{question.reason}</p>}
           {notes.length > 0 && <ul>{notes.map(metric => <li key={metric.label}>{metric.label}: {metric.note}</li>)}</ul>}
         </details>}
+        {question.id === 1 && data.segments && <SegmentBars segments={data.segments} />}
         {diagnosis && <FlowShockPanel symbol={symbol} />}
       </li>
     })}</ol>
