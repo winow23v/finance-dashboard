@@ -358,6 +358,9 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
       archive = await request('fnlttXbrl.xml', { rcept_no: report.receipt.id, reprt_code: annualCode }, 'segments', requestFile)
     } catch (error) {
       if (error?.code === 'DART_FINANCIAL_BUDGET_EXHAUSTED' || error?.code === 'DART_PROVIDER_LIMITED') throw error
+      // An archive over the client's size limit (reported as an invalid response) or a malformed body fails the same way
+      // every time for this receipt: remember it like an unreadable file instead of paying for it on every collection.
+      if (['PROVIDER_RESPONSE_TOO_LARGE', 'INVALID_PROVIDER_RESPONSE'].includes(error?.code)) return { ...base, status: 'unreadable' }
       return null
     }
     if (!archive) return { ...base, status: 'not-provided' }

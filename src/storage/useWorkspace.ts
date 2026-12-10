@@ -14,7 +14,26 @@ export function useWorkspace(userId: string | undefined, watchedKeys: string[], 
   const target = useRef<string | null>(null) // group that receives symbols added from its "종목 추가" button
   const baseline = useRef<Set<string> | null>(null)
 
-  useEffect(() => { setSaveFailed(!guestPreferences.save(keyFor(userId), workspace)) }, [workspace, userId])
+  const lastWritten = useRef<string | null>(null)
+  useEffect(() => {
+    const ok = guestPreferences.save(keyFor(userId), workspace)
+    lastWritten.current = ok ? localStorage.getItem(keyFor(userId)) : null
+    setSaveFailed(!ok)
+  }, [workspace, userId])
+  // Another tab (e.g. a stock detail opened from the workspace) saved a note: adopt it instead of overwriting it later.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== keyFor(userId) || event.newValue === null || event.newValue === lastWritten.current) return
+      let stored: unknown
+      try { stored = JSON.parse(event.newValue) } catch { return }
+      const data = stored && typeof stored === 'object' && 'version' in stored && (stored as { version: unknown }).version === 1 && 'data' in stored
+        ? (stored as { data: unknown }).data : undefined
+      const parsed = parseWorkspace(data)
+      if (parsed) { lastWritten.current = event.newValue; setWorkspace(parsed) }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [userId])
 
   // Symbols added from now on get an added date (and join the group that asked for them). Items present at the first
   // complete load are the baseline and never receive an invented date.
@@ -41,5 +60,6 @@ export function useWorkspace(userId: string | undefined, watchedKeys: string[], 
     if (parsed) setWorkspace(parsed)
     return !!parsed
   }, [])
-  return { workspace, update, replace, saveFailed, newId, setAddTarget: (id: string | null) => { target.current = id } }
+  const setAddTarget = useCallback((id: string | null) => { target.current = id }, [])
+  return { workspace, update, replace, saveFailed, newId, setAddTarget }
 }

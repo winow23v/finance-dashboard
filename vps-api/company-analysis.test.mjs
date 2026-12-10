@@ -303,3 +303,18 @@ test('an existing extras cache gains segments with one request; shares, dividend
   await upgraded(issue.symbol)
   assert.deepEqual(calls, ['fnlttXbrl.xml'])
 })
+
+test('an oversized or malformed XBRL answer is remembered as unreadable; a transport failure is retried next time', async t => {
+  const { invalidResponse, ProviderError } = await import('./public-provider.mjs')
+  const bad = await setup(t, memberKrx(), async () => { throw invalidResponse() })
+  await bad.collect(issue.symbol)
+  assert.match((await bad.analysis()).questions[0].reason, /해석하지 못했습니다/)
+  bad.calls.length = 0
+  await bad.collect(issue.symbol)
+  assert.deepEqual(bad.calls, [])
+  const flaky = await setup(t, memberKrx(), async () => { throw new ProviderError(504, 'PROVIDER_TIMEOUT') })
+  await flaky.collect(issue.symbol)
+  flaky.calls.length = 0
+  await flaky.collect(issue.symbol)
+  assert.ok(flaky.calls.includes('fnlttXbrl.xml'))
+})

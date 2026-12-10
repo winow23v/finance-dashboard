@@ -18,12 +18,14 @@ type Props = {
   selected: MarketSymbol[]; onToggle: (item: MarketSymbol) => void; blocked?: boolean
   observations: Map<string, Observation>; live?: boolean; owner?: boolean; userId?: string; ready: boolean
   openSearch: () => void
+  // Called by the parent when its search dialog closes, so a group-scoped add never leaks into later adds.
+  registerSearchClose?: (callback: () => void) => void
   toss?: TossLive | null; technical?: (item: MarketSymbol) => ReactNode
 }
 const dateTime = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 const direction = (value: number | null | undefined) => value === null || value === undefined ? undefined : value > 0 ? 'up' : value < 0 ? 'down' : 'flat'
 
-export function WatchlistWorkspace({ selected, onToggle, blocked, observations, live, owner, userId, ready, openSearch, toss, technical }: Props) {
+export function WatchlistWorkspace({ selected, onToggle, blocked, observations, live, owner, userId, ready, openSearch, registerSearchClose, toss, technical }: Props) {
   const watchedKeys = useMemo(() => selected.map(favoriteKey), [selected])
   const { workspace, update, replace, saveFailed, newId, setAddTarget } = useWorkspace(userId, watchedKeys, ready)
   const listingOf = useMemo(() => new Map(selected.map(item => [favoriteKey(item), item])), [selected])
@@ -95,6 +97,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
     return item ? [{ key, market: item.market, changePercent: quote?.changePercent ?? null, turnover: quote?.turnover ?? null, tradingDate: quote?.tradingDate ?? null }] : []
   }))
 
+  useEffect(() => registerSearchClose?.(() => setAddTarget(null)), [registerSearchClose, setAddTarget])
   const startAdd = (groupId: string) => { setAddTarget(groupId === UNASSIGNED ? null : groupId); openSearch() }
   const createGroup = () => {
     const name = window.prompt('새 그룹 이름 (30자 이내)')
@@ -133,6 +136,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
       if (found.length === 1 && sameName(found[0].name, candidate.name)) verified.push(candidate)
       else skipped.push(candidate.name)
     }
+    setAddTarget(null)
     update((current, now) => verified.reduce((next, item) => addMember(next, groupId, favoriteKey(item.listing), now), current))
     for (const item of verified) onToggle(item.listing)
     setMessage(`예시 ${verified.length}개 추가${skipped.length ? ` · 상장 정보 불일치로 제외: ${skipped.join(', ')}` : ''}`)
@@ -162,9 +166,12 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
       {saveFailed && <strong> 브라우저 저장에 실패했습니다.</strong>}{message && <> · <span role="status">{message}</span></>}</p>
   </div>
 
-  const shown = sections.filter(section => focus === 'all' ? section.real || section.keys.length : section.id === focus)
+  // The 전체 view shows only groups with symbols; empty groups stay one click away in the chips.
+  const shown = sections.filter(section => focus === 'all' ? section.keys.length > 0 : section.id === focus)
+  const emptyGroups = sections.filter(section => section.real && !section.keys.length)
   return <div className="ws">
     {header}
+    {focus === 'all' && emptyGroups.length > 0 && <p className="heatmap-meta ws-empty-groups">빈 그룹 {emptyGroups.length}개 ({emptyGroups.slice(0, 4).map(section => section.name).join(', ')}{emptyGroups.length > 4 ? ' 등' : ''}) — 위 그룹 버튼을 눌러 종목 추가·예시 종목을 사용할 수 있습니다.</p>}
     <GroupOverview sections={sections.filter(section => section.keys.length)} statsFor={statsFor} nameOf={nameOf} notes={workspace.notes} onFocus={setFocus} />
     {shown.map(section => {
       const keys = ordered(section.keys.filter(matches))
@@ -216,7 +223,8 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
               <td data-label="거래량" className="num">{quote?.volume != null ? financialNumber(quote.volume, 0) : <small>{item.market === 'US' ? '미제공' : '—'}</small>}</td>
               <td data-label="거래대금" className="num">{quote?.turnover != null ? financialNumber(Math.round(quote.turnover / 1e8), 0) + '억원' : <small>{item.market === 'US' ? '미제공' : '—'}</small>}</td>
               <td data-label="사업 요약" className="ws-summary">{item.market === 'US' ? <small>미제공</small> : !owner ? <small>소유자 전용</small>
-                : profile?.summary ?? <small>{profileState === 'loading' ? '확인 중' : profile?.status === 'available' ? '부문 매출 미제공' : '공시 미수집'}</small>}</td>
+                : profile?.summary ?? <small>{profileState === 'loading' ? '확인 중' : profileState === 'error' ? '기업 정보 조회 실패'
+                  : profile?.status === 'available' ? '부문 매출 미제공' : profile?.status === 'not-collected' ? '공시 미수집' : '기업 정보 없음'}</small>}</td>
               <td data-label="메모" className="ws-note">{note ? <span title={note.text}>{note.text}</span> : <small>—</small>}</td>
               <td className="ws-row-actions">
                 {sort === 'custom' && section.real && <>
@@ -232,6 +240,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
                   <h4>기업 정보</h4>
                   {item.market === 'US' ? <p className="heatmap-meta">미국 종목의 사업 분야 자료는 아직 제공하지 않습니다.</p>
                     : !owner ? <p className="heatmap-meta">기업 정보는 소유자 계정에서만 표시합니다.</p>
+                    : profileState === 'error' && !profile ? <p className="heatmap-meta">기업 정보를 조회하지 못했습니다. 잠시 후 다시 열어 주세요.</p>
                     : profile?.status === 'available' ? <>
                       {profile.summary ? <p>{profile.summary}</p> : <p className="heatmap-meta">공시 XBRL에 부문별 매출이 없어 사업 분야를 표시하지 않습니다.</p>}
                       {profile.industry && <p className="heatmap-meta">표준산업분류 코드 {profile.industry.code}{profile.industry.group && ` (${profile.industry.group})`} · {profile.industry.source}</p>}

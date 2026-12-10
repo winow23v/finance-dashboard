@@ -1,7 +1,7 @@
 import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { SearchButton, useSearchComposition } from './SearchButton'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Plus, Search, Star, X } from 'lucide-react'
 import type { KrxMarket, KrxStock } from '../types/finance'
 import { marketSymbolKey, type EquityMarket, type MarketSymbol } from '../types/marketSymbol'
@@ -265,6 +265,8 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
       </div>
   }
 
+  const searchClosed = useRef<() => void>(undefined)
+  const registerSearchClose = useCallback((callback: () => void) => { searchClosed.current = callback }, [])
   function openSearch() {
     resetSearch()
     editor.current?.showModal()
@@ -284,12 +286,12 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
       <button type="button" className="button" onClick={openSearch}><Plus size={16} aria-hidden="true" /> 종목 검색</button>
     </div>
     {standalone && <WatchlistWorkspace selected={selected} onToggle={onToggle} blocked={blocked} observations={observations} live={live} toss={toss} technical={live ? technical : undefined}
-      owner={owner} userId={userId} ready={!loading && !blocked} openSearch={openSearch} />}
+      owner={owner} userId={userId} ready={!loading && !blocked} openSearch={openSearch} registerSearchClose={registerSearchClose} />}
     {standalone && quoteStatus === 'error' && <p className="data-message watch-quote-message" data-state="error" role="status">일부 종가를 조회하지 못했습니다. 기존 조회값은 계속 표시합니다.</p>}
     {!standalone && (rows.length ? renderRows(rows, title)
       : !loading && <div className="state watch-empty" data-state="empty"><strong>등록된 관심종목이 없습니다.</strong></div>)}
     {summary && <a className="text-link overview-watch-link" href="#watchlist">관심종목 전체 보기</a>}
-    <dialog className="stock-search-dialog" ref={editor} aria-labelledby={titleId} onClose={resetSearch} onClick={event => {
+    <dialog className="stock-search-dialog" ref={editor} aria-labelledby={titleId} onClose={() => { resetSearch(); searchClosed.current?.() }} onClick={event => {
       if (event.target instanceof Element && event.target.closest('a')) editor.current?.close()
     }}>
       <div className="panel-heading"><h2 id={titleId}>종목 검색</h2><button type="button" className="icon-button" aria-label="닫기"

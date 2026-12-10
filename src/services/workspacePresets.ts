@@ -20,7 +20,8 @@ export const workspacePresets: Record<string, PresetCandidate[]> = {
   '로봇·자동화': [kr('277810', '레인보우로보틱스'), kr('454910', '두산로보틱스')],
   '플랫폼·소프트웨어': [kr('035420', 'NAVER'), kr('035720', '카카오'), kr('018260', '삼성에스디에스')],
   '미국 기술주': [us('NVDA', 'XNAS', 'NVIDIA'), us('MSFT', 'XNAS', 'Microsoft'), us('AAPL', 'XNAS', 'Apple')],
-  'ETF': [kr('069500', 'KODEX 200'), kr('360750', 'TIGER 미국S&P500')],
+  // Domestic ETFs are not in the KRX stock service this app reads, so only registered US ETFs are offered.
+  'ETF': [us('VOO', 'ARCX', 'Vanguard S&P 500 ETF'), us('SCHD', 'ARCX', 'Schwab U.S. Dividend Equity ETF')],
 }
 
 /** Same name after removing spaces and letter case (KRX sometimes spaces names differently). */
