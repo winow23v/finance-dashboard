@@ -235,7 +235,7 @@ dialog::backdrop { background: var(--scrim); }
 .stock-detail-fields dt { color: var(--muted); font-size: .8rem; }
 .stock-detail-fields dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 
-.market-heatmap { padding: 12px; }
+.market-heatmap { padding: 16px; }
 .market-heatmap .section-heading { flex-wrap: wrap; }
 .heatmap-legend, .heatmap-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .heatmap-legend span { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-caption); color: var(--muted); }
@@ -977,7 +977,7 @@ span.chart-body { display: block; }
 .segment-tabs > * { min-width: 0; }
 
 /* Owner-only Toss market board */
-.toss-market { min-width: 0; padding: 12px; }
+.toss-market { min-width: 0; padding: 16px; }
 .toss-market > .periods { margin: 8px 0; }
 .toss-index-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
 .toss-index-grid dt { font-size: var(--text-caption); color: var(--muted); }

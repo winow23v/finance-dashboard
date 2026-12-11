@@ -141,7 +141,7 @@ main { gap: 16px; padding-block: 20px 40px; }
   .cockpit-side > .overview-watch { grid-column: 1 / -1; }
 }
 
-.cockpit-chart { display: grid; gap: 8px; padding: 14px 16px 12px; }
+.cockpit-chart { display: grid; gap: 8px; padding: 16px; }
 .cockpit-chart-head, .cockpit-chart-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .cockpit-chart-foot small { color: var(--muted); }
 .cockpit-chart-quote { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
@@ -153,9 +153,9 @@ main { gap: 16px; padding-block: 20px 40px; }
 .chart-credit a { color: var(--disabled); text-decoration: none; }
 .chart-credit a:hover { color: var(--muted); text-decoration: underline; }
 
-.side-card { display: grid; gap: 8px; padding: 14px 16px; }
+.side-card { display: grid; gap: 8px; padding: 16px; }
 .side-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
-.side-card-head h2 { display: inline-flex; align-items: center; gap: 8px; font-size: .9375rem; font-weight: 700; }
+.side-card-head h2 { display: inline-flex; align-items: center; gap: 8px; font-size: 1rem; font-weight: 700; }
 .side-card-head h2 svg { color: var(--muted); }
 .side-rows { display: grid; margin: 0; padding: 0; list-style: none; }
 .side-rows li + li { border-top: 1px solid var(--border-subtle); }
@@ -170,10 +170,8 @@ main { gap: 16px; padding-block: 20px 40px; }
 .side-card-more { justify-self: end; font-size: .8125rem; }
 
 /* Watchlist rows: two tiers — identity left, price and change right; details live behind ⓘ. */
-.overview-watch { padding: 14px 16px; }
+.overview-watch { padding: 16px; }
 .overview-watch .panel-heading { padding: 0; border: 0; }
-.overview-watch .panel-heading h2 { font-size: .9375rem; }
-.overview-watch .panel-heading .button { min-height: 36px; font-size: .8125rem; }
 .watch-row { align-items: center; }
 .watch-metrics { display: grid; justify-items: end; gap: 3px; }
 .watch-metrics strong { font-family: var(--font-mono); font-size: .9375rem; }
