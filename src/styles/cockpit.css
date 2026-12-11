@@ -177,7 +177,11 @@ main { gap: 16px; padding-block: 20px 40px; }
 .watch-row { align-items: center; }
 .watch-metrics { display: grid; justify-items: end; gap: 3px; }
 .watch-metrics strong { font-family: var(--font-mono); font-size: .9375rem; }
-.watch-basis.info-tip { margin: 0; min-width: 36px; }
+/* Quote/observation basis shown in place (date + close/delayed state); provider diagnostics stay in the ⓘ. */
+.basis-line { display: block; margin: 0; color: var(--muted); font-size: .6875rem; line-height: 1.4; }
+.basis-line[data-tone="delayed"] { color: var(--warning); }
+.watch-metrics .basis-line { white-space: nowrap; }
+.side-card > .basis-line { margin: -4px 0 6px; }
 .overview-watch-link { justify-self: end; margin-top: 4px; font-size: .8125rem; }
 .quick-add { display: grid; gap: 8px; margin-top: 12px; }
 
@@ -480,7 +484,7 @@ main { gap: 16px; padding-block: 20px 40px; }
   :is(.text-link, .side-card-more, .footer-links a, .ws-name, .section-heading > a[href]) { display: inline-flex; align-items: center; min-height: 44px; }
   .table-stock { display: inline-grid; align-content: center; min-height: 44px; }
   .segmented button, .chip, .overview-watch .panel-heading .button { min-height: 44px; min-width: 44px; }
-  .info-tip, .watch-basis.info-tip { min-width: 44px; min-height: 44px; }
+  .info-tip { min-width: 44px; min-height: 44px; }
   .sort-button, .data-grid .favorite-button { min-height: 44px; min-width: 44px; }
   details > summary { min-height: 44px; display: flex; align-items: center; }
   :is(.fx-preferences, .currency-options, .market-heatmap, .watch-workspace) label:has(> input[type="checkbox"]) { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }

@@ -4,7 +4,6 @@ import { SearchButton, useSearchComposition } from './SearchButton'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { ArrowUpRight, Plus, Search, Star, X } from 'lucide-react'
 import { Sparkline } from './watch/Sparkline'
-import { InfoTip } from './InfoTip'
 import type { KrxMarket, KrxStock } from '../types/finance'
 import { marketSymbolKey, type EquityMarket, type MarketSymbol } from '../types/marketSymbol'
 import { marketListings, stockHref } from '../services/marketListings'
@@ -46,6 +45,11 @@ type Props = {
 
 type Row = { listing: MarketSymbol; observation?: Observation }
 
+/** "12-11" within the current year, the full date otherwise. */
+function shortDate(date: string) {
+  return date.startsWith(String(new Date().getFullYear()) + '-') ? date.slice(5) : date
+}
+
 function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteStatus, analysisControls, toss, sparklines }: {
   sparklines?: boolean; pending?: ReadonlySet<string>; toss?: TossLive | null; rows: Row[]; saved: Set<string>; onToggle: Props['onToggle']; label: string; blocked?: boolean; showQuoteStatus?: boolean; analysisControls?: (listing: MarketSymbol) => React.ReactNode
 }) {
@@ -63,7 +67,7 @@ function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteSt
         <a className="stock-detail-link watch-identity" href={stockHref(listing)} title={name}>
           <span className="watch-name">{name ?? (listing.market === 'KR' ? listing.symbol : '종목명 미확인')}</span>
           <small className="watch-symbol"><span>{listing.symbol}</span><span>{venue}</span>
-            {status && <i className="status-dot-inline" data-tone="delayed" title={status} aria-label={'상태: ' + status} />}</small>
+            {status && !quote && <i className="status-dot-inline" data-tone="delayed" title={status} aria-label={'상태: ' + status} />}</small>
         </a>
         {sparklines && <Sparkline listing={listing} />}
         {(quote || showQuoteStatus) && <div className="watch-metrics">
@@ -73,11 +77,11 @@ function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteSt
               {quote.changePercent !== null && <span data-market={listing.market} className={'change-badge ' + (quote.changePercent > 0 ? 'up' : quote.changePercent < 0 ? 'down' : 'flat')}>
                 {financialPercent(quote.changePercent, true)}
               </span>}
-              <InfoTip className="watch-basis" label={(name ?? listing.symbol) + ' 시세 기준'}>
-                <p><time dateTime={quote.tradingDate}>{quote.tradingDate}</time> 확정 종가</p>
-                {status && <p>{status}</p>}
-              </InfoTip>
             </span>
+            {/* Basis shown in the row itself: trading date of the confirmed close, plus any degraded state. */}
+            <small className="basis-line" data-tone={status ? 'delayed' : undefined}>
+              <time dateTime={quote.tradingDate} title={quote.tradingDate + ' 확정 종가'}>{shortDate(quote.tradingDate)}</time> 종가{status && ' · ' + status}
+            </small>
           </> : <small>확인된 종가 없음</small>}
         </div>}
         <button type="button" className="favorite-button" disabled={blocked} aria-busy={busy || undefined} aria-pressed={active}

@@ -53,7 +53,11 @@ export function MainIndexChart({ indices, mode, revision }: { indices: IndexId[]
             title={available ? undefined : '미국 지수는 일봉만 제공합니다'} onClick={() => { setPeriod(item); setHover(null) }}>{item}</button>
         })}
       </div>
-      {series.status === 'ready' && <small>{series.source}{series.simulated ? ' · 실제 시세 아님' : ''}</small>}
+      {series.status === 'ready' && <small className="index-basis">{(() => {
+        // Basis of the latest bar, shown directly: intraday minute bars carry a time, daily bars are closes.
+        const last = series.bars.at(-1)?.time
+        return last && <><time dateTime={last}>{series.intraday ? clock.format(new Date(last)) : last}</time>{series.intraday ? ' 분봉 기준' : ' 종가 기준'} · </>
+      })()}{series.source}{series.simulated ? ' · 실제 시세 아님' : ''}</small>}
     </footer>
   </section>
 }
