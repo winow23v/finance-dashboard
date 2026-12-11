@@ -157,7 +157,9 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
   const saved = new Set(selected.map(favoriteKey))
   const inMarket = (listing: MarketSymbol) => !market || market === listing.market
   const marketRows = selected.filter(inMarket)
-  const toss = useTossLive([], standalone ? marketRows.filter(item => item.market === 'KR').map(item => item.symbol) : [], 5_000)
+  // Owner-only Toss socket (shared, de-duplicated on the server): KR codes first, then US tickers, within its 20-symbol watch cap.
+  const toss = useTossLive([], standalone ? [...marketRows.filter(item => item.market === 'KR'), ...marketRows.filter(item => item.market === 'US')]
+    .map(item => item.symbol) : [], 5_000)
   const rows = summary ? marketRows.slice(0, 5) : marketRows
   const term = query.trim().slice(0, 64)
   const domesticSearch = !composingInput && !!live && market !== 'US' && term.length > 0

@@ -1,3 +1,5 @@
+// Status 2026-12-11: dormant by decision. Yahoo intraday stays off and Finnhub is on hold, so no env enables it in
+// production; owner live US prices come from the existing Toss socket (watchlist and stock detail) instead.
 // Near-real-time US quotes for the extended trading day (ET 04:00–20:00, weekdays), on demand behind a short TTL cache.
 // Opt-in: US_INTRADAY_QUOTES=1 enables the Yahoo Finance chart endpoint (the same source yfinance reads);
 // FINNHUB_API_KEY, when set, is preferred for stocks/ETFs (Finnhub's free quote has no index symbols such as ^VIX).

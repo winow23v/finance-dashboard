@@ -9,6 +9,8 @@ import { usSession } from '../services/usSession'
 import { stockHref } from '../services/marketListings'
 import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { LoadingSkeleton } from './LoadingSkeleton'
+import { heatmapColor, heatmapTextColor, layoutHeatmap } from '../services/marketHeatmap'
+import { usHeatmapBasis, usHeatmapWeight } from '../services/usHeatmap'
 
 type Row = { symbol: string; name: string; price: number; changePercent: number; volume?: number }
 type Overview = {
@@ -66,6 +68,20 @@ export function UsMarketPanel() {
           })}</div>
             : <SectorBars label="미국 업종 ETF 등락률" rows={data.sectors.map(sector => ({ id: sector.id, name: sector.name, note: sector.etf, changePercent: sector.changePercent }))} />}
         </>}
+        {data.movers.length > 0 && (() => {
+          const basis = usHeatmapBasis(data.movers)
+          const tiles = layoutHeatmap(data.movers, row => usHeatmapWeight(row, basis))
+          return tiles.length > 0 && <>
+            <h3>주요 {data.movers.length}종목 히트맵</h3>
+            <p className="heatmap-meta">미국 시장 전체가 아닌 주요 {data.movers.length}종목입니다 · 면적 {basis === 'turnover-estimate' ? '일 거래대금 추정(종가×거래량, yfinance 일봉)' : '동일 크기(거래량 미확보)'} · 시가총액 미제공</p>
+            <div className="heatmap-map us-movers-map">{tiles.map(({ row, rect }) => {
+              const background = heatmapColor('US', row.changePercent)
+              return <a key={row.symbol} className="heatmap-tile" href={stockHref({ market: 'US', exchange: 'XNAS', symbol: row.symbol })}
+                aria-label={`${row.name} ${financialPercent(row.changePercent, true)}`}
+                style={{ left: rect.x + '%', top: rect.y + '%', width: rect.width + '%', height: rect.height + '%', background, color: heatmapTextColor(background) }}>
+                <span className="heatmap-ticker">{row.symbol}</span><span className="heatmap-rate">{financialPercent(row.changePercent, true)}</span></a>
+            })}</div></>
+        })()}
         <h3>주요 종목</h3>
         <div className="table-scroll" role="region" aria-label="미국 주요 종목" tabIndex={0}><table className="data-grid us-movers">
           <thead><tr><th scope="col">종목</th><th scope="col" className="num-col">가격(USD)</th><th scope="col" className="num-col">등락률</th></tr></thead>

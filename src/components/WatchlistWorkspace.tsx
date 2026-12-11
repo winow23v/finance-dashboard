@@ -287,8 +287,9 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
               })()}
                 {(() => {
                   // Owner-only integrated trade (KRX+NXT), shown beside the confirmed close and never used in group statistics.
-                  const live = item.market === 'KR' ? toss?.quotes.get(item.symbol) : undefined
-                  return live?.trade && <small className="ws-live" data-live={live.live ? 'true' : 'false'}>통합 체결 {financialNumber(live.trade.price, 0)}원{live.live ? '' : ' · 실시간 아님'}</small>
+                  const live = toss?.quotes.get(item.symbol)
+                  return live?.trade && <small className="ws-live" data-live={live.live ? 'true' : 'false'}>
+                    {item.market === 'KR' ? `통합 체결 ${financialNumber(live.trade.price, 0)}원` : `토스 체결 $${financialNumber(live.trade.price, 2)}`}{live.live ? '' : ' · 실시간 아님'}</small>
                 })()}</td>
               <td data-label="등락" className={'num-col ' + (direction(quote?.changePercent) ?? '')} data-market={item.market}>
                 {quote?.changePercent != null ? <><span className="sr-only">{quote.changePercent > 0 ? '상승 ' : quote.changePercent < 0 ? '하락 ' : '보합 '}</span>{financialPercent(quote.changePercent, true)}</> : '—'}
