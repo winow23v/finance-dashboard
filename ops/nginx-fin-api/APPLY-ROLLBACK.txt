@@ -1,0 +1,60 @@
+v3.3.0 - fin-api.winowlab.com HTTPS on Oracle AMD (vps-network, 168.107.15.106)
+Applied 2026-12-11 UTC (2026-12-12 KST). Scope: new cert + new nginx vhost + renewal timer. No API restart.
+
+BEFORE
+- Only vhost: /etc/nginx/conf.d/finance-dashboard.conf (winow.duckdns.org, md5 fbc56a19..., unchanged after).
+- certbot 3.1.0, nginx authenticator/installer, renewal conf only for winow.duckdns.org (exp 2027-02-18).
+- certbot-renew.timer was enabled but inactive (never ran; journal empty) -> no auto-renewal was happening.
+- finance-dashboard-api MainPID 3139219, ActiveEnter 2026-12-11 04:40:24 UTC.
+
+CHANGES
+1. Backup: /etc/nginx/backup-v330-20261212/ (nginx.conf, conf.d/, letsencrypt-before.tgz, zz-fin-api.stage1.conf.bak).
+2. Stage 1: conf.d/zz-fin-api.winowlab.com.conf = stage1-http-only.conf (port 80, redirect). nginx -t, reload.
+3. certbot certonly --nginx -d fin-api.winowlab.com --key-type ecdsa (dry-run first, then real).
+   Cert: CN/SAN fin-api.winowlab.com, issuer Let's Encrypt YE1, 2026-12-11 14:29:54 -> 2027-03-11 14:29:53 UTC.
+   Renewal conf records authenticator=nginx, installer=nginx, so renewal reloads nginx itself (no extra hook).
+4. Stage 2: conf.d/zz-fin-api.winowlab.com.conf = zz-fin-api.winowlab.com.conf here (md5 5c68c6dd...).
+   443: /api/ /health /monitor/ -> 127.0.0.1:3000; all three send Host/X-Real-IP/X-Forwarded-*/Forwarded "" so the API
+   never treats a request as local (duckdns /health sends none; /monitor/ gained X-Real-IP and Forwarded ""). Others 404.
+   80: redirect to https. Name sorts after finance-dashboard.conf so the duckdns blocks stay the default servers.
+5. systemctl start certbot-renew.timer (enabled already). Next run shown by systemctl list-timers.
+   certbot renew --dry-run: both fin-api.winowlab.com and winow.duckdns.org succeeded.
+   certbot-renew.service run once via systemd: Result=success, both certs "not yet due", no reload.
+
+VERIFIED (from client, no -k)
+- https://fin-api.winowlab.com/health 200, ssl_verify_result 0; SAN DNS:fin-api.winowlab.com.
+- https://winow.duckdns.org/health 200; its cert unchanged.
+- http://fin-api.winowlab.com/health 301 -> https; https://fin-api.winowlab.com/ 404.
+- /api/v1/favorites without token: 401 on both hosts (requests are not treated as local).
+- API MainPID 3139219, NRestarts 0, ActiveEnter unchanged.
+
+STAGE 3 (2026-12-12 KST, frontend move): CORS map + /monitor/ removed from fin-api (md5 8ea4c30e...)
+- map $http_origin -> $fin_api_cors_origin: exact https://fin.winowlab.com and https://winow23v.github.io, else "" (header omitted).
+  The API sends no ACAO itself, so nginx stays the only source (no duplicate header, no API restart).
+- /monitor/ now 404 on fin-api: the web login POST accepts only Origin https://winow.duckdns.org. It stays on duckdns.
+- Backup of stage 2 file: /etc/nginx/backup-v330-20261212/zz-fin-api.stage2.conf.bak. duckdns file md5 unchanged.
+- Verified: OPTIONS 204 + GET carry ACAO for both listed origins; evil.example.com, fin.winowlab.com.evil.com and no
+  Origin get no ACAO; allow-headers Authorization, Content-Type; expose-headers Retry-After; Vary: Origin.
+  Rollback of stage 3 only: copy zz-fin-api.stage2.conf.bak back over the conf, nginx -t, reload.
+
+SECURITY REVIEW (fin-api)
+- XFF/X-Real-IP/X-Forwarded-Proto overwritten with nginx values, Forwarded cleared; trustProxy trusts 127.0.0.1 hop 0 only.
+  request.hostname / X-Forwarded-Host are unused by the API.
+- isLocalResearchRequest needs Host 127.0.0.1 and no forwarded headers: unreachable through either vhost
+  (spoofed Host lands on the duckdns default server, which still sets X-Forwarded-*). Probes returned 401.
+- Unauthenticated requests: every /api/v1 route tried returned 401 on both hosts; /api/v1/monitor/oci/status token-gated (401).
+- Pre-existing, duckdns only, not changed: `location = /health` sets no proxy headers, so a client X-Forwarded-For reaches
+  the API and picks the health rate-limit bucket (health:<ip>). Low impact (health only).
+
+NOT DONE (next steps)
+- duckdns vhost still allows only https://winow23v.github.io (left unchanged on purpose).
+- Frontend API URL, Supabase OAuth redirect, Valkey, ARM collectors: separate steps.
+- No IPv6 443 listener (same as duckdns vhost).
+
+ROLLBACK (ssh oracle)
+  sudo -n rm /etc/nginx/conf.d/zz-fin-api.winowlab.com.conf
+  sudo -n nginx -t && sudo -n systemctl reload nginx
+  # optional: remove the cert too
+  sudo -n certbot delete --cert-name fin-api.winowlab.com --non-interactive
+  # optional: stop the renew timer (not recommended: duckdns would also stop renewing)
+  sudo -n systemctl stop certbot-renew.timer
