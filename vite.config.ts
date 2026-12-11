@@ -9,9 +9,7 @@ const privateTarget = target === 'http://127.0.0.1:3001'
 function browserPolicy(mode: string): Plugin {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
   const origins = new Set<string>()
-  for (const name of ['VITE_API_BASE_URL', 'VITE_SUPABASE_URL']) {
-    const value = env[name]?.trim()
-    if (!value) continue
+  const addOrigin = (name: string, value: string) => {
     let url: URL
     try {
       url = new URL(value)
@@ -22,6 +20,15 @@ function browserPolicy(mode: string): Plugin {
       throw new Error(`${name} must be an HTTPS URL without credentials, query or fragment`)
     }
     origins.add(url.origin)
+  }
+  for (const name of ['VITE_API_BASE_URL', 'VITE_SUPABASE_URL']) {
+    const value = env[name]?.trim()
+    if (value) addOrigin(name, value)
+  }
+  // Build-only list of extra API origins the page may still reach (e.g. the previous API host during a domain move).
+  // Space-separated HTTPS origins; checked like the ones above. Not exposed to the app code.
+  for (const value of (process.env.CSP_EXTRA_CONNECT_ORIGINS ?? '').split(/\s+/).filter(Boolean)) {
+    addOrigin('CSP_EXTRA_CONNECT_ORIGINS', value)
   }
 
   return {
@@ -52,7 +59,8 @@ function browserPolicy(mode: string): Plugin {
 }
 
 export default defineConfig(({ command, mode }) => ({
-  base: process.env.PAGES_BASE_PATH ?? '/finance-dashboard/',
+  // Served from the root of the custom domain (https://fin.winowlab.com/); PAGES_BASE_PATH can still override it.
+  base: process.env.PAGES_BASE_PATH ?? '/',
   server: {
     ...(privateTarget ? { host: '127.0.0.1', cors: false } : {}),
     proxy: {
