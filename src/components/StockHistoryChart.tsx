@@ -1,5 +1,5 @@
 import { FinancialTooltip } from './FinancialTooltip'
-import { PriceChart } from './charts/PriceChart'
+import { PriceChart, type ChartLine } from './charts/PriceChart'
 import { financialAxis, financialNumber } from '../services/financialNumbers'
 import { ChartNoAxesCombined } from 'lucide-react'
 import { useEffect, useId, useMemo, useState } from 'react'
@@ -13,6 +13,10 @@ import { monthlyBars, ohlcvQuality, periodBars, technicalChartSeries, technicalQ
 import type { MarketDailyHistory } from '../types/marketDataProvider'
 
 const periods = [20, 60, 120] as const
+const volumeAverages = [
+  { key: 'volume20', name: '거래량 평균 20', color: 'var(--favorite)' },
+  { key: 'volume50', name: '거래량 평균 50', color: 'var(--green)' },
+] as const
 const averages = [
   { days: 20, key: 'ema20', name: 'EMA 20', color: 'var(--blue)' },
   { days: 50, key: 'ema50', name: 'EMA 50', color: 'var(--favorite)' },
@@ -50,10 +54,14 @@ export default function StockHistoryChart({ history, symbol }: { history: Market
   const hasVolume = points.some(point => point.volume > 0)
   const chartBars = useMemo(() => points.map(point => ({ time: point.tradingDate, open: point.open, high: point.high, low: point.low, close: point.close,
     volume: point.volume > 0 ? point.volume : undefined })), [points])
-  const chartLines = useMemo(() => weekly ? [] : averages.filter(({ key }) => selected.has(key)).flatMap(({ key, name, color }) => {
+  const chartLines = useMemo((): ChartLine[] => (weekly ? [] : averages.filter(({ key }) => selected.has(key)).flatMap(({ key, name, color }) => {
     const values = points.flatMap(point => point[key] === null ? [] : [{ time: point.tradingDate, value: point[key]! }])
     return values.length ? [{ id: key, label: name, color, points: values }] : []
-  }), [points, selected, weekly])
+  }) as ChartLine[]).concat(hasVolume && !weekly ? volumeAverages.flatMap(({ key, name, color }) => {
+    // Daily frames only, and only when volumes are comparable (the series leaves them null otherwise).
+    const values = points.flatMap(point => point[key] === null ? [] : [{ time: point.tradingDate, value: point[key]! }])
+    return values.length ? [{ id: key, label: name, color, points: values, scale: 'volume' as const }] : []
+  }) : []), [points, selected, weekly, hasVolume])
   const formatPrice = useMemo(() => (value: number) => financialNumber(value, currency === 'KRW' ? 0 : 2), [currency])
   const momentumAvailable = points.some(point => momentum === 'rsi' ? point.rsi !== null : point.histogram !== null)
   const dateAxis = <XAxis dataKey="tradingDate" tickFormatter={value => String(value).slice(5)} minTickGap={24}

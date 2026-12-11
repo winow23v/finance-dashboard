@@ -5,7 +5,8 @@ import {
 } from 'lightweight-charts'
 
 export type ChartBar = { time: string; open?: number; high?: number; low?: number; close: number; volume?: number }
-export type ChartLine = { id: string; label: string; color: string; points: { time: string; value: number }[] }
+/** `scale: 'volume'` draws the line on the volume histogram's overlay scale (e.g. volume moving averages). */
+export type ChartLine = { id: string; label: string; color: string; points: { time: string; value: number }[]; scale?: 'volume' }
 export type CrosshairValues = { time: string; open?: number; high?: number; low?: number; close?: number; volume?: number; lines?: Record<string, number> }
 
 type Props = {
@@ -111,7 +112,10 @@ export function PriceChart({ bars = [], lines = [], mode = 'area', volume = fals
       }
     }
     for (const line of lines) {
-      const item = api.addSeries(LineSeries, { color: resolveColor(line.color), lineWidth: 1, priceLineVisible: false, title: line.label })
+      const onVolume = line.scale === 'volume'
+      const item = api.addSeries(LineSeries, onVolume
+        ? { color: resolveColor(line.color), lineWidth: 1, priceScaleId: 'volume', priceFormat: { type: 'volume' }, lineStyle: LineStyle.Dashed, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false }
+        : { color: resolveColor(line.color), lineWidth: 1, priceLineVisible: false, title: line.label })
       item.setData(line.points.map(point => ({ time: toTime(point.time, intraday), value: point.value })))
       series.lines.set(line.id, item)
     }
@@ -140,6 +144,9 @@ export function PriceChart({ bars = [], lines = [], mode = 'area', volume = fals
 
   return <figure className="price-chart">
     <div ref={host} className="price-chart-canvas" role="img" aria-label={label} style={{ height }} />
+    {lines.length > 0 && <ul className="chart-legend" aria-label="차트 범례">
+      {lines.map(line => <li key={line.id}><i className="chart-legend-swatch" data-dashed={line.scale === 'volume' || undefined} style={{ color: line.color }} aria-hidden="true" />{line.label}</li>)}
+    </ul>}
     <figcaption className="chart-credit">
       <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">Charting by TradingView</a>
     </figcaption>

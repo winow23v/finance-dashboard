@@ -67,9 +67,6 @@ export default function HistoryChart({ items, simulated, revision }: {
         {historyPeriods.map(value => <button key={value} aria-pressed={value === period} onClick={() => setPeriod(value)}>
           {value}</button>)}
       </div>
-      {compareId && points && <div className="chart-legend">
-        <span>{primaryName}</span><span>{comparisonName}</span>
-      </div>}
     </div>
     <div className="chart-body">
       {!id || points?.length === 0 ? <p className="state" role="status">표시할 데이터가 없습니다.</p>

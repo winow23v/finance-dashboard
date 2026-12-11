@@ -141,10 +141,10 @@ dialog::backdrop { background: var(--scrim); }
 .trend-chart .chart-body { height: 190px; }
 .chart-selects { display: flex; flex-wrap: wrap; gap: 6px; }
 .trend-chart .panel-heading { flex-wrap: wrap; }
-.chart-legend { display: flex; flex-wrap: wrap; gap: 8px 12px; color: var(--muted); font-size: .8125rem; }
-.chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.chart-legend span::before { content: ''; width: 16px; border-top: 2px solid var(--accent); }
-.chart-legend span + span::before { border-top: 2px dashed var(--blue); }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 0; padding: 0; list-style: none; color: var(--muted); font-size: .75rem; }
+.chart-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.chart-legend-swatch { width: 14px; border-top: 2px solid currentColor; }
+.chart-legend-swatch[data-dashed] { border-top-style: dashed; }
 .chart-note { padding: 0 12px 12px; color: var(--muted); font-size: .8125rem; }
 @media (min-width: 768px) {
   .trend-chart .chart-body { height: 230px; }
