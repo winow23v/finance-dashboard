@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { createKrxProvider, krxProducts } from './krx-provider.mjs'
+
+// Rows copied from real KRX OPEN API responses for 2026-12-10 (etp/etf_bydd_trd, etp/etn_bydd_trd).
+const etfRows = [
+  { BAS_DD: '20261210', ISU_CD: '069500', ISU_NM: 'KODEX 200', TDD_CLSPRC: '83695', CMPPREVDD_PRC: '1675', FLUC_RT: '2.04', NAV: '83572.14',
+    TDD_OPNPRC: '84500', TDD_HGPRC: '84900', TDD_LWPRC: '82600', ACC_TRDVOL: '9000000', ACC_TRDVAL: '753000000000', MKTCAP: '21300000000000',
+    INVSTASST_NETASST_TOTAMT: '21260752788900', LIST_SHRS: '254500000', IDX_IND_NM: '코스피 200', OBJ_STKPRC_IDX: '823.90', CMPPREVDD_IDX: '15.17', FLUC_RT_IDX: '1.88' },
+  { BAS_DD: '20261210', ISU_CD: '360750', ISU_NM: 'TIGER 미국S&P500', TDD_CLSPRC: '23630', CMPPREVDD_PRC: '40', FLUC_RT: '0.17', NAV: '23780.59',
+    TDD_OPNPRC: '23600', TDD_HGPRC: '23700', TDD_LWPRC: '23500', ACC_TRDVOL: '3000000', ACC_TRDVAL: '70000000000', MKTCAP: '20400000000000',
+    INVSTASST_NETASST_TOTAMT: '20403747664742', LIST_SHRS: '863000000', IDX_IND_NM: 'S&P 500', OBJ_STKPRC_IDX: '6800.10', CMPPREVDD_IDX: '-', FLUC_RT_IDX: '-' },
+]
+const etnRows = [
+  { BAS_DD: '20261210', ISU_CD: '580074', ISU_NM: 'KB BYD 밸류체인 ETN', TDD_CLSPRC: '7805', CMPPREVDD_PRC: '-100', FLUC_RT: '-1.27',
+    PER1SECU_INDIC_VAL: '7828.83', TDD_OPNPRC: '7800', TDD_HGPRC: '7805', TDD_LWPRC: '7705', ACC_TRDVOL: '8', ACC_TRDVAL: '62215',
+    MKTCAP: '15610000000', INDIC_VAL_AMT: '15657660000', LIST_SHRS: '2000000',
+    IDX_IND_NM: 'Indxx China Smart Mobility Value Chain NTR Index', OBJ_STKPRC_IDX: '1881.52', CMPPREVDD_IDX: '18.86', FLUC_RT_IDX: '1.01' },
+]
+
+function provider(root, calls = []) {
+  return createKrxProvider({ root, key: 'fixture', retryDelays: [0, 0], clock: () => Date.parse('2026-12-10T12:00:00Z'), fetchImpl(url) {
+    calls.push(url.pathname)
+    if (url.searchParams.get('basDd') !== '20261210') return Response.json({ OutBlock_1: [] })
+    if (url.pathname.endsWith('/etf_bydd_trd')) return Response.json({ OutBlock_1: etfRows })
+    if (url.pathname.endsWith('/etn_bydd_trd')) return Response.json({ OutBlock_1: etnRows })
+    return Response.json({ OutBlock_1: [] })
+  } })
+}
+
+test('ETF/ETN rows keep product fields; missing values stay null; one request per product and date', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'krx-etp-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const calls = []
+  const krx = provider(root, calls)
+  assert.deepEqual(krxProducts, ['ETF', 'ETN'])
+  const etf = await krx.stocks({ market: 'ETF', symbols: ['069500', '360750', '005930'] })
+  assert.equal(etf.trades.tradingDate, '2026-12-10')
+  assert.deepEqual(etf.items.map(item => [item.symbol, item.name, item.market]), [['069500', 'KODEX 200', 'ETF'], ['360750', 'TIGER 미국S&P500', 'ETF']])
+  const [kodex, tiger] = etf.items
+  assert.equal(kodex.quote.price, 83695)
+  assert.equal(kodex.quote.turnover, 753000000000)
+  assert.deepEqual(kodex.details, { nav: 83572.14, netAssets: 21260752788900, indicativeValue: null, indicativeValueAmount: null,
+    underlying: { name: '코스피 200', value: 823.9, change: 15.17, changePercent: 1.88 } })
+  assert.deepEqual(tiger.details.underlying, { name: 'S&P 500', value: 6800.1, change: null, changePercent: null })
+  const etn = await krx.stocks({ market: 'ETN', q: 'BYD' })
+  assert.equal(etn.items[0].details.indicativeValue, 7828.83)
+  assert.equal(etn.items[0].details.nav, null)
+  await krx.stocks({ market: 'ETF', q: 'KODEX' })
+  assert.equal(calls.filter(path => path.endsWith('/etf_bydd_trd')).length, 1)
+  assert.equal(await krx.productOf('069500'), 'ETF')
+  assert.equal(await krx.productOf('580074'), 'ETN')
+  assert.equal(await krx.productOf('005930'), null)
+})
+
+test('ETF history comes from saved daily files and stops at the first uncollected day', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'krx-etp-history-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await writeFile(join(root, 'ohlcv-ETF-2026-12-09.json'), JSON.stringify({ date: '2026-12-09', rows: [['069500', 82000, 82500, 81800, 82020, 8000000]] }))
+  const krx = provider(root)
+  const history = await krx.stockHistory('069500')
+  assert.equal(history.market, 'ETF')
+  assert.equal(history.name, 'KODEX 200')
+  assert.deepEqual(history.history.bars.map(bar => [bar.tradingDate, bar.close]), [['2026-12-09', 82020], ['2026-12-10', 83695]])
+  assert.equal(history.coverage.shortfallReason, 'not-collected')
+  assert.equal(history.details.nav, 83572.14)
+  const saved = JSON.parse(await readFile(join(root, 'ohlcv-ETF-2026-12-10.json'), 'utf8'))
+  assert.equal(saved.rows.length, 2)
+  assert.equal(await krx.stockHistory('999999'), null)
+})
+
+test('market overview and issuer lists stay limited to KOSPI/KOSDAQ', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'krx-etp-scope-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const krx = provider(root)
+  await krx.stocks({ market: 'ETF', symbols: ['069500'] })
+  const issues = await krx.listIssues()
+  assert.ok(issues.every(issue => issue.market === 'KOSPI' || issue.market === 'KOSDAQ'))
+})
