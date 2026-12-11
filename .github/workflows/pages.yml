@@ -73,8 +73,11 @@ jobs:
           VITE_DATA_MODE: api
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
-          VITE_API_BASE_URL: https://winow.duckdns.org
-          PAGES_BASE_PATH: ${{ github.event_name == 'workflow_dispatch' && format('{0}/', steps.pages.outputs.base_path) || '/finance-dashboard/' }}
+          VITE_API_BASE_URL: https://fin-api.winowlab.com
+          # Previous API host stays reachable under the CSP during the domain move.
+          CSP_EXTRA_CONNECT_ORIGINS: https://winow.duckdns.org
+          # Custom domain https://fin.winowlab.com serves the site from its root.
+          PAGES_BASE_PATH: /
       - name: Audit static build
         run: python3 .github/scripts/pages-audit.py --dist dist
       - uses: actions/upload-pages-artifact@v4

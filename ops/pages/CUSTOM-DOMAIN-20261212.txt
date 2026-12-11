@@ -1,0 +1,33 @@
+Custom domain move: https://fin.winowlab.com (Pages) + https://fin-api.winowlab.com (API). 2026-12-12.
+
+BUILD SETTINGS (.github/workflows/pages.yml)
+- PAGES_BASE_PATH=/ (vite base '/'; assets, fonts, favicon, manifest are root-relative; hash routing unchanged).
+- VITE_API_BASE_URL=https://fin-api.winowlab.com
+- CSP_EXTRA_CONNECT_ORIGINS=https://winow.duckdns.org (build-only; kept in connect-src during the move).
+- Resulting connect-src: 'self' https://fin-api.winowlab.com <VITE_SUPABASE_URL origin> https://winow.duckdns.org
+
+DEPLOY ORDER
+1. Done before this PR: fin-api nginx CORS allows https://fin.winowlab.com (no API restart, no API code change).
+2. GitHub Settings > Pages: custom domain fin.winowlab.com, tick "Enforce HTTPS" (on 2026-12-12 http:// still served 200
+   and github.io redirected to http://). Without it a visit over http:// would send an http:// OAuth redirectTo.
+3. Supabase Auth > URL Configuration: Redirect URLs must contain exactly https://fin.winowlab.com/ (or https://fin.winowlab.com/**).
+   Site URL may be set to https://fin.winowlab.com/. Callback URL stays unchanged.
+4. Merge the PR, then run the Pages workflow (workflow_dispatch on main). The API needs no deploy for this change.
+5. Check: https://fin.winowlab.com/ loads assets (no 404), Google sign-in returns to https://fin.winowlab.com/#<route>,
+   API calls go to fin-api with no CORS/CSP console errors.
+
+BROWSER DATA (different origin: nothing moves by itself)
+Stored per browser in localStorage under finance.* keys: portfolio (finance.portfolio, finance.portfolio.paper*),
+watchlist groups/notes (finance.workspace.<user id>), settings (finance.settings, finance.rail, finance.fx),
+symbol names cache, AI comment request marks. The watchlist itself is in the account DB and needs no move.
+No IndexedDB. The sign-in session (sb-* keys) is not moved: sign in again on the new domain.
+Every https://winow23v.github.io/finance-dashboard/ URL now redirects, so the in-app backup button cannot be reached there;
+the origin root https://winow23v.github.io/ is a GitHub 404 page on the same origin and can read the old data.
+Desktop browser, same browser profile that was used before:
+ a) Open https://winow23v.github.io/ , DevTools (F12) > Console (Chrome may ask to type "allow pasting"), run:
+      copy(JSON.stringify(Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith('finance.')).map(k => [k, localStorage.getItem(k)]))))
+    The JSON is now on the clipboard; paste it into a local file as a backup. Nothing is changed or deleted there.
+ b) Open https://fin.winowlab.com/ , DevTools > Console, run and paste the JSON into the prompt:
+      { const d = JSON.parse(prompt('JSON')); let n = 0; for (const [k, v] of Object.entries(d)) if (k.startsWith('finance.') && localStorage.getItem(k) === null) { localStorage.setItem(k, v); n++ } alert(n + ' restored'); location.reload() }
+    Keys already present on the new domain are kept (not overwritten).
+Phones: there is no console; data saved only on a phone stays on the old origin unless moved with remote debugging.
