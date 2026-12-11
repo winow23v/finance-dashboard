@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Download, FolderPlus, NotebookPen, Pencil, Plus, Star, Trash2, Upload } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FolderPlus, NotebookPen, Pencil, Plus, Star, Trash2 } from 'lucide-react'
 import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { favoriteKey } from '../services/watchlist'
 import { marketSymbolKey, type MarketSymbol } from '../types/marketSymbol'
@@ -33,7 +33,7 @@ const direction = (value: number | null | undefined) => value === null || value 
 export function WatchlistWorkspace({ selected, onToggle, blocked, observations, live, owner, userId, ready, openSearch, registerSearchClose, toss, technical }: Props) {
   useSymbolNames()
   const watchedKeys = useMemo(() => selected.map(favoriteKey), [selected])
-  const { workspace, update, replace, saveFailed, newId, setAddTarget } = useWorkspace(userId, watchedKeys, ready)
+  const { workspace, update, saveFailed, newId, setAddTarget } = useWorkspace(userId, watchedKeys, ready)
   const listingOf = useMemo(() => new Map(selected.map(item => [favoriteKey(item), item])), [selected])
   const watched = useMemo(() => new Set(watchedKeys), [watchedKeys])
   const [focus, setFocus] = useState<string>('all')
@@ -47,7 +47,6 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
   const [groupEditor, setGroupEditor] = useState<{ id?: string; name: string }>()
   const [profiles, setProfiles] = useState(new Map<string, CompanyProfile>())
   const [profileState, setProfileState] = useState<'idle' | 'loading' | 'error'>('idle')
-  const fileInput = useRef<HTMLInputElement>(null)
   const [comments, setComments] = useState(new Map<string, CompanyComment>())
   const [commentState, setCommentState] = useState<'idle' | 'loading' | 'error'>('idle')
   const [requests, setRequests] = useState(() => readCommentRequests(userId))
@@ -154,18 +153,6 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
     if (window.confirm(`'${name}' 그룹을 삭제할까요? 종목 ${count}개는 관심종목에 그대로 남고, 다른 그룹이 없으면 미분류로 이동합니다.`))
       update((current, now) => removeGroup(current, id, now))
   }
-  const exportFile = () => {
-    const blob = new Blob([JSON.stringify(workspace, null, 2)], { type: 'application/json' })
-    const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'finance-workspace.json' })
-    link.click(); URL.revokeObjectURL(link.href)
-  }
-  const importFile = async (file: File | undefined) => {
-    if (!file || file.size > 512 * 1024) { setMessage('가져올 수 없는 파일입니다.'); return }
-    let parsed: unknown
-    try { parsed = JSON.parse(await file.text()) } catch { setMessage('JSON 형식이 아닙니다.'); return }
-    if (!window.confirm('현재 그룹·메모를 파일 내용으로 바꿀까요? 관심종목 목록 자체는 바뀌지 않습니다.')) return
-    setMessage(replace(parsed) ? '그룹·메모를 가져왔습니다.' : '형식이 맞지 않아 가져오지 않았습니다.')
-  }
   const addPresets = async (groupId: string, groupName: string) => {
     const candidates = (workspacePresets[groupName] ?? []).filter(candidate => !watched.has(favoriteKey(candidate.listing)))
     if (!candidates.length) { setMessage('추가할 예시 종목이 없습니다(이미 등록됨).'); return }
@@ -200,18 +187,10 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
       <label>정렬 <select value={sort} onChange={event => setSort(event.target.value as Sort)}>
         <option value="custom">내 순서</option><option value="change-desc">등락률 높은 순</option><option value="change-asc">등락률 낮은 순</option>
         <option value="turnover">거래대금 순</option><option value="name">종목명</option></select></label>
-      <details className="ws-backup">
-        <summary className="button" title="그룹·메모 파일 백업">백업</summary>
-        <div>
-          <button type="button" className="button" onClick={exportFile}><Download size={15} aria-hidden="true" /> 내보내기</button>
-          <button type="button" className="button" onClick={() => fileInput.current?.click()}><Upload size={15} aria-hidden="true" /> 가져오기</button>
-        </div>
-      </details>
-      <input ref={fileInput} type="file" accept="application/json,.json" hidden onChange={event => { void importFile(event.target.files?.[0]); event.target.value = '' }} />
     </div>
-    <p className="heatmap-meta ws-sync" data-state={saveFailed ? 'error' : 'ok'}>
-      {saveFailed ? <strong>그룹·메모를 저장하지 못했습니다.</strong> : <>저장 위치: 이 브라우저{userId ? '(계정별)' : ''}</>}
-      {message && <> · <span role="status">{message}</span></>}</p>
+    {(saveFailed || message) && <p className="heatmap-meta ws-sync" data-state={saveFailed ? 'error' : 'ok'}>
+      {saveFailed && <strong>그룹·메모를 저장하지 못했습니다.</strong>}
+      {message && <>{saveFailed && ' · '}<span role="status">{message}</span></>}</p>}
   </div>
 
   // The 전체 view shows only groups with symbols; empty groups stay one click away in the chips.
@@ -294,8 +273,8 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
               <td data-label="등락" className={'num-col ' + (direction(quote?.changePercent) ?? '')} data-market={item.market}>
                 {quote?.changePercent != null ? <><span className="sr-only">{quote.changePercent > 0 ? '상승 ' : quote.changePercent < 0 ? '하락 ' : '보합 '}</span>{financialPercent(quote.changePercent, true)}</> : '—'}
                 {quote?.change != null && <small>{financialNumber(quote.change, item.market === 'US' ? 2 : 0, true)}</small>}</td>
-              <td data-label="거래량" className="num-col">{quote?.volume != null ? financialNumber(quote.volume, 0) : <small>{item.market === 'US' ? '미제공' : '—'}</small>}</td>
-              <td data-label="거래대금" className="num-col">{quote?.turnover != null ? financialNumber(Math.round(quote.turnover / 1e8), 0) + '억원' : <small>{item.market === 'US' ? '미제공' : '—'}</small>}</td>
+              <td data-label="거래량" className="num-col">{quote?.volume != null ? financialNumber(quote.volume, 0) : <span className="muted" aria-label="자료 없음">—</span>}</td>
+              <td data-label="거래대금" className="num-col">{quote?.turnover != null ? financialNumber(Math.round(quote.turnover / 1e8), 0) + '억원' : <span className="muted" aria-label="자료 없음">—</span>}</td>
               <td data-label="AI 기업 코멘트" className="ws-summary">{!owner ? <small>—</small>
                 : <CommentCell comment={comments.get(key)} profile={profile} state={commentState} stale={staleComment(comments.get(key), latestFiling(key))} requested={!!requests[key]} />}</td>
               <td data-label="메모" className="ws-note">{note ? <span title={note.text}>{note.text}</span> : <small>—</small>}</td>
@@ -406,7 +385,7 @@ function GroupOverview({ sections, statsFor, turnoverFor, nameOf, notes, onFocus
           return turnover ? <>{financialNumber(turnover.amount / 1e8, 0)}억원<small>동일 기준일 확인 {turnover.count}종목</small></> : <small>미제공</small>
         })()}</td>
         <td data-label="상승률 상위">{stats.topGainer && stats.up ? nameOf(stats.topGainer) : '—'}</td><td data-label="하락률 상위">{stats.topLoser && stats.down ? nameOf(stats.topLoser) : '—'}</td>
-        <td data-label="거래대금 상위">{stats.topTurnover ? nameOf(stats.topTurnover) : stats.market === 'US' ? '미제공' : '—'}</td>
+        <td data-label="거래대금 상위">{stats.topTurnover ? nameOf(stats.topTurnover) : '—'}</td>
         <td data-label="메모" className="num">{section.keys.filter(key => notes[key]).length}개</td>
       </tr>)}</tbody>
     </table></div>
@@ -421,13 +400,11 @@ function CommentLabel({ comment }: { comment: CompanyComment }) {
 
 function CommentCell({ comment, profile, state, stale, requested }: { comment?: CompanyComment; profile?: CompanyProfile; state: 'idle' | 'loading' | 'error'; stale: boolean; requested: boolean }) {
   if (!comment) return <div className="ws-comment">{profile?.summary && <strong>{profile.summary}</strong>}<small>{state === 'loading' ? '확인 중' : state === 'error' ? '코멘트 조회 실패' : '코멘트 미작성'}</small></div>
-  return <div className="ws-comment">
-    <strong title={comment.businessSummary}>{comment.sector} · {comment.kind === 'etf' && comment.etf ? `${comment.etf.index} 추종` : comment.businessSummary}</strong>
-    <p>{comment.aiComment}</p>
-    {comment.watchPoints.length > 0 && <details className="ws-observations"><summary>관찰 요소 {comment.watchPoints.length}개</summary><ul className="ws-watch">{comment.watchPoints.map(point =>
-      <li key={point.text} data-basis={point.basis}><span>{basisLabel[point.basis]}</span> {point.text}</li>)}</ul></details>}
-    <CommentLabel comment={comment} />
-    {(stale || requested) && <small className="ws-comment-stale">{stale ? '새 정기보고서 제출 · 갱신 필요' : '갱신 요청됨'}</small>}
+  // One line in the table; the comment, observations, sources and dates open with the row (메모 버튼).
+  const summary = comment.kind === 'etf' && comment.etf ? `${comment.etf.index} 추종` : comment.businessSummary
+  return <div className="ws-comment ws-comment-compact" title={comment.aiComment}>
+    <strong><span className="ws-comment-sector">[{comment.sector}]</span> {summary}</strong>
+    {(stale || requested) && <small className="ws-comment-stale">{stale ? '갱신 필요' : '갱신 요청됨'}</small>}
   </div>
 }
 

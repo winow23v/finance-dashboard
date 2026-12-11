@@ -502,10 +502,6 @@ main { gap: 16px; padding-block: 20px 40px; }
 .us-market-panel .panel-heading.compact { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 0 8px; border: 0; }
 .us-market-panel .panel-heading.compact h3 { margin: 0; }
 .ws-chips .ws-chip-add { color: var(--accent); }
-.ws-backup { position: relative; }
-.ws-backup > summary { list-style: none; cursor: pointer; }
-.ws-backup > summary::-webkit-details-marker { display: none; }
-.ws-backup > div { position: absolute; inset-inline-end: 0; z-index: 5; display: grid; gap: 4px; margin-top: 4px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .ws-sync[data-state="error"] strong { color: var(--danger, var(--down)); }
 .ws-quick-group { max-width: 7.5rem; min-height: 44px; font-size: .75rem; }
 .ws-templates { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 0; border: 0; padding: 0; background: none; }
@@ -537,3 +533,8 @@ main { gap: 16px; padding-block: 20px 40px; }
 .market-explorer .sub-tabs-list { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .market-explorer .sub-tabs-list::-webkit-scrollbar { display: none; }
 .market-explorer .sub-tabs-list [role="tab"] { white-space: nowrap; }
+
+/* Watchlist: the AI comment cell is one line; details open with the row. */
+.ws-comment-compact strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; word-break: keep-all; }
+.ws-comment-sector { color: var(--accent); font-weight: 700; }
+@media (max-width: 780px) { .ws-comment-compact strong { -webkit-line-clamp: 2; line-clamp: 2; } }

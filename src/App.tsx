@@ -28,6 +28,7 @@ import { Compare } from './components/Compare'
 import { KrxHeatmap, KrxMovers, krxOverviewReason } from './components/KrxMarketOverview'
 import { MarketHeatmap } from './components/MarketHeatmap'
 import { TossIndexBoard, TossRankings } from './components/TossMarketBoard'
+import { WorkspaceBackup } from './components/WorkspaceBackup'
 import { UsMarketPanel } from './components/UsMarketPanel'
 import { KrSectorsFlows } from './components/MarketExtras'
 import { Watchlist } from './components/Watchlist'
@@ -686,6 +687,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
             <div className="panel-heading"><h2 id="fx-settings-title">환율 표시</h2></div>
             <Suspense fallback={<LoadingSkeleton message="환율 설정을 불러오는 중입니다." shape="rows" />}><FxSettings /></Suspense>
           </section>}
+          <WorkspaceBackup userId={member?.userId} />
         </>}
       </main>
       <footer className="app-footer">
