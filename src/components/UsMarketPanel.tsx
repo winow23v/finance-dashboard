@@ -2,7 +2,7 @@ import { SectorBars } from './SectorBars'
 import { useEffect, useState } from 'react'
 import { Clock, Compass, LayoutGrid, Zap } from 'lucide-react'
 import { SubTabs } from './SubTabs'
-import { isNumber, isRecord } from '../services/apiFinanceService'
+import { getJson, isNumber, isRecord } from '../services/apiFinanceService'
 import { createRequestCache } from '../services/requestCache'
 import { usePublicData } from '../services/usePublicData'
 import { codeReason } from '../services/insights'
@@ -15,7 +15,7 @@ import { usHeatmapBasis, usHeatmapWeight } from '../services/usHeatmap'
 
 type Row = { symbol: string; name: string; price: number; changePercent: number; volume?: number }
 type Overview = {
-  source: string; collectedAt: string; sessionData: Record<'premarket' | 'regular' | 'afterhours', { status: 'available' | 'unavailable'; reason?: string }>
+  source: string; collectedAt: string; tradingDate?: string | null; sessionData: Record<'premarket' | 'regular' | 'afterhours', { status: 'available' | 'unavailable'; reason?: string }>
   vix: { value: number; change: number | null; changePercent: number | null; observedAt: string; live?: boolean; close?: boolean; source?: string } | null
   live?: { session: 'premarket' | 'regular' | 'afterhours'; source: string; observedAt: string } | null
   sectors: { id: string; name: string; etf: string; changePercent: number }[]; movers: Row[]
@@ -30,7 +30,32 @@ function parseOverview(value: unknown): Overview {
 const etFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'America/New_York', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const sessionNames = { premarket: '프리마켓 04:00–09:30', regular: '정규장 09:30–16:00', afterhours: '애프터마켓 16:00–20:00' } as const
 
-export function UsMarketPanel() {
+type TossLast = { price: number; observedAt: string | null }
+/** Owner only: Toss last trades for the leaders during the ET extended day (owner-only route, never the shared overview cache). */
+function useTossLast(symbols: string[], enabled: boolean) {
+  const [quotes, setQuotes] = useState<Map<string, TossLast>>(new Map())
+  const key = symbols.join(',')
+  useEffect(() => {
+    if (!enabled || !key) { setQuotes(new Map()); return }
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const tick = async () => {
+      if (document.visibilityState === 'visible') try {
+        const body = await getJson('/api/v1/toss/quotes?symbols=' + encodeURIComponent(key), false, controller.signal, 8_000)
+        const rows = isRecord(body) && Array.isArray(body.quotes) ? body.quotes : []
+        setQuotes(new Map(rows.flatMap(row => isRecord(row) && typeof row.symbol === 'string' && isNumber(row.price)
+          ? [[row.symbol, { price: row.price, observedAt: typeof row.observedAt === 'string' ? row.observedAt : null }] as const] : [])))
+      } catch { /* keep the previous values; the daily close stays visible */ }
+      if (!controller.signal.aborted) timer = setTimeout(tick, 60_000)
+    }
+    void tick()
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [key, enabled])
+  return quotes
+}
+const sessionWord = { premarket: '프리마켓', regular: '정규장', afterhours: '애프터마켓', closed: '' } as const
+
+export function UsMarketPanel({ owner = false }: { owner?: boolean }) {
   const [now, setNow] = useState(() => new Date())
   useEffect(() => { const timer = setInterval(() => setNow(new Date()), 30_000); return () => clearInterval(timer) }, [])
   const session = usSession(now)
@@ -38,6 +63,9 @@ export function UsMarketPanel() {
   const result = usePublicData('/api/v1/market/us/overview', 0, parseOverview, 15_000, false, cache)
   const data = result?.data
   const vix = data?.vix
+  // Toss symbols use plain tickers; class shares such as BRK-B are left on the daily close.
+  const extended = session.id === 'premarket' || session.id === 'regular' || session.id === 'afterhours'
+  const toss = useTossLast(data?.movers.map(row => row.symbol).filter(symbol => /^[A-Z]{1,6}$/.test(symbol)) ?? [], owner && extended && !!data && !data.live)
   const basisNote = data && <p className="heatmap-meta">{data.live ? <>{({ premarket: '프리마켓', regular: '정규장', afterhours: '애프터마켓' } as const)[data.live.session]} 준실시간 · {etFormat.format(new Date(data.live.observedAt))} ET 기준 · </> : '일 종가 기준 · '}출처 {data.source}</p>
   const sessions = <section className="panel" aria-label="미국 거래 세션">
     <div className="panel-heading"><div><h2><Clock size={17} aria-hidden="true" /> 미국 시장 세션</h2>
@@ -47,7 +75,8 @@ export function UsMarketPanel() {
       const status = data?.sessionData[id]
       return <li key={id} data-active={session.id === id}>
         <strong>{sessionNames[id]}</strong>
-        <small>{!result ? '확인 중' : !data ? '세션별 시세 미연동' : status?.status === 'available' ? '시세 제공' + (status.reason ? ' · ' + status.reason : '') : '시세 미제공' + (status?.reason ? ' · ' + status.reason : '')}</small></li>
+        <small>{!result ? '확인 중' : !data ? '세션별 시세 미연동' : status?.status === 'available' ? '시세 제공' + (status.reason ? ' · ' + status.reason : '')
+          : session.id === id && toss.size > 0 ? '토스 현재가 제공 (소유자 계정 · 주요 종목 탭)' : '시세 미제공' + (status?.reason ? ' · ' + status.reason : '')}</small></li>
     })}</ul>
   </section>
   const heatmap = data && (() => {
@@ -69,13 +98,21 @@ export function UsMarketPanel() {
   const movers = data && <section className="panel" aria-label="미국 주요 종목">
     <div className="panel-heading"><h2>주요 종목</h2></div>
     {data.movers.length ? <div className="table-scroll" role="region" aria-label="미국 주요 종목" tabIndex={0}><table className="data-grid us-movers">
-      <thead><tr><th scope="col">종목</th><th scope="col" className="num-col">가격(USD)</th><th scope="col" className="num-col">등락률</th></tr></thead>
+      <thead><tr><th scope="col">종목</th><th scope="col" className="num-col">가격(USD)</th><th scope="col" className="num-col">등락률</th>
+        {toss.size > 0 && <th scope="col" className="num-col">토스 {sessionWord[session.id]} 현재가</th>}</tr></thead>
       <tbody>{data.movers.map(row => <tr key={row.symbol}>
         <th scope="row"><a className="table-stock" href={stockHref({ market: 'US', exchange: 'XNAS', symbol: row.symbol })}><b>{row.name}</b><small>{row.symbol}</small></a></th>
         <td className="num-col">{financialNumber(row.price, 2)}</td>
         <td className="num-col"><span className="change-text" data-tone={row.changePercent > 0 ? 'up' : row.changePercent < 0 ? 'down' : 'flat'}>{financialPercent(row.changePercent, true)}</span></td>
+        {toss.size > 0 && <td className="num-col">{(() => {
+          const last = toss.get(row.symbol)
+          if (!last) return <span className="muted">—</span>
+          const move = (last.price / row.price - 1) * 100
+          return <>{financialNumber(last.price, 2)} <small className="change-text" data-tone={move > 0 ? 'up' : move < 0 ? 'down' : 'flat'}>{financialPercent(move, true)}</small></>
+        })()}</td>}
       </tr>)}</tbody></table></div> : <p className="state" role="status">수집된 종목 시세가 없습니다.</p>}
     {basisNote}
+    {toss.size > 0 && <p className="heatmap-meta">토스 현재가는 소유자 계정 전용 · 1분마다 갱신 · 등락은 {data.tradingDate ?? '최근'} 일 종가 대비입니다.</p>}
   </section>
   const sectors = data && <section className="panel" aria-label="미국 업종 동향">
     <div className="panel-heading compact"><h2>업종 동향 <small>업종 ETF 등락률</small></h2>

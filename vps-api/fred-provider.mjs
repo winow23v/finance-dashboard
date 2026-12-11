@@ -203,18 +203,15 @@ export function createFredProvider({
     if (pending) return pending
     const time = clock()
     if (cached && cached.expires > time) return cached.data
-    // After a failed refresh the last good response (up to 24 h old, original collection time kept) is served instead of an error.
-    const fallback = error => {
-      if (cacheMs > 0 && cached && time - cached.expires < 24 * 3600_000) return cached.data
-      throw error
-    }
+    // No stale fallback: the FRED API terms forbid storing/caching FRED content beyond the existing short cache
+    // (ops/PROVIDER-REVIEW-20261210.txt), so a failed refresh stays an error.
     while (started.length && time - started[0] >= 60_000) started.shift()
-    if (draining || started.length >= maxBatchesPerMinute) return fallback(new FredError(503))
+    if (draining || started.length >= maxBatchesPerMinute) throw new FredError(503)
     started.push(time)
     pending = load(apiKey).then(data => {
       if (cacheMs > 0) cached = { data, expires: clock() + cacheMs }
       return data
-    }, fallback).finally(() => { pending = undefined })
+    }).finally(() => { pending = undefined })
     return pending
   }
 }
@@ -231,8 +228,10 @@ export function configureMemberFred({ configuredSeries = process.env.FRED_MEMBER
 }
 
 // Latest VIX daily close for the US overview: { value, change, changePercent, observedAt } or null. Needs FRED_API_KEY.
+// Opt-in (FRED_VIX_FALLBACK=1, see server.mjs): VIXCLS is CBOE data redistributed by FRED and the FRED terms
+// limit caching, so it stays off until the owner decides. Same 5 minute cache as the economy series.
 export function configureMemberFredVix(options = {}) {
-  const load = createFredProvider({ cacheMs: 30 * 60_000, maxBatchesPerMinute: 2, ...options, enabledSeries: ['VIXCLS'] })
+  const load = createFredProvider({ cacheMs: 5 * 60_000, maxBatchesPerMinute: 2, ...options, enabledSeries: ['VIXCLS'] })
   return async () => {
     const row = (await load()).indicators[0]
     if (!row || row.value === null) return null

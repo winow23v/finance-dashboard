@@ -180,7 +180,7 @@ test('malformed provider observations, HTTP errors and oversized responses retur
   assert.ok(!logs.includes(mockKey) && !logs.includes(privateAccessToken) && !logs.includes('api_key'), 'Credential leaked in logs')
 })
 
-test('a failed refresh serves the last good response for up to a day; VIXCLS reads as an index', async () => {
+test('a failed refresh is an error (no stale FRED copy is kept); VIXCLS reads as an index', async () => {
   const previous = process.env.FRED_API_KEY
   process.env.FRED_API_KEY = mockKey
   try {
@@ -189,12 +189,10 @@ test('a failed refresh serves the last good response for up to a day; VIXCLS rea
     const provider = createFredProvider({ cacheMs: 1000, clock: () => time, fetchImpl: url => fail ? new Response('busy', { status: 500 }) : mockResponse(url) })
     const first = await provider()
     time = 5000; fail = true
-    assert.equal(await provider(), first)
-    time = 1000 + 25 * 3600_000
     await assert.rejects(provider())
+    assert.ok(!first.indicators.some(row => row.seriesId === 'VIXCLS'))
     const vix = await configureMemberFredVix({ fetchImpl: url => mockResponse(url) })()
     assert.deepEqual([vix.value, vix.change, vix.changePercent, vix.observedAt], [16.5, 1.5, 10, '2026-11-19'])
-    assert.ok(!first.indicators.some(row => row.seriesId === 'VIXCLS'))
   } finally { if (previous === undefined) delete process.env.FRED_API_KEY; else process.env.FRED_API_KEY = previous }
 })
 

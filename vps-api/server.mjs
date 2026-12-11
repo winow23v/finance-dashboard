@@ -866,8 +866,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       memberUs,
       // Opt-in (US_INTRADAY_QUOTES=1 or FINNHUB_API_KEY); without either the US screens keep the daily close.
       usIntraday: memberUs ? configureUsIntraday() : undefined,
-      // VIX daily close from FRED VIXCLS when the collector has no ^VIX (member FRED must be on).
-      fredVix: memberUs && memberFred && process.env.FRED_API_KEY?.trim() ? configureMemberFredVix() : undefined,
+      // Opt-in: VIX daily close from FRED VIXCLS when the collector has no ^VIX (needs member FRED and FRED_VIX_FALLBACK=1).
+      fredVix: memberUs && memberFred && process.env.FRED_API_KEY?.trim() && process.env.FRED_VIX_FALLBACK === '1' ? configureMemberFredVix() : undefined,
       sec,
       ...(privateFred ? {} : (() => { const toss = configureToss(); return { toss, tossStream: configureTossStream(toss) } })()),
       trends: configureTrends(),

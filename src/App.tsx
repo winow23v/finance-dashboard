@@ -637,7 +637,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {market === 'US' && <>
           <section className="panel" aria-label="미국 주요 지수"><div className="panel-heading"><h2>미국 주요 지수</h2></div>
             <div className="index-grid">{marketIndices.filter(index => index.market === 'US').map(index => <MarketQuote key={index.id} {...quoteProps(index)} />)}</div></section>
-          {isApi ? <UsMarketPanel /> : <MarketHeatmap market="US" favorites={watchlist} />}
+          {isApi ? <UsMarketPanel owner={tossBoard} /> : <MarketHeatmap market="US" favorites={watchlist} />}
         </>}
         {tab === 'compare' && <Compare live={isApi} access={member?.admin ? 'admin' : member ? 'member' : 'guest'} />}
         {tab === 'portfolio' && <Portfolio live={isApi} storage={member ? 'account' : 'browser'} userId={member?.userId} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />}

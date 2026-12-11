@@ -48,13 +48,13 @@ export function Portfolio({ live, storage, userId, usdKrw }: { live: boolean; st
       </div>
     </div>}
     <Ledger key={account + (preview ? ':preview' : '')} account={account} live={live} storage={storage} userId={userId} usdKrw={usdKrw}
-      preview={preview ? sampleTrades : undefined} startAdd={startAdd} onPreview={() => setPreview(true)} />
+      preview={preview ? sampleTrades : undefined} startAdd={startAdd} onStarted={() => setStartAdd(0)} onPreview={() => setPreview(true)} />
   </section>
 }
 
-function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onPreview }: {
+function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onStarted, onPreview }: {
   account: PortfolioAccount; live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null
-  preview?: Transaction[]; startAdd: number; onPreview: () => void
+  preview?: Transaction[]; startAdd: number; onStarted: () => void; onPreview: () => void
 }) {
   const { transactions, setTransactions, saveError, errors, valued, totals, prices } = usePortfolio({ account, userId, live, preview })
   // Arriving from a stock page's "거래 기록" opens the sheet with that stock (real account only).
@@ -63,7 +63,8 @@ function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onP
     const queued = account === 'real' ? takeQueuedTrade() : null
     if (queued) setSheet({ stock: queued, side: 'buy' })
   }, [account])
-  useEffect(() => { if (startAdd && !preview) setSheet({ stock: null, side: 'buy' }) }, [startAdd, preview])
+  // One request from the preview banner opens the sheet once; switching accounts later must not reopen it.
+  useEffect(() => { if (startAdd && !preview) { setSheet({ stock: null, side: 'buy' }); onStarted() } }, [startAdd, preview, onStarted])
   const [calculator, setCalculator] = useState<Valued | null>(null)
   const [view, setView] = useState<'krw' | 'split'>('krw')
   const [seed, setSeed] = useState(() => {
@@ -98,6 +99,11 @@ function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onP
       <button type="button" className="button button-primary" onClick={() => setSheet({ stock: null, side: 'buy' })}><Plus size={16} aria-hidden="true" /> 첫 거래 추가하기</button>
       <button type="button" className="button" onClick={onPreview}>샘플 포트폴리오로 둘러보기</button>
     </div>
+    {account === 'paper' && <label className="seed-field">시드머니(원)<input type="number" inputMode="decimal" min="1" step="any" defaultValue={seed}
+      onChange={event => {
+        const value = Number(event.target.value)
+        if (value > 0) { setSeed(value); guestPreferences.save(seedKey(userId), value) }
+      }} /></label>}
   </section>
 
   return <>
