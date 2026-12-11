@@ -9,13 +9,11 @@ const series = [
   { id: 'UNRATE', name: '미국 실업률 (계절조정)', agency: bls, frequency: 'M', staleDays: 62 },
   { id: 'DGS2', name: '미국 2년물 국채금리', agency: board, frequency: 'D', staleDays: 7 },
   { id: 'FEDFUNDS', name: '미국 연방기금금리', agency: board, frequency: 'M', staleDays: 62 },
-  // Daily close of the CBOE VIX, used only by the US market overview (the yfinance collector has no ^VIX).
-  { id: 'VIXCLS', name: 'CBOE 변동성지수 (VIX) 종가', agency: 'Chicago Board Options Exchange', frequency: 'D', staleDays: 7, units: 'Index', unit: 'index' },
 ]
 
 export const fredSeriesIds = series.map(({ id }) => id)
-// The 경제지표 screen's default set; VIXCLS is requested separately by the US overview.
-export const economySeriesIds = fredSeriesIds.filter(id => id !== 'VIXCLS')
+// The 경제지표 screen's default set (VIX is not read from FRED; see cboe-vix-provider.mjs).
+export const economySeriesIds = fredSeriesIds
 
 const dayMs = 86_400_000
 const maxBytes = 64 * 1024
@@ -238,16 +236,3 @@ export function configureMemberFred({ configuredSeries = process.env.FRED_MEMBER
   return enabledSeries.length ? createFredProvider({ cacheMs: 5 * 60_000, ...options, enabledSeries }) : undefined
 }
 
-// Latest VIX daily close for the US overview: { value, change, changePercent, observedAt } or null. Needs FRED_API_KEY.
-// Opt-in (FRED_VIX_FALLBACK=1, see server.mjs): VIXCLS is CBOE data redistributed by FRED and the FRED terms
-// limit caching, so it stays off until the owner decides. Same 5 minute cache as the economy series.
-export function configureMemberFredVix(options = {}) {
-  const load = createFredProvider({ cacheMs: 5 * 60_000, maxBatchesPerMinute: 2, ...options, enabledSeries: ['VIXCLS'] })
-  return async () => {
-    const row = (await load()).indicators[0]
-    if (!row || row.value === null) return null
-    const previous = row.change === null ? null : row.value - row.change
-    return { value: row.value, change: row.change, changePercent: previous ? row.change / previous * 100 : null,
-      observedAt: row.observationDate, source: 'FRED VIXCLS (CBOE 일 종가)' }
-  }
-}

@@ -43,7 +43,6 @@ function DataSources() {
       <section>
         <h2>미국 거시경제 지표 · FRED</h2>
         <p><strong>승인 회원 전용</strong> · 세인트루이스 연방준비은행 FRED를 통해 제공하는 지표는 원 제공기관과 지표의 정보는 FRED에서 확인할 수 있습니다. 지표별 갱신 주기가 다릅니다.</p>
-        <p>미국 시장 화면의 VIX는 수집된 일봉이 없을 때 운영자가 켠 경우에 한해 FRED의 CBOE 변동성지수(VIXCLS) 일 종가로 표시합니다.</p>
         <p lang="en">This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.</p>
         <p>FRED 연동 기능을 이용하면 FRED API 이용약관의 적용에 동의하게 됩니다.</p>
         <p className="source-names">출처: 세인트루이스 연방준비은행 FRED</p>

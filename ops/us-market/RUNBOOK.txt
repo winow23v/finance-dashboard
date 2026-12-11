@@ -77,7 +77,7 @@ Release sequence
        /opt/finance-us-market/current/collect_us.py --check --cache /var/lib/finance-us-market/data
 
    INFO shows successful ticker/date/count; WARNING shows sanitized failure
-   categories. Check all 14 initial symbols (indices ^GSPC ^IXIC ^DJI ^VIX + stocks) have the last completed session and
+   categories. Check all 13 initial symbols have the last completed session and
    sufficient consecutive bars before enabling the timer. A failed initial
    import or missing observations should be resolved with the timer disabled.
 
@@ -196,13 +196,3 @@ Single-bar revisions
 
      sudo -u finance-us-collector cp /var/lib/finance-us-market/data/basis-backups/FILE \
        /var/lib/finance-us-market/data/stocks/SYMBOL.json
-
-Adding ^VIX (v3.2.1)
-   ^VIX is collected as a fourth index (Cboe daily close as published by Yahoo, volume 0). Yahoo returns
-   empty placeholder rows on NYSE holidays and a few Cboe-only sessions; the collector keeps NYSE sessions
-   only. After installing the new package the next timer run imports ^VIX from an empty cache (one
-   history call, about two years of bars). No API restart or environment change is needed: the API reads
-   indices/^VIX.json and shows it as a dated daily close, flagged "갱신 지연" once it is stale.
-   Optional one-off import before the timer, as the collector user:
-     sudo -u finance-us-collector /opt/finance-us-market/current/venv/bin/python \
-       /opt/finance-us-market/current/collect_us.py --cache /var/lib/finance-us-market/data '^VIX'

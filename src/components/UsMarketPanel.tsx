@@ -6,7 +6,7 @@ import { getJson, isNumber, isRecord } from '../services/apiFinanceService'
 import { createRequestCache } from '../services/requestCache'
 import { usePublicData } from '../services/usePublicData'
 import { codeReason } from '../services/insights'
-import { usSession } from '../services/usSession'
+import { usDailyCloseLabel, usSession } from '../services/usSession'
 import { stockHref } from '../services/marketListings'
 import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { LoadingSkeleton } from './LoadingSkeleton'
@@ -16,7 +16,6 @@ import { usHeatmapBasis, usHeatmapWeight } from '../services/usHeatmap'
 type Row = { symbol: string; name: string; price: number; changePercent: number; volume?: number }
 type Overview = {
   source: string; collectedAt: string; tradingDate?: string | null; sessionData: Record<'premarket' | 'regular' | 'afterhours', { status: 'available' | 'unavailable'; reason?: string }>
-  vix: { value: number; change: number | null; changePercent: number | null; observedAt: string; tradingDate?: string | null; live?: boolean; close?: boolean; stale?: boolean; source?: string } | null
   live?: { session: 'premarket' | 'regular' | 'afterhours'; source: string; observedAt: string } | null
   sectors: { id: string; name: string; etf: string; changePercent: number }[]; movers: Row[]
 }
@@ -53,16 +52,48 @@ function useTossLast(symbols: string[], enabled: boolean) {
   }, [key, enabled])
   return quotes
 }
+type Vix = { value: number; change: number | null; changePercent: number | null; tradingDate: string; source: string }
+/**
+ * Admin accounts only: Cboe VIX daily close from /api/v1/market/us/vix (the server checks the role; other accounts never
+ * call it). undefined while loading, null when the feature is off (card hidden), 'error' when the read failed.
+ */
+function useVix(enabled: boolean) {
+  const [vix, setVix] = useState<Vix | null | 'error' | undefined>(enabled ? undefined : null)
+  useEffect(() => {
+    if (!enabled) { setVix(null); return }
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const load = async () => {
+      try {
+        const body = await getJson('/api/v1/market/us/vix', false, controller.signal, 12_000)
+        if (!isRecord(body) || !isNumber(body.value) || typeof body.tradingDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.tradingDate)) throw new Error('Invalid VIX')
+        setVix({ value: body.value, change: isNumber(body.change) ? body.change : null, changePercent: isNumber(body.changePercent) ? body.changePercent : null,
+          tradingDate: body.tradingDate, source: typeof body.source === 'string' ? body.source : 'Cboe' })
+      } catch (error) {
+        if (controller.signal.aborted) return
+        // CBOE_VIX_DISABLED: the source is switched off on the server, so the card is simply not shown.
+        if (error instanceof Error && 'code' in error && error.code === 'CBOE_VIX_DISABLED') { setVix(null); return }
+        setVix('error')
+      }
+      // The server keeps the close for 30 minutes; one read per half hour is enough and never loops on failure.
+      if (!controller.signal.aborted) timer = setTimeout(load, 30 * 60_000)
+    }
+    void load()
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [enabled])
+  return vix
+}
 const sessionWord = { premarket: '프리마켓', regular: '정규장', afterhours: '애프터마켓', closed: '' } as const
 
-export function UsMarketPanel({ owner = false }: { owner?: boolean }) {
+export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: boolean; vixEnabled?: boolean }) {
   const [now, setNow] = useState(() => new Date())
   useEffect(() => { const timer = setInterval(() => setNow(new Date()), 30_000); return () => clearInterval(timer) }, [])
   const session = usSession(now)
   const [sectorView, setSectorView] = useState<'heat' | 'bars'>('heat')
   const result = usePublicData('/api/v1/market/us/overview', 0, parseOverview, 15_000, false, cache)
   const data = result?.data
-  const vix = data?.vix
+  const vix = useVix(vixEnabled)
+  const vixClose = vix && vix !== 'error' ? usDailyCloseLabel(vix.tradingDate, now) : null
   // Toss symbols use plain tickers; class shares such as BRK-B are left on the daily close.
   const extended = session.id === 'premarket' || session.id === 'regular' || session.id === 'afterhours'
   const toss = useTossLast(data?.movers.map(row => row.symbol).filter(symbol => /^[A-Z]{1,6}$/.test(symbol)) ?? [], owner && extended && !!data && !data.live)
@@ -76,7 +107,7 @@ export function UsMarketPanel({ owner = false }: { owner?: boolean }) {
       return <li key={id} data-active={session.id === id}>
         <strong>{sessionNames[id]}</strong>
         <small>{!result ? '확인 중' : !data ? '세션별 시세 미연동' : status?.status === 'available' ? '시세 제공' + (status.reason ? ' · ' + status.reason : '')
-          : session.id === id && toss.size > 0 ? '세션별 확정 시세 미제공 · 토스 최근 체결가만 참고용 표시 (소유자 계정 · 주요 종목 탭)' : '시세 미제공' + (status?.reason ? ' · ' + status.reason : '')}</small></li>
+          : session.id === id && toss.size > 0 ? '세션별 확정 시세 미제공 · 토스 최근 체결가만 참고용 표시 (주요 종목 탭)' : '시세 미제공' + (status?.reason ? ' · ' + status.reason : '')}</small></li>
     })}</ul>
   </section>
   const heatmap = data && (() => {
@@ -113,7 +144,7 @@ export function UsMarketPanel({ owner = false }: { owner?: boolean }) {
         })()}</td>}
       </tr>)}</tbody></table></div> : <p className="state" role="status">수집된 종목 시세가 없습니다.</p>}
     {basisNote}
-    {toss.size > 0 && <p className="heatmap-meta">토스 최근 체결가: 토스증권 Open API 현재가 · 소유자 계정 전용 · 1분마다 갱신 · 등락은 {data.tradingDate ?? '최근'} 일 종가 대비.
+    {toss.size > 0 && <p className="heatmap-meta">토스 최근 체결가: 토스증권 Open API 현재가 · 1분마다 갱신 · 등락은 {data.tradingDate ?? '최근'} 일 종가 대비.
       토스 시세에는 세션 구분이 없어 {sessionWord[session.id] || '해당 세션'} 확정 시세가 아니며, 시각은 마지막 체결 시각(ET)입니다.</p>}
   </section>
   const sectors = data && <section className="panel" aria-label="미국 업종 동향">
@@ -134,15 +165,15 @@ export function UsMarketPanel({ owner = false }: { owner?: boolean }) {
   return <div className="us-market-panel">
     <div className="us-market-strip" role="group" aria-label="미국 시장 상태">
       <span className="badge" data-session={session.id}>{session.label}</span>
-      <span className="us-vix"><span>VIX</span>{!result ? <small>확인 중</small> : vix ? <>
+      {vix !== null && <span className="us-vix"><span>VIX</span>{vix === undefined ? <small>확인 중</small> : vix === 'error' ? <small>불러오지 못함</small> : <>
         <strong className="num">{financialNumber(vix.value)}</strong>
         {vix.change !== null && <small className={vix.change > 0 ? 'rise' : 'fall'}>{financialNumber(vix.change, 2, true)}{vix.changePercent !== null && ` (${financialPercent(vix.changePercent, true)})`}</small>}
-        <small className="muted">{vix.live ? '준실시간' : (vix.tradingDate ?? vix.observedAt.slice(0, 10)) + ' 종가'}{vix.stale ? ' · 갱신 지연' : ''}{vix.source ? ' · ' + vix.source : ''}</small>
-      </> : <small>미제공</small>}</span>
+        <small className="muted">{vixClose?.label} · {vix.source} · 기준일 {vix.tradingDate}{vixClose?.stale ? ' · 갱신 지연' : ''}</small>
+      </>}</span>}
     </div>
     {!result ? <LoadingSkeleton message="미국 시장 지표를 불러오는 중입니다." shape="rows" />
       : !data ? <div className="panel state insight-unconnected" role="status" data-state="unavailable">
-        <p>VIX·업종별 동향·주요 종목 데이터를 아직 불러오지 못합니다.</p>
+        <p>업종별 동향·주요 종목 데이터를 아직 불러오지 못합니다.</p>
         <small>{codeReason(result.errorCode, '미국 시장 요약 API 미배포')}. 지수·종목 일봉은 종목 상세에서 확인하세요.</small>
         {sessions}</div>
       : <SubTabs label="해외시장 보기" sticky items={[

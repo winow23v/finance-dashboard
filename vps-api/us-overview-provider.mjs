@@ -8,15 +8,16 @@ const usable = result => result && (result.status === 'available' || result.stat
 const sessionNames = { premarket: '프리마켓', regular: '정규장', afterhours: '애프터마켓' }
 
 // `intraday` (optional, us-intraday-provider) adds live prices during the ET extended day; the daily close stays the fallback.
-export function createUsOverview({ memberUs, intraday, vixFallback, clock = Date.now }) {
+// This payload is cached once for every member (sendMarket 'us-overview'), so it carries no VIX: the owner reads VIX from
+// the admin-only /api/v1/market/us/vix route (Cboe daily close, cboe-vix-provider.mjs).
+export function createUsOverview({ memberUs, intraday, clock = Date.now }) {
   return async () => {
     const stock = symbol => memberUs.stock(symbol).catch(() => null)
     const live = symbols => intraday ? intraday.quotes(symbols).catch(() => symbols.map(() => null)) : symbols.map(() => null)
-    const [sectorResults, moverResults, vix, sectorLive, moverLive, [vixLive]] = await Promise.all([
+    const [sectorResults, moverResults, sectorLive, moverLive] = await Promise.all([
       Promise.all(sectors.map(([, , etf]) => stock(etf))),
       Promise.all(leaders.map(([symbol]) => stock(symbol))),
-      typeof memberUs.index === 'function' ? memberUs.index('^VIX').catch(() => null) : null,
-      live(sectors.map(([, , etf]) => etf)), live(leaders.map(([symbol]) => symbol)), live(['^VIX']),
+      live(sectors.map(([, , etf]) => etf)), live(leaders.map(([symbol]) => symbol)),
     ])
     const rows = sectors.flatMap(([id, name, etf], index) => {
       const now = sectorLive[index]
@@ -30,10 +31,8 @@ export function createUsOverview({ memberUs, intraday, vixFallback, clock = Date
       return usable(moverResults[index]) && moverResults[index].quote.changePercent !== null
         ? [{ symbol, name, price: moverResults[index].quote.close, changePercent: moverResults[index].quote.changePercent, volume: moverResults[index].quote.volume }] : []
     })
-    const vixOk = vix && (vix.status === 'available' || vix.status === 'stale') && Number.isFinite(vix.price)
-    const fredVix = !vixLive && !vixOk && vixFallback ? await vixFallback().catch(() => null) : null
-    const anyDaily = rows.length > 0 || movers.length > 0 || vixOk
-    const liveQuotes = [...sectorLive, ...moverLive, vixLive].filter(Boolean)
+    const anyDaily = rows.length > 0 || movers.length > 0
+    const liveQuotes = [...sectorLive, ...moverLive].filter(Boolean)
     const session = intraday?.session() ?? 'closed'
     const liveSource = liveQuotes[0]?.source
     const tradingDates = [...sectorResults, ...moverResults].filter(usable).map(result => result.tradingDate)
@@ -51,11 +50,6 @@ export function createUsOverview({ memberUs, intraday, vixFallback, clock = Date
           : anyDaily ? { status: 'available', reason: '일 종가 기준 (실시간 아님)' } : { status: 'unavailable', reason: '수집된 일봉 없음' },
         afterhours: extended('afterhours'),
       },
-      vix: vixLive ? { value: vixLive.price, change: vixLive.change, changePercent: vixLive.changePercent, observedAt: vixLive.observedAt, live: true }
-        // Collector ^VIX: a Cboe daily close as published by Yahoo, never shown as live; stale after the next close.
-        : vixOk ? { value: vix.price, change: vix.change, changePercent: vix.changePercent, observedAt: vix.observedAt ?? vix.collectedAt,
-          tradingDate: vix.tradingDate ?? null, close: true, stale: vix.status === 'stale', source: 'Cboe VIX 일 종가 · Yahoo Finance via yfinance' }
-          : fredVix ? { ...fredVix, close: true } : null,
       sectors: rows, movers,
     }
   }

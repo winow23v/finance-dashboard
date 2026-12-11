@@ -35,3 +35,27 @@ export function usSession(date = new Date()): UsSession {
   if (earlyClose && minutes < 17 * 60) return { ...base, id: 'afterhours', label: '애프터마켓', nextChange: '애프터마켓 종료 17:00 ET' }
   return { ...base, id: 'closed', label: '장 마감', nextChange: '다음 거래일 프리마켓 04:00 ET' }
 }
+
+const isTradingDay = (day: string) => {
+  const weekday = new Date(day + 'T12:00:00Z').getUTCDay()
+  return weekday !== 0 && weekday !== 6 && !holidays[day]
+}
+const shiftDay = (day: string, days: number) => new Date(Date.parse(day + 'T12:00:00Z') + days * 86_400_000).toISOString().slice(0, 10)
+const previousTradingDay = (day: string) => {
+  let current = shiftDay(day, -1)
+  while (!isTradingDay(current)) current = shiftDay(current, -1)
+  return current
+}
+
+/**
+ * Wording and delay flag for an end-of-day close dated `tradingDate` (YYYY-MM-DD, US). The close of day D is expected
+ * by 09:00 ET on the next calendar day; weekends and NYSE holidays are never counted as a delay.
+ */
+export function usDailyCloseLabel(tradingDate: string, date = new Date()): { label: string; stale: boolean } {
+  const ny = parts(date, 'America/New_York')
+  const today = `${ny.year}-${ny.month}-${ny.day}`
+  let expected = shiftDay(today, Number(ny.hour) >= 9 ? -1 : -2)
+  while (!isTradingDay(expected)) expected = shiftDay(expected, -1)
+  const label = tradingDate === today ? '당일 종가' : isTradingDay(today) && tradingDate === previousTradingDay(today) ? '전일 종가' : '최근 거래일 종가'
+  return { label, stale: tradingDate < expected }
+}

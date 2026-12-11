@@ -14,7 +14,8 @@ import { STATUS_CODES } from 'node:http'
 import { timingSafeEqual } from 'node:crypto'
 import Fastify, { LogController } from 'fastify'
 import rateLimit from '@fastify/rate-limit'
-import { configureMemberFred, configureMemberFredVix, createFredProvider, FredError } from './fred-provider.mjs'
+import { configureMemberFred, createFredProvider, FredError } from './fred-provider.mjs'
+import { configureCboeVix } from './cboe-vix-provider.mjs'
 import { createMarketCache, MarketError } from './market-cache.mjs'
 
 import { createFxProvider, fxCurrencies, fxPeriods } from './fx-provider.mjs'
@@ -79,7 +80,7 @@ function handleClientError(error, socket) {
 export async function buildApp({
   provider,
   usIntraday,
-  fredVix,
+  cboeVix,
   localIndexResearch,
   localKrx,
   memberKrx,
@@ -626,11 +627,21 @@ export async function buildApp({
     return krx.investorFlows(request.params.symbol)
   })
 
-  const usOverview = memberUs && createUsOverview({ memberUs, intraday: usIntraday, vixFallback: fredVix })
+  const usOverview = memberUs && createUsOverview({ memberUs, intraday: usIntraday })
   app.get('/api/v1/market/us/overview', { schema: { querystring: noQuery } }, async (request, reply) => {
     if (!usOverview) return reply.code(503).send({ code: 'US_MARKET_NOT_CONFIGURED' })
     return sendMarket(reply, 'us-overview', policies.snapshot, () => usOverview().then(data => ({ data, asOf: null })))
   })
+
+  // VIX (Cboe daily close): owner/admin only, checked by the onRequest hook from the verified token and the member
+  // registry before this handler runs, so other members never reach Cboe. Kept out of the shared market cache; the
+  // global no-store header keeps it out of browser and proxy caches. Disabled (503) unless CBOE_VIX_DAILY=1.
+  if (membership) {
+    app.get('/api/v1/market/us/vix', { config: { access: 'admin' }, schema: { querystring: noQuery } }, async (_request, reply) => {
+      if (!cboeVix) return reply.code(503).send({ code: 'CBOE_VIX_DISABLED' })
+      return cboeVix()
+    })
+  }
 
   // ---- Toss Securities Open API (personal use, owner-only, read-only) ----
   // Every route requires the configured owner/admin account; Toss data is never served to other members.
@@ -872,8 +883,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       memberUs,
       // Opt-in (US_INTRADAY_QUOTES=1 or FINNHUB_API_KEY); without either the US screens keep the daily close.
       usIntraday: memberUs ? configureUsIntraday() : undefined,
-      // Opt-in: VIX daily close from FRED VIXCLS when the collector has no ^VIX (needs member FRED and FRED_VIX_FALLBACK=1).
-      fredVix: memberUs && memberFred && process.env.FRED_API_KEY?.trim() && process.env.FRED_VIX_FALLBACK === '1' ? configureMemberFredVix() : undefined,
+      // Opt-in (CBOE_VIX_DAILY=1, off by default pending Cboe consent): admin-only VIX daily close, memory cache only.
+      cboeVix: configureCboeVix(),
       sec,
       ...(privateFred ? {} : (() => { const toss = configureToss(); return { toss, tossStream: configureTossStream(toss) } })()),
       trends: configureTrends(),

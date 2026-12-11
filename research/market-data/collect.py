@@ -110,8 +110,6 @@ class Downloader:
     minimum_interval: float = 2.0
     attempts: int = 3
     next_request: float = 0.0
-    # Optional (symbol, frame) -> frame applied to the provider response before validation.
-    keep_rows: object = None
 
     def history(self, symbol, adjusted, *, start=None, end=None):
         return self._history(symbol, adjusted, start=start, end=end)
@@ -130,8 +128,6 @@ class Downloader:
                     interval="1d", auto_adjust=adjusted, keepna=True, **window,
                     timeout=12, actions=True, back_adjust=False, repair=False,
                 )
-                if self.keep_rows is not None:
-                    frame = self.keep_rows(symbol, frame)
                 return paired_bars(frame, symbol) if paired else normalize(frame, symbol)
             except YFRateLimitError:
                 category, delay = "rate-limited", 15
