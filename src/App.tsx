@@ -636,7 +636,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
             <div className="index-grid">{marketIndices.filter(index => index.market === 'US').map(index => <MarketQuote key={index.id} {...quoteProps(index)} />)}</div></section>
           {isApi ? <UsMarketPanel /> : <MarketHeatmap market="US" favorites={watchlist} />}
         </>}
-        {tab === 'compare' && <Compare live={isApi} />}
+        {tab === 'compare' && <Compare live={isApi} access={member?.admin ? 'admin' : member ? 'member' : 'guest'} />}
         {tab === 'portfolio' && <Portfolio live={isApi} storage={member ? 'account' : 'browser'} userId={member?.userId} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />}
         {tab === 'watchlist' && <Watchlist {...watchlistProps} standalone storage={member ? 'account' : 'browser'} owner={!!member?.admin} userId={member?.userId} />}
         {tab === 'trends' && isApi && <HistoryChart simulated={false} items={trendKeywords.map(name => ({ id: name, name }))} revision={revision} />}
