@@ -34,6 +34,11 @@ a { color: inherit; }
 .ticker-label { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: .6875rem; font-weight: 650; letter-spacing: .02em; }
 .ticker-price { font-size: .875rem; font-weight: 650; color: var(--text); }
 .ticker-delta { font-family: var(--font-mono); font-size: .75rem; font-weight: 650; align-self: center; }
+/* Basis of a KR index in the top strip: 장중 (Toss), 전일 or MM-DD (KRX close). */
+.ticker-note { padding: 0 4px; border-radius: 4px; background: var(--surface-2, rgba(127, 127, 127, .14)); color: var(--muted); font-size: .625rem; font-weight: 600; letter-spacing: 0; }
+/* KRX listing scope chips inside the ⌘K palette. */
+.command-scopes { margin: 0 12px 6px; }
+.command-note { margin: 4px 14px; }
 .ticker-item[aria-busy="true"] .ticker-price { color: var(--disabled); }
 
 .command-trigger {
@@ -518,9 +523,3 @@ main { gap: 16px; padding-block: 20px 40px; }
 .etp-info h3 small { display: block; margin-top: 2px; color: var(--muted); font-size: .75rem; font-weight: 400; }
 .etp-info dd small { display: block; color: var(--muted); font-size: .75rem; }
 .us-movers-map { height: clamp(180px, 30cqw, 280px); margin-bottom: 12px; }
-
-/* Basis of a KR index in the top strip: 장중 (Toss), 전일 or MM-DD (KRX close). */
-.ticker-note { padding: 0 4px; border-radius: 4px; background: var(--surface-2, rgba(127, 127, 127, .14)); color: var(--muted); font-size: .625rem; font-weight: 600; letter-spacing: 0; }
-/* KRX listing scope chips inside the ⌘K palette. */
-.command-scopes { margin: 0 12px 6px; }
-.command-note { margin: 4px 14px; }
