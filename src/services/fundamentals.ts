@@ -22,7 +22,7 @@ export type FundamentalMetric = {
   sources: { financial: { name: string; url: string } | null; financialCollectedAt: string | null; market: string[] }
   calculatedAt: string; coverageReason?: string | null
 }
-export type Fundamentals = { version: '1'; mode: 'observed'; evaluationDate: string; calculatedAt: string; metrics: FundamentalMetric[] }
+export type Fundamentals = { version: '1'; mode: 'observed'; evaluationDate: string; calculatedAt: string; metrics: FundamentalMetric[]; mappingReason?: string | null }
 
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 512
@@ -66,8 +66,9 @@ export function parseFundamentals(value: unknown, symbol: string): Fundamentals 
         || metric.unit === 'currency' && metric.currency === null)) return fail()
   }
   // Trend arrays can mix CFS/OFS. They are deliberately not presented as a comparable time series.
+  const mappingReason = record(value.mapping) && text(value.mapping.reason) ? value.mapping.reason : null
   return { version: '1', mode: 'observed', evaluationDate: value.evaluationDate,
-    calculatedAt: value.calculatedAt, metrics: value.metrics as FundamentalMetric[] }
+    calculatedAt: value.calculatedAt, metrics: value.metrics as FundamentalMetric[], mappingReason }
 }
 
 export class FundamentalsApiError extends Error {

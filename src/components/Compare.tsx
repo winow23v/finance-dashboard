@@ -20,7 +20,8 @@ async function loadSide(stock: PickedStock, access: FundamentalAccess): Promise<
   if (stock.market !== 'KR') return { bars, metrics: null, metricsNote: '미국 종목 재무비율은 아직 제공하지 않습니다.' }
   if (access !== 'admin') return { bars, metrics: null, metricsNote: '재무비율(PER·PBR·ROE)은 현재 관리자 계정에만 제공됩니다.' }
   return getStockFundamentals(stock.symbol, AbortSignal.timeout(15_000)).then(
-    data => ({ bars, metrics: data.metrics }),
+    data => ({ bars, metrics: data.metrics, metricsNote: data.mappingReason === 'financial-snapshot-unavailable'
+      ? `${stock.name}: OPEN DART 재무제표가 아직 수집되지 않았습니다. 이번 조회로 수집 대기열에 등록되며, 수집 뒤 다시 표시됩니다.` : undefined }),
     error => ({ bars, metrics: null, metricsNote: fundamentalsErrorMessage(error) }))
 }
 
@@ -67,9 +68,14 @@ export function Compare({ live, access = 'guest' }: { live: boolean; access?: Fu
     const reason = found.value === null ? fundamentalReason(found) : undefined
     return <>{formatFundamentalValue(found).replace('N/A', '계산 불가')}{reason && <small className="compare-reason">{reason}</small>}</>
   }
-  const marketCap = (side: Side | undefined) => {
-    const value = side?.bars.at(-1)?.marketCap
-    return value == null ? '미제공' : formatWon(value)
+  const marketCap = (side: Side | undefined, stock: PickedStock | null) => {
+    const bar = side?.bars.at(-1)
+    if (bar?.marketCap == null) return <>미제공{stock?.market === 'US' && <small className="compare-reason">미국 종목 시가총액은 수집하지 않습니다</small>}</>
+    return <>{formatWon(bar.marketCap)}<small className="compare-reason">KRX {bar.tradingDate} 종가 · 이 종목 기준</small></>
+  }
+  const basis = (side: Side | undefined) => {
+    const metric = side?.metrics?.find(item => item.fiscalEnd && item.receipt)
+    return metric ? `${metric.fiscalEnd} 결산 (공시 ${metric.receipt!.filedAt}, ${metric.scope === 'CFS' ? '연결' : '별도'})` : null
   }
   const change = (line: typeof lines[number] | undefined) => line ? financialPercent(line.points.at(-1)!.value, true) : '—'
 
@@ -92,7 +98,8 @@ export function Compare({ live, access = 'guest' }: { live: boolean; access?: Fu
       <tbody>
         <tr><th scope="row">{period} 수익률</th><td>{change(lines[0])}</td><td>{change(lines[1])}</td></tr>
         {(['per', 'pbr', 'roe'] as const).map(id => <tr key={id}><th scope="row">{id.toUpperCase()}</th><td>{metric(left, id)}</td><td>{metric(right, id)}</td></tr>)}
-        <tr><th scope="row">시가총액</th><td>{marketCap(left)}</td><td>{marketCap(right)}</td></tr>
+        <tr><th scope="row">시가총액</th><td>{marketCap(left, a)}</td><td>{marketCap(right, b)}</td></tr>
+        {(basis(left) || basis(right)) && <tr><th scope="row">재무 기준</th><td><small>{basis(left) ?? '—'}</small></td><td><small>{basis(right) ?? '—'}</small></td></tr>}
       </tbody>
     </table>
     {[...new Set([left?.metricsNote, right?.metricsNote].filter(Boolean))].map(note => <p key={note} className="compare-note" role="note">{note}</p>)}

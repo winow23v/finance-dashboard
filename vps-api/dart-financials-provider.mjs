@@ -409,7 +409,10 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
     // Stale means a newer filing is waiting, or neither a collection nor a filing check has confirmed it recently.
     const stale = saved => (filingState?.entry(saved.corpCode, saved.year, annualCode)?.status === 'pending') ||
       clock() - Math.max(saved.savedAt, filingState?.lastSuccessAt ?? 0) >= staleMs
-    const years = verified.map(saved => ({ ...saved.statement, issuerCorpCode: saved.corpCode, sourceVersion: saved.version, snapshotStale: stale(saved) }))
+    // Snapshots saved by an earlier collector carry the source as a bare label ("OpenDART"). Reports always come from
+    // this collector's OPEN DART source, so an old label is read as that source rather than rejected downstream.
+    const legacySource = report => typeof report?.source === 'string' && source && typeof source === 'object' ? { ...report, source } : report
+    const years = verified.map(saved => ({ ...legacySource(saved.statement), issuerCorpCode: saved.corpCode, sourceVersion: saved.version, snapshotStale: stale(saved) }))
     // An interim report is dropped once an annual report covering the same or a later period is stored.
     const superseded = years.some(report => report.status === 'available' && report.fiscalEnd >= savedInterim?.statement.fiscalEnd)
     // Every case without an interim block says why, so the screen can explain it.
@@ -419,7 +422,7 @@ export function createDartFinancialCollector({ root, issueFor, catalog, requestR
         : savedInterim.statement.status !== 'available' ? savedInterim.statement.reason ?? 'no-newer-interim-report'
           : superseded ? 'superseded-by-annual' : !filedAt ? 'filing-date-unverified'
             : filedAt > evaluationDate ? 'filed-after-evaluation-date' : null
-    const interim = missing ? null : buildInterim(savedInterim.statement, years)
+    const interim = missing ? null : buildInterim(legacySource(savedInterim.statement), years)
     const interimStatus = missing ?? (interim?.metrics.length ? null : 'no-income-accounts')
     const evaluationYear = Number(evaluationDate.slice(0, 4))
     const extras = await read(extrasPath(symbol), [0, 1, 2, 3].map(offset => String(evaluationYear - offset)))
