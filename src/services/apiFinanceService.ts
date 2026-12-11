@@ -1,8 +1,9 @@
 import type { DailyOhlcvBar, MarketDailyHistory } from '../types/marketDataProvider'
-import type { EconomyIndicators, FredIndicator, KrxAnalysis, KrxMarket, KrxMarketRow, KrxOverview, KrxStock, KrxStocks, MarketIndex, Period, SeriesPoint } from '../types/finance'
+import type { EconomyIndicators, FredIndicator, KrxAnalysis, KrxListingMarket, KrxMarket, KrxMarketRow, KrxOverview, KrxStock, KrxStocks, MarketIndex, Period, SeriesPoint } from '../types/finance'
 import type { FinanceService } from './financeService'
 import { fetchMemberApi } from './memberTransport'
 import { recordProviderStatus } from './providerStatus'
+import { rememberNames } from './symbolNames'
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -65,6 +66,15 @@ function isMarketIndex(value: unknown): value is MarketIndex {
 
 const isNullableNumber = (value: unknown) => value === null || isNumber(value)
 const isKrxMarket = (value: unknown) => value === 'KOSPI' || value === 'KOSDAQ'
+const isKrxListingMarket = (value: unknown) => isKrxMarket(value) || value === 'ETF' || value === 'ETN'
+const isNullableNumberField = (value: unknown) => value === null || isNumber(value)
+// ETF/ETN product fields; every value may be null (not supplied by KRX for that product).
+function isEtpDetails(value: unknown) {
+  if (value === undefined) return true
+  if (!isRecord(value) || ![value.nav, value.netAssets, value.indicativeValue, value.indicativeValueAmount].every(isNullableNumberField)) return false
+  const index = value.underlying
+  return index === null || (isRecord(index) && isText(index.name) && [index.value, index.change, index.changePercent].every(isNullableNumberField))
+}
 const isKrxReason = (value: unknown) => value === null ||
   ['provider-not-configured', 'provider-error', 'not-published', 'weekend', 'before-collection'].includes(String(value))
 const isOptionalDate = (value: unknown) => value === null || isDate(value)
@@ -102,7 +112,7 @@ export function isKrxAfterHours(value: unknown): value is NonNullable<KrxAnalysi
 function isKrxStock(value: unknown): value is KrxStock {
   return isRecord(value) && isText(value.symbol) && /^[0-9A-Z]{6}$/.test(value.symbol) && isText(value.name)
     && typeof value.englishName === 'string' && typeof value.shareClass === 'string' && (value.listedOn === null || isDate(value.listedOn))
-    && isKrxMarket(value.market) && isKrxQuote(value.quote)
+    && isKrxListingMarket(value.market) && isKrxQuote(value.quote) && isEtpDetails(value.details)
 }
 
 function hasKrxCollectionMetadata(value: Record<string, unknown>) {
@@ -110,7 +120,7 @@ function hasKrxCollectionMetadata(value: Record<string, unknown>) {
     && (value.usingPreviousClose === undefined || typeof value.usingPreviousClose === 'boolean')
 }
 
-export async function getKrxStocks(market: KrxMarket, filters: { q?: string; symbol?: string }, signal: AbortSignal): Promise<KrxStocks> {
+export async function getKrxStocks(market: KrxListingMarket, filters: { q?: string; symbol?: string }, signal: AbortSignal): Promise<KrxStocks> {
   const query = new URLSearchParams({ market, ...filters })
   const value = await getJson('/api/v1/market/kr/stocks?' + query, false, signal)
   const validStatus = (status: unknown) => isRecord(status) && ['available', 'stale', 'unavailable'].includes(String(status.status))
@@ -122,12 +132,14 @@ export async function getKrxStocks(market: KrxMarket, filters: { q?: string; sym
     || !validStatus(value.listings) || !validStatus(value.trades)
     || (isRecord(value.trades) && value.trades.tradingDate !== undefined && !isOptionalDate(value.trades.tradingDate))
     || (value.listingDate !== null && !isDate(value.listingDate))) throw new Error('Invalid KRX stock response')
-  return value as unknown as KrxStocks
+  const stocks = value as unknown as KrxStocks
+  rememberNames(stocks.items.map(item => [{ market: 'KR', symbol: item.symbol }, item.name]))
+  return stocks
 }
 
 export async function getKrxAnalysis(symbol: string, signal: AbortSignal): Promise<KrxAnalysis> {
   const value = await getJson('/api/v1/market/kr/stocks/' + encodeURIComponent(symbol) + '/history', false, signal)
-  if (!isRecord(value) || value.symbol !== symbol || !isText(value.name) || !isKrxMarket(value.market)
+  if (!isRecord(value) || value.symbol !== symbol || !isText(value.name) || !isKrxListingMarket(value.market) || !isEtpDetails(value.details)
     || (value.fullName !== undefined && typeof value.fullName !== 'string')
     || (value.shareClass !== undefined && typeof value.shareClass !== 'string')
     || value.source !== 'KRX OPEN API' || !isKrxQuote(value.quote) || !isKrxReason(value.reason)
@@ -141,6 +153,7 @@ export async function getKrxAnalysis(symbol: string, signal: AbortSignal): Promi
     || !Array.isArray(value.history.bars) || value.history.bars.length > 500
     || !value.history.bars.every(bar => isRecord(bar) && isDate(bar.tradingDate)
       && [bar.open, bar.high, bar.low, bar.close, bar.volume].every(isNumber) && hasKrxTradeValues(bar))) throw new Error('Invalid KRX history')
+  rememberNames([[{ market: 'KR', symbol }, value.name]])
   return value as unknown as KrxAnalysis
 }
 

@@ -67,6 +67,7 @@ export function Economics({ api, demo, detailed, revision, onRefreshReady, onRef
           <h3>{item.name}</h3>
           <InfoTip label={item.name + ' 관측 정보'}>
             <dl className="info-list">
+              {item.unit === 'index' && <div><dt>기준</dt><dd>지수 (1982–84=100)</dd></div>}
               {'frequency' in item && item.frequency && <div><dt>주기</dt><dd>{frequencyLabels[item.frequency]}</dd></div>}
               {'previousObservationDate' in item && item.previousObservationDate && <div><dt>비교 관측일</dt><dd>{item.previousObservationDate}</dd></div>}
               {item.releaseDate && <div><dt>발표일</dt><dd>{item.releaseDate}</dd></div>}
@@ -78,7 +79,7 @@ export function Economics({ api, demo, detailed, revision, onRefreshReady, onRef
         <strong className="economic-value" data-state={item.value === null ? 'unpublished' : 'stale' in item && item.stale ? 'stale' : undefined}>{item.value === null
           ? (item.id === 'CPIAUCSL_YOY' && (!('missingReason' in item) || item.missingReason !== 'CURRENT_MISSING')
             ? '전년 동월 관측값 없음' : '미발표 / 관측값 없음') : item.unit === 'index'
-          ? financialNumber(item.value) + ' (1982–84=100)' : financialPercent(item.value)}</strong>
+          ? financialNumber(item.value) : financialPercent(item.value)}</strong>
         <small className="basis-line">{item.observationDate ? <><time dateTime={item.observationDate}>{item.observationDate}</time> 관측</> : '관측일 미확인'}</small>
 
         <dl className="economic-change">

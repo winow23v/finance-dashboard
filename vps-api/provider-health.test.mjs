@@ -322,7 +322,7 @@ test('a single failed KRX endpoint is reported as a partial collection', () => {
   for (const endpoint of krxCollectionEndpoints) entry(endpoint, endpoint === 'idx/kospi_dd_trd' ? 'error' : 'available', endpoint === 'idx/kospi_dd_trd' ? 'PROVIDER_TIMEOUT' : undefined)
   const row = health.snapshot().providers.find(item => item.provider === 'krx')
   assert.equal(row.status, 'Stale')
-  assert.deepEqual(row.endpoints, { ok: 5, total: 6, failed: [{ endpoint: 'idx/kospi_dd_trd', code: 'PROVIDER_TIMEOUT' }] })
+  assert.deepEqual(row.endpoints, { ok: 7, total: 8, failed: [{ endpoint: 'idx/kospi_dd_trd', code: 'PROVIDER_TIMEOUT' }] })
 })
 
 test('FRED and SEC rows: codes kept, unknown tickers ignored, Retry-After and stale answers reported', async () => {

@@ -4,7 +4,7 @@ import { SearchButton, useSearchComposition } from './SearchButton'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { ArrowUpRight, Plus, Search, Star, X } from 'lucide-react'
 import { Sparkline } from './watch/Sparkline'
-import type { KrxMarket, KrxStock } from '../types/finance'
+import type { KrxListingMarket, KrxStock } from '../types/finance'
 import { marketSymbolKey, type EquityMarket, type MarketSymbol } from '../types/marketSymbol'
 import { marketListings, stockHref } from '../services/marketListings'
 import { favoriteKey, isWatchlistSymbol } from '../services/watchlist'
@@ -22,6 +22,7 @@ import { summarizeWatchlistHistory, storeWatchlistAnalysis, type AnalysisSummary
 import { type WatchlistTrend } from '../services/watchlistView'
 import { technicalQualityMessage } from '../services/technicalIndicators'
 import { WatchlistWorkspace } from './WatchlistWorkspace'
+import { cachedName, pendingNameLabel, useSymbolNames } from '../services/symbolNames'
 
 const analysisCache = createRequestCache<AnalysisSummary | null>(64, 5 * 60_000)
 const trendLabels: Record<WatchlistTrend, string> = {
@@ -53,9 +54,12 @@ function shortDate(date: string) {
 function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteStatus, analysisControls, toss, sparklines }: {
   sparklines?: boolean; pending?: ReadonlySet<string>; toss?: TossLive | null; rows: Row[]; saved: Set<string>; onToggle: Props['onToggle']; label: string; blocked?: boolean; showQuoteStatus?: boolean; analysisControls?: (listing: MarketSymbol) => React.ReactNode
 }) {
+  useSymbolNames()
   return <ul className="stock-list" aria-label={label}>
     {rows.map(({ listing, observation }) => {
-      const { name, segment, currency, quote, regular, afterHours } = { ...registeredObservation(listing), ...observation }
+      const merged = { ...registeredObservation(listing), ...observation }
+      const { segment, currency, quote, regular, afterHours } = merged
+      const name = merged.name ?? cachedName(listing)
       const active = saved.has(favoriteKey(listing))
       const venue = segment ?? (listing.exchange === 'US' ? '거래소 미확인' : listing.exchange)
       const status = regular?.usingPreviousClose ? '이전 정상 종가 사용' : regular?.reason && !['before-collection', 'weekend'].includes(regular.reason) ? regularQuoteStatus(regular.reason)
@@ -65,7 +69,7 @@ function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteSt
       const busy = !!pending?.has(favoriteKey(listing))
       return <li className="watch-row" key={marketSymbolKey(listing)} data-pending={busy || undefined}>
         <a className="stock-detail-link watch-identity" href={stockHref(listing)} title={name}>
-          <span className="watch-name">{name ?? (listing.market === 'KR' ? listing.symbol : '종목명 미확인')}</span>
+          <span className="watch-name">{name ?? pendingNameLabel(listing.symbol)}</span>
           <small className="watch-symbol"><span>{listing.symbol}</span><span>{venue}</span>
             {status && !quote && <i className="status-dot-inline" data-tone="delayed" title={status} aria-label={'상태: ' + status} />}</small>
         </a>
@@ -145,7 +149,7 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
   const [query, setQuery] = useState('')
   const [observations, setObservations] = useState(new Map<string, Observation>())
   const [quoteStatus, setQuoteStatus] = useState<'loading' | 'ready' | 'error'>()
-  const [search, setSearch] = useState<{ query: string; attempt: number; markets: Partial<Record<KrxMarket, KrxStock[]>>; rows: Row[]; message?: string }>()
+  const [search, setSearch] = useState<{ query: string; attempt: number; markets: Partial<Record<KrxListingMarket, KrxStock[]>>; rows: Row[]; message?: string }>()
   const titleId = useId()
   const inputId = useId()
   const editor = useRef<HTMLDialogElement>(null)
@@ -153,7 +157,9 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
   const saved = new Set(selected.map(favoriteKey))
   const inMarket = (listing: MarketSymbol) => !market || market === listing.market
   const marketRows = selected.filter(inMarket)
-  const toss = useTossLive([], standalone ? marketRows.filter(item => item.market === 'KR').map(item => item.symbol) : [], 5_000)
+  // Owner-only Toss socket (shared, de-duplicated on the server): KR codes first, then US tickers, within its 20-symbol watch cap.
+  const toss = useTossLive([], standalone ? [...marketRows.filter(item => item.market === 'KR'), ...marketRows.filter(item => item.market === 'US')]
+    .map(item => item.symbol) : [], 5_000)
   const rows = summary ? marketRows.slice(0, 5) : marketRows
   const term = query.trim().slice(0, 64)
   const domesticSearch = !composingInput && !!live && market !== 'US' && term.length > 0
@@ -216,7 +222,8 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
       if (dispatchSearch.current !== searchNow) return
       dispatchSearch.current = undefined
       const filters = /^(?=[0-9A-Z]*[0-9])[0-9A-Z]{6}$/i.test(term) ? { symbol: term.toUpperCase() } : { q: term }
-      const markets = ['KOSPI', 'KOSDAQ'] as const
+      // Stocks and ETF/ETN are searched together; a code belongs to exactly one of these datasets.
+      const markets = ['KOSPI', 'KOSDAQ', 'ETF', 'ETN'] as const
       const results = await Promise.allSettled(markets.map(segment => getKrxStocks(segment, filters, controller.signal)))
       if (controller.signal.aborted) return
       const failures = results.filter(result => result.status === 'rejected' || result.value.listings.status === 'unavailable')
@@ -226,7 +233,7 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
         ? result.value.items.map(item => item.symbol) : []))
       setSearch(previous => {
         const retained = previous?.query === term ? previous.markets : {}
-        const marketItems: Partial<Record<KrxMarket, KrxStock[]>> = {}
+        const marketItems: Partial<Record<KrxListingMarket, KrxStock[]>> = {}
         results.forEach((result, index) => {
           const market = markets[index]
           const items = result.status === 'fulfilled' ? result.value.items : []

@@ -38,7 +38,7 @@ export function KrSectorsFlows({ summary }: { summary?: boolean } = {}) {
   const result = usePublicData('/api/v1/market/kr/sectors', 0, parse, 15_000, false, cache)
   if (result && !result.data && summary) return null
   return <section className="panel" aria-label="업종별 등락과 시장 수급">
-    <div className="panel-heading"><h2>시장 수급 · 업종 강약 <small>토스증권 · 소유자 전용</small></h2></div>
+    <div className="panel-heading"><h2>시장 수급 · 업종 강약</h2></div>
     {!result ? <LoadingSkeleton message="업종·수급 데이터를 불러오는 중입니다." shape="rows" />
       : !result.data ? <Unconnected what="국내 업종별 등락·투자자별 수급" reason={codeReason(result.errorCode, "공식 업종 분류·투자자별 매매동향 공급원 연동 전")} />
         : <>
@@ -52,11 +52,11 @@ export function KrSectorsFlows({ summary }: { summary?: boolean } = {}) {
               <dd><NetAmount value={result.data!.flows[market][key]} /></dd></div>)}</dl></article>)}</div>
           {!!flowNote(result.data) && <p className="heatmap-meta">{flowNote(result.data)}</p>}
           {result.data.sectors.length ? <>
-            <h3 className="sub-heading">업종 강약 <small>{result.data.sectorBasis === 'toss-top-trading-amount-1d' ? '거래대금 상위 업종 · 토스 자체 분류' : '업종 분류 기준 공급자 표기'}</small></h3>
+            <h3 className="sub-heading">업종 강약</h3>
             <SectorBars domestic label="업종별 등락률" turnoverCurrency="KRW" rows={result.data.sectors.map(sector => ({ id: sector.market + sector.name, name: sector.name,
               note: sector.market === 'TOSS' ? undefined : sector.market, changePercent: sector.changePercent, turnover: sector.turnover ?? undefined }))} />
           </> : <p className="state" role="status">업종 등락 데이터가 없습니다.</p>}
-          <p className="heatmap-meta">기준일 {result.data.tradingDate ?? '공급자 미제공'} · 출처 {result.data.source} · 공식 업종지수가 아닙니다.</p>
+          <p className="heatmap-meta">기준일 {result.data.tradingDate ?? '공급자 미제공'} · 출처 {result.data.source}{result.data.sectorBasis === 'toss-top-trading-amount-1d' ? ' · 거래대금 상위 업종(토스 자체 분류, 공식 업종지수 아님)' : ' · 공식 업종지수가 아닙니다'}</p>
         </>}
   </section>
 }

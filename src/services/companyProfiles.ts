@@ -1,3 +1,4 @@
+import { rememberNames } from './symbolNames'
 import { isRecord } from './apiFinanceService'
 import { fetchMemberApi, memberDataEpoch } from './memberTransport'
 import { createRequestCache } from './requestCache'
@@ -30,6 +31,8 @@ export function loadCompanyProfiles(symbols: string[]) {
     const response = await fetchMemberApi('/api/v1/companies/kr/profiles', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ symbols: list }), signal: AbortSignal.timeout(15_000) })
     if (!response.ok) throw new Error('profiles ' + response.status)
-    return parse(await response.json())
+    const profiles = parse(await response.json())
+    rememberNames([...profiles].map(([symbol, profile]) => [{ market: 'KR', symbol }, profile.companyName]))
+    return profiles
   })
 }

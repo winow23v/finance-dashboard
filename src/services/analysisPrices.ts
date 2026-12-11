@@ -1,5 +1,5 @@
 import { financialNumber, financialPercent, shareVolume } from './financialNumbers.ts'
-import type { KrxMarket, KrxStocks } from '../types/finance'
+import type { KrxListingMarket, KrxStocks } from '../types/finance'
 
 export type AnalysisUnit = 'KRW' | 'USD' | 'pt'
 type Direction = 'down' | 'up'
@@ -13,7 +13,7 @@ const positive = (value: number) => Number.isFinite(value) && value > 0
 
 // The existing KRX stock catalog confirms share classes. An unknown or outdated
 // class, including other product types, must never inherit the stock schedule.
-export function confirmedKrxTick(listing: KrxStocks, market: KrxMarket, symbol: string, date: string): TickSchedule | undefined {
+export function confirmedKrxTick(listing: KrxStocks, market: KrxListingMarket, symbol: string, date: string): TickSchedule | undefined {
   if (listing.market !== market || listing.listings.status === 'unavailable' || !listing.listingDate
     || listing.listingDate < date || date < effectiveDate) return
   const matches = listing.items.filter(row => row.symbol === symbol && row.market === market && row.listedOn !== null && row.listedOn <= date)

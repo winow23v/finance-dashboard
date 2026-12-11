@@ -15,7 +15,14 @@ const endpoint = {
   KOSPI: { index: 'idx/kospi_dd_trd', trades: 'sto/stk_bydd_trd', listings: 'sto/stk_isu_base_info', name: '코스피' },
   KOSDAQ: { index: 'idx/kosdaq_dd_trd', trades: 'sto/ksq_bydd_trd', listings: 'sto/ksq_isu_base_info', name: '코스닥' },
 }
-const services = Object.values(endpoint).flatMap(({ index, trades, listings }) => [index, trades, listings])
+// ETF/ETN daily trades (one request per product per trading date, every listed product). They are kept apart from
+// `markets`: market overview, issuer lists (DART), listings catalogs and history backfill iterate KOSPI/KOSDAQ only.
+const etpEndpoint = { ETF: 'etp/etf_bydd_trd', ETN: 'etp/etn_bydd_trd' }
+export const krxProducts = Object.freeze(Object.keys(etpEndpoint))
+const etpPaths = new Set(Object.values(etpEndpoint))
+const etpProduct = path => Object.keys(etpEndpoint).find(product => etpEndpoint[product] === path)
+// ETP paths go last so a failure there never delays the stock and index collection of the same slot.
+const services = [...Object.values(endpoint).flatMap(({ index, trades, listings }) => [index, trades, listings]), ...etpPaths]
 export const krxCollectionEndpoints = Object.freeze([...services])
 const minutes = [16 * 60 + 30, 17 * 60 + 30, 19 * 60]
 const isoDay = value => typeof value === 'string' ? value.replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3') : ''
@@ -181,7 +188,31 @@ function stockObservation(market, current, trade, catalog, prior, date) {
     fullName: nameText(trade.name), englishName: '', shareClass: '', listedOn: null }, quote: trade.price > 0 ? { ...trade, ...tradeValues(trade) } : null }
 }
 
+function positiveValue(raw) {
+  const number = value(raw)
+  return number !== null && number > 0 ? number : null
+}
+
+// ETF: NAV, net assets; ETN: indicative value (IV) per security and in total. Fields the API leaves out stay null.
+function normalizeEtp(product, rows, date) {
+  return unique(rows.flatMap(row => {
+    const quote = observation(row, date, false)
+    const symbol = normalizeKrxSymbol(row?.ISU_CD)
+    const name = nameText(row?.ISU_NM)
+    if (!quote || !symbol || !name) return []
+    const index = nameText(row.IDX_IND_NM)
+    return [{ ...quote, symbol, name, market: product, product,
+      nav: product === 'ETF' ? positiveValue(row.NAV) : null,
+      netAssets: product === 'ETF' ? nonnegativeInteger(row.INVSTASST_NETASST_TOTAMT) : null,
+      indicativeValue: product === 'ETN' ? positiveValue(row.PER1SECU_INDIC_VAL) : null,
+      indicativeValueAmount: product === 'ETN' ? nonnegativeInteger(row.INDIC_VAL_AMT) : null,
+      underlying: index ? { name: index, value: value(row.OBJ_STKPRC_IDX), change: value(row.CMPPREVDD_IDX), changePercent: value(row.FLUC_RT_IDX) } : null }]
+  }))
+}
+
 function normalize(path, rows, date) {
+  const product = etpProduct(path)
+  if (product) return normalizeEtp(product, rows, date)
   const [market, config] = Object.entries(endpoint).find(([, entry]) => Object.values(entry).includes(path))
   if (path === config.index) {
     const matches = rows.filter(row => row?.IDX_NM === config.name && row.IDX_CLSS === market)
@@ -470,7 +501,7 @@ export function createKrxProvider({
   }
 
   async function saveLatestHistory(path, date, rows) {
-    const market = markets.find(name => endpoint[name].trades === path)
+    const market = markets.find(name => endpoint[name].trades === path) ?? etpProduct(path)
     if (!market) return
     if ((await readHistory(market, date))?.rows.length) return
     const stored = saveHistory(market, date, rows)
@@ -682,6 +713,73 @@ export function createKrxProvider({
       // Legacy completeness describes only the returned contiguous segment.
       history: { currency: 'KRW', timeZone: 'Asia/Seoul', adjustment: 'unadjusted',
         volumeAdjustment: 'unadjusted',
+        completeness: coverage.contiguous ? 'complete' : 'missing-observations', bars: bars.reverse() } }
+  }
+
+  const etpItem = (row, tradingDate) => ({ symbol: row.symbol, name: row.name, fullName: row.name, englishName: '', shareClass: '',
+    listedOn: null, market: row.product, product: row.product,
+    quote: row.price > 0 ? { price: row.price, change: row.change, changePercent: row.changePercent, open: row.open, high: row.high,
+      low: row.low, volume: row.volume, ...tradeValues(row), tradingDate, observedAt: row.observedAt, source } : null,
+    details: { nav: row.nav ?? null, netAssets: row.netAssets ?? null, indicativeValue: row.indicativeValue ?? null,
+      indicativeValueAmount: row.indicativeValueAmount ?? null, underlying: row.underlying ?? null } })
+
+  // Same response shape as stocks(); ETF/ETN have no listings catalog, so trades metadata stands in for both.
+  async function etpList(product, { q, symbol, symbols } = {}) {
+    const target = targetFor()
+    const trades = await load(etpEndpoint[product], target)
+    const term = q?.trim().normalize('NFC').toLowerCase()
+    const wanted = symbols ? new Set(symbols) : symbol ? new Set([symbol]) : null
+    const items = (trades.data?.rows ?? []).filter(row => (!wanted || wanted.has(row.symbol))
+      && (!term || row.symbol.toLowerCase().includes(term) || row.name.normalize('NFC').toLowerCase().includes(term)))
+      .map(row => etpItem(row, trades.data.date))
+    if (term) items.sort((a, b) => Number(b.symbol === term.toUpperCase()) - Number(a.symbol === term.toUpperCase()))
+    const status = metadata(trades, target)
+    return { market: product, listings: status, trades: { ...status, tradingDate: trades.data?.date ?? null },
+      afterHours: afterHours(target), listingDate: trades.data?.date ?? null, items: wanted ? items : items.slice(0, 20) }
+  }
+
+  // ETF/ETN chart history: the latest collected snapshot plus saved daily files, walking back until the first trading
+  // day that was not collected (ETP history accumulates from the scheduled collection; nothing is bulk-fetched).
+  async function etpHistory(symbol) {
+    const target = targetFor()
+    const states = await Promise.all(krxProducts.map(product => load(etpEndpoint[product], target)))
+    const found = krxProducts.flatMap((product, index) => {
+      const row = states[index].data?.rows.find(item => item.symbol === symbol)
+      return row ? [{ product, row, trades: states[index] }] : []
+    })
+    if (found.length !== 1) return null
+    const [{ product, row, trades }] = found
+    const latestDate = trades.data.date
+    const { reason, errorCode, lastAttemptAt, usingPreviousClose } = metadata(trades, target)
+    const item = etpItem(row, latestDate)
+    const bars = []
+    let stoppedAt = null, stoppedReason = null, shortfallReason = null
+    for (const date of tradingCandidates(latestDate, historyClosed)) {
+      if (bars.length >= historySessions) break
+      const cached = date === latestDate ? null : await readHistory(product, date)
+      if (cached?.rows.length === 0 && !cached.noTrades?.length && (!scheduledOnly || !calendar.known(date))) continue
+      const bar = date === latestDate ? item.quote && toBar(item.quote) : cached?.rows.find(([code]) => code === symbol)
+      if (!bar) {
+        stoppedAt = date
+        stoppedReason = date === latestDate || cached ? 'missing-observation' : 'not-collected'
+        shortfallReason = (date === latestDate ? row.volume === 0 : cached?.noTrades?.includes(symbol)) ? 'no-trade' : stoppedReason
+        break
+      }
+      const [, open, high, low, close, volume] = Array.isArray(bar) ? bar : [symbol, bar.open, bar.high, bar.low, bar.close, bar.volume]
+      const [turnover = null, marketCap = null, listedShares = null] = cached?.tradeData?.[symbol] ?? []
+      bars.push({ tradingDate: date, open, high, low, close, volume, ...(date === latestDate ? tradeValues(row) : { turnover, marketCap, listedShares }) })
+    }
+    const isLatest = latestDate === target.date && Boolean(item.quote)
+    const coverage = { requestedSessions: historySessions, availableSessions: bars.length, firstDate: bars.at(-1)?.tradingDate ?? null,
+      lastDate: bars[0]?.tradingDate ?? null, contiguous: bars.length > 0, requestedPeriodComplete: isLatest && bars.length === historySessions,
+      shortfallReason, targetDate: target.date, isLatest,
+      latestStatus: isLatest ? 'current' : errorCode ? 'provider-error' : item.quote ? 'stale' : 'unavailable',
+      marketClosed: calendar.closed(target.today ?? day(clock() + koreanOffset)) }
+    return { symbol, name: row.name, fullName: row.name, shareClass: '', market: product, product, source,
+      identity: { symbol, market: product, shareClass: null, isin: null, tradingDate: latestDate },
+      quote: item.quote, details: item.details, reason, errorCode, latestDate, collectedAt: trades.data.collectedAt ?? null, lastAttemptAt,
+      usingPreviousClose, stoppedAt, stoppedReason, coverage, afterHours: afterHours(target),
+      history: { currency: 'KRW', timeZone: 'Asia/Seoul', adjustment: 'unadjusted', volumeAdjustment: 'unadjusted',
         completeness: coverage.contiguous ? 'complete' : 'missing-observations', bars: bars.reverse() } }
   }
 
@@ -992,7 +1090,8 @@ export function createKrxProvider({
       if (signal?.aborted) return
       states.delete(path)
       const state = await refresh(path, target)
-      if (state.attempt?.date === target.date && backfillStopCodes.has(state.attempt.code)) {
+      // An ETF/ETN failure (e.g. a key without ETP access) must not stop stock recovery.
+      if (!etpPaths.has(path) && state.attempt?.date === target.date && backfillStopCodes.has(state.attempt.code)) {
         recoveryAllowed = false
       }
       if (clock() < ledger.blockedUntil || remainingRequests() <= 0) return
@@ -1010,7 +1109,9 @@ export function createKrxProvider({
 
   return {
     stockHistory(symbol) {
-      if (!historyPending.has(symbol)) historyPending.set(symbol, stockHistory(symbol).finally(() => historyPending.delete(symbol)))
+      // Stocks first; a code absent from the KOSPI/KOSDAQ catalogs is looked up among ETF/ETN trades.
+      if (!historyPending.has(symbol)) historyPending.set(symbol, stockHistory(symbol)
+        .then(result => result ?? etpHistory(symbol)).finally(() => historyPending.delete(symbol)))
       return historyPending.get(symbol)
     },
     backfillPlan,
@@ -1091,7 +1192,16 @@ export function createKrxProvider({
       }))).filter(Boolean)
       return matches.length === 1 ? matches[0] : null
     },
+    // 'ETF' | 'ETN' when the latest saved ETP snapshot lists the code, else null. Reads saved state only (no KRX call);
+    // used to keep funds out of the DART company collection queue.
+    async productOf(symbol) {
+      for (const product of krxProducts) {
+        if ((await readState(etpEndpoint[product])).data?.rows.some(row => row.symbol === symbol)) return product
+      }
+      return null
+    },
     async stocks({ market, q, symbol, symbols }) {
+      if (etpEndpoint[market]) return etpList(market, { q, symbol, symbols })
       const target = targetFor()
       const config = endpoint[market]
       const listings = await load(config.listings, target)

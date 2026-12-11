@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { barHalf, barScale, selectSectors } from './sectorBars.ts'
+import { barHalf, barScale, defaultSectorView, sectorCounts, selectSectors } from './sectorBars.ts'
 
 test('bars share one scale so different changes get different lengths', () => {
   const rows = [{ changePercent: 6 }, { changePercent: 3 }, { changePercent: -1.5 }]
@@ -20,4 +20,12 @@ test('views: top gainers, top losers, turnover, and searchable full list', () =>
   assert.equal(selectSectors(rows, 'turnover')[0].turnover, 140)
   assert.equal(selectSectors(rows, 'all').length, 15)
   assert.deepEqual(selectSectors(rows, 'all', '반도').map(row => row.id), ['3'])
+})
+
+test('a one-sided day opens on turnover (or the full list) and tab counts show every row on each side', () => {
+  const rows = Array.from({ length: 25 }, (_, i) => ({ id: String(i), name: 'S' + i, changePercent: i === 0 ? 0.4 : -1 - i, turnover: i }))
+  assert.equal(defaultSectorView(rows, true), 'turnover')
+  assert.equal(defaultSectorView(rows, false), 'all')
+  assert.equal(defaultSectorView(rows.map(({ turnover, ...row }) => row), true), 'all')
+  assert.deepEqual(sectorCounts(rows), { gainers: 1, losers: 24, turnover: 25, all: 25 })
 })

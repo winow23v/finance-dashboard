@@ -3,6 +3,7 @@ import { createRequestCache } from './requestCache'
 import { fetchMemberApi, memberDataEpoch } from './memberTransport'
 import { findMarketListing, marketListings } from './marketListings'
 import { isWatchlistSymbol } from './watchlist'
+import { rememberNames } from './symbolNames'
 import { marketSymbolKey, type MarketSymbol } from '../types/marketSymbol'
 import type { KrxAfterHours, KrxStock } from '../types/finance'
 
@@ -11,6 +12,8 @@ export type Observation = {
   regular?: { source: string; collectedAt: string | null; reason: string | null
     lastAttemptAt?: string; usingPreviousClose?: boolean }
   afterHours?: KrxAfterHours[]
+  // US only: near-real-time quote during the ET extended day (pre/regular/after); `quote` then carries the live price.
+  live?: { session: 'premarket' | 'regular' | 'afterhours'; observedAt: string; source: string }
   // change, volume and turnover come from the KRX confirmed close (KR only); US rows leave them out.
   quote?: { price: number; changePercent: number | null; tradingDate: string; change?: number | null; volume?: number | null; turnover?: number | null }
 }
@@ -61,8 +64,9 @@ async function fetchWatchlistObservations(items: MarketSymbol[]) {
       observation.quote = { price: quote.price, changePercent: quote.changePercent, tradingDate: quote.tradingDate,
         ...(row.listing.market === 'KR' && { change: optional(quote.change), volume: optional(quote.volume), turnover: optional(quote.turnover) }) }
     }
+    // KOSPI/KOSDAQ come from KRX trades; other KR listings (REITs, SPACs, …) may carry a catalog name with segment 'KRX'.
     if (row.listing.market === 'KR' && typeof row.name === 'string' && row.name.trim()
-      && (row.segment === 'KOSPI' || row.segment === 'KOSDAQ') && row.currency === 'KRW') {
+      && typeof row.segment === 'string' && /^[A-Z]{2,12}$/.test(row.segment) && row.currency === 'KRW') {
       const regular = row.regular
       if (isRecord(regular) && regular.source === 'KRX OPEN API'
         && (regular.collectedAt === null || typeof regular.collectedAt === 'string' && Number.isFinite(Date.parse(regular.collectedAt)))
@@ -74,11 +78,26 @@ async function fetchWatchlistObservations(items: MarketSymbol[]) {
         }
       }
       if (isKrxAfterHours(row.afterHours)) observation.afterHours = row.afterHours
-      entries.set(key, { ...observation, name: row.name, segment: row.segment, currency: 'KRW' })
+      entries.set(key, { ...observation, name: row.name.trim(), segment: row.segment === 'KRX' ? undefined : row.segment, currency: 'KRW' })
+    } else if (row.listing.market === 'KR' && observation.quote) {
+      // A quote without a confirmed name is still shown; the name comes from the shared cache or stays "확인 중".
+      entries.set(key, { ...observation, currency: 'KRW' })
     } else if (row.listing.market === 'US' && row.currency === 'USD'
       && (row.listing.exchange === 'US' || findMarketListing(row.listing))) {
+      const live = row.live
+      if (isRecord(live) && isNumber(live.price) && live.price > 0 && isNumber(live.changePercent)
+        && typeof live.observedAt === 'string' && Number.isFinite(Date.parse(live.observedAt)) && typeof live.source === 'string'
+        && (live.session === 'premarket' || live.session === 'regular' || live.session === 'afterhours')) {
+        const tradingDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(live.observedAt))
+        observation.quote = { price: live.price, changePercent: live.changePercent, tradingDate }
+        observation.live = { session: live.session, observedAt: live.observedAt, source: live.source }
+      }
       entries.set(key, { ...observation, currency: 'USD' })
     }
   }
+  rememberNames([...entries].flatMap(([key, entry]) => {
+    const [market, , symbol] = JSON.parse(key) as ['KR' | 'US', string, string]
+    return entry.name ? [[{ market, symbol }, entry.name] as const] : []
+  }))
   return entries
 }

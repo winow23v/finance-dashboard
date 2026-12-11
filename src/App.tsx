@@ -54,6 +54,7 @@ import { PortfolioSnapshot } from './components/overview/PortfolioSnapshot'
 import { OneMinuteSummary, type Mover } from './components/overview/OneMinuteSummary'
 import type { IndexId } from './services/indexSeries'
 import type { Observation } from './services/watchlistMetadata'
+import { cachedName, pendingNameLabel, useSymbolNames } from './services/symbolNames'
 import type { MarketSymbol } from './types/marketSymbol'
 
 const FxDashboard = lazy(() => import('./components/FxDashboard'))
@@ -447,6 +448,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
       : refreshDisabled ? '새로고침할 데이터 없음' : '데이터 새로고침'
   const RailIcon = collapsed ? PanelLeftOpen : PanelLeftClose
   const tone = feedTone(indices.entry?.lastCheck.status, indices.loading)
+  useSymbolNames()
   const paletteEntries: PaletteEntry[] = [
     ...[...tabs, ...(!isApi || tab === 'trends' ? [trends] : []), ...(member?.admin ? [memberAdminTab, providersTab] : [])]
       .map(item => ({ label: item.label, href: '#' + item.id, detail: '메뉴', group: '메뉴' })),
@@ -455,7 +457,10 @@ export function App({ member, signOut, accountBusy, accountError }: {
     ...['USD/KRW', 'JPY/KRW', 'EUR/KRW', 'USD/JPY'].map(pair => ({ label: pair, href: '#economy/fx/' + pair, detail: '환율', keywords: pair.replace('/', ''), group: '지수·환율' })),
     ...marketListings.map(({ listing, name }) => ({ label: name, href: stockHref(listing), detail: listing.symbol + ' · ' + marketNames[listing.market], keywords: listing.symbol, group: '종목' })),
     ...watchlist.filter(listing => !marketListings.some(entry => favoriteKey(entry.listing) === favoriteKey(listing)))
-      .map(listing => ({ label: listing.symbol, href: stockHref(listing), detail: marketNames[listing.market] + ' 관심종목', keywords: listing.symbol, group: '종목' })),
+      .map(listing => {
+        const name = cachedName(listing)
+        return { label: name ?? pendingNameLabel(listing.symbol), href: stockHref(listing), detail: listing.symbol + ' · ' + marketNames[listing.market] + ' 관심종목', keywords: listing.symbol, group: '종목' }
+      }),
   ]
   const overviewIndices: IndexId[] = [...(tossBoard || !isApi ? ['kospi', 'kosdaq'] as const : []), 'spx', 'nasdaq', 'dow']
   const demoIndex = (id: typeof tickerIndices[number]): MarketIndex | undefined => {

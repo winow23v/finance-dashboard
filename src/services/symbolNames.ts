@@ -1,0 +1,68 @@
+import { useSyncExternalStore } from 'react'
+
+// Shared name cache for listings: names already returned by KRX stock lists, KRX analysis, DART company profiles and
+// watchlist observations are remembered here (and in this browser) so a watchlist row or the command palette never has
+// to fall back to a bare 6-digit code. Only public listing names are stored; nothing account-specific.
+const storageKey = 'finance.symbolNames.v1'
+const maxEntries = 600
+type Listing = { market: 'KR' | 'US'; symbol: string }
+const keyOf = ({ market, symbol }: Listing) => market + ':' + symbol.trim().toUpperCase()
+
+let names: Map<string, string> | null = null
+let version = 0
+const listeners = new Set<() => void>()
+
+function store() {
+  if (names) return names
+  names = new Map()
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '[]')
+    if (Array.isArray(parsed)) for (const entry of parsed.slice(-maxEntries)) {
+      if (Array.isArray(entry) && typeof entry[0] === 'string' && /^(KR|US):[0-9A-Z.-]{1,16}$/.test(entry[0])
+        && typeof entry[1] === 'string' && entry[1].trim()) names.set(entry[0], entry[1].trim().slice(0, 80))
+    }
+  } catch { /* unavailable storage or malformed value: start empty */ }
+  return names
+}
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined
+function persist() {
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => {
+    try { localStorage.setItem(storageKey, JSON.stringify([...store()].slice(-maxEntries))) } catch { /* quota or private mode */ }
+  }, 500)
+}
+
+/** Records names; a bare code (name equal to the symbol) is never stored as a name. */
+export function rememberNames(entries: Iterable<[Listing, string | null | undefined]>) {
+  const map = store()
+  let changed = false
+  for (const [listing, raw] of entries) {
+    const name = raw?.trim()
+    if (!name || name.toUpperCase() === listing.symbol.trim().toUpperCase()) continue
+    const key = keyOf(listing)
+    if (map.get(key) === name) continue
+    map.delete(key) // re-insert so the most recent names survive the size cap
+    map.set(key, name.slice(0, 80))
+    changed = true
+  }
+  if (!changed) return
+  while (map.size > maxEntries) map.delete(map.keys().next().value!)
+  version++
+  persist()
+  for (const listener of listeners) listener()
+}
+
+export function cachedName(listing: Listing) {
+  return store().get(keyOf(listing))
+}
+
+/** Label for a listing whose name is still unknown: the code is never shown on its own. */
+export function pendingNameLabel(symbol: string) {
+  return `${symbol} (종목명 확인 중)`
+}
+
+/** Re-renders the caller whenever a new name is learned. */
+export function useSymbolNames() {
+  return useSyncExternalStore(listener => { listeners.add(listener); return () => { listeners.delete(listener) } }, () => version, () => version)
+}

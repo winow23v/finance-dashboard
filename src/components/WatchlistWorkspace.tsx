@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ClipboardList, Download, FolderPlus, NotebookPen, Pencil, Plus, Star, Trash2, Upload } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Download, FolderPlus, NotebookPen, Pencil, Plus, Star, Trash2, Upload } from 'lucide-react'
 import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { favoriteKey } from '../services/watchlist'
 import { marketSymbolKey, type MarketSymbol } from '../types/marketSymbol'
@@ -8,11 +8,12 @@ import { registeredObservation, type Observation } from '../services/watchlistMe
 import { loadCompanyProfiles, type CompanyProfile } from '../services/companyProfiles'
 import { Dialog } from './Dialog'
 import { basisLabel, loadCompanyComments, readCommentRequests, staleComment, writeCommentRequests, type CompanyComment } from '../services/companyComments'
+import { cachedName, pendingNameLabel, useSymbolNames } from '../services/symbolNames'
 import { getKrxStocks } from '../services/apiFinanceService'
 import { sameName, workspacePresets } from '../services/workspacePresets'
 import { useWorkspace } from '../storage/useWorkspace'
 import type { TossLive } from '../services/useTossOwner'
-import { addGroup, addMember, groupsOf, groupStats, moveGroup, moveMember, removeGroup, removeMember, renameGroup, setCollapsed, setNote,
+import { addGroup, addMember, defaultGroupNames, groupsOf, groupStats, moveGroup, moveMember, removeGroup, removeMember, renameGroup, setCollapsed, setNote,
   transferMember, limits, UNASSIGNED, UNASSIGNED_NAME, unassigned, visibleMembers, type GroupStats } from '../storage/workspaceModel'
 
 type Sort = 'custom' | 'change-desc' | 'change-asc' | 'turnover' | 'name'
@@ -25,9 +26,12 @@ type Props = {
   toss?: TossLive | null; technical?: (item: MarketSymbol) => ReactNode
 }
 const dateTime = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
+const liveSession = { premarket: '프리마켓', regular: '장중', afterhours: '애프터마켓' } as const
+const etTime = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value))
 const direction = (value: number | null | undefined) => value === null || value === undefined ? undefined : value > 0 ? 'up' : value < 0 ? 'down' : 'flat'
 
 export function WatchlistWorkspace({ selected, onToggle, blocked, observations, live, owner, userId, ready, openSearch, registerSearchClose, toss, technical }: Props) {
+  useSymbolNames()
   const watchedKeys = useMemo(() => selected.map(favoriteKey), [selected])
   const { workspace, update, replace, saveFailed, newId, setAddTarget } = useWorkspace(userId, watchedKeys, ready)
   const listingOf = useMemo(() => new Map(selected.map(item => [favoriteKey(item), item])), [selected])
@@ -74,19 +78,6 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
     setRequests(next)
     if (!writeCommentRequests(userId, next)) setMessage('갱신 요청을 저장하지 못했습니다.')
   }
-  // Handoff list for the next writing batch (Claude Code / ChatGPT): missing, outdated by a newer filing, or requested.
-  const pending = owner && live && commentState === 'idle' ? watchedKeys.flatMap(key => {
-    const comment = comments.get(key)
-    const reason = !comment ? '코멘트 없음' : staleComment(comment, latestFiling(key)) ? '신규 정기보고서 이후 갱신' : requests[key] ? '사용자 갱신 요청' : null
-    return reason ? [{ key, reason }] : []
-  }) : []
-  const copyPending = async () => {
-    const text = 'AI 기업 코멘트 작성·갱신 요청 (' + new Date().toISOString().slice(0, 10) + ')\n'
-      + pending.map(({ key, reason }) => `${key} ${nameOf(key)} - ${reason}`).join('\n')
-    try { await navigator.clipboard.writeText(text); setMessage(`작성 요청 ${pending.length}건을 복사했습니다.`) }
-    catch { setMessage('클립보드에 복사하지 못했습니다.') }
-  }
-
   // Profiles are fetched once per KR symbol set (owner only; cached DART data, no live DART call).
   const krSymbols = selected.filter(item => item.market === 'KR').map(item => item.symbol).sort().join(',')
   useEffect(() => {
@@ -108,7 +99,8 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
   const nameOf = (key: string) => {
     const item = listingOf.get(key)
     if (!item) return key.split(':')[1]
-    return observations.get(marketSymbolKey(item))?.name ?? registeredObservation(item).name ?? profiles.get(item.symbol)?.companyName ?? item.symbol
+    return observations.get(marketSymbolKey(item))?.name ?? registeredObservation(item).name ?? profiles.get(item.symbol)?.companyName
+      ?? cachedName(item) ?? pendingNameLabel(item.symbol)
   }
   const words = filter.trim().toLocaleLowerCase('ko-KR').split(/\s+/).filter(Boolean)
   const matches = (key: string) => {
@@ -193,11 +185,13 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
     setMessage(`예시 ${verified.length}개 추가${skipped.length ? ` · 상장 정보 불일치로 제외: ${skipped.join(', ')}` : ''}`)
   }
 
+  // Chips list only groups that hold symbols, plus 미분류; empty groups are managed from the group dialog.
   const header = <div className="ws-toolbar">
     <nav className="ws-chips" aria-label="그룹 선택">
       <button type="button" aria-pressed={focus === 'all'} onClick={() => setFocus('all')}>전체 <small>{watchedKeys.length}</small></button>
-      {sections.filter(section => section.real || section.keys.length).map(section =>
+      {sections.filter(section => section.keys.length || !section.real || section.id === focus).map(section =>
         <button type="button" key={section.id} aria-pressed={focus === section.id} onClick={() => setFocus(section.id)}>{section.name} <small>{section.keys.length}</small></button>)}
+      <button type="button" className="ws-chip-add" onClick={createGroup}><FolderPlus size={14} aria-hidden="true" /> 그룹 추가</button>
     </nav>
     <div className="ws-filters terminal-filters">
       <label className="ws-search">검색 <input type="search" value={filter} maxLength={40} placeholder="종목·코드·코멘트·메모" onChange={event => setFilter(event.target.value)} /></label>
@@ -206,21 +200,24 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
       <label>정렬 <select value={sort} onChange={event => setSort(event.target.value as Sort)}>
         <option value="custom">내 순서</option><option value="change-desc">등락률 높은 순</option><option value="change-asc">등락률 낮은 순</option>
         <option value="turnover">거래대금 순</option><option value="name">종목명</option></select></label>
-      <div className="ws-actions">
-        <button type="button" className="button" onClick={createGroup}><FolderPlus size={15} aria-hidden="true" /> 그룹 추가</button>
-        <button type="button" className="button" onClick={exportFile} title="그룹·메모를 파일로 저장"><Download size={15} aria-hidden="true" /> 내보내기</button>
-        <button type="button" className="button" onClick={() => fileInput.current?.click()} title="저장한 파일에서 그룹·메모 가져오기"><Upload size={15} aria-hidden="true" /> 가져오기</button>
-        {pending.length > 0 && <button type="button" className="button" onClick={() => void copyPending()} title="코멘트가 없거나 갱신이 필요한 종목 목록을 복사(다음 작성 배치에 전달)"><ClipboardList size={15} aria-hidden="true" /> 코멘트 작성 요청 {pending.length}</button>}
-        <input ref={fileInput} type="file" accept="application/json,.json" hidden onChange={event => { void importFile(event.target.files?.[0]); event.target.value = '' }} />
-      </div>
+      <details className="ws-backup">
+        <summary className="button" title="그룹·메모 파일 백업">백업</summary>
+        <div>
+          <button type="button" className="button" onClick={exportFile}><Download size={15} aria-hidden="true" /> 내보내기</button>
+          <button type="button" className="button" onClick={() => fileInput.current?.click()}><Upload size={15} aria-hidden="true" /> 가져오기</button>
+        </div>
+      </details>
+      <input ref={fileInput} type="file" accept="application/json,.json" hidden onChange={event => { void importFile(event.target.files?.[0]); event.target.value = '' }} />
     </div>
-    <p className="heatmap-meta">그룹·메모는 이 브라우저에 저장됩니다{userId ? ' (계정별)' : ''}. 다른 기기로 옮길 때는 내보내기·가져오기를 사용하세요.
-      {saveFailed && <strong> 브라우저 저장에 실패했습니다.</strong>}{message && <> · <span role="status">{message}</span></>}</p>
+    <p className="heatmap-meta ws-sync" data-state={saveFailed ? 'error' : 'ok'}>
+      {saveFailed ? <strong>그룹·메모를 저장하지 못했습니다.</strong> : <>저장 위치: 이 브라우저{userId ? '(계정별)' : ''}</>}
+      {message && <> · <span role="status">{message}</span></>}</p>
   </div>
 
   // The 전체 view shows only groups with symbols; empty groups stay one click away in the chips.
   const shown = sections.filter(section => focus === 'all' ? section.keys.length > 0 : section.id === focus)
   const emptyGroups = sections.filter(section => section.real && !section.keys.length)
+  const templates = defaultGroupNames.filter(name => !workspace.groups.some(group => group.name === name))
   return <div className="ws">
     {groupEditor && <Dialog title={groupEditor.id ? '그룹 이름 변경' : '그룹 추가'} onClose={() => setGroupEditor(undefined)}>
       <form className="ws-group-form" onSubmit={event => {
@@ -233,12 +230,17 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
         <label>그룹 이름<input autoFocus required maxLength={limits.groupName} value={groupEditor.name}
           onChange={event => setGroupEditor({ ...groupEditor, name: event.target.value })} /></label>
         <small>최대 {limits.groupName}자. 종목은 여러 그룹에 포함할 수 있습니다.</small>
+        {!groupEditor.id && templates.length > 0 && <fieldset className="periods ws-templates"><legend>추천 카테고리</legend>
+          {templates.map(name => <button type="button" key={name} aria-pressed={groupEditor.name === name}
+            onClick={() => setGroupEditor({ ...groupEditor, name })}>{name}</button>)}</fieldset>}
+        {!groupEditor.id && emptyGroups.length > 0 && <details className="ws-empty-manage"><summary>빈 그룹 {emptyGroups.length}개 정리</summary>
+          <ul>{emptyGroups.map(section => <li key={section.id}>{section.name}
+            <button type="button" className="icon-button" aria-label={section.name + ' 삭제'} onClick={() => update((current, now) => removeGroup(current, section.id, now))}><Trash2 size={14} aria-hidden="true" /></button></li>)}</ul></details>}
         <div className="ws-note-actions"><button type="button" className="button" onClick={() => setGroupEditor(undefined)}>취소</button>
           <button type="submit" className="button ws-primary" disabled={!groupEditor.name.trim()}>저장</button></div>
       </form>
     </Dialog>}
     {header}
-    {focus === 'all' && emptyGroups.length > 0 && <p className="heatmap-meta ws-empty-groups">빈 그룹 {emptyGroups.length}개 ({emptyGroups.slice(0, 4).map(section => section.name).join(', ')}{emptyGroups.length > 4 ? ' 등' : ''}) — 위 그룹 버튼을 눌러 종목 추가·예시 종목을 사용할 수 있습니다.</p>}
     <GroupOverview sections={sections.filter(section => section.keys.length)} statsFor={statsFor} turnoverFor={turnoverFor} nameOf={nameOf} notes={workspace.notes} onFocus={setFocus} />
     {shown.map(section => {
       const keys = ordered(section.keys.filter(matches))
@@ -278,18 +280,23 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
             return <Fragment key={key}><tr data-open={expanded || undefined}>
               <th scope="row"><a href={stockHref(item)} className="ws-name">{nameOf(key)}</a>
                 <small>{item.symbol} · {observations.get(marketSymbolKey(item))?.segment ?? (item.market === 'KR' ? '국내' : '미국')}</small></th>
-              <td data-label="현재가" className="num-col">{price}{quote && <small><time dateTime={quote.tradingDate}>{quote.tradingDate}</time> 종가</small>}
+              <td data-label="현재가" className="num-col">{price}{quote && (() => {
+                const live = observations.get(marketSymbolKey(item))?.live
+                return live ? <small className="ws-live" data-live="true">{liveSession[live.session]} <time dateTime={live.observedAt}>{etTime(live.observedAt)}</time> ET</small>
+                  : <small><time dateTime={quote.tradingDate}>{quote.tradingDate}</time> 종가</small>
+              })()}
                 {(() => {
                   // Owner-only integrated trade (KRX+NXT), shown beside the confirmed close and never used in group statistics.
-                  const live = item.market === 'KR' ? toss?.quotes.get(item.symbol) : undefined
-                  return live?.trade && <small className="ws-live" data-live={live.live ? 'true' : 'false'}>통합 체결 {financialNumber(live.trade.price, 0)}원{live.live ? '' : ' · 실시간 아님'}</small>
+                  const live = toss?.quotes.get(item.symbol)
+                  return live?.trade && <small className="ws-live" data-live={live.live ? 'true' : 'false'}>
+                    {item.market === 'KR' ? `통합 체결 ${financialNumber(live.trade.price, 0)}원` : `토스 체결 $${financialNumber(live.trade.price, 2)}`}{live.live ? '' : ' · 실시간 아님'}</small>
                 })()}</td>
               <td data-label="등락" className={'num-col ' + (direction(quote?.changePercent) ?? '')} data-market={item.market}>
                 {quote?.changePercent != null ? <><span className="sr-only">{quote.changePercent > 0 ? '상승 ' : quote.changePercent < 0 ? '하락 ' : '보합 '}</span>{financialPercent(quote.changePercent, true)}</> : '—'}
                 {quote?.change != null && <small>{financialNumber(quote.change, item.market === 'US' ? 2 : 0, true)}</small>}</td>
               <td data-label="거래량" className="num-col">{quote?.volume != null ? financialNumber(quote.volume, 0) : <small>{item.market === 'US' ? '미제공' : '—'}</small>}</td>
               <td data-label="거래대금" className="num-col">{quote?.turnover != null ? financialNumber(Math.round(quote.turnover / 1e8), 0) + '억원' : <small>{item.market === 'US' ? '미제공' : '—'}</small>}</td>
-              <td data-label="AI 기업 코멘트" className="ws-summary">{!owner ? <small>소유자 전용</small>
+              <td data-label="AI 기업 코멘트" className="ws-summary">{!owner ? <small>—</small>
                 : <CommentCell comment={comments.get(key)} profile={profile} state={commentState} stale={staleComment(comments.get(key), latestFiling(key))} requested={!!requests[key]} />}</td>
               <td data-label="메모" className="ws-note">{note ? <span title={note.text}>{note.text}</span> : <small>—</small>}</td>
               <td className="ws-row-actions">
@@ -297,6 +304,17 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
                   <button type="button" className="icon-button" aria-label={nameOf(key) + ' 위로'} disabled={order <= 0} onClick={() => update((current, now) => moveMember(current, section.id, key, -1, now))}><ArrowUp size={14} aria-hidden="true" /></button>
                   <button type="button" className="icon-button" aria-label={nameOf(key) + ' 아래로'} disabled={order >= section.keys.length - 1} onClick={() => update((current, now) => moveMember(current, section.id, key, 1, now))}><ArrowDown size={14} aria-hidden="true" /></button>
                 </>}
+                {workspace.groups.length > 0 && <select className="ws-quick-group" value="" aria-label={nameOf(key) + ' 그룹 지정'} title="그룹 지정"
+                  onChange={event => {
+                    const to = event.target.value
+                    if (!to) return
+                    const name = workspace.groups.find(group => group.id === to)?.name
+                    update((current, now) => section.real ? transferMember(current, section.id, to, key, now) : addMember(current, to, key, now))
+                    setMessage(`${nameOf(key)} → ${name}`)
+                  }}>
+                  <option value="">{section.real ? '이동' : '그룹'}</option>
+                  {workspace.groups.filter(group => !group.members.includes(key)).map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
+                </select>}
                 <button type="button" className="icon-button" aria-expanded={expanded} aria-label={nameOf(key) + ' 상세·메모'} onClick={() => setOpen(expanded ? undefined : key)}><NotebookPen size={15} aria-hidden="true" /></button>
               </td>
             </tr>
@@ -304,20 +322,20 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
               <div className="ws-detail-grid">
                 <section aria-label="AI 기업 코멘트">
                   <h4>AI 기업 코멘트</h4>
-                  {!owner ? <p className="heatmap-meta">소유자 계정에서만 표시합니다.</p>
+                  {!owner ? <p className="heatmap-meta">이 계정에서는 코멘트를 제공하지 않습니다.</p>
                     : <CommentDetail comment={comments.get(key)} requested={!!requests[key]} onRequest={() => requestRefresh(key)} />}
                 </section>
                 <section aria-label="기업 정보">
                   <h4>공시 기업 정보</h4>
                   {item.market === 'US' ? <p className="heatmap-meta">미국 종목의 사업 분야 자료는 아직 제공하지 않습니다.</p>
-                    : !owner ? <p className="heatmap-meta">기업 정보는 소유자 계정에서만 표시합니다.</p>
+                    : !owner ? <p className="heatmap-meta">이 계정에서는 기업 정보를 제공하지 않습니다.</p>
                     : profileState === 'error' && !profile ? <p className="heatmap-meta">기업 정보를 조회하지 못했습니다. 잠시 후 다시 열어 주세요.</p>
                     : profile?.status === 'available' ? <>
                       {profile.summary ? <p>{profile.summary}</p> : <p className="heatmap-meta">공시 XBRL에 부문별 매출이 없어 사업 분야를 표시하지 않습니다.</p>}
                       {profile.industry && <p className="heatmap-meta">표준산업분류 코드 {profile.industry.code}{profile.industry.group && ` (${profile.industry.group})`} · {profile.industry.source}</p>}
                       <p className="heatmap-meta">출처 {profile.source?.name}{profile.source?.receiptId && <> · 접수번호 <a href={`https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${profile.source.receiptId}`} rel="noopener noreferrer">{profile.source.receiptId}</a></>}
                         {profile.asOf && <> · 기준 <time dateTime={profile.asOf}>{profile.asOf}</time></>}</p>
-                    </> : <p className="heatmap-meta">아직 공시 재무를 수집하지 않았습니다. 관심종목은 수집 대기열에 우선 등록됩니다.</p>}
+                    </> : <p className="heatmap-meta">공시 기업 정보가 아직 없습니다. 곧 자동으로 채워집니다.</p>}
                   <p className="heatmap-meta">관련 그룹(개인 분류): {groupsOf(workspace, key).map(id => workspace.groups.find(group => group.id === id)?.name).filter(Boolean).join(', ') || UNASSIGNED_NAME}</p>
                   <p className="heatmap-meta">등록일 {workspace.addedAt[key] ? dateTime(workspace.addedAt[key]) : '기록 없음'}</p>
                   {technical?.(item)}
@@ -415,7 +433,7 @@ function CommentCell({ comment, profile, state, stale, requested }: { comment?: 
 
 function CommentDetail({ comment, requested, onRequest }: { comment?: CompanyComment; requested: boolean; onRequest: () => void }) {
   return <>
-    {!comment ? <p className="heatmap-meta">아직 작성된 코멘트가 없습니다. 상단 &lsquo;코멘트 작성 요청&rsquo; 목록에 포함됩니다.</p> : <>
+    {!comment ? <p className="heatmap-meta">아직 작성된 코멘트가 없습니다.</p> : <>
       <p>{comment.aiComment}</p>
       <p className="heatmap-meta">{comment.kind === 'etf' ? '상품 개요' : '핵심 사업'}: {comment.businessSummary}</p>
       {comment.etf && <p className="heatmap-meta">추종 지수 {comment.etf.index} · 투자 대상 {comment.etf.holdings} · {comment.etf.features}</p>}

@@ -1,3 +1,4 @@
+import { EtpProductInfo } from './EtpProductInfo'
 import { financialNumber } from '../services/financialNumbers'
 import { invalidateStockHistory, readKrxStockHistory } from '../services/stockHistoryCache'
 import { StockInsights } from './StockInsights'
@@ -193,7 +194,9 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
             <small>{data.stoppedAt} 및 이전 제외 · {historyStop[data.stoppedReason]}</small>}
             {chartExtra}
             </> },
-            { id: 'finance', label: '재무 · 밸류', icon: Landmark, content: <>
+            data.market === 'ETF' || data.market === 'ETN'
+              ? { id: 'product', label: '상품 정보', icon: Landmark, content: <EtpProductInfo data={data} /> }
+              : { id: 'finance', label: '재무 · 밸류', icon: Landmark, content: <>
           <StockInsights key={'insights' + symbol} symbol={symbol} market="KR" evidence={evidence} />
           <StockDisclosures key={symbol} symbol={symbol} />
             </> },

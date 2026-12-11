@@ -492,3 +492,29 @@ main { gap: 16px; padding-block: 20px 40px; }
   .periods button, .segment-tabs button, [role="tablist"] button { min-width: 44px; min-height: 44px; }
 }
 @media (max-width: 780px) { table th[scope="row"] > a[href]:not(.table-stock) { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; } }
+
+/* v3.1 cleanup: sector view toggle, watchlist quick group/backup, FX recent rates and converter presets */
+.us-market-panel .panel-heading.compact { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 0 8px; border: 0; }
+.us-market-panel .panel-heading.compact h3 { margin: 0; }
+.ws-chips .ws-chip-add { color: var(--accent); }
+.ws-backup { position: relative; }
+.ws-backup > summary { list-style: none; cursor: pointer; }
+.ws-backup > summary::-webkit-details-marker { display: none; }
+.ws-backup > div { position: absolute; inset-inline-end: 0; z-index: 5; display: grid; gap: 4px; margin-top: 4px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.ws-sync[data-state="error"] strong { color: var(--danger, var(--down)); }
+.ws-quick-group { max-width: 7.5rem; min-height: 44px; font-size: .75rem; }
+.ws-templates { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 0; border: 0; padding: 0; background: none; }
+.ws-templates legend { width: 100%; margin-bottom: 4px; color: var(--muted); font-size: .75rem; }
+.ws-templates button { min-height: 44px; border: 1px solid var(--line); }
+.ws-empty-manage { margin-top: 8px; font-size: .8125rem; }
+.ws-empty-manage ul { display: grid; gap: 2px; margin: 6px 0 0; padding: 0; list-style: none; }
+.ws-empty-manage li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fx-recent { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 0; padding: 0; list-style: none; font-size: .8125rem; color: var(--muted); }
+.fx-recent li { display: inline-flex; gap: 6px; align-items: baseline; }
+.fx-recent b { color: var(--text); font-weight: 500; }
+.fx-quick { flex-wrap: wrap; margin-top: 8px; }
+.fx-converter > .panel-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.etp-info h3 { margin: 4px 0 0; font-size: 1rem; }
+.etp-info h3 small { display: block; margin-top: 2px; color: var(--muted); font-size: .75rem; font-weight: 400; }
+.etp-info dd small { display: block; color: var(--muted); font-size: .75rem; }
+.us-movers-map { height: clamp(180px, 30cqw, 280px); margin-bottom: 12px; }

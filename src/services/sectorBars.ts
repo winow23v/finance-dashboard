@@ -21,3 +21,14 @@ export function selectSectors(rows: SectorRow[], view: SectorView, query = '') {
         : byChange
   return view === 'all' && q ? picked.filter(row => row.name.toLowerCase().includes(q) || (row.note ?? '').toLowerCase().includes(q)) : picked
 }
+
+// Counts behind each view's tab label: gainers/losers count every row on that side, not just the top 10 shown.
+export function sectorCounts(rows: SectorRow[]) {
+  return { gainers: rows.filter(row => row.changePercent > 0).length, losers: rows.filter(row => row.changePercent < 0).length,
+    turnover: rows.filter(row => row.turnover !== undefined).length, all: rows.length } satisfies Record<SectorView, number>
+}
+// Opening view: turnover ranking when the provider supplies turnover, otherwise the full list. A one-sided market day
+// therefore never opens on a near-empty "gainers" list that looks like missing data.
+export function defaultSectorView(rows: SectorRow[], withTurnover: boolean): SectorView {
+  return withTurnover && rows.some(row => row.turnover !== undefined) ? 'turnover' : 'all'
+}

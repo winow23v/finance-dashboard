@@ -71,19 +71,12 @@ export default function FxDashboard({ revision, requestedPair, onRefreshReady, o
           : <PriceChart label="공표 기준환율 추이" height={320} bars={chart.map(point => ({ time: point.observationDate, close: point.rate * chartMultiplier }))}
               formatPrice={value => financialRate(value, quote)} />}
       </div>
-      {!!chart?.length && <details className="chart-note chart-data">
-        <summary>환율 관측값 표</summary>
-        <div className="chart-data-scroll" tabIndex={0} role="region" aria-label={pair + ' 환율 관측값 표'}>
-          <table>
-            <caption className="sr-only">{pair} · {basisLabel(base, chartMultiplier)} 공표 기준환율</caption>
-            <thead><tr><th scope="col">관측일</th><th scope="col">기준환율 ({quote === 'KRW' ? '원' : quote})</th></tr></thead>
-            <tbody>{chart.map(point => <tr key={point.observationDate}>
-              <th scope="row"><time dateTime={point.observationDate}>{point.observationDate}</time></th>
-              <td>{financialRate(point.rate * chartMultiplier, quote)}</td>
-            </tr>)}</tbody>
-          </table>
-        </div>
-      </details>}
+      {/* Daily values are read from the chart crosshair; only the last five observations are listed. */}
+      {!!chart?.length && <ul className="fx-recent" aria-label={pair + ' 최근 5거래일 기준환율'}>
+        {[...chart].sort((a, b) => b.observationDate.localeCompare(a.observationDate)).slice(0, 5).map(point =>
+          <li key={point.observationDate}><time dateTime={point.observationDate}>{point.observationDate.slice(5)}</time>
+            <b className="num">{financialRate(point.rate * chartMultiplier, quote)}</b></li>)}
+      </ul>}
     </div>
   </section>
 }

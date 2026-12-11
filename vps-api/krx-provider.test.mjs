@@ -169,7 +169,7 @@ test('member KRX checks current approval before accessing or reusing the daily c
   assert.equal(kosdaq.reason, 'provider-error')
   assert.equal(kosdaq.errorCode, 'KRX_ACCESS_DENIED')
   assert.equal(spx.reason, 'provider-not-configured')
-  assert.equal(calls.length, 6)
+  assert.equal(calls.length, 8) // 6 stock/index endpoints + ETF + ETN
   const overview = await app.inject({ url: urls[1], headers })
   assert.equal(overview.statusCode, 200)
   assert.equal(overview.json().reason, 'provider-error')
@@ -325,6 +325,7 @@ test('overview, search, detail and watchlist use the same KRX master name for ea
   const krx = createKrxProvider({
     root, key: 'fixture', log: () => {}, clock: () => Date.parse('2026-11-21T08:00:00Z'),
     fetchImpl(url) {
+      if (url.pathname.includes('/etp/')) return response([])
       const market = url.pathname.includes('stk_') ? 'KOSPI' : 'KOSDAQ'
       const rows = securities.filter(stock => stock.market === market)
       if (url.pathname.endsWith('base_info')) return response(rows.map(stock => ({
@@ -531,19 +532,19 @@ test('member collector reserves windows, retains older OHLCV and accepts trades 
   } }
   let member = configureMemberKrx(opts)
   await member.collect()
-  assert.equal(calls.length, 6)
+  assert.equal(calls.length, 8) // 6 stock/index endpoints + ETF + ETN
   now = Date.parse('2026-11-23T12:14:00Z')
   assert.equal((await member.stockHistory('005930')).history.bars[0].tradingDate, '2026-11-20')
-  assert.equal(calls.length, 6)
+  assert.equal(calls.length, 8)
   now = Date.parse('2026-11-23T12:15:00Z')
   await Promise.all([member.collect(), member.collect()])
-  assert.equal(calls.length, 12)
+  assert.equal(calls.length, 16)
   let stock = await member.stockHistory('005930')
   assert.equal(stock.reason, 'not-published')
   assert.equal(stock.quote.price, 100)
   member = configureMemberKrx(opts)
   await member.collect()
-  assert.equal(calls.length, 12)
+  assert.equal(calls.length, 16)
   published = true
   now = Date.parse('2026-11-24T01:10:00Z')
   await member.collect()
