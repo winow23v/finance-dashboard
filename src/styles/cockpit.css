@@ -390,7 +390,14 @@ main { gap: 16px; padding-block: 20px 40px; }
 .table-scroll { overflow-x: auto; max-height: min(70dvh, 720px); overflow-y: auto; border-radius: 10px; }
 .data-grid { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .875rem; }
 .data-grid thead th { position: sticky; top: 0; z-index: 1; background: var(--bg-surface); border-bottom: 1px solid var(--border-strong); padding: 0; text-align: start; color: var(--muted); font-size: .75rem; font-weight: 650; white-space: nowrap; }
-.data-grid td { padding: 8px 10px; border-bottom: 1px solid var(--border-subtle); white-space: nowrap; }
+.data-grid td, .data-grid tbody th { padding: 8px 10px; border-bottom: 1px solid var(--border-subtle); white-space: nowrap; }
+.data-grid tbody th { text-align: start; font-weight: inherit; }
+.data-grid thead th:not(:has(> .sort-button)) { padding: 10px; }
+.data-grid thead th.num-col { text-align: end; }
+/* Tables that are not in their own scroll box keep the header in flow (it would slide under the app header). */
+.ws-table thead th { position: static; }
+.us-movers { table-layout: fixed; }
+.us-movers tbody th { width: 56%; white-space: normal; overflow-wrap: break-word; }
 .data-grid tbody tr:hover { background: var(--bg-elevated); }
 .data-grid .num-col { text-align: end; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .data-grid th.num-col .sort-button { justify-content: flex-end; }
@@ -408,7 +415,7 @@ main { gap: 16px; padding-block: 20px 40px; }
 @media (max-width: 780px) {
   .chip-row-note { flex-basis: 100%; margin: 0; }
   .data-grid td { padding: 6px 8px; }
-  .data-grid :is(th, td):nth-child(4) { display: none; } /* turnover: keep the phone table readable */
+  .krx-table .data-grid :is(th, td):nth-child(4) { display: none; } /* turnover: keep the phone table readable */
 }
 .chart-body:has(.price-chart) { height: auto; contain: none; padding: 8px 0 0; }
 .trade-form :is(input, select), .calculator input, .seed-field input { width: 100%; min-width: 0; }
@@ -470,8 +477,8 @@ main { gap: 16px; padding-block: 20px 40px; }
 /* ---------- ⑨ Phone touch targets: every control at least 44×44 ---------- */
 @media (max-width: 780px) {
   .skip-link { min-height: 44px; display: inline-flex; align-items: center; }
-  :is(.text-link, .side-card-more, .footer-links a, .ws-name, .table-stock, .section-heading > a[href]) { display: inline-flex; align-items: center; min-height: 44px; }
-  .table-stock { display: inline-grid; align-content: center; }
+  :is(.text-link, .side-card-more, .footer-links a, .ws-name, .section-heading > a[href]) { display: inline-flex; align-items: center; min-height: 44px; }
+  .table-stock { display: inline-grid; align-content: center; min-height: 44px; }
   .segmented button, .chip, .overview-watch .panel-heading .button { min-height: 44px; min-width: 44px; }
   .info-tip, .watch-basis.info-tip { min-width: 44px; min-height: 44px; }
   .sort-button, .data-grid .favorite-button { min-height: 44px; min-width: 44px; }
@@ -482,4 +489,4 @@ main { gap: 16px; padding-block: 20px 40px; }
   :is(.text-link, .side-card-more, .footer-links a, .ws-name) { min-width: 44px; justify-content: center; }
   .periods button, .segment-tabs button, [role="tablist"] button { min-width: 44px; min-height: 44px; }
 }
-@media (max-width: 780px) { table th[scope="row"] > a[href] { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; } }
+@media (max-width: 780px) { table th[scope="row"] > a[href]:not(.table-stock) { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; } }
