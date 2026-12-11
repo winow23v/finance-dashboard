@@ -596,3 +596,14 @@ img.flag { display: inline-block; flex: none; border-radius: 50%; vertical-align
 [data-sonner-toaster] .fd-toast { font-size: .875rem; border-radius: 10px; }
 .settings-backup > :not(.panel-heading) { margin-inline: 16px; }
 .settings-backup > .member-actions { margin-bottom: 16px; }
+/* The ticker is its own full-width row under the summary lines (the summary itself is a flex row). */
+.one-minute { flex-wrap: wrap; }
+.one-minute > .mover-ticker { flex: 1 1 100%; padding-top: 6px; border-top: 1px dashed var(--border-subtle); }
+.one-minute ul.mover-ticker-track { display: flex; gap: 24px; line-height: 1.6; }
+@media (prefers-reduced-motion: reduce) { .one-minute ul.mover-ticker-track { flex-wrap: wrap; gap: 4px 16px; } }
+@media (max-width: 780px) {
+  .one-minute { flex-wrap: nowrap; }
+  .one-minute > .mover-ticker { flex: none; width: 100%; }
+  .mover-ticker { flex-wrap: wrap; gap: 4px 10px; }
+  .mover-ticker-window { flex: 1 1 100%; }
+}
