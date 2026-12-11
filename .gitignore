@@ -13,15 +13,11 @@ id_rsa
 oracle_steamdeck
 oracle_finance_deploy
 
-# Local documentation only
+# Markdown stays local (internal docs, AI instructions, work reports). No CI/build step reads a .md file.
+# Every other file type follows the normal rules below; credentials and private evidence stay ignored.
 *.md
-!/docs/ai-collaboration/RULES.md
-!/docs/ai-collaboration/STATUS.md
-!/docs/ai-collaboration/TASKS.md
-!/docs/ai-collaboration/HANDOFF.md
-!/docs/ai-collaboration/REVIEW.md
-!/docs/ai-collaboration/DECISIONS.md
-!/docs/ai-collaboration/PHASE0-20261203.md
+*.[mM][dD]
+/.claude/
 
 # Local Python market research
 /research/market-data/.venv/
