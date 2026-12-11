@@ -13,7 +13,8 @@ type EconomyResult =
   | { status: 'loaded'; data: EconomyIndicators | null }
   | { status: 'error'; message: string; rateLimited: boolean }
 
-export function Economics({ api, demo, detailed, revision, onRefreshReady, onRefreshResult, onData }: {
+export function Economics({ api, demo, detailed, revision, onRefreshReady, onRefreshResult, onData, onState }: {
+  onState?: (state: 'loading' | 'error' | 'off' | 'ready') => void
   onData?: (rows: EconomyIndicators['indicators'] | undefined) => void; api: boolean; demo?: Indicator[]; detailed: boolean; revision: number; onRefreshReady: (ready: boolean) => void; onRefreshResult?: (key: string, failed: boolean) => void
 }) {
   const [attempt, setAttempt] = useState(0)
@@ -52,6 +53,8 @@ export function Economics({ api, demo, detailed, revision, onRefreshReady, onRef
   const live = current?.status === 'loaded' ? current.data : undefined
   const refreshFailed = current?.status === 'error'
   useEffect(() => { onData?.(live?.indicators) }, [live, onData])
+  const state = !current ? 'loading' : current.status === 'error' ? 'error' : current.data === null ? 'off' : 'ready'
+  useEffect(() => { onState?.(state) }, [state, onState])
   useEffect(() => { if (ready) onRefreshResult?.('fred', refreshFailed) }, [ready, refreshFailed, revision, onRefreshResult])
   const rows = api ? live?.indicators : demo
   return <section className="panel economy-panel">

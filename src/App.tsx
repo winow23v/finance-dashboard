@@ -323,6 +323,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const fxLatest = useFxLatest(request, isApi)
   const [koreaRows, setKoreaRows] = useState<KoreaRow[]>()
   const [usRows, setUsRows] = useState<FredIndicator[]>()
+  const [usState, setUsState] = useState<'loading' | 'error' | 'off' | 'ready'>('loading')
   const usdKrw = isApi ? latestRate(fxLatest?.data, 'USD', 'KRW') : undefined
   const marketQuotes = indices.entry?.display
   const krxOverview = krx.entry
@@ -650,9 +651,9 @@ export function App({ member, signOut, accountBusy, accountError }: {
         </>}
         {(economyPage || visitedEconomy) && (isApi || snapshot) &&
           <div className="economy-stack" hidden={!economyPage}>
-          {isApi && <EconomyCompare koreaRows={koreaRows} usRows={usRows} />}
+          {isApi && <EconomyCompare koreaRows={koreaRows} usRows={usRows} usState={usState} />}
           {isApi && <KoreaEconomy revision={economyRevision} visible={economyPage} onRefreshReady={setEcosReady} onRefreshResult={onRefreshResult} onData={setKoreaRows} />}
-          <Economics api={isApi && economyPage} demo={snapshot?.indicators} detailed={economyPage} revision={economyRevision} onRefreshReady={setFredReady} onRefreshResult={onRefreshResult} onData={setUsRows} />
+          <Economics api={isApi && economyPage} demo={snapshot?.indicators} detailed={economyPage} revision={economyRevision} onRefreshReady={setFredReady} onRefreshResult={onRefreshResult} onData={setUsRows} onState={setUsState} />
         </div>}
         {tab === 'members' && (member?.admin ? <MemberAdmin userId={member.userId} />
           : <p className="panel state">관리자 전용 화면입니다.</p>)}

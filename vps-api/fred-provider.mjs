@@ -143,6 +143,7 @@ export function createFredProvider({
   fetchImpl = fetch,
   now = () => new Date(),
   timeoutMs = 9000,
+  retryDelayMs = 300,
   clock = () => performance.now(),
   maxBatchesPerMinute = 8,
   enabledSeries = economySeriesIds,
@@ -165,7 +166,17 @@ export function createFredProvider({
     async function request(path, id, params) {
       const url = new URL(path, 'https://api.stlouisfed.org')
       url.search = new URLSearchParams({ series_id: id, api_key: apiKey, file_type: 'json', ...params })
-      return Promise.race([aborted, Promise.resolve(fetchImpl(url, { signal, redirect: 'error', cache: 'no-store' })).then(readFredResponse)])
+      const once = () => Promise.race([aborted, Promise.resolve(fetchImpl(url, { signal, redirect: 'error', cache: 'no-store' })).then(readFredResponse)])
+      try {
+        return await once()
+      } catch (error) {
+        // One retry for a transient upstream failure (network error, 5xx) while the deadline allows. Auth,
+        // rate-limit and timeout outcomes are final.
+        const transient = !(error instanceof FredError) || ['FRED_UNAVAILABLE', 'FRED_UPSTREAM_ERROR'].includes(error.code)
+        if (!transient || signal.aborted) throw error
+        await Promise.race([aborted, new Promise(resolve => setTimeout(resolve, retryDelayMs))])
+        return once()
+      }
     }
 
     try {

@@ -338,3 +338,25 @@ test('member FRED distinguishes absent credentials, supplier key rejection and r
   reply = () => new Response('busy', { status: 429 })
   assert.equal((await request()).json().code, 'FRED_RATE_LIMITED')
 })
+
+test('a transient FRED 5xx is retried once; a series that keeps failing is dropped while the others stay', async t => {
+  key(t)
+  const calls = new Map()
+  const fetchImpl = url => {
+    const id = url.searchParams.get('series_id')
+    const name = id + url.pathname
+    calls.set(name, (calls.get(name) ?? 0) + 1)
+    if (id === 'DGS10' && calls.get(name) === 1) return new Response('busy', { status: 502 })
+    if (id === 'UNRATE') throw new TypeError('fetch failed')
+    if (id === 'DGS2' && url.pathname === '/fred/series') return new Response('denied', { status: 403 })
+    return mockResponse(url)
+  }
+  const data = await createFredProvider({ fetchImpl, retryDelayMs: 1 })()
+  const ids = data.indicators.map(row => row.id)
+  assert.ok(ids.includes('DGS10'), 'retried series is present')
+  assert.ok(!ids.includes('UNRATE') && !ids.includes('DGS2'))
+  assert.ok(ids.includes('DFEDTARU') && ids.includes('CPIAUCSL_YOY'))
+  assert.equal(calls.get('DGS10/fred/series'), 2)
+  assert.equal(calls.get('UNRATE/fred/series'), 2, 'network errors are retried once')
+  assert.equal(calls.get('DGS2/fred/series'), 1, 'access denials are not retried')
+})
