@@ -607,3 +607,14 @@ img.flag { display: inline-block; flex: none; border-radius: 50%; vertical-align
   .mover-ticker { flex-wrap: wrap; gap: 4px 10px; }
   .mover-ticker-window { flex: 1 1 100%; }
 }
+/* Confirm dialog (replaces window.confirm) */
+.confirm-message { margin: 0 0 16px; line-height: 1.6; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.button.button-danger { background: var(--red); border-color: transparent; color: #fff; }
+@media (max-width: 780px) { .confirm-actions .button { flex: 1; min-height: 44px; } }
+.storage-places { display: grid; gap: 6px; margin: 0 0 12px; font-size: .875rem; }
+.storage-places > div { display: grid; grid-template-columns: minmax(140px, 200px) 1fr; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border-subtle); }
+.storage-places dt { font-weight: 650; }
+.storage-places dd { margin: 0; color: var(--text-secondary); }
+@media (max-width: 780px) { .storage-places > div { grid-template-columns: 1fr; gap: 2px; } }
+.fx-copy { margin-left: 4px; vertical-align: middle; }

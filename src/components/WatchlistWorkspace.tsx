@@ -14,6 +14,7 @@ import { getKrxStocks } from '../services/apiFinanceService'
 import { sameName, workspacePresets } from '../services/workspacePresets'
 import { useWorkspace } from '../storage/useWorkspace'
 import type { TossLive } from '../services/useTossOwner'
+import { useConfirm } from './ui/ConfirmDialog'
 import { addGroup, addMember, defaultGroupNames, groupsOf, groupStats, moveGroup, moveMember, removeGroup, removeMember, renameGroup, setCollapsed, setNote,
   transferMember, limits, UNASSIGNED, UNASSIGNED_NAME, unassigned, visibleMembers, type GroupStats } from '../storage/workspaceModel'
 
@@ -33,6 +34,7 @@ const direction = (value: number | null | undefined) => value === null || value 
 
 export function WatchlistWorkspace({ selected, onToggle, blocked, observations, live, owner, userId, ready, openSearch, registerSearchClose, toss, technical }: Props) {
   useSymbolNames()
+  const [confirm, confirmDialog] = useConfirm()
   const watchedKeys = useMemo(() => selected.map(favoriteKey), [selected])
   const { workspace, update, saveFailed, newId, setAddTarget } = useWorkspace(userId, watchedKeys, ready)
   const listingOf = useMemo(() => new Map(selected.map(item => [favoriteKey(item), item])), [selected])
@@ -149,14 +151,14 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
   const rename = (id: string, name: string) => {
     setGroupEditor({ id, name })
   }
-  const remove = (id: string, name: string, count: number) => {
-    if (window.confirm(`'${name}' 그룹을 삭제할까요? 종목 ${count}개는 관심종목에 그대로 남고, 다른 그룹이 없으면 미분류로 이동합니다.`))
+  const remove = async (id: string, name: string, count: number) => {
+    if (await confirm(`'${name}' 그룹을 삭제할까요? 종목 ${count}개는 관심종목에 그대로 남고, 다른 그룹이 없으면 미분류로 이동합니다.`, { title: '그룹 삭제', confirmLabel: '삭제', danger: true }))
       update((current, now) => removeGroup(current, id, now))
   }
   const addPresets = async (groupId: string, groupName: string) => {
     const candidates = (workspacePresets[groupName] ?? []).filter(candidate => !watched.has(favoriteKey(candidate.listing)))
     if (!candidates.length) { toast('추가할 예시 종목이 없습니다(이미 등록됨).'); return }
-    if (!window.confirm(`${groupName} 예시 ${candidates.map(item => item.name).join(', ')}을(를) 관심종목에 추가할까요? 국내 종목은 KRX 상장 목록과 코드·이름을 확인한 뒤 추가합니다.`)) return
+    if (!await confirm(`${groupName} 예시 ${candidates.map(item => item.name).join(', ')}을(를) 관심종목에 추가할까요? 국내 종목은 KRX 상장 목록과 코드·이름을 확인한 뒤 추가합니다.`, { title: '예시 종목 추가', confirmLabel: '추가' })) return
     const verified: typeof candidates = [], skipped: string[] = []
     for (const candidate of candidates) {
       if (candidate.listing.market === 'US') { verified.push(candidate); continue }
@@ -196,6 +198,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
   const emptyGroups = sections.filter(section => section.real && !section.keys.length)
   const templates = defaultGroupNames.filter(name => !workspace.groups.some(group => group.name === name))
   return <div className="ws">
+    {confirmDialog}
     {groupEditor && <Dialog title={groupEditor.id ? '그룹 이름 변경' : '그룹 추가'} onClose={() => setGroupEditor(undefined)}>
       <form className="ws-group-form" onSubmit={event => {
         event.preventDefault()
@@ -328,7 +331,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
                     const to = event.target.value
                     if (to) { update((current, now) => transferMember(current, section.id, to, key, now)); setOpen(undefined) }
                   }}><option value="">선택</option>{workspace.groups.filter(group => group.id !== section.id).map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label>}
-                  <button type="button" className="button" disabled={blocked} onClick={() => { if (window.confirm(nameOf(key) + '을(를) 관심종목에서 해제할까요? 메모는 남습니다.')) onToggle(item) }}>
+                  <button type="button" className="button" disabled={blocked} onClick={async () => { if (await confirm(nameOf(key) + '을(를) 관심종목에서 해제할까요? 메모는 남습니다.', { title: '관심종목 해제', confirmLabel: '해제', danger: true })) onToggle(item) }}>
                     <Star size={15} aria-hidden="true" /> 관심종목 해제</button>
                 </section>
                 <section aria-label="개인 메모">
@@ -337,7 +340,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
                   <div className="ws-note-actions">
                     <button type="button" className="button" disabled={drafts[key] === undefined || drafts[key] === (note?.text ?? '')}
                       onClick={() => { update((current, now) => setNote(current, key, drafts[key] ?? '', now)); setDrafts(({ [key]: _, ...rest }) => rest) }}>저장</button>
-                    {note && <button type="button" className="button" onClick={() => { if (window.confirm('메모를 삭제할까요?')) { update((current, now) => setNote(current, key, '', now)); setDrafts(({ [key]: _, ...rest }) => rest) } }}>삭제</button>}
+                    {note && <button type="button" className="button" onClick={async () => { if (await confirm('메모를 삭제할까요?', { title: '메모 삭제', confirmLabel: '삭제', danger: true })) { update((current, now) => setNote(current, key, '', now)); setDrafts(({ [key]: _, ...rest }) => rest) } }}>삭제</button>}
                     <small>{note ? '수정 ' + dateTime(note.updatedAt) : '메모 없음'}</small>
                   </div>
                 </section>

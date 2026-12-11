@@ -76,7 +76,7 @@ export function UsMarketPanel({ owner = false }: { owner?: boolean }) {
       return <li key={id} data-active={session.id === id}>
         <strong>{sessionNames[id]}</strong>
         <small>{!result ? '확인 중' : !data ? '세션별 시세 미연동' : status?.status === 'available' ? '시세 제공' + (status.reason ? ' · ' + status.reason : '')
-          : session.id === id && toss.size > 0 ? '토스 현재가 제공 (소유자 계정 · 주요 종목 탭)' : '시세 미제공' + (status?.reason ? ' · ' + status.reason : '')}</small></li>
+          : session.id === id && toss.size > 0 ? '세션별 확정 시세 미제공 · 토스 최근 체결가만 참고용 표시 (소유자 계정 · 주요 종목 탭)' : '시세 미제공' + (status?.reason ? ' · ' + status.reason : '')}</small></li>
     })}</ul>
   </section>
   const heatmap = data && (() => {
@@ -99,7 +99,7 @@ export function UsMarketPanel({ owner = false }: { owner?: boolean }) {
     <div className="panel-heading"><h2>주요 종목</h2></div>
     {data.movers.length ? <div className="table-scroll" role="region" aria-label="미국 주요 종목" tabIndex={0}><table className="data-grid us-movers">
       <thead><tr><th scope="col">종목</th><th scope="col" className="num-col">가격(USD)</th><th scope="col" className="num-col">등락률</th>
-        {toss.size > 0 && <th scope="col" className="num-col">토스 {sessionWord[session.id]} 현재가</th>}</tr></thead>
+        {toss.size > 0 && <th scope="col" className="num-col">토스 최근 체결가 <small>(참고)</small></th>}</tr></thead>
       <tbody>{data.movers.map(row => <tr key={row.symbol}>
         <th scope="row"><a className="table-stock" href={stockHref({ market: 'US', exchange: 'XNAS', symbol: row.symbol })}><b>{row.name}</b><small>{row.symbol}</small></a></th>
         <td className="num-col">{financialNumber(row.price, 2)}</td>
@@ -108,11 +108,13 @@ export function UsMarketPanel({ owner = false }: { owner?: boolean }) {
           const last = toss.get(row.symbol)
           if (!last) return <span className="muted">—</span>
           const move = (last.price / row.price - 1) * 100
-          return <>{financialNumber(last.price, 2)} <small className="change-text" data-tone={move > 0 ? 'up' : move < 0 ? 'down' : 'flat'}>{financialPercent(move, true)}</small></>
+          return <>{financialNumber(last.price, 2)} <small className="change-text" data-tone={move > 0 ? 'up' : move < 0 ? 'down' : 'flat'}>{financialPercent(move, true)}</small>
+            {last.observedAt && <small className="muted toss-observed"> {etFormat.format(new Date(last.observedAt))} ET</small>}</>
         })()}</td>}
       </tr>)}</tbody></table></div> : <p className="state" role="status">수집된 종목 시세가 없습니다.</p>}
     {basisNote}
-    {toss.size > 0 && <p className="heatmap-meta">토스 현재가는 소유자 계정 전용 · 1분마다 갱신 · 등락은 {data.tradingDate ?? '최근'} 일 종가 대비입니다.</p>}
+    {toss.size > 0 && <p className="heatmap-meta">토스 최근 체결가: 토스증권 Open API 현재가 · 소유자 계정 전용 · 1분마다 갱신 · 등락은 {data.tradingDate ?? '최근'} 일 종가 대비.
+      토스 시세에는 세션 구분이 없어 {sessionWord[session.id] || '해당 세션'} 확정 시세가 아니며, 시각은 마지막 체결 시각(ET)입니다.</p>}
   </section>
   const sectors = data && <section className="panel" aria-label="미국 업종 동향">
     <div className="panel-heading compact"><h2>업종 동향 <small>업종 ETF 등락률</small></h2>

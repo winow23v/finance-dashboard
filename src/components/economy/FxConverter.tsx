@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
-import { ArrowLeftRight, Calculator } from 'lucide-react'
+import { ArrowLeftRight, Calculator, Copy } from 'lucide-react'
+import { toast } from 'sonner'
 import { currencies, latestRate, useFxLatest, type Currency } from '../../services/fxRates'
 import { Flag } from '../ui/Flag'
 
@@ -28,6 +29,16 @@ export function FxConverter({ revision }: { revision: number }) {
   const rate = from === to ? { rate: 1, observationDate: null as string | null } : latestRate(latest?.data, from, to)
   const result = value !== null && rate?.rate != null ? value * rate.rate : null
   const format = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: to === 'KRW' || to === 'JPY' ? 0 : 2 })
+  const copy = async (text: string) => {
+    try {
+      // Clipboard needs a secure context and permission; either can be missing (http, iframe, denied).
+      if (!navigator.clipboard?.writeText) throw new Error('clipboard unavailable')
+      await navigator.clipboard.writeText(text)
+      toast.success('계산 결과를 복사했습니다.', { id: 'fx-copy' })
+    } catch {
+      toast.error('클립보드에 복사하지 못했습니다. 결과를 길게 눌러 직접 복사해 주세요.', { id: 'fx-copy' })
+    }
+  }
   const select = (label: string, current: Currency, set: (next: Currency) => void) =>
     <label className="field"><span>{label}</span>
       <span className="flag-select"><Flag code={current} size={18} />
@@ -57,7 +68,11 @@ export function FxConverter({ revision }: { revision: number }) {
         : latest === undefined ? '기준환율을 불러오는 중입니다.'
         : result === null ? `${from}/${to} 기준환율 미제공`
         : <><span className="fx-result-line"><Flag code={from} size={16} /> <span className="num">{value.toLocaleString('ko-KR')} {from}</span> = <Flag code={to} size={18} />
-          <strong className="num">{format.format(result)} {to}</strong></span>
+          <strong className="num">{format.format(result)} {to}</strong>
+          <button type="button" className="icon-button fx-copy" aria-label="계산 결과 복사" title="계산 결과 복사"
+            onClick={() => void copy(`${value.toLocaleString('ko-KR')} ${from} = ${format.format(result)} ${to}${rate?.observationDate ? ` (ECB 기준환율 ${rate.observationDate})` : ''}`)}>
+            <Copy size={15} strokeWidth={1.75} aria-hidden="true" />
+          </button></span>
           <small>실제 환전 시 은행 우대·수수료에 따라 달라집니다.</small></>}
     </p>
   </section>
