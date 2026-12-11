@@ -103,7 +103,7 @@ export function fundamentalsErrorMessage(error: unknown) {
   if (error.code === 'DART_FINANCIAL_SAMPLE_NOT_FOUND') return '이 종목은 현재 재무비율 제공 대상에 포함되지 않습니다. 샘플 종목만 지원합니다.'
   if (error.status === 401) return '로그인이 필요합니다. 로그인 상태를 다시 확인해 주세요.'
   if (error.code === 'MEMBER_NOT_APPROVED') return '승인된 회원 계정이 필요합니다.'
-  if (error.status === 403) return '현재 재무비율은 관리자에게만 제공됩니다.'
+  if (error.status === 403) return '이 계정으로는 재무비율을 조회할 수 없습니다.'
   if (error.status === 404) return '재무비율 API가 활성화되어 있지 않거나 이 경로를 제공하지 않습니다.'
   if (error.status === 429) return '조회 요청 한도에 도달했습니다. 잠시 후 다시 확인해 주세요.'
   if (error.code === 'FUNDAMENTAL_EVALUATION_BUSY') return '재무비율 계산 요청이 많습니다. 잠시 후 다시 확인해 주세요.'

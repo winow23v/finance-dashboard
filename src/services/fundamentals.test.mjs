@@ -77,10 +77,12 @@ test('rejects mock values, incompatible units, mixed identities, incomplete metr
   }
 })
 
-test('nonadmin, guest, US and unopened admin screens issue no data request and explain current access', t => {
+test('nonadmin and guest screens render no ratio section; US and unopened admin screens issue no data request', t => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => assert.fail('must not fetch'))
+  for (const access of ['member', 'guest']) {
+    assert.equal(renderToStaticMarkup(createElement(component.StockFundamentals, { symbol: '005930', market: 'KR', access })), '')
+  }
   for (const [market, access, expected] of [
-    ['KR', 'member', '일반 승인 회원은 조회할 수 없습니다'], ['KR', 'guest', '로그인이 필요'],
     ['US', 'admin', '미국 종목의 재무비율 데이터는 연결되어 있지 않습니다'], ['KR', 'admin', '지표 보기'],
   ]) {
     const html = renderToStaticMarkup(createElement(component.StockFundamentals, { symbol: '005930', market, access }))
@@ -104,7 +106,7 @@ test('only performs authenticated read-only GET and reports admin, sample and di
   assert.equal(options.cache, 'no-store')
   assert.equal(parsed.metrics.length, 8)
   for (const [status, code, expected] of [
-    [403, 'ADMIN_REQUIRED', '관리자에게만'], [404, 'DART_FINANCIAL_SAMPLE_NOT_FOUND', '샘플 종목만'],
+    [403, 'ADMIN_REQUIRED', '조회할 수 없습니다'], [404, 'DART_FINANCIAL_SAMPLE_NOT_FOUND', '샘플 종목만'],
     [404, 'FST_ERR_NOT_FOUND', '활성화되어 있지'], [429, 'MEMBER_RATE_LIMITED', '한도'],
   ]) {
     fetch.mock.mockImplementation(async () => Response.json({ code }, { status }))

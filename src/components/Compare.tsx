@@ -18,7 +18,8 @@ async function loadSide(stock: PickedStock, access: FundamentalAccess): Promise<
   const bars = 'status' in history && history.status === 'unavailable' ? [] : history.history?.bars ?? []
   // OPEN DART ratios exist for KR issuers only, and the API serves them to the admin account only (as on the stock page).
   if (stock.market !== 'KR') return { bars, metrics: null, metricsNote: '미국 종목 재무비율은 아직 제공하지 않습니다.' }
-  if (access !== 'admin') return { bars, metrics: null, metricsNote: '재무비율(PER·PBR·ROE)은 현재 관리자 계정에만 제공됩니다.' }
+  // Other accounts get no ratio rows at all (and no fundamentals request); see the table below.
+  if (access !== 'admin') return { bars, metrics: null }
   return getStockFundamentals(stock.symbol, AbortSignal.timeout(15_000)).then(
     data => ({ bars, metrics: data.metrics, metricsNote: data.mappingReason === 'financial-snapshot-unavailable'
       ? `${stock.name}: OPEN DART 재무제표가 아직 수집되지 않았습니다. 이번 조회로 수집 대기열에 등록되며, 수집 뒤 다시 표시됩니다.` : undefined }),
@@ -97,7 +98,7 @@ export function Compare({ live, access = 'guest' }: { live: boolean; access?: Fu
       <thead><tr><th scope="col">항목</th><th scope="col">A · {a?.name ?? '—'}</th><th scope="col">B · {b?.name ?? '—'}</th></tr></thead>
       <tbody>
         <tr><th scope="row">{period} 수익률</th><td>{change(lines[0])}</td><td>{change(lines[1])}</td></tr>
-        {(['per', 'pbr', 'roe'] as const).map(id => <tr key={id}><th scope="row">{id.toUpperCase()}</th><td>{metric(left, id)}</td><td>{metric(right, id)}</td></tr>)}
+        {access === 'admin' && (['per', 'pbr', 'roe'] as const).map(id => <tr key={id}><th scope="row">{id.toUpperCase()}</th><td>{metric(left, id)}</td><td>{metric(right, id)}</td></tr>)}
         <tr><th scope="row">시가총액</th><td>{marketCap(left, a)}</td><td>{marketCap(right, b)}</td></tr>
         {(basis(left) || basis(right)) && <tr><th scope="row">재무 기준</th><td><small>{basis(left) ?? '—'}</small></td><td><small>{basis(right) ?? '—'}</small></td></tr>}
       </tbody>

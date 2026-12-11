@@ -638,7 +638,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {market === 'US' && <>
           <section className="panel" aria-label="미국 주요 지수"><div className="panel-heading"><h2>미국 주요 지수</h2></div>
             <div className="index-grid">{marketIndices.filter(index => index.market === 'US').map(index => <MarketQuote key={index.id} {...quoteProps(index)} />)}</div></section>
-          {isApi ? <UsMarketPanel owner={tossBoard} /> : <MarketHeatmap market="US" favorites={watchlist} />}
+          {isApi ? <UsMarketPanel owner={tossBoard} vixEnabled={!sampleMode && !!member?.admin} /> : <MarketHeatmap market="US" favorites={watchlist} />}
         </>}
         {tab === 'compare' && <Compare live={isApi} access={member?.admin ? 'admin' : member ? 'member' : 'guest'} />}
         {tab === 'portfolio' && <Portfolio live={isApi} storage={member ? 'account' : 'browser'} userId={member?.userId} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />}
@@ -656,9 +656,9 @@ export function App({ member, signOut, accountBusy, accountError }: {
           <Economics api={isApi && economyPage} demo={snapshot?.indicators} detailed={economyPage} revision={economyRevision} onRefreshReady={setFredReady} onRefreshResult={onRefreshResult} onData={setUsRows} onState={setUsState} />
         </div>}
         {tab === 'members' && (member?.admin ? <MemberAdmin userId={member.userId} />
-          : <p className="panel state">관리자 전용 화면입니다.</p>)}
+          : <p className="panel state">접근할 수 없는 화면입니다.</p>)}
         {tab === 'providers' && (member?.admin ? <ProviderHealth />
-          : <p className="panel state">관리자 전용 화면입니다.</p>)}
+          : <p className="panel state">접근할 수 없는 화면입니다.</p>)}
         {tab === 'settings' && <>
           {member && <section className="panel member-panel">
             <h2>계정</h2>

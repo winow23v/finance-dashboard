@@ -25,7 +25,7 @@ function Flows({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
   const result = usePublicData(market === 'KR' ? `/api/v1/market/kr/stocks/${encodeURIComponent(symbol)}/flows` : undefined, 0, parseFlows, 15_000, false, flowCache)
   if (market === 'US') return <p className="state" role="status">미국 종목은 일별 투자자별 순매수 통계가 공개되지 않습니다. 기관 보유 현황(13F)은 분기 지연 자료라 별도 제공 대상입니다.</p>
   if (!result) return <LoadingSkeleton message="투자자별 수급을 불러오는 중입니다." shape="chart" />
-  if (!result.data) return <Unconnected what="외국인·기관·개인 수급" reason={codeReason(result.errorCode, "투자자별 수급 응답을 받지 못했거나 형식이 맞지 않습니다. 소유자 계정으로 로그인했고 토스 연동이 켜져 있는지 확인하세요 (임의 데이터는 만들지 않습니다).")} />
+  if (!result.data) return <Unconnected what="외국인·기관·개인 수급" reason={codeReason(result.errorCode, "투자자별 수급 응답을 받지 못했거나 형식이 맞지 않습니다. 토스 연동 설정을 확인하세요 (임의 데이터는 만들지 않습니다).")} />
   const rows = result.data.rows
   if (!rows.length) return <p className="state" role="status">표시할 투자자별 수급 데이터가 아직 없습니다. 수집 후 표시됩니다.</p>
   const sum = (key: 'foreign' | 'institution' | 'individual', days: number) => rows.slice(-days).reduce((total, row) => total + row[key], 0)
@@ -112,26 +112,27 @@ export function SegmentBars({ segments }: { segments: SegmentRevenue }) {
   </figure>
 }
 
-function Analysis({ symbol, market }: { symbol: string; market: 'KR' | 'US' }) {
+// `owner`: the Toss-based question 8 diagnosis (and its requests) exists only for the owner; other accounts see items 1–7.
+function Analysis({ symbol, market, owner }: { symbol: string; market: 'KR' | 'US'; owner: boolean }) {
   const result = usePublicData(`/api/v1/financials/${market.toLowerCase()}/${encodeURIComponent(symbol)}/analysis`, 0, parseAnalysis, 15_000, false, analysisCache)
   if (!result) return <LoadingSkeleton message="기업 분석을 불러오는 중입니다." shape="detail" />
   if (!result.data) return <>
     <Unconnected what="기업 재무·투자 분석" reason={codeReason(result.errorCode, market === 'KR' ? '재무 분석 API 미배포 또는 공시 재무 자료 미수집' : '미국 재무 공급원(SEC XBRL) 미연결')} />
-    {market === 'KR' && <section aria-label="8. 포지션 청산·수급 충격"><h4>8. 포지션 청산·수급 충격 진단</h4><FlowShockPanel symbol={symbol} /></section>}
+    {market === 'KR' && owner && <section aria-label="8. 포지션 청산·수급 충격"><h4>8. 포지션 청산·수급 충격 진단</h4><FlowShockPanel symbol={symbol} /></section>}
   </>
   const data = result.data
   return <>
     {data.stale && <p className="state data-message" data-state="stale" role="status">이전에 수집한 자료입니다(수집 <time dateTime={data.collectedAt}>{data.collectedAt}</time>). {codeReason(data.staleReason, 'SEC 요청이 일시 제한되었습니다')}</p>}
     <p className="heatmap-meta">기준일 {data.asOf} · 출처 {data.sources.map((source, index) => <span key={source.url}>{index > 0 && ' · '}<a href={source.url}>{source.name}</a></span>)} · 투자 권유가 아닌 참고 정보입니다.</p>
     <Periods data={data} />
-    {data.market === 'KR' && <p className="heatmap-meta">아래 8항목은 연간 사업보고서 기준입니다(8번 제외).</p>}
-    <ol className="analysis-questions">{data.questions.map(question => {
+    {data.market === 'KR' && <p className="heatmap-meta">{owner ? '아래 8항목은 연간 사업보고서 기준입니다(8번 제외).' : '아래 항목은 연간 사업보고서 기준입니다.'}</p>}
+    <ol className="analysis-questions">{data.questions.filter(question => owner || market !== 'KR' || question.id !== 8).map(question => {
       // Question 8 is answered by the owner-only panel; the public "unavailable" notice would contradict it.
       const diagnosis = market === 'KR' && question.id === 8
       const notes = question.metrics.filter(metric => metric.note)
       return <li key={question.id} data-status={diagnosis ? 'partial' : question.status}>
         <h4>{question.id}. {question.title}</h4>
-        <p>{diagnosis ? '소유자 계정 전용 진단입니다. 공개 분석에는 수급·신용·공매도 데이터를 사용하지 않습니다.' : question.summary}</p>
+        <p>{diagnosis ? '토스증권 투자자별 매매 자료로 진단합니다.' : question.summary}</p>
         {question.metrics.length > 0 && <dl className="stock-detail-fields">{question.metrics.map(metric => <div key={metric.label}>
           <dt>{metric.label}</dt><dd>{metric.value}</dd></div>)}</dl>}
         {!diagnosis && (question.reason || notes.length > 0) && <details className="analysis-evidence">
@@ -159,12 +160,13 @@ export function UsFilingsPanel({ symbol }: { symbol: string }) {
 }
 
 // `evidence` is the formula/receipt-level fundamentals panel (PR #41); it is nested here so the page shows one finance section.
-export function StockInsights({ symbol, market, evidence }: { symbol: string; market: 'KR' | 'US'; evidence?: ReactNode }) {
+export function StockInsights({ symbol, market, evidence, owner = false }: { symbol: string; market: 'KR' | 'US'; evidence?: ReactNode; owner?: boolean }) {
   return <section className="technical-detail-group stock-insights" aria-label="수급·재무·공시">
     <h3>수급 · 기업 분석 · 공시</h3>
     <SegmentTabs label="종목 심화 정보" items={[
-      { label: '투자자별 수급', content: <Flows symbol={symbol} market={market} /> },
-      { label: '기업 분석 8항목', content: <><Analysis symbol={symbol} market={market} />{evidence}</> },
+      // KR investor flows come from Toss (owner only); the tab is not shown to other accounts.
+      ...(market === 'US' || owner ? [{ label: '투자자별 수급', content: <Flows symbol={symbol} market={market} /> }] : []),
+      { label: market === 'KR' && !owner ? '기업 분석' : '기업 분석 8항목', content: <><Analysis symbol={symbol} market={market} owner={owner} />{evidence}</> },
       ...(market === 'US' ? [{ label: '미국 공시(SEC)', content: <UsFilingsPanel symbol={symbol} /> }] : []),
     ]} />
   </section>
