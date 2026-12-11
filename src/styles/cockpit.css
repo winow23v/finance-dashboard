@@ -518,3 +518,7 @@ main { gap: 16px; padding-block: 20px 40px; }
 .etp-info h3 small { display: block; margin-top: 2px; color: var(--muted); font-size: .75rem; font-weight: 400; }
 .etp-info dd small { display: block; color: var(--muted); font-size: .75rem; }
 .us-movers-map { height: clamp(180px, 30cqw, 280px); margin-bottom: 12px; }
+.indicator-coverage { margin: 8px 0; font-size: .82rem; }
+.indicator-coverage summary { cursor: pointer; color: var(--muted); }
+.indicator-coverage ul { margin: 6px 0 0; padding-left: 18px; }
+.indicator-coverage li[data-ready="false"] { color: var(--muted); }
