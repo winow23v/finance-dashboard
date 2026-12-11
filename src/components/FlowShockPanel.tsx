@@ -50,7 +50,7 @@ export function FlowShockPanel({ symbol }: { symbol: string }) {
   const latestShort = shorts!.data!.rows.at(-1), latestLend = lending!.data!.rows.at(-1), latestCredit = credit!.data!.rows.at(-1)
   const fmt = (value: number | null | undefined, suffix = '') => value === null || value === undefined ? '—' : `${value.toLocaleString('ko-KR', { maximumFractionDigits: 2 })}${suffix}`
   return <>
-    <p className="heatmap-meta">출처 토스증권 Open API(소유자 전용) · 일봉 {candles!.data!.adjusted ? '수정주가' : '미수정 원본'} · 규칙 기반 진단이며 확률·점수는 제공하지 않습니다.</p>
+    <p className="heatmap-meta">출처 토스증권 Open API · 일봉 {candles!.data!.adjusted ? '수정주가' : '미수정 원본'} · 규칙 기반 진단이며 확률·점수는 제공하지 않습니다.</p>
     <p className="heatmap-meta">가격 기준일 {bars.at(-1)?.date ?? '—'} (확정 일봉) · 수급 기준일 {input.flows.filter(row => row.status !== 'provisional').at(-1)?.tradingDate ?? '—'} (확정치)</p>
     <p className="shock-state" data-state={result.state} role="status"><strong>진단 상태: {shockStateLabels[result.state]}</strong>
       <span> · 평가 {result.evaluated}/{result.signals.length}개 중 해당 {result.triggered}개</span></p>
