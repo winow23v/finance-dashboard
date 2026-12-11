@@ -6,6 +6,21 @@ const target = process.env.FINANCE_DEV_API_TARGET ?? 'http://192.168.0.68:8088'
 const privateToken = process.env.FINANCE_PRIVATE_API_TOKEN
 const privateTarget = target === 'http://127.0.0.1:3001'
 
+// sonner injects its stylesheet through a runtime <style> element, which the CSP (style-src 'self') blocks.
+// The same CSS is imported statically (src/main.tsx), so the runtime injection is turned into a no-op here.
+function staticSonnerStyles(): Plugin {
+  const marker = "function __insertCSS(code) {"
+  return {
+    name: 'finance-static-sonner-styles',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/[\\/]node_modules[\\/]sonner[\\/]dist[\\/]index\.m?js/.test(id)) return
+      if (!code.includes(marker)) this.error('sonner no longer defines __insertCSS: re-check the CSP workaround')
+      return code.replace(marker, marker + ' return;')
+    },
+  }
+}
+
 function browserPolicy(mode: string): Plugin {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
   const origins = new Set<string>()
@@ -79,5 +94,5 @@ export default defineConfig(({ command, mode }) => ({
   preview: { proxy: {} },
   // The CSP allows fonts only from 'self': never inline small font subsets as data: URIs.
   build: { assetsInlineLimit: (file: string) => /\.(woff2?|ttf|otf)$/.test(file) ? false : undefined },
-  plugins: [react(), tailwindcss(), command === 'build' && browserPolicy(mode)],
+  plugins: [staticSonnerStyles(), react(), tailwindcss(), command === 'build' && browserPolicy(mode)],
 }))

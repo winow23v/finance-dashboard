@@ -590,3 +590,9 @@ img.flag { display: inline-block; flex: none; border-radius: 50%; vertical-align
   .mover-ticker-track li[aria-hidden] { display: none; }
   .mover-ticker-window { mask-image: none; }
 }
+
+/* sonner toasts: app font and tokens (sonner's own stylesheet is imported statically for the CSP) */
+[data-sonner-toaster] { font-family: inherit; }
+[data-sonner-toaster] .fd-toast { font-size: .875rem; border-radius: 10px; }
+.settings-backup > :not(.panel-heading) { margin-inline: 16px; }
+.settings-backup > .member-actions { margin-bottom: 16px; }

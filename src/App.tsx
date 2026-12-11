@@ -29,6 +29,7 @@ import { KrxHeatmap, KrxMovers, krxOverviewReason } from './components/KrxMarket
 import { MarketHeatmap } from './components/MarketHeatmap'
 import { TossIndexBoard, TossRankings } from './components/TossMarketBoard'
 import { WorkspaceBackup } from './components/WorkspaceBackup'
+import { Toaster } from 'sonner'
 import { UsMarketPanel } from './components/UsMarketPanel'
 import { KrSectorsFlows } from './components/MarketExtras'
 import { Watchlist } from './components/Watchlist'
@@ -504,6 +505,8 @@ export function App({ member, signOut, accountBusy, accountError }: {
   }
 
   return <Tooltip.Provider delayDuration={250}><div className={collapsed ? 'app rail-collapsed' : 'app'}>
+    <Toaster position="bottom-center" theme={resolvedTheme} closeButton duration={4000} offset={{ bottom: 24 }} mobileOffset={{ bottom: 88 }}
+      toastOptions={{ className: 'fd-toast' }} containerAriaLabel="알림" />
     {notice && <ActivityNotice key={notice.message} {...notice} onClose={clearNotice} />}
     <a className="skip-link" href="#main-content" onClick={event => {
       event.preventDefault()

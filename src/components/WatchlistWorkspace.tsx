@@ -7,6 +7,7 @@ import { stockHref } from '../services/marketListings'
 import { registeredObservation, type Observation } from '../services/watchlistMetadata'
 import { loadCompanyProfiles, type CompanyProfile } from '../services/companyProfiles'
 import { Dialog } from './Dialog'
+import { toast } from 'sonner'
 import { basisLabel, loadCompanyComments, readCommentRequests, staleComment, writeCommentRequests, type CompanyComment } from '../services/companyComments'
 import { cachedName, pendingNameLabel, useSymbolNames } from '../services/symbolNames'
 import { getKrxStocks } from '../services/apiFinanceService'
@@ -43,7 +44,6 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
   const [sort, setSort] = useState<Sort>('custom')
   const [open, setOpen] = useState<string>()
   const [drafts, setDrafts] = useState<Record<string, string>>({})
-  const [message, setMessage] = useState<string>()
   const [groupEditor, setGroupEditor] = useState<{ id?: string; name: string }>()
   const [profiles, setProfiles] = useState(new Map<string, CompanyProfile>())
   const [profileState, setProfileState] = useState<'idle' | 'loading' | 'error'>('idle')
@@ -75,7 +75,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
     const next = { ...requests }
     if (next[key]) delete next[key]; else next[key] = new Date().toISOString()
     setRequests(next)
-    if (!writeCommentRequests(userId, next)) setMessage('갱신 요청을 저장하지 못했습니다.')
+    if (!writeCommentRequests(userId, next)) toast.error('갱신 요청을 저장하지 못했습니다.')
   }
   // Profiles are fetched once per KR symbol set (owner only; cached DART data, no live DART call).
   const krSymbols = selected.filter(item => item.market === 'KR').map(item => item.symbol).sort().join(',')
@@ -143,7 +143,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
   useEffect(() => registerSearchClose?.(() => setAddTarget(null)), [registerSearchClose, setAddTarget])
   const startAdd = (groupId: string) => { setAddTarget(groupId === UNASSIGNED ? null : groupId); openSearch() }
   const createGroup = () => {
-    if (workspace.groups.length >= limits.groups) { setMessage(`그룹은 최대 ${limits.groups}개까지 만들 수 있습니다.`); return }
+    if (workspace.groups.length >= limits.groups) { toast.error(`그룹은 최대 ${limits.groups}개까지 만들 수 있습니다.`); return }
     setGroupEditor({ name: '' })
   }
   const rename = (id: string, name: string) => {
@@ -155,7 +155,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
   }
   const addPresets = async (groupId: string, groupName: string) => {
     const candidates = (workspacePresets[groupName] ?? []).filter(candidate => !watched.has(favoriteKey(candidate.listing)))
-    if (!candidates.length) { setMessage('추가할 예시 종목이 없습니다(이미 등록됨).'); return }
+    if (!candidates.length) { toast('추가할 예시 종목이 없습니다(이미 등록됨).'); return }
     if (!window.confirm(`${groupName} 예시 ${candidates.map(item => item.name).join(', ')}을(를) 관심종목에 추가할까요? 국내 종목은 KRX 상장 목록과 코드·이름을 확인한 뒤 추가합니다.`)) return
     const verified: typeof candidates = [], skipped: string[] = []
     for (const candidate of candidates) {
@@ -169,7 +169,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
     setAddTarget(null)
     update((current, now) => verified.reduce((next, item) => addMember(next, groupId, favoriteKey(item.listing), now), current))
     for (const item of verified) onToggle(item.listing)
-    setMessage(`예시 ${verified.length}개 추가${skipped.length ? ` · 상장 정보 불일치로 제외: ${skipped.join(', ')}` : ''}`)
+    toast.success(`예시 ${verified.length}개 추가${skipped.length ? ` · 상장 정보 불일치로 제외: ${skipped.join(', ')}` : ''}`)
   }
 
   // Chips list only groups that hold symbols, plus 미분류; empty groups are managed from the group dialog.
@@ -188,9 +188,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
         <option value="custom">내 순서</option><option value="change-desc">등락률 높은 순</option><option value="change-asc">등락률 낮은 순</option>
         <option value="turnover">거래대금 순</option><option value="name">종목명</option></select></label>
     </div>
-    {(saveFailed || message) && <p className="heatmap-meta ws-sync" data-state={saveFailed ? 'error' : 'ok'}>
-      {saveFailed && <strong>그룹·메모를 저장하지 못했습니다.</strong>}
-      {message && <>{saveFailed && ' · '}<span role="status">{message}</span></>}</p>}
+    {saveFailed && <p className="heatmap-meta ws-sync" data-state="error" role="alert"><strong>그룹·메모를 저장하지 못했습니다.</strong></p>}
   </div>
 
   // The 전체 view shows only groups with symbols; empty groups stay one click away in the chips.
@@ -289,7 +287,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
                     if (!to) return
                     const name = workspace.groups.find(group => group.id === to)?.name
                     update((current, now) => section.real ? transferMember(current, section.id, to, key, now) : addMember(current, to, key, now))
-                    setMessage(`${nameOf(key)} → ${name}`)
+                    toast.success(`${nameOf(key)} → ${name} 그룹으로 이동`)
                   }}>
                   <option value="">{section.real ? '이동' : '그룹'}</option>
                   {workspace.groups.filter(group => !group.members.includes(key)).map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
