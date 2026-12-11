@@ -70,6 +70,16 @@ export type MarketIndex = IndexFields & ({
 })
 
 export type KrxMarket = 'KOSPI' | 'KOSDAQ'
+// ETF/ETN come from the KRX ETP daily-trade APIs; they are listings, not markets for index/overview statistics.
+export type KrxProduct = 'ETF' | 'ETN'
+export type KrxListingMarket = KrxMarket | KrxProduct
+export interface KrxEtpDetails {
+  nav: number | null
+  netAssets: number | null
+  indicativeValue: number | null
+  indicativeValueAmount: number | null
+  underlying: { name: string; value: number | null; change: number | null; changePercent: number | null } | null
+}
 export type KrxReason = 'provider-not-configured' | 'provider-error' | 'not-published' | 'weekend' | 'before-collection'
 export interface KrxStatus {
   status: 'available' | 'stale' | 'unavailable'
@@ -116,7 +126,9 @@ export interface KrxStock {
   symbol: string
   name: string
   englishName: string
-  market: KrxMarket
+  market: KrxListingMarket
+  product?: KrxProduct
+  details?: KrxEtpDetails
   listedOn: string | null
   fullName?: string
   shareClass: string
@@ -129,7 +141,7 @@ export interface KrxStock {
   } & KrxTradeValues | null
 }
 export interface KrxStocks {
-  market: KrxMarket
+  market: KrxListingMarket
   listingDate: string | null
   listings: KrxStatus
   trades: KrxStatus & { tradingDate?: string | null }
@@ -142,7 +154,9 @@ export interface KrxAnalysis {
   symbol: string
   name: string
   shareClass?: string
-  market: KrxMarket
+  market: KrxListingMarket
+  product?: KrxProduct
+  details?: KrxEtpDetails
   source: string
   reason: KrxReason | null
   latestDate: string | null
@@ -154,7 +168,7 @@ export interface KrxAnalysis {
   stoppedReason: 'missing-observation' | 'not-collected' | null
   quote: KrxStock['quote']
   coverage?: KrxHistoryCoverage
-  identity?: { symbol: string; market: KrxMarket; shareClass: string; isin: string | null; tradingDate: string | null }
+  identity?: { symbol: string; market: KrxListingMarket; shareClass: string; isin: string | null; tradingDate: string | null }
   history: MarketDailyHistory
 }
 

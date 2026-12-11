@@ -20,7 +20,7 @@ export function StockPicker({ value, onPick, live }: { value: PickedStock | null
     if (!live || q.length < 2 || market === 'US') return
     const controller = new AbortController()
     const timer = setTimeout(() => {
-      void Promise.all((['KOSPI', 'KOSDAQ'] as const).map(m => getKrxStocks(m, { q: query.trim() }, controller.signal).catch(() => null))).then(results => {
+      void Promise.all((['KOSPI', 'KOSDAQ', 'ETF', 'ETN'] as const).map(m => getKrxStocks(m, { q: query.trim() }, controller.signal).catch(() => null))).then(results => {
         if (controller.signal.aborted) return
         setRemote(results.flatMap(result => result?.items ?? []).slice(0, 20)
           .map(item => ({ market: 'KR' as const, exchange: 'XKRX', symbol: item.symbol, name: item.name, currency: 'KRW' as const })))

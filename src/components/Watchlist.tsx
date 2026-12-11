@@ -4,7 +4,7 @@ import { SearchButton, useSearchComposition } from './SearchButton'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { ArrowUpRight, Plus, Search, Star, X } from 'lucide-react'
 import { Sparkline } from './watch/Sparkline'
-import type { KrxMarket, KrxStock } from '../types/finance'
+import type { KrxListingMarket, KrxStock } from '../types/finance'
 import { marketSymbolKey, type EquityMarket, type MarketSymbol } from '../types/marketSymbol'
 import { marketListings, stockHref } from '../services/marketListings'
 import { favoriteKey, isWatchlistSymbol } from '../services/watchlist'
@@ -149,7 +149,7 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
   const [query, setQuery] = useState('')
   const [observations, setObservations] = useState(new Map<string, Observation>())
   const [quoteStatus, setQuoteStatus] = useState<'loading' | 'ready' | 'error'>()
-  const [search, setSearch] = useState<{ query: string; attempt: number; markets: Partial<Record<KrxMarket, KrxStock[]>>; rows: Row[]; message?: string }>()
+  const [search, setSearch] = useState<{ query: string; attempt: number; markets: Partial<Record<KrxListingMarket, KrxStock[]>>; rows: Row[]; message?: string }>()
   const titleId = useId()
   const inputId = useId()
   const editor = useRef<HTMLDialogElement>(null)
@@ -220,7 +220,8 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
       if (dispatchSearch.current !== searchNow) return
       dispatchSearch.current = undefined
       const filters = /^(?=[0-9A-Z]*[0-9])[0-9A-Z]{6}$/i.test(term) ? { symbol: term.toUpperCase() } : { q: term }
-      const markets = ['KOSPI', 'KOSDAQ'] as const
+      // Stocks and ETF/ETN are searched together; a code belongs to exactly one of these datasets.
+      const markets = ['KOSPI', 'KOSDAQ', 'ETF', 'ETN'] as const
       const results = await Promise.allSettled(markets.map(segment => getKrxStocks(segment, filters, controller.signal)))
       if (controller.signal.aborted) return
       const failures = results.filter(result => result.status === 'rejected' || result.value.listings.status === 'unavailable')
@@ -230,7 +231,7 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
         ? result.value.items.map(item => item.symbol) : []))
       setSearch(previous => {
         const retained = previous?.query === term ? previous.markets : {}
-        const marketItems: Partial<Record<KrxMarket, KrxStock[]>> = {}
+        const marketItems: Partial<Record<KrxListingMarket, KrxStock[]>> = {}
         results.forEach((result, index) => {
           const market = markets[index]
           const items = result.status === 'fulfilled' ? result.value.items : []

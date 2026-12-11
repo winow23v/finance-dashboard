@@ -514,3 +514,6 @@ main { gap: 16px; padding-block: 20px 40px; }
 .fx-recent b { color: var(--text); font-weight: 500; }
 .fx-quick { flex-wrap: wrap; margin-top: 8px; }
 .fx-converter > .panel-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.etp-info h3 { margin: 4px 0 0; font-size: 1rem; }
+.etp-info h3 small { display: block; margin-top: 2px; color: var(--muted); font-size: .75rem; font-weight: 400; }
+.etp-info dd small { display: block; color: var(--muted); font-size: .75rem; }

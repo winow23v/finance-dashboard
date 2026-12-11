@@ -7,7 +7,14 @@ import { useEffect, useState } from 'react'
 import { Search, SlidersHorizontal, Star, X } from 'lucide-react'
 import { getKrxStocks, marketRequestMessage } from '../services/apiFinanceService'
 import { stockHref } from '../services/marketListings'
-import type { KrxMarket, KrxReason, KrxStocks as StockResults } from '../types/finance'
+import type { KrxListingMarket, KrxReason, KrxStocks as StockResults } from '../types/finance'
+
+// Product filter over one search: stocks (KOSPI·KOSDAQ) and ETF/ETN are separate KRX datasets queried side by side.
+type Scope = 'ALL' | 'STOCK' | KrxListingMarket
+const scopes: [Scope, string][] = [['ALL', '전체'], ['STOCK', '일반주 (KOSPI·KOSDAQ)'], ['KOSPI', 'KOSPI'], ['KOSDAQ', 'KOSDAQ'], ['ETF', 'ETF'], ['ETN', 'ETN']]
+const allMarkets: KrxListingMarket[] = ['KOSPI', 'KOSDAQ', 'ETF', 'ETN']
+const scopeMarkets = (scope: Scope): KrxListingMarket[] => scope === 'ALL' ? allMarkets : scope === 'STOCK' ? ['KOSPI', 'KOSDAQ'] : [scope]
+const productLabel = (market: KrxListingMarket) => market === 'ETF' || market === 'ETN' ? market : '일반주 · ' + market
 import { marketSymbolKey, type MarketSymbol } from '../types/marketSymbol'
 import { Change } from './QuoteDisplay'
 
@@ -28,17 +35,17 @@ export function KrxStocks({ selected, onToggle, symbol, blocked }: {
   symbol?: string
 }) {
   const { composing, inputEvents } = useSearchComposition()
-  const [market, setMarket] = useState<KrxMarket>('KOSPI')
+  const [market, setMarket] = useState<Scope>('ALL')
   const [input, setInput] = useState('')
   const [query, setQuery] = useState('')
   const [revision, setRevision] = useState(0)
-  const [result, setResult] = useState<{ market: KrxMarket; symbol?: string; query: string; revision: number; data: StockResults[] | null; retainedSymbols: Partial<Record<KrxMarket, string[]>>; message?: string }>()
+  const [result, setResult] = useState<{ market: Scope; symbol?: string; query: string; revision: number; data: StockResults[] | null; retainedSymbols: Partial<Record<KrxListingMarket, string[]>>; message?: string }>()
   const current = result?.market === market && result.symbol === symbol && result.query === query && result.revision === revision ? result : undefined
 
   useEffect(() => {
     if (!symbol && !query) return
     const controller = new AbortController()
-    const markets: KrxMarket[] = symbol ? ['KOSPI', 'KOSDAQ'] : [market]
+    const markets: KrxListingMarket[] = symbol ? allMarkets : scopeMarkets(market)
     const filters = symbol ? { symbol } : query ? { q: query } : {}
     void Promise.allSettled(markets.map(value => getKrxStocks(value, filters, controller.signal))).then(outcomes => {
       if (controller.signal.aborted) return
@@ -50,7 +57,7 @@ export function KrxStocks({ selected, onToggle, symbol, blocked }: {
       setResult(previous => {
         const sameLookup = previous?.market === market && previous.symbol === symbol && previous.query === query
         const previousData = sameLookup ? previous.data ?? [] : []
-        const retainedSymbols: Partial<Record<KrxMarket, string[]>> = {}
+        const retainedSymbols: Partial<Record<KrxListingMarket, string[]>> = {}
         const visible = outcomes.flatMap((outcome, index) => {
           const prior = previousData.find(dataset => dataset.market === markets[index])
           if (outcome.status === 'rejected') {
@@ -85,27 +92,28 @@ export function KrxStocks({ selected, onToggle, symbol, blocked }: {
       setQuery(input.trim())
       setRevision(value => value + 1)
     }}>
-      <label><span><SlidersHorizontal size={14} aria-hidden="true" /> 시장</span><select value={market} onChange={event => setMarket(event.target.value as KrxMarket)}>
-        <option>KOSPI</option><option>KOSDAQ</option>
+      <label><span><SlidersHorizontal size={14} aria-hidden="true" /> 상품</span><select value={market} onChange={event => setMarket(event.target.value as Scope)}>
+        {scopes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></label>
-      <label>종목명 또는 단축코드 <input {...inputEvents} type="search" placeholder="예: 삼성전자 또는 005930" value={input} maxLength={64} onChange={event => setInput(event.target.value)} /></label>
+      <label>종목명 또는 단축코드 <input {...inputEvents} type="search" placeholder="예: 삼성전자, KODEX 200 또는 069500" value={input} maxLength={64} onChange={event => setInput(event.target.value)} /></label>
       <SearchButton pending={pending} disabled={!input.trim() || pending && input.trim() === query} />
       {(input || query) && <button type="button" className="button" onClick={() => {
         setInput('')
         setQuery('')
-        setMarket('KOSPI')
+        setMarket('ALL')
       }}><X size={16} aria-hidden="true" /> 초기화</button>}
     </form>}
     {!symbol && !query ? null : !retained ? <LoadingSkeleton message="국내 종목을 불러오는 중입니다." shape="rows" /> : retained.data === null
       ? <p className="state" role="status">{retained.message}</p>
       : <>
         {!pending && retained.message && <p className="state" role="status">{retained.message}</p>}
-        {retained.data.map(dataset => {
+        {retained.data.filter((dataset, _, all) => dataset.items.length || all.length === 1 || !all.some(other => other.items.length)
+          || dataset.listings.status === 'unavailable').map(dataset => {
         const previousSymbols = retained.retainedSymbols[dataset.market] ?? []
         const mixedResults = previousSymbols.length > 0 && previousSymbols.length < dataset.items.length
         const details = [...new Set([dataset.listings.reason, dataset.trades.reason].filter(reason => reason !== null && reason !== 'before-collection' && reason !== 'weekend'))]
         return <div key={dataset.market}>
-          <p className="state">{dataset.market}
+          <p className="state">{productLabel(dataset.market)}
             {!previousSymbols.length && dataset.listingDate && ' · 종목 기준 ' + dataset.listingDate}
             {!previousSymbols.length && dataset.trades.tradingDate && ' · 종가 기준 ' + dataset.trades.tradingDate}
             {!previousSymbols.length && (dataset.trades.usingPreviousClose || details.length > 0) && <> <span className="muted-badge">
@@ -125,7 +133,7 @@ export function KrxStocks({ selected, onToggle, symbol, blocked }: {
                 <div className="terminal-symbol">
                   <a className="stock-detail-link" href={stockHref(listing)} title={item.name}><span className="krx-stock-name">{item.name}</span></a>
                   {previousSymbols.includes(item.symbol) && <small>이전 조회</small>}
-                  <small>{item.symbol} · {item.market}{item.shareClass && ' · ' + item.shareClass}</small>
+                  <small>{item.symbol} · {productLabel(item.market)}{item.shareClass && ' · ' + item.shareClass}</small>
                 </div>
                 <div className="terminal-metrics">
                   {quote ? <>
