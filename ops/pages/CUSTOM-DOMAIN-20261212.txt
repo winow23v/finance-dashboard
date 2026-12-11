@@ -27,7 +27,10 @@ Desktop browser, same browser profile that was used before:
  a) Open https://winow23v.github.io/ , DevTools (F12) > Console (Chrome may ask to type "allow pasting"), run:
       copy(JSON.stringify(Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith('finance.')).map(k => [k, localStorage.getItem(k)]))))
     The JSON is now on the clipboard; paste it into a local file as a backup. Nothing is changed or deleted there.
- b) Open https://fin.winowlab.com/ , DevTools > Console, run and paste the JSON into the prompt:
-      { const d = JSON.parse(prompt('JSON')); let n = 0; for (const [k, v] of Object.entries(d)) if (k.startsWith('finance.') && localStorage.getItem(k) === null) { localStorage.setItem(k, v); n++ } alert(n + ' restored'); location.reload() }
-    Keys already present on the new domain are kept (not overwritten).
+ b) Close every tab of the app on https://fin.winowlab.com (the app writes its defaults, e.g. an empty workspace, on load).
+    Open https://fin.winowlab.com/zz-restore (a GitHub 404 page on the new origin; the app does not run there),
+    DevTools > Console. Type `const d = ` , paste the JSON from step a, press Enter, then run:
+      { const before = Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith('finance.')).map(k => [k, localStorage.getItem(k)])); console.log('NEW-ORIGIN BACKUP', JSON.stringify(before)); for (const [k, v] of Object.entries(d)) if (k.startsWith('finance.')) { localStorage.setItem(k, v); console.log('restored', k) } }
+    Values already on the new domain are printed first as NEW-ORIGIN BACKUP (keep that line if it is not empty), then
+    replaced by the old ones. Open https://fin.winowlab.com/ afterwards.
 Phones: there is no console; data saved only on a phone stays on the old origin unless moved with remote debugging.
