@@ -89,7 +89,7 @@ const mobileQuery = '(max-width: 780px)'
 type Tab = typeof tabs[number]['id']
 const marketTabs = [{ id: 'domestic', label: '국내시장' }, { id: 'global', label: '해외시장' }] as const
 type MarketPage = typeof marketTabs[number]['id']
-type Page = Exclude<Tab, 'market'> | MarketPage | 'members' | 'providers' | 'trends' | `economy/fx/${string}` | InformationPage | `stock/${string}` | `index/${string}`
+type Page = Exclude<Tab, 'market'> | MarketPage | 'members' | 'providers' | 'trends' | `economy/fx/${string}` | `stock/${string}` | `index/${string}`
 
 const marketIndices: readonly { id: IndexId; name: string; short: string; market: EquityMarket }[] = [
   { id: 'kospi', name: 'KOSPI', short: 'KOSPI', market: 'KR' }, { id: 'kosdaq', name: 'KOSDAQ', short: 'KOSDAQ', market: 'KR' },
@@ -175,6 +175,12 @@ function MarketQuote({ index, quote, message, missing }: {
   </CompactMarketQuote>
 }
 
+// Footer documents open as a layer over the current page; they never replace the route.
+const informationHash = () => {
+  const hash = location.hash.slice(1)
+  return Object.hasOwn(informationPages, hash) ? hash as InformationPage : undefined
+}
+
 function hashPage(defaultMarket: SettingsState['market']): Page | undefined {
   const hash = location.hash.slice(1)
   if (hash === 'market') return defaultMarket === 'global' ? 'global' : 'domestic'
@@ -193,7 +199,6 @@ function hashPage(defaultMarket: SettingsState['market']): Page | undefined {
   if (hash === 'settings/fx') return 'settings'
   if (parseStockPage(hash)) return hash as `stock/${string}`
   if (indexPage(hash)) return hash as `index/${string}`
-  if (Object.hasOwn(informationPages, hash)) return hash as InformationPage
   if (/^economy\/fx\/[A-Z]{3}\/[A-Z]{3}$/.test(hash)) return hash as `economy/fx/${string}`
   if (hash === 'members' || hash === 'providers' || hash === 'trends') return hash
   const route = tabs.find(item => item.id === hash)?.id
@@ -215,6 +220,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
 } = {}) {
   const [settings, setSettings] = useState(guestStorage.loadSettings)
   const [tab, setTab] = useState<Page>(() => hashPage(settings.market) ?? settings.market)
+  const [information, setInformation] = useState(informationHash)
   const { selected: watchlist, toggle, localError, blocked, pending: pendingFavorites, sync } = useWatchlist(member?.userId)
   const [settingsFailure, setSettingsFailure] = useState(false)
   const [snapshot, setSnapshot] = useState<FinanceSnapshot>()
@@ -356,6 +362,9 @@ export function App({ member, signOut, accountBusy, accountError }: {
   }, [economyPage])
   useEffect(() => {
     const change = () => {
+      const page = informationHash()
+      setInformation(page)
+      if (page) return
       const { market: defaultMarket } = guestStorage.loadSettings()
       setTab(hashPage(defaultMarket) ?? defaultMarket)
       window.scrollTo(0, 0)
@@ -434,11 +443,14 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const index = indexPage(tab)
   const detailMarket = stock?.market ?? index?.market
   const navSection = detailMarket ? 'market' : section
-  const previousHash = useRef('#overview')
-  useEffect(() => { if (!Object.hasOwn(informationPages, tab)) previousHash.current = location.hash || '#overview' }, [tab])
-  const closeInformation = () => { if (Object.hasOwn(informationPages, location.hash.slice(1))) location.hash = previousHash.current }
-  const information = Object.hasOwn(informationPages, tab) ? tab as InformationPage : undefined
-  const pageLabel = tab === 'members' ? '회원 승인 관리' : tab === 'providers' ? '공급자 운영 상태' : index?.name ?? current?.label ?? (information && informationPages[information])
+  const previousHash = useRef<string>(undefined)
+  useEffect(() => { if (!informationHash()) previousHash.current = location.hash || undefined }, [tab])
+  // Closing returns to the page underneath without a route change (no reload, no scroll jump).
+  const closeInformation = () => {
+    if (informationHash()) history.replaceState(null, '', previousHash.current ?? '#' + tab)
+    setInformation(undefined)
+  }
+  const pageLabel = tab === 'members' ? '회원 승인 관리' : tab === 'providers' ? '공급자 운영 상태' : index?.name ?? current?.label
   const fx = snapshot?.quotes.find(quote => quote.kind === 'fx')
   const watchlistProps = { selected: watchlist, onToggle: toggle, blocked, pending: pendingFavorites, loading: sync?.status === 'loading' || sync?.failure === 'load', live: isApi }
   const navigationLinks = (items: readonly NavItem[], beforeNavigate?: () => void) =>
@@ -560,14 +572,8 @@ export function App({ member, signOut, accountBusy, accountError }: {
               aria-current={tab === id ? 'page' : undefined}>{label}</a>)}
           </nav>}
         </div>}
-        {sync && !information && <WatchlistStatus sync={sync} email={member?.email} compact={!!stock} />}
-        {information ? <Dialog title={informationPages[information]} onClose={closeInformation}>
-          <SiteInformation page={information} />
-          {information === 'sources' && <section className="provider-status-panel" aria-label="공급자별 데이터 상태">
-            <DataStatus api={isApi} indices={marketQuotes} indexCheck={indices.check} krx={krxOverview?.display} krxCheck={krx.check} />
-          </section>}
-        </Dialog>
-        : stock ?
+        {sync && <WatchlistStatus sync={sync} email={member?.email} compact={!!stock} />}
+        {stock ?
           <StockDetail userId={member?.userId} revision={request} onRefreshResult={onRefreshResult} refreshing={refreshing} refreshLabel={refreshLabel} onRefresh={refresh} refreshDisabled={refreshDisabled} favoriteDisabled={blocked || !!member && !isWatchlistSymbol(stock)} listing={stock} saved={watchlist.some(item => favoriteKey(item) === favoriteKey(stock))}
             onToggle={() => toggle(stock)} fundamentalAccess={member?.admin ? 'admin' : member ? 'member' : 'guest'} usQuote={isApi && stock.market === 'US'} liveQuote={isApi && stock.market === 'KR' && stock.exchange === 'XKRX'} />
           : index ? <section className="panel stock-detail" aria-label="지수 상세">
@@ -685,12 +691,17 @@ export function App({ member, signOut, accountBusy, accountError }: {
         </>}
       </main>
       <footer className="app-footer">
-        <p>투자 참고용 개인 대시보드 · 데이터는 지연되거나 다를 수 있습니다.</p>
         <nav className="footer-links" aria-label="안내">
           {Object.entries(informationPages).map(([id, label]) =>
-            <a key={id} href={'#' + id} aria-current={tab === id ? 'page' : undefined}>{label}</a>)}
+            <a key={id} href={'#' + id} aria-current={information === id ? 'page' : undefined}>{label}</a>)}
         </nav>
       </footer>
+      {information && <Dialog key={information} title={informationPages[information]} variant="document" onClose={closeInformation}>
+        <SiteInformation page={information} />
+        {information === 'sources' && <section className="provider-status-panel" aria-label="공급자별 데이터 상태">
+          <DataStatus api={isApi} indices={marketQuotes} indexCheck={indices.check} krx={krxOverview?.display} krxCheck={krx.check} />
+        </section>}
+      </Dialog>}
     </div>
     <nav className="mobile-navigation" aria-label="모바일 주 메뉴">
       {navigationLinks(mobileTabs, () => undefined)}

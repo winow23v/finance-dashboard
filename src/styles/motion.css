@@ -112,9 +112,18 @@ dialog.sheet:focus, dialog.sheet:focus-visible { outline: none; }
 .sheet :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sheet-body :is(section, dl, div):focus-visible { outline: none; }
 html.sheet-open { overflow: hidden; overscroll-behavior: none; }
+/* Reading layer for the footer documents: the dashboard stays visible, dimmed and blurred behind it. */
+dialog.sheet-document { max-height: 80vh; }
+dialog.sheet-document::backdrop { background: rgba(0, 0, 0, .65); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.sheet-header { position: relative; }
+.sheet-handle { display: none; }
+dialog.sheet.sheet-dragging { animation: none; transition: none; }
+dialog.sheet:not(.sheet-dragging) { transition: translate 180ms var(--ease-out); }
 @media (max-width: 780px) {
   dialog.sheet { width: 100vw; max-width: 100vw; margin: auto 0 0; border-width: 1px 0 0; border-radius: 16px 16px 0 0; max-height: 85dvh; }
-  .sheet-header { padding-left: 16px; }
+  dialog.sheet-document { max-height: 85dvh; }
+  .sheet-header { padding-left: 16px; padding-top: 14px; touch-action: none; }
+  .sheet-handle { display: block; position: absolute; top: 6px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--line-strong, var(--line)); }
   .sheet-body { padding-inline: 16px; }
 }
 
