@@ -574,3 +574,19 @@ img.flag { display: inline-block; flex: none; border-radius: 50%; vertical-align
 .compare-chart-skeleton i:nth-child(7) { height: 70%; } .compare-chart-skeleton i:nth-child(8) { height: 84%; }
 @media (prefers-reduced-motion: reduce) { .compare-chart-skeleton i { animation: none; } }
 .compare-reason { display: block; color: var(--muted); font-size: .75rem; }
+
+/* Overview: one-line ticker of watchlist movers (±3%) */
+@keyframes fd-ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.mover-ticker { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: .875rem; }
+.mover-ticker-label { flex: none; color: var(--muted); }
+.mover-ticker-window { flex: 1; min-width: 0; overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); }
+.mover-ticker-track { display: flex; width: max-content; gap: 24px; margin: 0; padding: 0 12px 0 0; list-style: none; animation: fd-ticker 20s linear infinite; }
+.mover-ticker-track li { white-space: nowrap; }
+.mover-ticker:is(:hover, :focus-within, .paused) .mover-ticker-track { animation-play-state: paused; }
+.mover-ticker.still .mover-ticker-track { animation: none; }
+.mover-ticker.still .mover-ticker-window { mask-image: none; }
+@media (prefers-reduced-motion: reduce) {
+  .mover-ticker-track { animation: none; flex-wrap: wrap; width: auto; }
+  .mover-ticker-track li[aria-hidden] { display: none; }
+  .mover-ticker-window { mask-image: none; }
+}
