@@ -80,3 +80,94 @@ test('market overview and issuer lists stay limited to KOSPI/KOSDAQ', async t =>
   const issues = await krx.listIssues()
   assert.ok(issues.every(issue => issue.market === 'KOSPI' || issue.market === 'KOSDAQ'))
 })
+
+// Past days: same rows shifted to the requested date; 2026-12-04 has no ETN rows (product absent, never interpolated).
+function backfillProvider(root, calls, { status = 200, clock = () => Date.parse('2026-12-11T03:00:00Z') } = {}) {
+  return createKrxProvider({ root, key: 'fixture', retryDelays: [0, 0], clock, fetchImpl(url) {
+    const basDd = url.searchParams.get('basDd')
+    calls.push(url.pathname.split('/').at(-1) + ':' + basDd)
+    if (status !== 200) return new Response('{}', { status, headers: { 'retry-after': '60' } })
+    const rows = url.pathname.endsWith('/etf_bydd_trd') ? etfRows : basDd === '20261204' ? [] : etnRows
+    return Response.json({ OutBlock_1: rows.map(row => ({ ...row, BAS_DD: basDd })) })
+  } })
+}
+
+test('ETF/ETN backfill: capped batch, skips saved days, never overwrites, resumes from saved progress', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'krx-etp-backfill-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const calls = []
+  await provider(root).stocks({ market: 'ETF', q: 'KODEX' })
+  await provider(root).stocks({ market: 'ETN', q: 'BYD' })
+  const kept = JSON.stringify({ date: '2026-12-09', rows: [['069500', 1, 1, 1, 1, 1]], noTrades: [], tradeData: {} })
+  await writeFile(join(root, 'ohlcv-ETF-2026-12-09.json'), kept)
+  const krx = backfillProvider(root, calls)
+  const plan = await krx.etpBackfill({ targetSessions: 5 })
+  assert.equal(plan.products.ETF.cachedSessions, 2)
+  assert.equal(plan.requestsNeeded, 3 + 4)
+  assert.equal(calls.length, 0, 'a plan makes no request')
+  const first = await krx.etpBackfill({ dryRun: false, targetSessions: 5, maxRequests: 4 })
+  assert.equal(first.requested, 4)
+  assert.equal(first.stopped, 'RUN_LIMIT')
+  assert.equal(await readFile(join(root, 'ohlcv-ETF-2026-12-09.json'), 'utf8'), kept, 'existing day untouched')
+  assert.ok(calls.every(call => !call.endsWith('20261209') || call.startsWith('etn')))
+  const second = await krx.etpBackfill({ dryRun: false, targetSessions: 5 })
+  assert.equal(second.requested, 3)
+  assert.equal(second.stopped, null)
+  assert.equal(new Set(calls).size, calls.length, 'no day requested twice')
+  const etn = JSON.parse(await readFile(join(root, 'ohlcv-ETN-2026-12-04.json'), 'utf8'))
+  assert.deepEqual(etn.rows, [])
+  const progress = JSON.parse(await readFile(join(root, 'etp-backfill.json'), 'utf8'))
+  assert.equal(progress.requests.length, 7)
+  assert.equal(progress.dates['ETN:2026-12-04'].status, 'not-published')
+  assert.equal((await krx.etpBackfill({ targetSessions: 5 })).requestsNeeded, 1, 'only the unpublished ETN day remains')
+})
+
+test('ETF/ETN backfill: 429 pauses it, the daily cap and the shared reserve hold', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'krx-etp-limit-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await provider(root).stocks({ market: 'ETF', q: 'KODEX' })
+  const calls = []
+  const limited = await backfillProvider(root, calls, { status: 429 }).etpBackfill({ dryRun: false, targetSessions: 5 })
+  assert.equal(limited.stopped, 'PROVIDER_RATE_LIMITED')
+  assert.equal(calls.length, 1)
+  const progress = JSON.parse(await readFile(join(root, 'etp-backfill.json'), 'utf8'))
+  assert.ok(progress.pausedUntil > Date.parse('2026-12-11T03:00:00Z'))
+  const paused = await backfillProvider(root, calls).etpBackfill({ dryRun: false, targetSessions: 5 })
+  assert.equal(paused.stopped, 'PROVIDER_RATE_LIMITED')
+  assert.equal(calls.length, 1, 'no call while paused')
+  progress.pausedUntil = 0
+  progress.requests = Array(100).fill(Date.parse('2026-12-11T02:00:00Z'))
+  await writeFile(join(root, 'etp-backfill.json'), JSON.stringify(progress))
+  const ledger = JSON.parse(await readFile(join(root, 'krx-request-budget.json'), 'utf8'))
+  ledger.blockedUntil = 0
+  await writeFile(join(root, 'krx-request-budget.json'), JSON.stringify(ledger))
+  const capped = await backfillProvider(root, calls).etpBackfill({ dryRun: false, targetSessions: 5 })
+  assert.equal(capped.stopped, 'KRX_ETP_DAILY_LIMIT')
+  assert.equal(calls.length, 1)
+  progress.requests = []
+  await writeFile(join(root, 'etp-backfill.json'), JSON.stringify(progress))
+  ledger.requests = Array(250).fill(Date.parse('2026-12-11T02:00:00Z'))
+  await writeFile(join(root, 'krx-request-budget.json'), JSON.stringify(ledger))
+  const reserved = await backfillProvider(root, calls).etpBackfill({ dryRun: false, targetSessions: 5 })
+  assert.equal(reserved.allowance, 0)
+  assert.equal(reserved.stopped, 'KRX_SHARED_RESERVE')
+  assert.equal(calls.length, 1)
+})
+
+test('opt-in automatic ETF/ETN batch runs once after the evening scheduled collection only', async t => {
+  for (const auto of [false, true]) {
+    const root = await mkdtemp(join(tmpdir(), 'krx-etp-auto-'))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const calls = []
+    const krx = createKrxProvider({ root, key: 'fixture', retryDelays: [0, 0], scheduledOnly: true, etpBackfillAuto: auto, log() {},
+      clock: () => Date.parse('2026-12-10T12:20:00Z'), fetchImpl(url) {
+        const basDd = url.searchParams.get('basDd')
+        calls.push(url.pathname.split('/').at(-1) + ':' + basDd)
+        const rows = url.pathname.endsWith('/etf_bydd_trd') ? etfRows : url.pathname.endsWith('/etn_bydd_trd') ? etnRows : []
+        return Response.json({ OutBlock_1: rows.map(row => ({ ...row, BAS_DD: basDd })) })
+      } })
+    await krx.collect()
+    const past = calls.filter(call => call.includes('_bydd_trd:') && !call.endsWith('20261210') && call.startsWith('et'))
+    assert.equal(past.length, auto ? 100 : 0)
+  }
+})
