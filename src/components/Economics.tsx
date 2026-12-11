@@ -29,7 +29,12 @@ export function Economics({ api, demo, detailed, revision, onRefreshReady, onRef
     function finish(result: EconomyResult) {
       if (!controller.signal.aborted) setResult({ revision, attempt, result })
     }
-    getEconomyIndicators(controller.signal).then(
+    // Watchdog: whatever happens to the request, the card leaves the loading state after 20 s.
+    const watchdog = window.setTimeout(() => {
+      finish({ status: 'error', message: '경제지표 응답이 지연되고 있습니다.', rateLimited: false })
+      controller.abort()
+    }, 20_000)
+    getEconomyIndicators(controller.signal).finally(() => window.clearTimeout(watchdog)).then(
       data => finish({ status: 'loaded', data }),
       error => {
         const code = error instanceof FinanceApiError ? error.code : undefined
@@ -41,7 +46,7 @@ export function Economics({ api, demo, detailed, revision, onRefreshReady, onRef
         finish({ status: 'error', message, rateLimited })
       },
     )
-    return () => controller.abort()
+    return () => { window.clearTimeout(watchdog); controller.abort() }
   }, [api, revision, attempt])
 
   const live = current?.status === 'loaded' ? current.data : undefined
@@ -54,7 +59,9 @@ export function Economics({ api, demo, detailed, revision, onRefreshReady, onRef
       <div><h2><ChartNoAxesCombined size={17} aria-hidden="true" /> 주요 경제지표</h2><p>미국 거시경제 지표</p></div>
       {(!api || live) && <span className="badge">{api ? '공표 관측값' : 'DEMO · 샘플 데이터'}</span>}
     </div>
-    {api && !current && <p className="state data-message" data-state="loading" role="status">경제지표를 불러오는 중입니다.</p>}
+    {api && !current && <div className="indicator-grid indicator-skeleton" role="status" aria-label="경제지표를 불러오는 중입니다">
+      {Array.from({ length: 6 }, (_, index) => <div key={index} className="indicator-card skeleton-card" aria-hidden="true"><i /><i /><i /></div>)}
+    </div>}
     {api && current?.status === 'error' && <div className="state data-message" data-state={current.rateLimited ? 'rate-limited' : 'error'}>
       <p role="alert">{current.message}</p>
       <button className="button" onClick={() => setAttempt(value => value + 1)}>다시 시도</button>

@@ -538,3 +538,20 @@ main { gap: 16px; padding-block: 20px 40px; }
 .ws-comment-compact strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; word-break: keep-all; }
 .ws-comment-sector { color: var(--accent); font-weight: 700; }
 @media (max-width: 780px) { .ws-comment-compact strong { -webkit-line-clamp: 2; line-clamp: 2; } }
+
+/* Circular flags (circle-flags, MIT) */
+img.flag { display: inline-block; flex: none; border-radius: 50%; vertical-align: -3px; box-shadow: 0 0 0 1px var(--border-subtle, transparent); }
+.flag-select { position: relative; display: flex; align-items: center; }
+.flag-select > img.flag { position: absolute; left: 10px; pointer-events: none; }
+.flag-select > select { width: 100%; padding-left: 36px; }
+.fx-result-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+/* Loading skeletons: a soft pulse (still under prefers-reduced-motion) */
+@keyframes fd-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+.loading-skeleton i, .skeleton-card i, .chart-skeleton { animation: fd-pulse 1.4s ease-in-out infinite; }
+.skeleton-card { display: grid; gap: 10px; min-height: 112px; }
+.skeleton-card i { display: block; height: 14px; border-radius: 4px; background: var(--control); }
+.skeleton-card i:nth-child(1) { width: 60%; }
+.skeleton-card i:nth-child(2) { width: 40%; height: 26px; }
+.skeleton-card i:nth-child(3) { width: 75%; }
+@media (prefers-reduced-motion: reduce) { .loading-skeleton i, .skeleton-card i, .chart-skeleton { animation: none; } }

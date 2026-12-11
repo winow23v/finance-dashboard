@@ -1,3 +1,4 @@
+import { Flag } from '../ui/Flag'
 import { Scale } from 'lucide-react'
 import type { FredIndicator } from '../../types/finance'
 import { financialNumber } from '../../services/financialNumbers'
@@ -37,7 +38,7 @@ export function EconomyCompare({ koreaRows, usRows }: { koreaRows?: KoreaRow[]; 
       </InfoTip>
     </header>
     <table className="compare-table">
-      <thead><tr><th scope="col">지표</th><th scope="col">한국</th><th scope="col">미국</th><th scope="col">차이 (한−미)</th></tr></thead>
+      <thead><tr><th scope="col">지표</th><th scope="col"><Flag code="KR" /> 한국</th><th scope="col"><Flag code="US" /> 미국</th><th scope="col">차이 (한−미)</th></tr></thead>
       <tbody>{lines.map(line => {
         const gap = line.kr.value !== null && line.us.value !== null ? line.kr.value - line.us.value : null
         return <tr key={line.label}>

@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import { ArrowLeftRight, Calculator } from 'lucide-react'
 import { currencies, latestRate, useFxLatest, type Currency } from '../../services/fxRates'
+import { Flag } from '../ui/Flag'
 
 const quickAmounts = [100, 1_000, 10_000, 100_000]
 const kstToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date())
@@ -29,9 +30,10 @@ export function FxConverter({ revision }: { revision: number }) {
   const format = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: to === 'KRW' || to === 'JPY' ? 0 : 2 })
   const select = (label: string, current: Currency, set: (next: Currency) => void) =>
     <label className="field"><span>{label}</span>
-      <select value={current} onChange={event => set(event.target.value as Currency)}>
-        {currencies.map(code => <option key={code} value={code}>{code}</option>)}
-      </select>
+      <span className="flag-select"><Flag code={current} size={18} />
+        <select value={current} onChange={event => set(event.target.value as Currency)}>
+          {currencies.map(code => <option key={code} value={code}>{code}</option>)}
+        </select></span>
     </label>
   return <section className="panel fx-converter" aria-labelledby={id}>
     <header className="panel-heading"><h2 id={id}><Calculator size={17} strokeWidth={1.75} aria-hidden="true" /> 환율 계산기</h2>
@@ -54,7 +56,8 @@ export function FxConverter({ revision }: { revision: number }) {
       {value === null ? '금액을 숫자로 입력하세요.'
         : latest === undefined ? '기준환율을 불러오는 중입니다.'
         : result === null ? `${from}/${to} 기준환율 미제공`
-        : <><strong className="num">{format.format(result)} {to}</strong>
+        : <><span className="fx-result-line"><Flag code={from} size={16} /> <span className="num">{value.toLocaleString('ko-KR')} {from}</span> = <Flag code={to} size={18} />
+          <strong className="num">{format.format(result)} {to}</strong></span>
           <small>실제 환전 시 은행 우대·수수료에 따라 달라집니다.</small></>}
     </p>
   </section>
