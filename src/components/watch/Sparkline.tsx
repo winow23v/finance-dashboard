@@ -12,6 +12,18 @@ const subscribe = (change: () => void) => {
 }
 const isNarrow = () => matchMedia(narrowQuery).matches
 
+// The shared history cache keeps only complete, current histories; remember every outcome here (incl. "no history")
+// so revisiting the overview does not re-request a symbol whose history was incomplete a moment ago.
+const remembered = new Map<string, { at: number; values: Promise<number[] | null> }>()
+const ttl = 5 * 60_000
+function rememberedCloses(key: string, listing: MarketSymbol) {
+  const hit = remembered.get(key)
+  if (hit && Date.now() - hit.at < ttl) return hit.values
+  const values = closes(listing).catch(() => null)
+  remembered.set(key, { at: Date.now(), values })
+  return values
+}
+
 async function closes(listing: MarketSymbol): Promise<number[] | null> {
   const data = listing.market === 'KR' ? await readKrxStockHistory(listing.symbol) : await readUsStockHistory(listing.symbol)
   if ('status' in data && data.status === 'unavailable') return null
@@ -27,7 +39,7 @@ export function Sparkline({ listing }: { listing: MarketSymbol }) {
   useEffect(() => {
     if (narrow) return
     let active = true
-    closes(listing).then(values => { if (active) setState({ key, values }) }, () => { if (active) setState({ key, values: null }) })
+    void rememberedCloses(key, listing).then(values => { if (active) setState({ key, values }) })
     return () => { active = false }
   }, [key, listing, narrow])
   const values = state?.key === key ? state.values : undefined

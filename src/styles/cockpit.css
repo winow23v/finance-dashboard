@@ -264,13 +264,20 @@ main { gap: 16px; padding-block: 20px 40px; }
 /* ---------- Tablet & phone ---------- */
 @media (max-width: 1100px) { .app { --rail-width: 200px; } .command-trigger-label { display: none; } }
 @media (min-width: 781px) and (max-width: 1300px) {
-  /* Compact rail range: keep all five ticker items visible (USD/KRW was clipped at 1024px). */
+  .command-trigger { min-width: 44px; padding-inline: 12px; }
+  .command-trigger kbd { display: none; }
+}
+/* Tighten the ticker by its own width (rail open or closed), so all five items incl. USD/KRW stay visible. */
+.ticker-strip { container-type: inline-size; container-name: ticker; }
+@container ticker (width < 700px) {
   .ticker-item { padding-inline: 7px; column-gap: 6px; }
   .ticker-price { font-size: .8125rem; }
   .ticker-delta { font-size: .6875rem; }
-  .command-trigger { min-width: 44px; padding-inline: 12px; }
-  .command-trigger kbd { display: none; }
-  .status-dot > span { display: none; }
+}
+/* Narrower still (tablet, or the rail kept open at ~1024px): stack the change under the price. */
+@container ticker (width < 640px) {
+  .ticker-item { grid-template-columns: auto; line-height: 1.2; padding-block: 2px; }
+  .ticker-delta { align-self: start; }
 }
 @media (max-width: 780px) {
   .app { --header-height: 104px; }

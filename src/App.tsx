@@ -37,7 +37,7 @@ import { useWatchlist } from './storage/useWatchlist'
 import { favoriteKey, isWatchlistSymbol } from './services/watchlist'
 import { ActivityNotice, WatchlistStatus } from './components/WatchlistStatus'
 import { Change, marketNames } from './components/QuoteDisplay'
-import { guestStorage, type SettingsState } from './storage/guestStorage'
+import { guestPreferences, guestStorage, type SettingsState } from './storage/guestStorage'
 import { applyDocumentPreferences, themeCycle, themeLabels, useResolvedTheme } from './services/theme'
 import { type EquityMarket } from './types/marketSymbol'
 import { financialNumber, financialPercent } from './services/financialNumbers'
@@ -81,7 +81,8 @@ const mobileTabs = [
   { ...tabs[0], label: '개요' }, { ...tabs[1], label: '시장' }, { ...tabs[3], label: '관심' }, { ...tabs[4], label: '포트폴리오' },
 ] as const
 const refreshInterval = 30_000
-const compactRailQuery = '(min-width: 781px) and (max-width: 1300px)'
+const compactRailQuery = '(min-width: 781px) and (max-width: 1199px)'
+const railKey = 'finance.rail'
 const mobileQuery = '(max-width: 780px)'
 type Tab = typeof tabs[number]['id']
 const marketTabs = [{ id: 'domestic', label: '국내시장' }, { id: 'global', label: '해외시장' }] as const
@@ -211,7 +212,12 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const [ecosReady, setEcosReady] = useState(false)
   const [fredReady, setFredReady] = useState(false)
   const [compactRail, setCompactRail] = useState(() => matchMedia(compactRailQuery).matches)
-  const [railOverride, setRailOverride] = useState<boolean>()
+  // The user's explicit choice (collapsed or not) wins over the width default and survives reloads.
+  const [railOverride, setRailOverride] = useState<boolean | undefined>(() => {
+    const saved = guestPreferences.load(railKey)
+    return typeof saved === 'boolean' ? saved : undefined
+  })
+  const chooseRail = (next: boolean) => { setRailOverride(next); guestPreferences.save(railKey, next) }
   const [menuOpen, setMenuOpen] = useState(false)
   const collapsed = railOverride ?? compactRail
   const [refreshUntil, setRefreshUntil] = useState(0)
@@ -512,7 +518,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
       {(!isApi || tab === 'trends') && <nav className="side-navigation" aria-label="추가 메뉴">{navigationLinks([trends])}</nav>}
       <button className="rail-toggle" type="button" aria-expanded={!collapsed} aria-controls="desktop-navigation"
         aria-label={collapsed ? '메뉴 펼치기' : '메뉴 접기'} title={collapsed ? '메뉴 펼치기' : '메뉴 접기'}
-        onClick={() => setRailOverride(!collapsed)}><RailIcon size={18} strokeWidth={1.75} aria-hidden="true" />
+        onClick={() => chooseRail(!collapsed)}><RailIcon size={18} strokeWidth={1.75} aria-hidden="true" />
         <span>{collapsed ? '메뉴 펼치기' : '메뉴 접기'}</span></button>
     </aside>
     <div className="workspace">
