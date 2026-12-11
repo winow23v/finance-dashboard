@@ -2,6 +2,7 @@
 import argparse
 import base64
 import json
+import os
 import re
 import subprocess
 import sys
@@ -94,11 +95,23 @@ def audit_build(root, files):
     return findings
 
 
-def audit_deployment(root, files, url):
+def security_warning(message):
+    """A known, accepted security gap: printed, annotated in Actions and listed in the job summary; never a pass."""
+    print(f'SECURITY WARNING: {message}')
+    if os.environ.get('GITHUB_ACTIONS') == 'true':
+        print(f'::warning title=Pages security header::{message}')
+    summary = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary:
+        with open(summary, 'a', encoding='utf-8') as handle:
+            handle.write(f'- :warning: SECURITY WARNING: {message}\n')
+
+
+def audit_deployment(root, files, url, hsts_unavailable_hosts=()):
     base = urlsplit(url)
     if base.scheme != 'https' or not base.hostname or not url.endswith('/'):
         raise ValueError('Expected an HTTPS Pages URL ending in /')
     findings = 0
+    warnings = 0
     try:
         with urlopen('http://' + url.removeprefix('https://'), timeout=20) as response:
             if response.url != url:
@@ -124,12 +137,26 @@ def audit_deployment(root, files, url):
                 continue
             if path == Path('index.html'):
                 headers = response.headers
-                if not re.search(r'\bmax-age\s*=\s*[1-9]\d*', headers.get('Strict-Transport-Security', ''), re.I):
+                if re.search(r'\bmax-age\s*=\s*[1-9]\d*', headers.get('Strict-Transport-Security', ''), re.I):
+                    print('Strict-Transport-Security response header: present (positive max-age)')
+                elif base.hostname in hsts_unavailable_hosts:
+                    # GitHub Pages offers no way to set response headers on a custom domain. The gap stays visible:
+                    # HSTS is reported as NOT applied, and the HTTP->HTTPS redirect check above still has to pass.
+                    security_warning(f'{base.hostname}: HSTS NOT applied (no positive max-age); the host offers no '
+                                     'response-header setting. HTTPS relies on the HTTP->HTTPS redirect only.')
+                    warnings += 1
+                else:
                     print('index.html: missing positive HSTS max-age')
                     findings += 1
                 for name in ('Content-Security-Policy', 'Referrer-Policy', 'X-Content-Type-Options', 'X-Frame-Options'):
                     state = 'present' if headers.get(name) else 'absent'
                     print(f'{name} response header: {state}')
+                    if state == 'absent' and base.hostname in hsts_unavailable_hosts:
+                        security_warning(f'{base.hostname}: {name} response header absent '
+                                         '(CSP and referrer policy are set by <meta> in index.html, checked in the build audit)'
+                                         if name in ('Content-Security-Policy', 'Referrer-Policy')
+                                         else f'{base.hostname}: {name} response header absent')
+                        warnings += 1
             mime = response.headers.get_content_type()
             if path.suffix in expected_mime and mime not in expected_mime[path.suffix]:
                 print(f'{path}: unexpected response MIME type')
@@ -138,7 +165,7 @@ def audit_deployment(root, files, url):
             if response.read(len(expected) + 1) != expected:
                 print(f'{path}: deployed content differs from the audited build')
                 findings += 1
-    print(f'Deployment: {len(files)} files compared, {findings} regressions')
+    print(f'Deployment: {len(files)} files compared, {findings} regressions, {warnings} security warnings')
     return findings
 
 
@@ -148,9 +175,14 @@ def main():
     targets.add_argument('--dist', type=Path)
     targets.add_argument('--tracked', action='store_true')
     parser.add_argument('--url', help='Compare deployment against --dist')
+    parser.add_argument('--hsts-unavailable-host', action='append', default=[], metavar='HOST',
+                        help='Exact hostname whose hosting cannot send HSTS: a missing header becomes an explicit '
+                             'security warning for this host only (all other checks still apply)')
     args = parser.parse_args()
     if args.url and args.tracked:
         parser.error('--url requires --dist')
+    if args.hsts_unavailable_host and not args.url:
+        parser.error('--hsts-unavailable-host requires --url')
     try:
         if args.tracked:
             output = subprocess.check_output(['git', 'ls-files', '-z'])
@@ -162,7 +194,7 @@ def main():
             files = build_files(args.dist)
             findings = audit_build(args.dist, files)
             if args.url and not findings:
-                findings += audit_deployment(args.dist, files, args.url)
+                findings += audit_deployment(args.dist, files, args.url, set(args.hsts_unavailable_host))
         return int(bool(findings))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f'Audit execution error ({type(error).__name__})', file=sys.stderr)
