@@ -1,0 +1,22 @@
+Stock MCP / PyKRX evaluation, 2026-12-07 (development environment only)
+(An earlier .md version of these notes was never committed because .gitignore excludes *.md.)
+
+korea-stock-mcp@1.4.2 (ISC)
+- Verified earlier: starts over stdio without keys; initialize/tools/list returns 8 tools
+  (get_corp_code, get_disclosure_list, get_disclosure, get_financial_statement, get_market_type,
+   get_stock_base_info, get_stock_trade_info, get_today_date).
+- NOT verified: any real DART/KRX query. Needs DART_API_KEY and KRX_API_KEY for development;
+  production keys stay on the server. Not integrated.
+- If it shares the production DART key, its calls count against the same daily budget.
+
+pykrx 1.2.10 (MIT), package source inspected; no KRX request was made
+- website/comm/auth.py logs in to data.krx.co.kr with KRX_ID / KRX_PW; without them there is no authenticated session.
+  Which functions work without login is NOT verified.
+- Functions present: get_shorting_balance, get_shorting_volume_by_date,
+  get_exhaustion_rates_of_foreign_investment*, get_index_portfolio_deposit_file, get_market_cap,
+  get_market_fundamental, get_index_ohlcv. Presence is not proof that they return data.
+- Already covered by Toss (do not duplicate): short-selling volume, securities lending, credit balance,
+  investor flows, foreign holding ratio.
+- Real gaps: short-selling balance, foreign limit exhaustion rate, KOSPI200/KOSDAQ150 constituents,
+  official KRX sector indices.
+- Terms of use and redistribution scope are unconfirmed: not used by the production service.

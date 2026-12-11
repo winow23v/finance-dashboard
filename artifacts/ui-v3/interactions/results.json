@@ -1,0 +1,49 @@
+{
+  "results": [
+    {
+      "name": "사업 설명·AI 코멘트 기본 표시 및 종목 필터",
+      "status": "PASS"
+    },
+    {
+      "name": "그룹 생성·이름 변경·Escape 취소·브라우저 저장",
+      "status": "PASS"
+    },
+    {
+      "name": "메모 저장·새로고침 유지·복수 그룹·그룹 이동",
+      "status": "PASS"
+    },
+    {
+      "name": "그룹 요약·기준일별 거래대금·접기·펼치기",
+      "status": "PASS"
+    },
+    {
+      "name": "Ctrl+K 검색·즉시 표시·포커스 복귀·키보드 탐색",
+      "status": "PASS"
+    },
+    {
+      "name": "모바일 Drawer·키보드 포커스 제한·관리자 분리·메뉴 이동",
+      "status": "PASS"
+    },
+    {
+      "name": "종목 차트 갱신 후 기간·캔들 선택 보존",
+      "status": "PASS"
+    },
+    {
+      "name": "기업 분석 8항목·매출 시각화·연간/분기/TTM 탭",
+      "status": "PASS"
+    },
+    {
+      "name": "기업 분석 펼친 상태 6개 해상도·두 테마",
+      "status": "PASS"
+    },
+    {
+      "name": "prefers-reduced-motion 모달",
+      "status": "PASS"
+    },
+    {
+      "name": "상호작용 중 console.error 및 런타임 오류 없음",
+      "status": "PASS"
+    }
+  ],
+  "errors": []
+}
