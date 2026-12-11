@@ -128,9 +128,9 @@
 /* Numbers only: prices, rates, quantities and times use the monospace figure set. Labels, names, notes and
    "미제공"-style states stay in the text face; plain cells still get aligned (tabular) figures. */
 td, th { font-variant-numeric: tabular-nums; }
-.num, .num-col, time, .terminal-metrics, .financial-amount, .economic-value, .quote-card strong, .fx-quote strong,
+.num, .num-col, time, .terminal-metrics, .economic-value, .quote-card strong,
 .breadth-counts dd, .breadth-totals dd, .provider-summary strong, .scenario-price-cards dd, .technical-zones strong,
-:is(.us-history-table, .chart-data-scroll table) td, .live-quote, .company-code {
+:is(.us-history-table, .chart-data-scroll table) td, .live-quote {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   letter-spacing: -.01em;

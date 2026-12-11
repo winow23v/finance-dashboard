@@ -893,7 +893,7 @@ span.chart-body { display: block; }
 .sector-bars{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .sector-bars li{display:grid;grid-template-columns:minmax(120px,1.2fr) 2fr 64px;gap:8px;align-items:center}
 .sector-bars .bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden}.sector-bars i{display:block;height:100%}
-.rise-bg{background:var(--up)}.fall-bg{background:var(--down)}.sector-bars b{text-align:right}
+.sector-bars b{text-align:right}
 
 .index-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}
 
