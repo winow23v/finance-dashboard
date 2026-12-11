@@ -39,7 +39,6 @@ function DataSources() {
         <p>국내 시장과 종목의 정규장 시세는 KRX 자료를 사용합니다. 미국 시장은 Yahoo Finance의 일봉을 사용합니다. 최근 종가와 지수는 비조정 값이며 미국 종목의 기술적 분석과 OHLCV 표는 배당·분할 조정 가격을 사용합니다.</p>
         <p>국내 시세·지수·등락 분포 화면은 한국거래소 통계정보(KRX OPEN API)를 사용한 결과입니다.</p>
         <p><a href="https://data.krx.co.kr/">KRX 정보데이터시스템</a> · <a href="https://finance.yahoo.com/">Yahoo Finance</a></p>
-        <p><a href="https://github.com/winow23v/finance-dashboard">Finance Dashboard 프로젝트</a></p>
       </section>
       <section>
         <h2>미국 거시경제 지표 · FRED</h2>
@@ -55,20 +54,21 @@ function DataSources() {
 export function SiteInformation({ page }: { page: InformationPage }) {
   return <div className="site-information">
     {page === 'about' && <>
-      <p>Finance Dashboard는 국내외 증시와 환율, 경제지표, 기업 공시를 한 화면에서 살펴보는 금융 대시보드입니다. 금융 데이터는 Google 로그인 후 관리자의 승인을 받은 회원에게 제공됩니다.</p>
-      <p>종목을 검색해 관심종목에 저장하고 상세 화면에서 시세 연결 상태를 확인할 수 있습니다.</p>
+      <p>Finance Dashboard는 개인 투자자가 매일 보는 숫자를 한 화면에 모은 개인용 대시보드입니다. 국내외 지수와 종목, 환율, 경제지표, 기업 공시를 확인하고 관심종목과 포트폴리오를 기록할 수 있습니다.</p>
+      <p>Google 로그인 후 운영자가 승인한 계정만 금융 데이터를 볼 수 있습니다. 화면의 숫자는 공급자 자료 그대로이며, 자료가 없으면 추정하지 않고 ‘미제공’ 또는 ‘계산 불가’로 표시합니다.</p>
+      <p>투자 참고용 정보이며 매매 권유가 아닙니다. 시세는 지연되거나 공급자 사정으로 다를 수 있습니다.</p>
     </>}
     {page === 'sources' && <DataSources />}
     {page === 'privacy' && <>
       <p>회원 인증은 Google과 Supabase Auth를 사용합니다. 가입 및 접근 권한 관리를 위해 계정 식별자, 이메일, 승인 상태와 처리 기록을 Supabase에 저장합니다. 관리자는 승인 처리를 위해 계정 목록을 볼 수 있습니다.</p>
-      <p>회원 관심종목은 Supabase에 계정별로 저장되며 같은 계정의 다른 기기에서 확인할 수 있습니다. 화면 설정, 로그인 세션과 예전에 저장한 비회원 관심종목은 브라우저에 저장됩니다. 브라우저 데이터를 지우면 이 기기의 로컬 저장값이 삭제됩니다. 계정 관련 문의는 문의 페이지를 이용해 주세요.</p>
+      <p>회원 관심종목은 Supabase에 계정별로 저장되며 같은 계정의 다른 기기에서 확인할 수 있습니다. 화면 설정, 로그인 세션, 포트폴리오 거래 기록(실전·모의)과 예전에 저장한 비회원 관심종목은 브라우저에만 저장되며 서버로 보내지 않습니다. 브라우저 데이터를 지우면 이 기기의 로컬 저장값이 삭제됩니다. 계정 관련 요청은 운영자에게 직접 연락해 주세요.</p>
       <p>API는 과도한 요청을 제한하기 위해 요청 IP를 메모리의 요청 카운터에 사용합니다. API 접속 정보는 서버 접근 로그에 기록될 수 있습니다.</p>
       <p>페이지는 GitHub Pages에서 제공됩니다. GitHub에서 처리하는 접속 정보는 <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub 개인정보처리방침</a>에서 확인할 수 있습니다.</p>
       <p>서비스에 현재 광고 스크립트가 연결되어 있지 않습니다.</p>
     </>}
     {page === 'contact' && <>
-      <p>기능 문의와 오류 제보는 프로젝트의 <a href="https://github.com/winow23v/finance-dashboard/issues">GitHub Issues</a>에 남길 수 있습니다.</p>
-      <p>이슈는 공개됩니다. 제보 내용에 개인정보, API 키 또는 비밀번호를 포함하지 마세요.</p>
+      <p>이 대시보드는 운영자가 개인적으로 사용하는 비공개 서비스로, 공개 문의 창구를 두지 않습니다.</p>
+      <p>승인된 이용자는 운영자에게 직접 연락해 주세요. 연락할 때 API 키, 비밀번호, 계좌 정보는 보내지 마세요.</p>
     </>}
   </div>
 }

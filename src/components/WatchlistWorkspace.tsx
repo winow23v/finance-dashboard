@@ -263,8 +263,8 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
             </>}
           </div>
         </header>
-        {!collapsed && (keys.length ? <table className="data-table ws-table" aria-label={section.name + ' 관심종목'}>
-          <thead><tr><th scope="col">종목</th><th scope="col">현재가</th><th scope="col">등락</th><th scope="col">거래량</th><th scope="col">거래대금</th>
+        {!collapsed && (keys.length ? <table className="data-grid ws-table" aria-label={section.name + ' 관심종목'}>
+          <thead><tr><th scope="col">종목</th><th scope="col" className="num-col">현재가</th><th scope="col" className="num-col">등락</th><th scope="col" className="num-col">거래량</th><th scope="col" className="num-col">거래대금</th>
             <th scope="col">핵심 사업 · AI 기업 코멘트</th><th scope="col">메모</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
           <tbody>{keys.map(key => {
             const item = listingOf.get(key)!
@@ -278,17 +278,17 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
             return <Fragment key={key}><tr data-open={expanded || undefined}>
               <th scope="row"><a href={stockHref(item)} className="ws-name">{nameOf(key)}</a>
                 <small>{item.symbol} · {observations.get(marketSymbolKey(item))?.segment ?? (item.market === 'KR' ? '국내' : '미국')}</small></th>
-              <td data-label="현재가" className="num">{price}{quote && <small><time dateTime={quote.tradingDate}>{quote.tradingDate}</time> 종가</small>}
+              <td data-label="현재가" className="num-col">{price}{quote && <small><time dateTime={quote.tradingDate}>{quote.tradingDate}</time> 종가</small>}
                 {(() => {
                   // Owner-only integrated trade (KRX+NXT), shown beside the confirmed close and never used in group statistics.
                   const live = item.market === 'KR' ? toss?.quotes.get(item.symbol) : undefined
                   return live?.trade && <small className="ws-live" data-live={live.live ? 'true' : 'false'}>통합 체결 {financialNumber(live.trade.price, 0)}원{live.live ? '' : ' · 실시간 아님'}</small>
                 })()}</td>
-              <td data-label="등락" className={'num ' + (direction(quote?.changePercent) ?? '')} data-market={item.market}>
+              <td data-label="등락" className={'num-col ' + (direction(quote?.changePercent) ?? '')} data-market={item.market}>
                 {quote?.changePercent != null ? <><span className="sr-only">{quote.changePercent > 0 ? '상승 ' : quote.changePercent < 0 ? '하락 ' : '보합 '}</span>{financialPercent(quote.changePercent, true)}</> : '—'}
                 {quote?.change != null && <small>{financialNumber(quote.change, item.market === 'US' ? 2 : 0, true)}</small>}</td>
-              <td data-label="거래량" className="num">{quote?.volume != null ? financialNumber(quote.volume, 0) : <small>{item.market === 'US' ? '미제공' : '—'}</small>}</td>
-              <td data-label="거래대금" className="num">{quote?.turnover != null ? financialNumber(Math.round(quote.turnover / 1e8), 0) + '억원' : <small>{item.market === 'US' ? '미제공' : '—'}</small>}</td>
+              <td data-label="거래량" className="num-col">{quote?.volume != null ? financialNumber(quote.volume, 0) : <small>{item.market === 'US' ? '미제공' : '—'}</small>}</td>
+              <td data-label="거래대금" className="num-col">{quote?.turnover != null ? financialNumber(Math.round(quote.turnover / 1e8), 0) + '억원' : <small>{item.market === 'US' ? '미제공' : '—'}</small>}</td>
               <td data-label="AI 기업 코멘트" className="ws-summary">{!owner ? <small>소유자 전용</small>
                 : <CommentCell comment={comments.get(key)} profile={profile} state={commentState} stale={staleComment(comments.get(key), latestFiling(key))} requested={!!requests[key]} />}</td>
               <td data-label="메모" className="ws-note">{note ? <span title={note.text}>{note.text}</span> : <small>—</small>}</td>
@@ -385,7 +385,7 @@ function GroupOverview({ sections, statsFor, turnoverFor, nameOf, notes, onFocus
         <td data-label="단순 평균" className={'num ' + direction(stats.averageChangePercent)} data-market={stats.market}>{stats.averageChangePercent === null ? '—' : financialPercent(stats.averageChangePercent, true)}</td>
         <td data-label="거래대금 합계" className="num">{(() => {
           const turnover = turnoverFor(section.keys, stats)
-          return turnover ? <>{financialNumber(turnover.amount / 1e8, 0)}억원<small>동일 기준일 확인 {turnover.count}종목</small></> : '미제공'
+          return turnover ? <>{financialNumber(turnover.amount / 1e8, 0)}억원<small>동일 기준일 확인 {turnover.count}종목</small></> : <small>미제공</small>
         })()}</td>
         <td data-label="상승률 상위">{stats.topGainer && stats.up ? nameOf(stats.topGainer) : '—'}</td><td data-label="하락률 상위">{stats.topLoser && stats.down ? nameOf(stats.topLoser) : '—'}</td>
         <td data-label="거래대금 상위">{stats.topTurnover ? nameOf(stats.topTurnover) : stats.market === 'US' ? '미제공' : '—'}</td>

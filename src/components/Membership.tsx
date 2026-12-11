@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useEffect, useRef, useState } from 'react'
-import { BarChart3, Globe2, LockKeyhole, LogOut } from 'lucide-react'
+import { BarChart3, Briefcase, Globe2, LockKeyhole, LogOut, Star } from 'lucide-react'
 import { Dialog } from './Dialog'
 import { App } from '../App'
 import { dataMode } from '../services/financeService'
@@ -8,14 +8,20 @@ import { invalidateMemberData, setMemberOwner, setMemberSession } from '../servi
 import { loadAuthClient, membershipApi, MemberApiError, type MemberSession } from '../services/membership'
 import { decideGate } from '../services/memberGate'
 import { providerStatuses } from '../services/providerStatus'
+import { applyDocumentPreferences } from '../services/theme'
 import { guestStorage } from '../storage/guestStorage'
 import { informationPages, SiteInformation, type InformationPage } from './SiteInformation'
 
 const statusMessage = {
-  pending: '관리자 승인 대기 중입니다.',
+  pending: '운영자 승인 대기 중입니다.',
   rejected: '가입 신청이 거절되었습니다.',
   suspended: '이 계정의 이용이 정지되었습니다.',
 }
+
+const gateFeatures = [
+  { label: '지수·환율', icon: BarChart3 }, { label: '관심종목', icon: Star },
+  { label: '포트폴리오', icon: Briefcase }, { label: '경제지표', icon: Globe2 },
+]
 
 export function Membership() {
   if (dataMode === 'api') return <MemberGate />
@@ -40,12 +46,17 @@ function MemberGate() {
   const activeMember = member?.userId === identity ? member : undefined
 
   useEffect(() => {
-    const { theme, fontSize } = guestStorage.loadSettings()
-    document.documentElement.dataset.theme = theme
-    document.documentElement.dataset.fontSize = fontSize
+    // Before sign-in the App is not mounted: keep following OS theme changes here.
+    const apply = () => applyDocumentPreferences(guestStorage.loadSettings())
+    const scheme = window.matchMedia?.('(prefers-color-scheme: dark)')
+    apply()
+    scheme?.addEventListener('change', apply)
     const onHash = () => setPage(location.hash.slice(1))
     window.addEventListener('hashchange', onHash)
-    return () => window.removeEventListener('hashchange', onHash)
+    return () => {
+      window.removeEventListener('hashchange', onHash)
+      scheme?.removeEventListener('change', apply)
+    }
   }, [])
 
   useEffect(() => {
@@ -156,53 +167,39 @@ function MemberGate() {
   }
 
   return <main className="member-gate">
-    <div className="member-brand"><img src={import.meta.env.BASE_URL + 'favicon.svg?v=19k'} alt="" width={30} height={30} /> Finance Dashboard</div>
-    <div className="member-layout">
-      <section className="member-intro" aria-labelledby="member-preview-title">
-        <h1 id="member-preview-title">국내외 시장을 한 화면에서</h1>
-        <p>시장지수, 환율, 종목별 일봉을 확인하고 관심종목을 관리하세요.</p>
-      </section>
-      <section className="panel member-panel" aria-labelledby="member-access-title">
-        <LockKeyhole className="member-access-icon" size={22} aria-hidden="true" />
-        <h2 id="member-access-title">회원 전용 대시보드</h2>
+    {/* Decorative cockpit silhouette: static shapes only, no market data and no requests before sign-in. */}
+    <div className="gate-backdrop" aria-hidden="true">
+      <div className="gate-ghost gate-ghost-ticker">{Array.from({ length: 5 }, (_, index) => <i key={index} />)}</div>
+      <div className="gate-ghost gate-ghost-chart"><svg viewBox="0 0 400 120" preserveAspectRatio="none"><path d="M0 90 L40 70 L80 78 L120 50 L160 62 L200 35 L240 48 L280 30 L320 42 L360 20 L400 28" /></svg></div>
+      <div className="gate-ghost gate-ghost-side">{Array.from({ length: 4 }, (_, index) => <i key={index} />)}</div>
+      <div className="gate-ghost gate-ghost-heat">{Array.from({ length: 8 }, (_, index) => <i key={index} />)}</div>
+    </div>
+    <section className="gate-card" aria-labelledby="member-access-title">
+      <div className="member-brand"><img src={import.meta.env.BASE_URL + 'favicon.svg?v=19k'} alt="" width={36} height={36} /> Finance</div>
+      <h1 id="member-access-title">내 투자 현황을 한 화면에서</h1>
+      <p className="gate-lead">국내외 지수와 환율, 관심종목, 포트폴리오를 매일 1분 안에 확인하는 개인 대시보드입니다.</p>
+      <ul className="gate-features" aria-label="주요 기능">
+        {gateFeatures.map(({ label, icon: Icon }) => <li key={label}><Icon size={14} strokeWidth={1.75} aria-hidden="true" />{label}</li>)}
+      </ul>
+      <div className="gate-action">
         {authClient === null ? <p role="status">Google 로그인 설정을 확인할 수 없습니다.</p>
           : (!authClient || identity === undefined && !error) ? <p role="status">로그인 상태 확인 중</p>
             : identity ? <>
-              {activeMember?.status === 'pending' && <>
-                <span className="muted-badge member-approval-badge">승인 대기</span>
-                <ol className="member-steps">
-                  <li>Google 로그인 완료</li><li aria-current="step">관리자 승인 대기</li><li>대시보드 이용 시작</li>
-                </ol>
-              </>}
+              {activeMember?.status === 'pending' && <ol className="member-steps">
+                <li>Google 로그인 완료</li><li aria-current="step">운영자 승인 대기</li><li>대시보드 이용 시작</li>
+              </ol>}
               <p role="status">{activeMember ? statusMessage[activeMember.status] : '회원 상태 확인 중'}</p>
               <div className="member-actions">
                 <button className="button" disabled={busy} onClick={() => retry(value => value + 1)}>승인 상태 다시 확인</button>
-                <button className="button" disabled={busy} onClick={signOut}><LogOut size={16} /> 로그아웃</button>
+                <button className="button" disabled={busy} onClick={signOut}><LogOut size={16} aria-hidden="true" /> 로그아웃</button>
               </div>
             </> : <>
-              <p>Google 계정으로 로그인하면 관리자 승인 후 금융 데이터를 이용할 수 있습니다.</p>
-              <button className="button google-login" disabled={busy} onClick={signIn}><GoogleMark /> Google로 로그인</button>
+              <button className="button google-login" disabled={busy} onClick={signIn}><GoogleMark /> Google로 계속하기</button>
+              <p className="gate-note"><LockKeyhole size={13} aria-hidden="true" /> 운영자가 승인한 계정만 금융 데이터를 볼 수 있습니다.</p>
             </>}
         {error && <p className="notice" role="alert">{error}</p>}
-      </section>
-      <section className="member-preview" aria-labelledby="member-markets-title">
-        <div className="member-preview-heading">
-          <h2 id="member-markets-title">대시보드 미리보기</h2>
-          <span><LockKeyhole size={13} aria-hidden="true" /> 승인 후 확인</span>
-        </div>
-        <ul className="member-market-list">
-          {[
-            { label: 'KOSPI', description: '국내 시장지수', icon: BarChart3 },
-            { label: 'S&P 500', description: '미국 시장지수', icon: BarChart3 },
-            { label: 'USD/KRW', description: '원·달러 환율', icon: Globe2 },
-          ].map(({ label, description, icon: Icon }) => <li key={label}>
-            <Icon size={18} strokeWidth={1.7} aria-hidden="true" />
-            <h3>{label}</h3>
-            <small>{description}</small>
-          </li>)}
-        </ul>
-      </section>
-    </div>
+      </div>
+    </section>
     {information && <Dialog title={informationPages[information]}
       onClose={() => { if (Object.hasOwn(informationPages, location.hash.slice(1))) location.hash = 'overview' }}>
       <SiteInformation page={information} />

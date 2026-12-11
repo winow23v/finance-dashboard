@@ -125,9 +125,9 @@ export function TechnicalScenarios({ plan, tradingDate, display, stale }: {
               <small>{entry.mode === 'breakout' ? '돌파 후 재시험' : '눌림 확인'} · 손익비 기준가 {formatAnalysisPrice(shown.entry, unit)}</small></dd></div>
             <div><dt>손절 및 가설 무효화 후보</dt><dd>{formatAnalysisPrice(shown.stop, unit)}
               {shown.stop !== null && <small>구간 하단 − {stopAtrBuffer} ATR, 확정 종가 기준</small>}</dd></div>
-            <div><dt>목표가 후보</dt><dd>{entry.targetZone ? formatAnalysisPrice(shown.target, unit) : '상위 저항 미확인'}
+            <div><dt>목표가 후보</dt><dd>{entry.targetZone ? formatAnalysisPrice(shown.target, unit) : <span className="state-word">상위 저항 미확인</span>}
               {shown.target !== null && <small>상위 저항 구간의 하단 기준</small>}</dd></div>
-            <div><dt>예상 손익비</dt><dd>{rewardRisk ? `${format(rewardRisk.ratio)}:1` : '계산 불가'}
+            <div><dt>예상 손익비</dt><dd>{rewardRisk ? `${format(rewardRisk.ratio)}:1` : <span className="state-word">계산 불가</span>}
               {rewardRisk ? <small>표시 후보 기준 · 참고 {referenceRewardRisk}:1 {rewardRisk.ratio >= referenceRewardRisk ? '이상' : '미만'}</small>
                 : shown.prices && <small>표시 가격을 보정한 뒤 손절가·진입가·목표가 순서가 성립하지 않습니다.</small>}</dd></div>
           </dl>
@@ -146,7 +146,7 @@ export function TechnicalScenarios({ plan, tradingDate, display, stale }: {
         </dl>
         <p className="heatmap-meta">표시한 위험 관리 가격은 기준 가격에서 {stopAtrBuffer} ATR을 뺀 값입니다. 확정 종가를 기준으로 점검합니다.</p>
         <dl className="scenario-conditions">
-          <div><dt>분할 익절 후보</dt><dd>{holding.trimZones.length ? holding.trimZones.map(level => <strong key={level.low}>{zone(level)}</strong>) : '상위 저항 미확인'}</dd></div>
+          <div><dt>분할 익절 후보</dt><dd>{holding.trimZones.length ? holding.trimZones.map(level => <strong key={level.low}>{zone(level)}</strong>) : <span className="state-word">상위 저항 미확인</span>}</dd></div>
           <div><dt>추가 매수 검토</dt><dd>{holding.addSupport ? <><strong>{zone(holding.addSupport)}</strong>
             <small>지지 확인 뒤 확정 종가가 구간 상단 회복</small></> : '추세 개선과 지지 회복 확인 대기'}</dd></div>
         </dl>

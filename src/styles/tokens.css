@@ -1,0 +1,139 @@
+/* Finance Dashboard v3.0 "cockpit" tokens: obsidian neutrals, one deep-blue accent, price colours lead. */
+@import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
+@import "@fontsource-variable/jetbrains-mono/wght.css";
+
+@theme {
+  --font-sans: "Pretendard Variable", Pretendard, system-ui, "Noto Sans KR", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "Pretendard Variable", ui-monospace, monospace;
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-elevated: var(--bg-elevated);
+  --color-subtle: var(--border-subtle);
+  --color-ink: var(--text);
+  --color-muted: var(--muted);
+  --color-brand: var(--accent);
+  --color-up: var(--up);
+  --color-down: var(--down);
+}
+
+:root {
+  color-scheme: dark;
+  --font-body: var(--font-sans);
+  font-family: var(--font-body);
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  /* Three background levels and a hairline border. */
+  --bg-canvas: #0a0c10;
+  --bg-surface: #11141b;
+  --bg-elevated: #181c24;
+  --border-subtle: rgba(255, 255, 255, .08);
+  --border-strong: rgba(255, 255, 255, .2);
+  /* Legacy names kept as aliases so every existing component follows the new palette. */
+  --background: var(--bg-canvas);
+  --sidebar: var(--bg-canvas);
+  --panel: var(--bg-surface);
+  --control: var(--bg-elevated);
+  --line: var(--border-strong);
+  --text: #e8eaee;
+  --muted: #9aa3b0;
+  --accent: #5b9bff;
+  --accent-strong: #3b82f6;
+  --accent-bg: rgba(59, 130, 246, .14);
+  /* Price colours. KRX panels always use the Korean pair (--red up, --blue down);
+     --up/--down follow the user's setting: Korean by default, data-colors="green" swaps to global. */
+  --kr-up: #f04452;
+  --kr-down: #3182f6;
+  --gl-up: #2fc27a;
+  --gl-down: #f04452;
+  --green: #2fc27a;
+  --red: var(--kr-up);
+  --blue: var(--kr-down);
+  --favorite: #f5b942;
+  --net-buy: #b9a4ff;
+  --flow-foreign: #5ccfcf;
+  --flow-institution: #ec9bd0;
+  /* System status colours, independent of the price setting. */
+  --status-ok: #2fc27a;
+  --status-info: #5b9bff;
+  --status-warn: #f5b942;
+  --status-bad: #f04452;
+  --radius-control: 10px;
+  --radius-panel: 14px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --surface: var(--panel);
+  --surface-elevated: var(--control);
+  --border: var(--border-subtle);
+  --text-primary: var(--text);
+  --text-secondary: var(--muted);
+  --positive: var(--kr-up); /* Domestic market convention. System success stays green. */
+  --negative: var(--kr-down);
+  --warning: var(--favorite);
+  --disabled: #6b7380;
+  --focus-ring: var(--accent);
+  --space-control: var(--space-2);
+  --space-panel: var(--space-4);
+  --scrim: #000000b3;
+  --subtle-scrim: #05070aa6;
+  --shadow-popover: 0 12px 32px #000a, 0 0 0 1px var(--border-subtle);
+  --google-surface: #fff;
+  --google-line: #747775;
+  --google-ink: #1f1f1f;
+  --google-hover: #e8eef7;
+  --text-caption: .75rem;
+  --up: var(--kr-up);
+  --down: var(--kr-down);
+  background: var(--background);
+  color: var(--text);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-canvas: #f6f7f9;
+  --bg-surface: #fff;
+  --bg-elevated: #f0f2f5;
+  --border-subtle: rgba(15, 23, 42, .08);
+  --border-strong: rgba(15, 23, 42, .22);
+  --text: #0f172a;
+  --muted: #4b5563;
+  --accent: #2563eb;
+  --accent-strong: #2563eb;
+  --accent-bg: rgba(37, 99, 235, .1);
+  /* Slightly deeper than the dark-theme hues so small text keeps 4.5:1 on white. */
+  --kr-up: #d92d3f;
+  --kr-down: #1f63d6;
+  --gl-up: #0f7a45;
+  --gl-down: #d92d3f;
+  --green: #0f7a45;
+  --favorite: #8a5600;
+  --net-buy: #5b3fa8;
+  --flow-foreign: #0f6b73;
+  --flow-institution: #92306f;
+  --status-ok: #0f7a45;
+  --status-info: #2563eb;
+  --status-warn: #8a5600;
+  --status-bad: #d92d3f;
+  --disabled: #8b93a1;
+  --scrim: #0f172a8c;
+  --subtle-scrim: #f6f7f9b3;
+  --shadow-popover: 0 12px 32px #0f172a26, 0 0 0 1px var(--border-subtle);
+}
+:root[data-colors="green"] { --up: var(--gl-up); --down: var(--gl-down); }
+
+/* Numbers only: prices, rates, quantities and times use the monospace figure set. Labels, names, notes and
+   "미제공"-style states stay in the text face; plain cells still get aligned (tabular) figures. */
+td, th { font-variant-numeric: tabular-nums; }
+.num, .num-col, time, .terminal-metrics, .economic-value, .quote-card strong,
+.breadth-counts dd, .breadth-totals dd, .provider-summary strong, .scenario-price-cards dd, .technical-zones strong,
+:is(.us-history-table, .chart-data-scroll table) td, .live-quote {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.01em;
+}
+/* Inside a numeric cell, words (headers, states, captions) keep the text face. */
+:is(.num, .num-col) :is(small, .muted, .sr-only), .num-col .sort-button, th.num-col, .data-grid th, .state-word { font-family: var(--font-sans); letter-spacing: normal; }

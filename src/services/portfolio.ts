@@ -4,6 +4,8 @@ export type Side = 'buy' | 'sell'
 export type Transaction = {
   id: string; market: 'KR' | 'US'; exchange: string; symbol: string; name?: string
   side: Side; date: string; quantity: number; price: number; fee: number; currency: 'KRW' | 'USD'
+  /** Optional one-line review: why this trade was made, plus short tags such as 저평가 or 분할매수. */
+  memo?: string; tags?: string[]
 }
 export type Holding = {
   key: string; market: 'KR' | 'US'; exchange: string; symbol: string; name?: string; currency: 'KRW' | 'USD'
@@ -74,9 +76,66 @@ export function totalsByCurrency(valued: readonly Valued[]): Totals[] {
   })
 }
 
+const maxMemo = 120
+const maxTags = 8
+/** "#저평가 #실적, 분할매수" → ['저평가', '실적', '분할매수']: trimmed, deduplicated, at most 8 tags of 20 characters. */
+export function parseTags(input: string): string[] {
+  const tags = input.split(/[\s,#]+/).map(tag => tag.trim().slice(0, 20)).filter(Boolean)
+  return [...new Set(tags)].slice(0, maxTags)
+}
+
+function reviewFields(item: Record<string, unknown>): Pick<Transaction, 'memo' | 'tags'> {
+  const memo = typeof item.memo === 'string' ? item.memo.trim().slice(0, maxMemo) : ''
+  const tags = Array.isArray(item.tags) ? parseTags(item.tags.filter((tag): tag is string => typeof tag === 'string').join(' ')) : []
+  return { ...(memo ? { memo } : {}), ...(tags.length ? { tags } : {}) }
+}
+
 export function parseTransactions(value: unknown): Transaction[] {
   if (!Array.isArray(value)) return []
   return value.filter((item): item is Transaction => !!item && typeof item === 'object'
     && typeof item.id === 'string' && (item.market === 'KR' || item.market === 'US') && typeof item.exchange === 'string' && typeof item.symbol === 'string'
     && (item.side === 'buy' || item.side === 'sell') && (item.currency === 'KRW' || item.currency === 'USD') && validTransaction(item as Transaction))
+    .map(item => {
+      const { memo: _memo, tags: _tags, ...rest } = item
+      return { ...rest, ...reviewFields(item as unknown as Record<string, unknown>) }
+    })
+}
+
+/** Average cost after an additional buy (fees included in cost, as in buildHoldings). Null for invalid input. */
+export function averageAfterBuy(quantity: number, averageCost: number, addQuantity: number, addPrice: number, fee = 0): number | null {
+  if (![quantity, averageCost, addQuantity, addPrice, fee].every(Number.isFinite) || quantity < 0 || averageCost < 0
+    || addQuantity <= 0 || addPrice < 0 || fee < 0) return null
+  return round((quantity * averageCost + addQuantity * addPrice + fee) / (quantity + addQuantity))
+}
+
+/** Price at which the position reaches the target return on its average cost. */
+export function targetPrice(averageCost: number, targetReturnPercent: number): number | null {
+  if (!Number.isFinite(averageCost) || averageCost <= 0 || !Number.isFinite(targetReturnPercent) || targetReturnPercent <= -100) return null
+  return round(averageCost * (1 + targetReturnPercent / 100))
+}
+
+/**
+ * Combined KRW view of per-currency totals at one USD/KRW reference rate. This is a display conversion only:
+ * the ledger keeps currencies separate, and without a rate the USD part is reported as unconverted.
+ */
+export function combinedKrw(totals: readonly Totals[], usdKrw: number | null | undefined) {
+  const krw = totals.find(total => total.currency === 'KRW')
+  const usd = totals.find(total => total.currency === 'USD')
+  const rate = usdKrw && Number.isFinite(usdKrw) && usdKrw > 0 ? usdKrw : null
+  if (usd && usd.priced > 0 && rate === null) return null
+  const convert = (pick: (total: Totals) => number) => round((krw ? pick(krw) : 0) + (usd && rate ? pick(usd) * rate : 0))
+  const costBasis = convert(total => total.costBasis)
+  const unrealizedPnl = convert(total => total.unrealizedPnl)
+  return { marketValue: convert(total => total.marketValue), costBasis, unrealizedPnl,
+    returnPercent: costBasis > 0 ? round(unrealizedPnl / costBasis * 100) : null, rate }
+}
+
+/** Today's move of open positions from each holding's confirmed close-to-close change, per currency. */
+export function dayChangeByCurrency(valued: readonly Valued[], changes: Record<string, number | null | undefined>) {
+  return (['KRW', 'USD'] as const).flatMap(currency => {
+    const open = valued.filter(row => row.currency === currency && row.quantity > 0)
+    const known = open.filter(row => typeof changes[row.key] === 'number')
+    if (!open.length) return []
+    return [{ currency, amount: round(known.reduce((sum, row) => sum + row.quantity * (changes[row.key] as number), 0)), known: known.length, open: open.length }]
+  })
 }

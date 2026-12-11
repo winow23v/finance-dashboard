@@ -2,7 +2,8 @@ import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { SearchButton, useSearchComposition } from './SearchButton'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Plus, Search, Star, X } from 'lucide-react'
+import { ArrowUpRight, Plus, Search, Star, X } from 'lucide-react'
+import { Sparkline } from './watch/Sparkline'
 import type { KrxMarket, KrxStock } from '../types/finance'
 import { marketSymbolKey, type EquityMarket, type MarketSymbol } from '../types/marketSymbol'
 import { marketListings, stockHref } from '../services/marketListings'
@@ -35,6 +36,8 @@ async function loadAnalysis(listing: MarketSymbol) {
 type Props = {
   selected: MarketSymbol[]; onToggle: (symbol: MarketSymbol) => void; market?: EquityMarket
   blocked?: boolean; pending?: ReadonlySet<string>; loading?: boolean; live?: boolean; summary?: boolean
+  /** Summary mode: every saved name's observation, so the overview can list the ±3% movers. */
+  onObservations?: (rows: { listing: MarketSymbol; observation?: Observation }[]) => void
   standalone?: boolean; storage?: 'account' | 'browser'
   // Standalone page only: the grouped personal workspace replaces the plain KR/US list.
   owner?: boolean; userId?: string
@@ -42,8 +45,13 @@ type Props = {
 
 type Row = { listing: MarketSymbol; observation?: Observation }
 
-function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteStatus, analysisControls, toss }: {
-  pending?: ReadonlySet<string>; toss?: TossLive | null; rows: Row[]; saved: Set<string>; onToggle: Props['onToggle']; label: string; blocked?: boolean; showQuoteStatus?: boolean; analysisControls?: (listing: MarketSymbol) => React.ReactNode
+/** "12-11" within the current year, the full date otherwise. */
+function shortDate(date: string) {
+  return date.startsWith(String(new Date().getFullYear()) + '-') ? date.slice(5) : date
+}
+
+function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteStatus, analysisControls, toss, sparklines }: {
+  sparklines?: boolean; pending?: ReadonlySet<string>; toss?: TossLive | null; rows: Row[]; saved: Set<string>; onToggle: Props['onToggle']; label: string; blocked?: boolean; showQuoteStatus?: boolean; analysisControls?: (listing: MarketSymbol) => React.ReactNode
 }) {
   return <ul className="stock-list" aria-label={label}>
     {rows.map(({ listing, observation }) => {
@@ -58,14 +66,22 @@ function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteSt
       return <li className="watch-row" key={marketSymbolKey(listing)} data-pending={busy || undefined}>
         <a className="stock-detail-link watch-identity" href={stockHref(listing)} title={name}>
           <span className="watch-name">{name ?? (listing.market === 'KR' ? listing.symbol : '종목명 미확인')}</span>
-          <small className="watch-symbol"><span>{listing.symbol}</span><span>{venue}</span></small>
+          <small className="watch-symbol"><span>{listing.symbol}</span><span>{venue}</span>
+            {status && !quote && <i className="status-dot-inline" data-tone="delayed" title={status} aria-label={'상태: ' + status} />}</small>
         </a>
+        {sparklines && <Sparkline listing={listing} />}
         {(quote || showQuoteStatus) && <div className="watch-metrics">
           {quote ? <>
             <strong>{price}</strong>
-            {quote.changePercent !== null && <span data-market={listing.market} className={quote.changePercent > 0 ? 'up' : quote.changePercent < 0 ? 'down' : 'flat'}>
-              {financialPercent(quote.changePercent, true)}
-            </span>}
+            <span className="watch-change">
+              {quote.changePercent !== null && <span data-market={listing.market} className={'change-badge ' + (quote.changePercent > 0 ? 'up' : quote.changePercent < 0 ? 'down' : 'flat')}>
+                {financialPercent(quote.changePercent, true)}
+              </span>}
+            </span>
+            {/* Basis shown in the row itself: trading date of the confirmed close, plus any degraded state. */}
+            <small className="basis-line" data-tone={status ? 'delayed' : undefined}>
+              <time dateTime={quote.tradingDate} title={quote.tradingDate + ' 확정 종가'}>{shortDate(quote.tradingDate)}</time> 종가{status && ' · ' + status}
+            </small>
           </> : <small>확인된 종가 없음</small>}
         </div>}
         <button type="button" className="favorite-button" disabled={blocked} aria-busy={busy || undefined} aria-pressed={active}
@@ -83,16 +99,24 @@ function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteSt
             <small>통합 체결가 · {new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(trade.observedAt))} KST{toss?.quotes.get(listing.symbol)?.live ? '' : ' · 실시간 아님'}{move.percent === null ? ' · 등락 기준 미확인' : ''}</small>
           </div>
         })()}
-        {(quote || status) && <div className="watch-basis">
-          {quote && <small><time dateTime={quote.tradingDate}>{quote.tradingDate}</time> 종가</small>}
-          {status && <small className="muted-badge">{status}</small>}
-        </div>}
       </li>
     })}
   </ul>
 }
 
-export function Watchlist({ selected, onToggle, market, blocked, pending, loading, live, summary, standalone, storage, owner, userId }: Props) {
+// One-tap starters for an empty list: large, well-known listings only (not an investment recommendation).
+const starters = ['005930', '000660', '069500', 'AAPL', 'NVDA', 'SPY']
+function QuickAdd({ market, onToggle, blocked }: { market?: EquityMarket; onToggle: Props['onToggle']; blocked?: boolean }) {
+  const picks = marketListings.filter(({ listing }) => starters.includes(listing.symbol) && (!market || listing.market === market))
+  if (!picks.length) return null
+  return <div className="quick-add" role="group" aria-label="대표 종목 빠른 추가">
+    <small>대표 종목을 바로 추가해 보세요</small>
+    <div className="chip-row">{picks.map(({ listing, name }) => <button key={favoriteKey(listing)} type="button" className="chip" disabled={blocked}
+      onClick={() => onToggle(listing)}><Plus size={14} aria-hidden="true" />{name}</button>)}</div>
+  </div>
+}
+
+export function Watchlist({ selected, onToggle, market, blocked, pending, loading, live, summary, standalone, storage, owner, userId, onObservations }: Props) {
   const [analysisKey, setAnalysisKey] = useState<string>()
   const [analysisFailed, setAnalysisFailed] = useState(false)
   const [analysisBusy, setAnalysisBusy] = useState(false)
@@ -130,7 +154,7 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
   const inMarket = (listing: MarketSymbol) => !market || market === listing.market
   const marketRows = selected.filter(inMarket)
   const toss = useTossLive([], standalone ? marketRows.filter(item => item.market === 'KR').map(item => item.symbol) : [], 5_000)
-  const rows = summary ? marketRows.slice(0, 3) : marketRows
+  const rows = summary ? marketRows.slice(0, 5) : marketRows
   const term = query.trim().slice(0, 64)
   const domesticSearch = !composingInput && !!live && market !== 'US' && term.length > 0
   const searchResult = domesticSearch && search?.query === term ? search : undefined
@@ -149,7 +173,7 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
   useEffect(() => {
     if (!live) return
     const visible = selected.filter(item => !market || item.market === market)
-    const items = (summary ? visible.slice(0, 3) : visible).filter(isWatchlistSymbol)
+    const items = (summary ? visible.slice(0, 60) : visible).filter(isWatchlistSymbol)
     // Adding or removing one symbol must not reload every other row: only symbols without a stored quote are requested.
     const todo = missingItems(items, requested.current, marketSymbolKey)
     if (!todo.length) return
@@ -273,10 +297,14 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
     input.current?.focus()
   }
 
+  useEffect(() => {
+    onObservations?.(marketRows.map(listing => ({ listing, observation: observations.get(marketSymbolKey(listing)) })))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [observations, itemsKey, onObservations])
   const renderRows = (items: MarketSymbol[], label: string) => <StockList
     rows={items.map(listing => ({ listing, observation: observations.get(marketSymbolKey(listing)) }))}
     saved={saved} onToggle={onToggle} label={label} blocked={blocked} pending={pending} toss={toss}
-    showQuoteStatus={standalone && live && quoteStatus === 'ready'}
+    showQuoteStatus={standalone && live && quoteStatus === 'ready'} sparklines={summary && live}
     />
 
   return <section className={summary ? 'panel watch-panel overview-watch' : standalone ? 'panel watch-panel watch-workspace' : 'panel watch-panel'}>
@@ -289,8 +317,9 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
       owner={owner} userId={userId} ready={!loading && !blocked} openSearch={openSearch} registerSearchClose={registerSearchClose} />}
     {standalone && quoteStatus === 'error' && <p className="data-message watch-quote-message" data-state="error" role="status">일부 종가를 조회하지 못했습니다. 기존 조회값은 계속 표시합니다.</p>}
     {!standalone && (rows.length ? renderRows(rows, title)
-      : !loading && <div className="state watch-empty" data-state="empty"><strong>등록된 관심종목이 없습니다.</strong></div>)}
-    {summary && <a className="text-link overview-watch-link" href="#watchlist">관심종목 전체 보기</a>}
+      : !loading && <div className="state watch-empty" data-state="empty"><strong>등록된 관심종목이 없습니다.</strong>
+        <QuickAdd market={market} onToggle={onToggle} blocked={blocked} /></div>)}
+    {summary && marketRows.length > 0 && <a className="text-link overview-watch-link" href="#watchlist">전체 보기<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a>}
     <dialog className="stock-search-dialog" ref={editor} aria-labelledby={titleId} onClose={() => { resetSearch(); searchClosed.current?.() }} onClick={event => {
       if (event.target instanceof Element && event.target.closest('a')) editor.current?.close()
     }}>

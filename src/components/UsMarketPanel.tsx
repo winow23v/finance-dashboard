@@ -62,9 +62,13 @@ export function UsMarketPanel() {
         <h3>업종별 동향 (업종 ETF 기준)</h3>
         <SectorBars label="미국 업종 ETF 등락률" rows={data.sectors.map(sector => ({ id: sector.id, name: sector.name, note: sector.etf, changePercent: sector.changePercent }))} />
         <h3>주요 종목</h3>
-        <table className="data-table us-movers"><thead><tr><th scope="col">종목</th><th scope="col">가격(USD)</th><th scope="col">등락률</th></tr></thead>
-          <tbody>{data.movers.map(row => <tr key={row.symbol}><th scope="row"><a href={stockHref({ market: 'US', exchange: 'XNAS', symbol: row.symbol })}>{row.name}</a> <small>{row.symbol}</small></th>
-            <td>{financialNumber(row.price)}</td><td className={row.changePercent >= 0 ? 'rise' : 'fall'}>{financialPercent(row.changePercent, true)}</td></tr>)}</tbody></table>
+        <div className="table-scroll" role="region" aria-label="미국 주요 종목" tabIndex={0}><table className="data-grid us-movers">
+          <thead><tr><th scope="col">종목</th><th scope="col" className="num-col">가격(USD)</th><th scope="col" className="num-col">등락률</th></tr></thead>
+          <tbody>{data.movers.map(row => <tr key={row.symbol}>
+            <th scope="row"><a className="table-stock" href={stockHref({ market: 'US', exchange: 'XNAS', symbol: row.symbol })}><b>{row.name}</b><small>{row.symbol}</small></a></th>
+            <td className="num-col">{financialNumber(row.price, 2)}</td>
+            <td className="num-col"><span className="change-text" data-tone={row.changePercent > 0 ? 'up' : row.changePercent < 0 ? 'down' : 'flat'}>{financialPercent(row.changePercent, true)}</span></td>
+          </tr>)}</tbody></table></div>
         <p className="heatmap-meta">출처 {data.source} · 수집 {data.collectedAt.slice(0, 16).replace('T', ' ')}</p>
       </>}
   </section>

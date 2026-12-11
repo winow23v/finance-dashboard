@@ -1,7 +1,7 @@
 import { X } from 'lucide-react'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 
-// Shared dialog: centered modal on desktop, bottom sheet on phones (see .sheet in motion.css).
+// Shared dialog: centered modal on desktop, bottom sheet on phones (see .sheet in styles/motion.css).
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   const backdropPress = useRef(false)

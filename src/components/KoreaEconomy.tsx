@@ -7,6 +7,8 @@ import { createRequestCache } from '../services/requestCache'
 import { usePublicData } from '../services/usePublicData'
 import type { EcosPoint } from './EcosHistoryChart'
 
+import { InfoTip } from './InfoTip'
+import type { KoreaRow } from './economy/EconomyCompare'
 const EcosHistoryChart = lazy(() => import('./EcosHistoryChart'))
 
 const indicators = [
@@ -53,13 +55,14 @@ function parseIndicators(value: unknown) {
 
 const ecosCache = createRequestCache<ReturnType<typeof parseIndicators>>(2, 5 * 60_000)
 
-export function KoreaEconomy({ revision, visible, onRefreshReady, onRefreshResult }: { revision: number; visible: boolean; onRefreshReady: (ready: boolean) => void; onRefreshResult?: (key: string, failed: boolean) => void }) {
+export function KoreaEconomy({ revision, visible, onRefreshReady, onRefreshResult, onData }: { onData?: (rows: KoreaRow[] | undefined) => void; revision: number; visible: boolean; onRefreshReady: (ready: boolean) => void; onRefreshResult?: (key: string, failed: boolean) => void }) {
   const result = usePublicData('/api/v1/economy/korea', revision, parseIndicators, undefined, true, ecosCache)
   const ready = result?.revision === revision
   useEffect(() => { onRefreshReady(ready) }, [onRefreshReady, ready])
   const failed = ready && ecosRefreshFailed(result)
   useEffect(() => { if (ready) onRefreshResult?.('ecos', failed) }, [ready, failed, revision, onRefreshResult])
   const data = result?.data
+  useEffect(() => { onData?.(data ?? undefined) }, [data, onData])
   const rateLimited = result?.errorCode === 'PROVIDER_RATE_LIMITED'
   const [selected, setSelected] = useState<string>()
   const chartId = useId()
@@ -80,16 +83,15 @@ export function KoreaEconomy({ revision, visible, onRefreshReady, onRefreshResul
             : data === undefined ? <LoadingSkeleton message="한국 경제지표를 불러오는 중입니다." shape="value" /> : (rateLimited || row?.code === 'PROVIDER_RATE_LIMITED') ? '요청 한도 초과' : data === null || row?.code ? '조회 불가' : '공표 관측값 없음'}</strong>
           {id === 'cpi' && row?.value !== undefined && <small>기준연도 {row.unit}{!row.yearOverYear && ' / 전년 동월 대비 계산 불가'}</small>}
           {row?.yearOverYear && <small>전년 동월 대비 {financialPercent(row.yearOverYear.value)}</small>}
-          {row?.collectedAt && <>
-            <details className="indicator-observation"><summary>관측 정보</summary>
-              <dl className="observation-dates">
-                <div><dt>관측일</dt><dd><time dateTime={row.observationDate ?? row.observationPeriod}>{row.observationDate ?? row.observationPeriod}</time></dd></div>
+          {row?.value !== undefined && (row.observationDate ?? row.observationPeriod) && <small className="basis-line">
+            <time dateTime={row.observationDate ?? row.observationPeriod}>{row.observationDate ?? row.observationPeriod}</time> 관측</small>}
+          {row?.collectedAt && <InfoTip label={name + ' 관측 정보'} className="card-info">
+              <dl className="info-list">
                 {row.yearOverYear && <div><dt>전년 동월 비교월</dt><dd><time dateTime={row.yearOverYear.period}>{row.yearOverYear.period}</time></dd></div>}
                 {row.releaseDate && <div><dt>공표일</dt><dd><time dateTime={row.releaseDate}>{row.releaseDate}</time></dd></div>}
                 <div><dt>출처</dt><dd>한국은행 ECOS</dd></div>
               </dl>
-            </details>
-          </>}
+            </InfoTip>}
           {visible && hasHistory && <button type="button" className="button indicator-chart-button" id={chartId + id}
             aria-label={name + ' 상세 차트'} aria-expanded={selected === id} aria-controls={selected === id ? chartId : undefined}
             onClick={() => setSelected(previous => previous === id ? undefined : id)}>상세 차트</button>}

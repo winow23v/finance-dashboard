@@ -77,5 +77,7 @@ export default defineConfig(({ command, mode }) => ({
     },
   },
   preview: { proxy: {} },
+  // The CSP allows fonts only from 'self': never inline small font subsets as data: URIs.
+  build: { assetsInlineLimit: (file: string) => /\.(woff2?|ttf|otf)$/.test(file) ? false : undefined },
   plugins: [react(), tailwindcss(), command === 'build' && browserPolicy(mode)],
 }))
