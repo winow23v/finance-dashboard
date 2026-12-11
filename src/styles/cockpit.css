@@ -518,3 +518,9 @@ main { gap: 16px; padding-block: 20px 40px; }
 .etp-info h3 small { display: block; margin-top: 2px; color: var(--muted); font-size: .75rem; font-weight: 400; }
 .etp-info dd small { display: block; color: var(--muted); font-size: .75rem; }
 .us-movers-map { height: clamp(180px, 30cqw, 280px); margin-bottom: 12px; }
+
+/* Basis of a KR index in the top strip: 장중 (Toss), 전일 or MM-DD (KRX close). */
+.ticker-note { padding: 0 4px; border-radius: 4px; background: var(--surface-2, rgba(127, 127, 127, .14)); color: var(--muted); font-size: .625rem; font-weight: 600; letter-spacing: 0; }
+/* KRX listing scope chips inside the ⌘K palette. */
+.command-scopes { margin: 0 12px 6px; }
+.command-note { margin: 4px 14px; }

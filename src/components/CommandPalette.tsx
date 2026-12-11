@@ -1,6 +1,7 @@
 import { Command } from 'cmdk'
 import { ArrowUpRight, Search, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { krxSearchScopes, type KrxSearchEntry, type KrxSearchScope } from '../services/krxSearch'
 
 export type PaletteEntry = { label: string; detail: string; href: string; keywords?: string; group: string }
 const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
@@ -24,18 +25,45 @@ function rank(value: string, search: string, keywords?: string[]) {
   return .3 / position
 }
 
-/** ⌘K / Ctrl+K palette: menus, indices, FX and stocks. cmdk renders inside a native <dialog> (no runtime <style>). */
-export function CommandPalette({ entries }: { entries: PaletteEntry[] }) {
+type RemoteSearch = (query: string, scope: KrxSearchScope, signal: AbortSignal) => Promise<{ entries: KrxSearchEntry[]; failed: boolean }>
+type RemoteState = { key: string; entries: KrxSearchEntry[]; failed: boolean } | undefined
+
+/**
+ * ⌘K / Ctrl+K palette: menus, indices, FX and stocks. cmdk renders inside a native <dialog> (no runtime <style>).
+ * With `searchListings`, a query of 2+ characters also searches every KRX listing (stocks, ETF, ETN) after a short pause;
+ * the previous request is aborted on every change, so typing never queues requests.
+ */
+export function CommandPalette({ entries, searchListings }: { entries: PaletteEntry[]; searchListings?: RemoteSearch }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const previousFocus = useRef<HTMLElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
-  const groups = [...new Set(entries.map(entry => entry.group))]
+  const [scope, setScope] = useState<KrxSearchScope>('ALL')
+  const [remote, setRemote] = useState<RemoteState>()
+  const term = query.trim()
+  const remoteKey = searchListings && term.length >= 2 ? scope + ':' + term : ''
+  useEffect(() => {
+    if (!remoteKey || !searchListings) return
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      searchListings(term, scope, controller.signal).then(
+        result => { if (!controller.signal.aborted) setRemote({ key: remoteKey, ...result }) },
+        () => { if (!controller.signal.aborted) setRemote({ key: remoteKey, entries: [], failed: true }) })
+    }, 350)
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [remoteKey, scope, searchListings, term])
+  const known = new Set(entries.map(entry => entry.href))
+  const current = remote?.key === remoteKey ? remote : undefined
+  // Server results already matched the query; the query is added to their keywords so the local ranking keeps them.
+  const listings = (current?.entries ?? []).filter(entry => !known.has(entry.href)).map(entry => ({ ...entry, keywords: entry.keywords + ' ' + term }))
+  const all = [...entries, ...listings]
+  const groups = [...new Set(all.map(entry => entry.group))]
   const open = () => {
     const element = dialog.current
     if (!element || element.open || document.querySelector('dialog:modal')) return
     previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setQuery('')
+    setRemote(undefined)
     element.showModal()
     document.documentElement.classList.add('sheet-open')
     input.current?.focus()
@@ -76,10 +104,15 @@ export function CommandPalette({ entries }: { entries: PaletteEntry[] }) {
           <Command.Input ref={input} value={query} onValueChange={setQuery} placeholder="종목·지수·환율·메뉴 검색" aria-label="종목, 지수, 환율 또는 메뉴 검색" />
           <button type="button" className="icon-button" aria-label="검색 닫기" onClick={() => dialog.current?.close()}><X size={18} /></button>
         </div>
+        {searchListings && <div className="periods command-scopes" role="group" aria-label="KRX 종목 검색 범위">
+          {krxSearchScopes.map(([value, label]) => <button key={value} type="button" aria-pressed={scope === value} onClick={() => { setScope(value); input.current?.focus() }}>{label}</button>)}
+        </div>}
         <Command.List className="command-list">
-          <Command.Empty className="command-empty">검색 결과가 없습니다.</Command.Empty>
+          {remoteKey && !current && <Command.Loading>KRX 종목 검색 중…</Command.Loading>}
+          {current?.failed && <p className="heatmap-meta command-note" role="status">일부 KRX 종목 검색에 실패했습니다.</p>}
+          <Command.Empty className="command-empty">{remoteKey && !current ? 'KRX 종목 검색 중…' : '검색 결과가 없습니다.'}</Command.Empty>
           {groups.map(group => <Command.Group key={group} heading={group}>
-            {entries.filter(entry => entry.group === group).map(entry =>
+            {all.filter(entry => entry.group === group).map(entry =>
               <Command.Item key={entry.href} value={entry.href} keywords={[entry.label, entry.keywords ?? '', entry.detail]} onSelect={() => choose(entry.href)}>
                 <span className="command-item-label">{entry.label}</span>
                 <small>{entry.detail}</small>
