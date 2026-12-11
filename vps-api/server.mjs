@@ -707,7 +707,13 @@ export async function buildApp({
       // Toss rankings carry symbols only. Names come from the cached KRX listings; an unknown symbol stays unnamed.
       const issues = request.query.market === 'KR' ? await Promise.resolve(krxFor(request)?.listIssues?.()).catch(() => null) : null
       const known = new Map((issues ?? []).map(issue => [issue.symbol, issue]))
-      // Symbols outside the KRX listing cache (new listings, ETN/ETF, warrants) take Toss's own stock-info name.
+      // ETF/ETN codes are in the saved KRX ETP snapshots, not the stock listings.
+      const funds = result.rankings.map(row => row.symbol).filter(symbol => typeof symbol === 'string' && !known.has(symbol))
+      if (request.query.market === 'KR' && funds.length) {
+        const products = await Promise.resolve(krxFor(request)?.savedProductNames?.(funds)).catch(() => null)
+        for (const [symbol, product] of products ?? []) known.set(symbol, product)
+      }
+      // Symbols outside both KRX caches (new listings, warrants) take Toss's own stock-info name.
       const unknown = result.rankings.map(row => row.symbol).filter(symbol => typeof symbol === 'string' && !known.has(symbol))
       const extra = request.query.market === 'KR' && unknown.length && typeof toss?.stockNames === 'function'
         ? await toss.stockNames(unknown).catch(() => new Map()) : new Map()

@@ -386,3 +386,20 @@ test('failing index daily bars or calendar are not retried on every poll and nev
   assert.ok(calendarCalls <= 2 * 4, `calendar calls ${calendarCalls}`)
   assert.equal(toss.status().circuitOpen, false)
 })
+
+test('KR rankings name ETF/ETN codes from the saved KRX ETP snapshot before asking Toss', async t => {
+  const { toss, calls } = harness({ api: path => path === '/api/v1/stocks' ? ok([])
+    : ok({ rankedAt: '2026-12-07T06:30:00Z', rankings: [
+      { rank: 1, symbol: '570119', currency: 'KRW', price: { lastPrice: '67095', changeRate: '0.01' } },
+      { rank: 2, symbol: '0091L0', currency: 'KRW', price: { lastPrice: '100', changeRate: '0.02' } }] }) })
+  const membership = { verify: () => ({ id: 'u1' }), read: () => ({ status: 'approved' }), isAdmin: () => true }
+  const memberKrx = { listIssues: async () => [],
+    savedProductNames: async symbols => new Map(symbols.includes('570119') ? [['570119', { name: '한투 인버스2X은선물 ETN', market: 'ETN' }]] : []) }
+  const app = await buildApp({ logger: false, membership, toss, memberKrx })
+  t.after(() => app.close())
+  const response = await app.inject({ url: '/api/v1/toss/rankings?type=TOP_GAINERS&duration=1d', headers: { authorization: 'Bearer a.b.c' } })
+  assert.deepEqual(response.json().rankings.map(row => [row.symbol, row.name, row.listedMarket]),
+    [['570119', '한투 인버스2X은선물 ETN', 'ETN'], ['0091L0', null, null]])
+  // Only the code neither KRX cache knows is asked of Toss; an unknown name is never invented.
+  assert.equal(calls.find(call => call.path === '/api/v1/stocks').query.symbols, '0091L0')
+})

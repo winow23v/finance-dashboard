@@ -1200,6 +1200,18 @@ export function createKrxProvider({
       }
       return null
     },
+    // Names of ETF/ETN codes from the latest saved ETP snapshots (no KRX call). Codes not listed there are left out.
+    async savedProductNames(symbols) {
+      const wanted = new Set(symbols)
+      const names = new Map()
+      for (const product of krxProducts) {
+        for (const row of (await readState(etpEndpoint[product])).data?.rows ?? []) {
+          if (wanted.has(row.symbol) && !names.has(row.symbol) && typeof row.name === 'string' && row.name)
+            names.set(row.symbol, { name: row.name, market: product })
+        }
+      }
+      return names
+    },
     async stocks({ market, q, symbol, symbols }) {
       if (etpEndpoint[market]) return etpList(market, { q, symbol, symbols })
       const target = targetFor()
