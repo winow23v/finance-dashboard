@@ -24,25 +24,46 @@ type Draft = { side: Side; date: string; quantity: string; price: string; fee: s
 const emptyDraft = (): Draft => ({ side: 'buy', date: today(), quantity: '', price: '', fee: '', memo: '', tags: '' })
 const picked = (row: Valued): PickedStock => ({ market: row.market, exchange: row.exchange, symbol: row.symbol, name: row.name ?? row.symbol, currency: row.currency })
 
+// Read-only sample for '샘플 포트폴리오로 둘러보기': fictional trades, priced with the current quotes, never saved.
+const sampleTrades: Transaction[] = [
+  { id: 'sample-1', market: 'KR', exchange: 'XKRX', symbol: '005930', name: '삼성전자', side: 'buy', date: '2026-03-03', quantity: 20, price: 58_000, fee: 0, currency: 'KRW', memo: '샘플 거래' },
+  { id: 'sample-2', market: 'KR', exchange: 'XKRX', symbol: '000660', name: 'SK하이닉스', side: 'buy', date: '2026-04-01', quantity: 5, price: 190_000, fee: 0, currency: 'KRW', memo: '샘플 거래' },
+  { id: 'sample-3', market: 'US', exchange: 'XNAS', symbol: 'AAPL', name: 'Apple', side: 'buy', date: '2026-05-04', quantity: 10, price: 200, fee: 0, currency: 'USD', memo: '샘플 거래' },
+]
+
 export function Portfolio({ live, storage, userId, usdKrw }: { live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null }) {
   const [account, setAccount] = useState<PortfolioAccount>('real')
+  const [preview, setPreview] = useState(false)
+  const [startAdd, setStartAdd] = useState(0)
   return <section className="portfolio" aria-label="포트폴리오">
     <div className="segmented account-switch" role="group" aria-label="계좌">
-      <button type="button" aria-pressed={account === 'real'} onClick={() => setAccount('real')}>실전</button>
-      <button type="button" aria-pressed={account === 'paper'} onClick={() => setAccount('paper')}>모의 계좌</button>
+      <button type="button" aria-pressed={account === 'real' && !preview} onClick={() => { setPreview(false); setAccount('real') }}>실전</button>
+      <button type="button" aria-pressed={account === 'paper' && !preview} onClick={() => { setPreview(false); setAccount('paper') }}>모의 계좌</button>
     </div>
-    <Ledger key={account} account={account} live={live} storage={storage} userId={userId} usdKrw={usdKrw} />
+    {preview && <div className="data-message portfolio-preview" data-state="info" role="status">
+      <p><strong>샘플 포트폴리오 미리보기</strong> · 가상의 거래 3건을 현재 시세로 평가한 화면입니다. 저장되지 않으며 내 계좌와 무관합니다.</p>
+      <div className="member-actions">
+        <button type="button" className="button button-primary" onClick={() => { setPreview(false); setStartAdd(value => value + 1) }}><Plus size={16} aria-hidden="true" /> 첫 거래 추가하기</button>
+        <button type="button" className="button" onClick={() => setPreview(false)}>미리보기 닫기</button>
+      </div>
+    </div>}
+    <Ledger key={account + (preview ? ':preview' : '')} account={account} live={live} storage={storage} userId={userId} usdKrw={usdKrw}
+      preview={preview ? sampleTrades : undefined} startAdd={startAdd} onPreview={() => setPreview(true)} />
   </section>
 }
 
-function Ledger({ account, live, storage, userId, usdKrw }: { account: PortfolioAccount; live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null }) {
-  const { transactions, setTransactions, saveError, errors, valued, totals, prices } = usePortfolio({ account, userId, live })
+function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onPreview }: {
+  account: PortfolioAccount; live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null
+  preview?: Transaction[]; startAdd: number; onPreview: () => void
+}) {
+  const { transactions, setTransactions, saveError, errors, valued, totals, prices } = usePortfolio({ account, userId, live, preview })
   // Arriving from a stock page's "거래 기록" opens the sheet with that stock (real account only).
   const [sheet, setSheet] = useState<{ stock: PickedStock | null; side: Side } | null>(null)
   useEffect(() => {
     const queued = account === 'real' ? takeQueuedTrade() : null
     if (queued) setSheet({ stock: queued, side: 'buy' })
   }, [account])
+  useEffect(() => { if (startAdd && !preview) setSheet({ stock: null, side: 'buy' }) }, [startAdd, preview])
   const [calculator, setCalculator] = useState<Valued | null>(null)
   const [view, setView] = useState<'krw' | 'split'>('krw')
   const [seed, setSeed] = useState(() => {
@@ -67,6 +88,17 @@ function Ledger({ account, live, storage, userId, usdKrw }: { account: Portfolio
     const rest = sorted.slice(6).reduce((sum, row) => sum + row.value, 0)
     return { total, slices: [...sorted.slice(0, 6), ...(rest > 0 ? [{ name: '기타', value: rest }] : [])] }
   }, [open, usdKrw])
+
+  // First visit (no trades at all): two clear actions instead of three empty cards.
+  if (!preview && transactions.length === 0 && !sheet) return <section className="panel portfolio-empty" aria-labelledby={account + '-empty'}>
+    <Wallet size={28} strokeWidth={1.5} aria-hidden="true" />
+    <h2 id={account + '-empty'}>{account === 'paper' ? '모의 계좌가 비어 있습니다' : '아직 기록한 거래가 없습니다'}</h2>
+    <p>매수·매도 기록을 추가하면 보유 종목, 평가손익, 종목 비중을 자동으로 계산합니다.</p>
+    <div className="member-actions">
+      <button type="button" className="button button-primary" onClick={() => setSheet({ stock: null, side: 'buy' })}><Plus size={16} aria-hidden="true" /> 첫 거래 추가하기</button>
+      <button type="button" className="button" onClick={onPreview}>샘플 포트폴리오로 둘러보기</button>
+    </div>
+  </section>
 
   return <>
     {saveError && <p className="data-message" data-state="error" role="alert">브라우저 저장소에 저장하지 못했습니다. 새로고침하면 입력이 사라질 수 있습니다.</p>}
@@ -121,8 +153,8 @@ function Ledger({ account, live, storage, userId, usdKrw }: { account: Portfolio
     <section className="panel" aria-labelledby={account + '-holdings'}>
       <div className="panel-heading">
         <div><h2 id={account + '-holdings'}>보유 종목</h2>
-          <p>{storage === 'account' ? '계정별로 이 브라우저에 저장됩니다.' : '이 브라우저에 저장됩니다.'}{paper && ' 모의 계좌는 실전 자산에 합산하지 않습니다.'}</p></div>
-        <button type="button" className="button button-primary" onClick={() => setSheet({ stock: null, side: 'buy' })}><Plus size={16} aria-hidden="true" />거래 추가</button>
+          {paper && <p>모의 계좌는 실전 자산에 합산하지 않습니다.</p>}</div>
+        {!preview && <button type="button" className="button button-primary" onClick={() => setSheet({ stock: null, side: 'buy' })}><Plus size={16} aria-hidden="true" />거래 추가</button>}
       </div>
       {open.length === 0 ? <p className="state" role="status">보유 종목이 없습니다. ‘거래 추가’로 첫 거래를 기록하세요.</p>
         : <table className="data-table holdings-table">
@@ -136,7 +168,7 @@ function Ledger({ account, live, storage, userId, usdKrw }: { account: Portfolio
             <td data-label="손익" className={tone(row.unrealizedPnl)}>{row.unrealizedPnl === null ? '—' : <>{formatMoney(row.unrealizedPnl, row.currency, true)}
               {row.returnPercent !== null && <small>{financialPercent(row.returnPercent, true)}</small>}</>}</td>
             <td className="row-actions">
-              <button type="button" className="button button-sm" onClick={() => setSheet({ stock: picked(row), side: 'buy' })}>추가 거래</button>
+              {!preview && <button type="button" className="button button-sm" onClick={() => setSheet({ stock: picked(row), side: 'buy' })}>추가 거래</button>}
               <button type="button" className="icon-button" aria-label={(row.name ?? row.symbol) + ' 평균단가·목표가 계산'} title="평균단가·목표가 계산"
                 onClick={() => setCalculator(row)}><Calculator size={16} strokeWidth={1.75} aria-hidden="true" /></button>
             </td>
@@ -154,7 +186,7 @@ function Ledger({ account, live, storage, userId, usdKrw }: { account: Portfolio
           {tx.fee > 0 && <small className="num">수수료 {formatMoney(tx.fee, tx.currency)}</small>}
           {(tx.memo || tx.tags?.length) && <p className="trade-review">{tx.memo}{tx.tags?.map(tag => <span key={tag} className="tag">#{tag}</span>)}</p>}
         </div>
-        <button type="button" className="icon-button" aria-label="거래 삭제" title="거래 삭제" onClick={() => setTransactions(previous => previous.filter(item => item.id !== tx.id))}><Trash2 size={15} aria-hidden="true" /></button>
+        {!preview && <button type="button" className="icon-button" aria-label="거래 삭제" title="거래 삭제" onClick={() => setTransactions(previous => previous.filter(item => item.id !== tx.id))}><Trash2 size={15} aria-hidden="true" /></button>}
       </li>)}</ul>
       <p className="heatmap-meta">세금·환전 손익은 반영하지 않는 기록용 계산입니다.</p>
     </section>}

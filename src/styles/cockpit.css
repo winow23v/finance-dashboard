@@ -555,3 +555,12 @@ img.flag { display: inline-block; flex: none; border-radius: 50%; vertical-align
 .skeleton-card i:nth-child(2) { width: 40%; height: 26px; }
 .skeleton-card i:nth-child(3) { width: 75%; }
 @media (prefers-reduced-motion: reduce) { .loading-skeleton i, .skeleton-card i, .chart-skeleton { animation: none; } }
+
+/* Portfolio first visit */
+.portfolio-empty { display: grid; justify-items: center; gap: 10px; padding: 40px 20px; text-align: center; }
+.portfolio-empty > svg { color: var(--accent); }
+.portfolio-empty h2 { margin: 0; font-size: 1.125rem; }
+.portfolio-empty p { margin: 0; max-width: 42ch; color: var(--muted); }
+.portfolio-empty .member-actions { justify-content: center; }
+.portfolio-preview { display: grid; gap: 8px; }
+.portfolio-preview p { margin: 0; }
