@@ -32,14 +32,14 @@ test('disabled stream never opens a socket', async () => {
 test('connects with a bearer header, declares market topics only, merges viewers and never declares account channels', async () => {
   const { stream, sockets, flush } = setup()
   stream.watch('pc', { focus: ['005930'], watch: ['AAPL', '005930'] })
-  stream.watch('phone', { focus: ['005930'], watch: ['AAPL'] })
+  stream.watch('phone', { focus: ['005930'], watch: ['AAPL', '0184E0', '00104K'] })
   await flush()
   assert.equal(sockets.length, 1)
   assert.equal(sockets[0].options.headers.Authorization, 'Bearer tok-1')
   sockets[0].open()
   const declared = JSON.parse(sockets[0].sent[0])
   const topics = declared.filter(item => item.type).flatMap(item => item.codes.map(code => `${item.type}:${code}`)).sort()
-  assert.deepEqual(topics, ['orderbook:kr:005930', 'trade:kr:005930', 'trade:us:AAPL'])
+  assert.deepEqual(topics, ['orderbook:kr:005930', 'trade:kr:00104K', 'trade:kr:005930', 'trade:kr:0184E0', 'trade:us:AAPL'])
   assert.ok(!JSON.stringify(declared).includes('personal'))
 })
 

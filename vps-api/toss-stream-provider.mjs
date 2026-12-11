@@ -23,7 +23,9 @@ export function createTossStream({ provider, enabled = false, WebSocketImpl = gl
 
   const publish = () => provider.setStreamStatus?.({ state: state.phase, phase: state.phase, viewers: views.size, subscriptions: state.declared.length, rejected: state.rejected.length,
     reconnects: state.reconnects, lastFrameAt: state.lastFrameAt ? new Date(state.lastFrameAt).toISOString() : null, lastError: state.lastError })
-  const marketOf = symbol => /^[0-9]{5}[0-9A-Z]$/.test(symbol) ? 'kr' : 'us'
+  // KRX codes are six characters starting with a digit and may contain letters anywhere after it (0184E0, 00104K);
+  // US tickers never start with a digit.
+  const marketOf = symbol => /^[0-9][0-9A-Z]{5}$/.test(symbol) ? 'kr' : 'us'
   const keyOf = symbol => `${marketOf(symbol)}:${symbol}`
 
   function prune() {
