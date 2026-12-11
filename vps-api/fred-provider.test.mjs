@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { randomBytes } from 'node:crypto'
 import { Writable } from 'node:stream'
-import { configureMemberFred, createFredProvider } from './fred-provider.mjs'
+import { configureMemberFred, configureMemberFredVix, createFredProvider } from './fred-provider.mjs'
 import { buildApp } from './server.mjs'
 
 const endpoint = '/api/v1/economy/indicators'
@@ -21,6 +21,7 @@ const fixtureRows = {
   UNRATE: [['2026-10-01', '.'], ['2026-09-01', '4.1']],
   DGS2: [['2026-11-19', '4.7'], ['2026-11-18', '4.7']],
   FEDFUNDS: [['2026-11-01', '.'], ['2026-10-01', '3.8'], ['2026-08-01', '3.7']],
+  VIXCLS: [['2026-11-19', '16.5'], ['2026-11-18', '15']],
 }
 
 function mockResponse(url, rows = fixtureRows) {
@@ -32,7 +33,7 @@ function mockResponse(url, rows = fixtureRows) {
     seriess: [{
       id,
       frequency_short: ['CPIAUCSL', 'UNRATE', 'FEDFUNDS'].includes(id) ? 'M' : 'D',
-      units: id === 'CPIAUCSL' ? 'Index 1982-1984=100' : 'Percent',
+      units: id === 'CPIAUCSL' ? 'Index 1982-1984=100' : id === 'VIXCLS' ? 'Index' : 'Percent',
       last_updated: '2026-11-19 08:30:00-06',
     }],
   })
@@ -156,8 +157,9 @@ test('CPI uses dates even when rows are sparse and out of order, and never fills
 test('malformed provider observations, HTTP errors and oversized responses return sanitized 502/503', async t => {
   key(t)
   const responses = [
-    [url => mockResponse(url, { ...fixtureRows, UNRATE: [['2026-02-30', '4.1']] }), 502],
-    [url => mockResponse(url, { ...fixtureRows, UNRATE: [['2026-10-01', '']] }), 502],
+    // One malformed series is dropped; the other series are still served.
+    [url => mockResponse(url, { ...fixtureRows, UNRATE: [['2026-02-30', '4.1']] }), 200],
+    [url => mockResponse(url, { ...fixtureRows, UNRATE: [['2026-10-01', '']] }), 200],
     [() => new Response('api_key=' + mockKey, { status: 500 }), 502],
     [() => new Response('busy', { status: 429 }), 503],
     [() => new Response('x'.repeat(66_000)), 502],
@@ -171,10 +173,29 @@ test('malformed provider observations, HTTP errors and oversized responses retur
     fetchImpl = response
     const result = await requestPrivate(app)
     assert.equal(result.statusCode, status)
+    if (status === 200) assert.ok(!result.json().indicators.some(row => row.seriesId === 'UNRATE') && result.json().indicators.length > 0)
     assert.ok(!result.body.includes(mockKey) && !result.body.includes(privateAccessToken) && !result.body.includes('api_key'), 'Credential leaked in response')
   }
   assert.ok(logs.includes('Request failed'))
   assert.ok(!logs.includes(mockKey) && !logs.includes(privateAccessToken) && !logs.includes('api_key'), 'Credential leaked in logs')
+})
+
+test('a failed refresh serves the last good response for up to a day; VIXCLS reads as an index', async () => {
+  const previous = process.env.FRED_API_KEY
+  process.env.FRED_API_KEY = mockKey
+  try {
+    let time = 0
+    let fail = false
+    const provider = createFredProvider({ cacheMs: 1000, clock: () => time, fetchImpl: url => fail ? new Response('busy', { status: 500 }) : mockResponse(url) })
+    const first = await provider()
+    time = 5000; fail = true
+    assert.equal(await provider(), first)
+    time = 1000 + 25 * 3600_000
+    await assert.rejects(provider())
+    const vix = await configureMemberFredVix({ fetchImpl: url => mockResponse(url) })()
+    assert.deepEqual([vix.value, vix.change, vix.changePercent, vix.observedAt], [16.5, 1.5, 10, '2026-11-19'])
+    assert.ok(!first.indicators.some(row => row.seriesId === 'VIXCLS'))
+  } finally { if (previous === undefined) delete process.env.FRED_API_KEY; else process.env.FRED_API_KEY = previous }
 })
 
 test('times out and aborts outstanding FRED requests', async t => {
@@ -190,8 +211,10 @@ test('times out and aborts outstanding FRED requests', async t => {
   assert.equal((await requestPrivate(app)).statusCode, 503)
   assert.equal(signals.length, 12)
   assert.ok(signals.every(signal => signal.aborted))
+  // Every request of the timed-out batch has settled, so the next call may try again (quota still applies).
   assert.equal((await requestPrivate(app)).statusCode, 503)
-  assert.equal(signals.length, 12)
+  assert.equal(signals.length, 24)
+  assert.ok(signals.every(signal => signal.aborted))
 })
 
 test('FRED has a shared rolling quota independent of caller IP and recovers after the window', async t => {

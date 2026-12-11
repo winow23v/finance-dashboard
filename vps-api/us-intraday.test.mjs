@@ -83,6 +83,12 @@ test('overview prefers live quotes and labels the session; without them it keeps
   assert.equal(dailyOnly.movers[0].price, 50)
   assert.equal(dailyOnly.live, null)
   assert.equal(dailyOnly.sessionData.premarket.status, 'unavailable')
+  // No ^VIX bars in the collector cache: the FRED VIXCLS close fills in, marked as a close.
+  const noVix = { ...memberUs, index: async () => ({ status: 'unavailable', reason: 'not-published' }) }
+  const fred = { value: 16.5, change: 1.5, changePercent: 10, observedAt: '2026-12-09', source: 'FRED VIXCLS (CBOE 일 종가)' }
+  const withFred = await createUsOverview({ memberUs: noVix, vixFallback: async () => fred })()
+  assert.deepEqual(withFred.vix, { ...fred, close: true })
+  assert.equal((await createUsOverview({ memberUs: noVix, vixFallback: async () => { throw new Error('down') } })()).vix, null)
 })
 
 test('watchlist observations name non-KRX-trade KR listings from the DART catalog', async t => {

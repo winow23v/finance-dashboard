@@ -232,6 +232,28 @@ test('KR rankings take names from cached KRX listings and leave unknown symbols 
   assert.deepEqual(response.json().rankings.map(row => [row.symbol, row.name, row.listedMarket]), [['005930', '삼성전자', 'KOSPI'], ['999999', null, null]])
 })
 
+test('KR rankings fill names the KRX cache lacks from Toss stock info, cached per symbol', async t => {
+  const { toss, calls } = harness({ api: path => path === '/api/v1/stocks'
+    ? ok([{ symbol: '0091L0', name: '테스트 ETN', market: 'KOSPI', securityType: 'ETN' }])
+    : ok({ rankedAt: '2026-12-07T06:30:00Z', rankings: [
+      { rank: 1, symbol: '005930', currency: 'KRW', price: { lastPrice: '72400', changeRate: '0.01' } },
+      { rank: 2, symbol: '0091L0', currency: 'KRW', price: { lastPrice: '100', changeRate: '0.02' } },
+      { rank: 3, symbol: '570119', currency: 'KRW', price: { lastPrice: '5', changeRate: '0.5' } }] }) })
+  const membership = { verify: () => ({ id: 'u1' }), read: () => ({ status: 'approved' }), isAdmin: () => true }
+  const memberKrx = { listIssues: async () => [{ symbol: '005930', name: '삼성전자', market: 'KOSPI' }] }
+  const app = await buildApp({ logger: false, membership, toss, memberKrx })
+  t.after(() => app.close())
+  const get = () => app.inject({ url: '/api/v1/toss/rankings?type=TOP_GAINERS&duration=1d', headers: { authorization: 'Bearer a.b.c' } })
+  const response = await get()
+  assert.deepEqual(response.json().rankings.map(row => [row.symbol, row.name, row.listedMarket]),
+    [['005930', '삼성전자', 'KOSPI'], ['0091L0', '테스트 ETN', 'KOSPI'], ['570119', null, null]])
+  const lookup = calls.filter(call => call.path === '/api/v1/stocks')
+  assert.equal(lookup.length, 1); assert.equal(lookup[0].query.symbols, '0091L0,570119')
+  await get()
+  // Both symbols are cached per symbol (570119 as 'no name' for 30 min), so a repeat poll makes no lookup.
+  assert.equal(calls.filter(call => call.path === '/api/v1/stocks').length, 1)
+})
+
 // ---- Index change from the same provider's daily bars (P0 market overview) ----
 const indicatorApi = ({ prices, daily = {}, minute = {}, calendar, investor } = {}) => (path, calls) => {
   if (path === '/api/v1/market-indicators/prices') return ok(prices)

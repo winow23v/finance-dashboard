@@ -6,8 +6,8 @@ import { CommandPalette, type PaletteEntry } from './components/CommandPalette'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import * as Tooltip from '@radix-ui/react-tooltip'
 import {
-  Briefcase, CandlestickChart, ChevronDown, Flame, GitCompareArrows, Globe, LayoutDashboard, Menu, MonitorSmartphone, Moon, PanelLeftClose, PanelLeftOpen,
-  RefreshCw, ServerCog, ShieldCheck, SlidersHorizontal, Star, Sun, UserRound, X, type LucideIcon,
+  Briefcase, CandlestickChart, ChevronDown, Compass, Flame, GitCompareArrows, Globe, LayoutDashboard, LayoutGrid, Menu, MonitorSmartphone, Moon, PanelLeftClose, PanelLeftOpen,
+  RefreshCw, ServerCog, ShieldCheck, SlidersHorizontal, Star, Sun, Table2, UserRound, X, Zap, type LucideIcon,
 } from 'lucide-react'
 import { apiBacked } from './services/financeService'
 import { getKrxOverview, getMarketIndices } from './services/apiFinanceService'
@@ -25,9 +25,9 @@ import { marketListings, parseStockPage, stockHref } from './services/marketList
 import { StockDetail } from './components/StockDetail'
 import { KrxTable } from './components/market/KrxTable'
 import { Compare } from './components/Compare'
-import { KrxBreadth, KrxHeatmap, KrxMovers, krxOverviewReason } from './components/KrxMarketOverview'
+import { KrxHeatmap, KrxMovers, krxOverviewReason } from './components/KrxMarketOverview'
 import { MarketHeatmap } from './components/MarketHeatmap'
-import { TossMarketBoard } from './components/TossMarketBoard'
+import { TossIndexBoard, TossRankings } from './components/TossMarketBoard'
 import { UsMarketPanel } from './components/UsMarketPanel'
 import { KrSectorsFlows } from './components/MarketExtras'
 import { Watchlist } from './components/Watchlist'
@@ -616,20 +616,18 @@ export function App({ member, signOut, accountBusy, accountError }: {
           </div>
         </>}
         {market === 'KR' && <>
-          {tossBoard && <TossMarketBoard revision={request} closes={marketQuotes ?? []} />}
+          {tossBoard && <TossIndexBoard revision={request} closes={marketQuotes ?? []} />}
           {krxOverview?.lastValid && krxOverview.lastCheck.message && <p className="heatmap-meta" role="status">{krxOverview.lastCheck.message}</p>}
-          <div className="market-summary-grid">
-            {isApi && <KrxBreadth data={krxOverview?.display} />}
-            <KrxMovers data={isApi ? krxOverview?.display : null}
-              message={isApi ? krxOverview?.lastCheck.message : 'KRX 공급자 미연결'} summary />
-          </div>
-          <SubTabs label="국내시장 보기" items={[
-            ...(isApi ? [{ id: 'table', label: '종목 테이블', content: <>
-              <KrxTable data={krxOverview?.display} selected={watchlist} onToggle={watchlistProps.onToggle} blocked={watchlistProps.blocked} />
-            </> }] : []),
-            { id: 'heatmap', label: '히트맵', content: isApi ? <KrxHeatmap data={krxOverview?.display} message={krxOverview?.lastCheck.message} />
+          {/* One view at a time: ranking, cap table, heatmap, sectors/flows. Breadth and the 3-row movers duplicated these. */}
+          <SubTabs label="국내시장 보기" sticky items={[
+            { id: 'live', label: '실시간 순위', icon: Zap, content: tossBoard
+              ? <TossRankings revision={request} fallback={<KrxMovers data={krxOverview?.display} message={krxOverview?.lastCheck.message} />} />
+              : <KrxMovers data={isApi ? krxOverview?.display : null} message={isApi ? krxOverview?.lastCheck.message : 'KRX 공급자 미연결'} /> },
+            ...(isApi ? [{ id: 'table', label: '시총 테이블', icon: Table2, content:
+              <KrxTable data={krxOverview?.display} selected={watchlist} onToggle={watchlistProps.onToggle} blocked={watchlistProps.blocked} /> }] : []),
+            { id: 'heatmap', label: '히트맵', icon: LayoutGrid, content: isApi ? <KrxHeatmap data={krxOverview?.display} message={krxOverview?.lastCheck.message} />
               : <MarketHeatmap market="KR" favorites={watchlist} /> },
-            ...(tossBoard ? [{ id: 'sectors', label: '업종·수급', content: <KrSectorsFlows /> }] : []),
+            ...(tossBoard ? [{ id: 'sectors', label: '업종·수급', icon: Compass, content: <KrSectorsFlows /> }] : []),
           ]} />
         </>}
         {market === 'US' && <>

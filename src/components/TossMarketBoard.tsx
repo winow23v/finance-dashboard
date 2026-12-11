@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { getJson } from '../services/apiFinanceService'
 import { financialNumber, financialPercent, shareVolume } from '../services/financialNumbers'
 import { formatWon } from '../services/formatWon'
@@ -119,21 +119,33 @@ function Row({ row, view }: { row: TossRankRow; view: typeof rankingViews[number
   </li>
 }
 
-export function TossMarketBoard({ revision, closes, summary }: { revision: number; closes: MarketIndex[]; summary?: boolean }) {
-  const [key, setKey] = useState<typeof rankingViews[number]['key']>('gainers')
-  const view = rankingViews.find(item => item.key === key)!
-  const result = usePolled(rankingPath(view, summary ? 5 : 20), parseTossRanking, revision)
-  useSymbolNames()
-  const rows = result?.data?.rankings
-  useEffect(() => { if (rows) rememberNames(rows.map(row => [{ market: 'KR', symbol: row.symbol }, row.name] as const)) }, [rows])
+/** KOSPI/KOSDAQ (Toss intraday) and government bond yields: shown above the domestic market tabs. */
+export function TossIndexBoard({ revision, closes }: { revision: number; closes: MarketIndex[] }) {
   return <section className="panel toss-market" aria-label="토스 시장 현황">
     <div className="section-heading"><h2>시장 현황 <small>토스증권</small></h2></div>
     <Indices revision={revision} closes={closes} />
-    <div className="periods" role="group" aria-label="토스 순위 기준">
+  </section>
+}
+
+/** Toss top-20 ranking (상승률 · 하락률 · 거래대금 · 거래량) for the 실시간 순위 tab. `fallback` renders when Toss fails. */
+export function TossRankings({ revision, fallback }: { revision: number; fallback?: ReactNode }) {
+  const [key, setKey] = useState<typeof rankingViews[number]['key']>('gainers')
+  const view = rankingViews.find(item => item.key === key)!
+  const result = usePolled(rankingPath(view, 20), parseTossRanking, revision)
+  useSymbolNames()
+  const rows = result?.data?.rankings
+  useEffect(() => { if (rows) rememberNames(rows.map(row => [{ market: 'KR', symbol: row.symbol }, row.name] as const)) }, [rows])
+  if (result && !result.data && fallback) return <>
+    <p className="heatmap-meta" role="status">토스 순위를 사용할 수 없어 KRX 확정 종가 기준 순위를 표시합니다.</p>
+    {fallback}
+  </>
+  return <section className="panel toss-market" aria-label="실시간 순위">
+    <div className="section-heading"><h2>실시간 순위 <small>토스증권 20위</small></h2></div>
+    <div className="periods" role="group" aria-label="순위 기준">
       {rankingViews.map(item => <button key={item.key} type="button" aria-pressed={key === item.key} onClick={() => setKey(item.key)}>{item.label}</button>)}
     </div>
     {!result ? <p className="state" role="status">순위를 불러오는 중입니다.</p>
-      : !result.data ? <p className="state" role="status">토스 순위를 사용할 수 없습니다. 아래 KRX 확정 종가 순위를 확인하세요.</p>
+      : !result.data ? <p className="state" role="status">토스 순위를 사용할 수 없습니다.</p>
         : <>
           <p className="heatmap-meta">{view.basis} · 토스 집계 {kstStamp(result.data.rankedAt)}{result.failed ? ' · 갱신 실패, 이전 값' : ''}</p>
           {result.data.rankings.length ? <ol className="stock-list ranking-list">{result.data.rankings.map(row => <Row key={row.symbol} row={row} view={key} />)}</ol>

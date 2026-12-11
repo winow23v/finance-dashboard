@@ -8,7 +8,7 @@ const usable = result => result && (result.status === 'available' || result.stat
 const sessionNames = { premarket: '프리마켓', regular: '정규장', afterhours: '애프터마켓' }
 
 // `intraday` (optional, us-intraday-provider) adds live prices during the ET extended day; the daily close stays the fallback.
-export function createUsOverview({ memberUs, intraday, clock = Date.now }) {
+export function createUsOverview({ memberUs, intraday, vixFallback, clock = Date.now }) {
   return async () => {
     const stock = symbol => memberUs.stock(symbol).catch(() => null)
     const live = symbols => intraday ? intraday.quotes(symbols).catch(() => symbols.map(() => null)) : symbols.map(() => null)
@@ -31,6 +31,7 @@ export function createUsOverview({ memberUs, intraday, clock = Date.now }) {
         ? [{ symbol, name, price: moverResults[index].quote.close, changePercent: moverResults[index].quote.changePercent, volume: moverResults[index].quote.volume }] : []
     })
     const vixOk = vix && (vix.status === 'available' || vix.status === 'stale') && Number.isFinite(vix.price)
+    const fredVix = !vixLive && !vixOk && vixFallback ? await vixFallback().catch(() => null) : null
     const anyDaily = rows.length > 0 || movers.length > 0 || vixOk
     const liveQuotes = [...sectorLive, ...moverLive, vixLive].filter(Boolean)
     const session = intraday?.session() ?? 'closed'
@@ -51,7 +52,8 @@ export function createUsOverview({ memberUs, intraday, clock = Date.now }) {
         afterhours: extended('afterhours'),
       },
       vix: vixLive ? { value: vixLive.price, change: vixLive.change, changePercent: vixLive.changePercent, observedAt: vixLive.observedAt, live: true }
-        : vixOk ? { value: vix.price, change: vix.change, changePercent: vix.changePercent, observedAt: vix.observedAt ?? vix.collectedAt } : null,
+        : vixOk ? { value: vix.price, change: vix.change, changePercent: vix.changePercent, observedAt: vix.observedAt ?? vix.collectedAt }
+          : fredVix ? { ...fredVix, close: true } : null,
       sectors: rows, movers,
     }
   }

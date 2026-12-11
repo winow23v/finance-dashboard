@@ -183,36 +183,3 @@ const marketNames: readonly KrxMarket[] = ['KOSPI', 'KOSDAQ']
 const share = (part: number, whole: number) => whole > 0 ? (part / whole) * 100 : 0
 // Advance/decline counts and turnover totals of the same closing day as the movers and heatmap. Hidden (not guessed) when the
 // server did not send breadth, e.g. before the API that computes it is deployed.
-export function KrxBreadth({ data }: { data?: KrxOverview | null }) {
-  const breadth = data?.tradingDate ? data.breadth : undefined
-  if (!breadth) return null
-  return <section className="panel breadth-panel" aria-label="시장 등락 분포와 거래대금">
-    <div className="section-heading"><h2>등락 분포 · 거래대금 <small>한국거래소 통계정보 · {data?.tradingDate} 종가</small></h2></div>
-    <div className="breadth-markets">
-      {marketNames.map(market => {
-        const row = breadth[market]
-        const known = row.advances + row.declines + row.unchanged
-        return <article key={market} aria-label={market + ' 등락 분포'}>
-          <h3>{market}</h3>
-          <div className="breadth-bar" role="img" aria-label={`상승 ${row.advances}, 보합 ${row.unchanged}, 하락 ${row.declines}`}>
-            <i className="krx-up-bg" style={{ width: share(row.advances, known) + '%' }} />
-            <i className="breadth-flat" style={{ width: share(row.unchanged, known) + '%' }} />
-            <i className="krx-down-bg" style={{ width: share(row.declines, known) + '%' }} />
-          </div>
-          <dl className="breadth-counts">
-            <div><dt>상승</dt><dd className="krx-up">{row.advances.toLocaleString('ko-KR')}</dd></div>
-            <div><dt>보합</dt><dd className="krx-flat">{row.unchanged.toLocaleString('ko-KR')}</dd></div>
-            <div><dt>하락</dt><dd className="krx-down">{row.declines.toLocaleString('ko-KR')}</dd></div>
-          </dl>
-          <dl className="breadth-totals">
-            <div><dt>거래대금</dt><dd>{formatWon(row.turnover)}</dd></div>
-            <div><dt>거래량</dt><dd>{shareVolume(row.volume)}</dd></div>
-          </dl>
-        </article>
-      })}
-    </div>
-    <p className="heatmap-meta">거래가 성립한 주식 종목 기준 (KOSPI {breadth.KOSPI.traded.toLocaleString('ko-KR')} · KOSDAQ {breadth.KOSDAQ.traded.toLocaleString('ko-KR')}종목).
-      거래대금은 종목별 합계이며 ETF 등 다른 상품을 포함한 KRX 시장 전체 거래대금과 다를 수 있습니다.
-      {(breadth.KOSPI.unknown + breadth.KOSDAQ.unknown) > 0 && ` 등락률 미확인 ${breadth.KOSPI.unknown + breadth.KOSDAQ.unknown}종목은 분포에서 제외했습니다.`}</p>
-  </section>
-}

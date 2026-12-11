@@ -523,3 +523,17 @@ main { gap: 16px; padding-block: 20px 40px; }
 .etp-info h3 small { display: block; margin-top: 2px; color: var(--muted); font-size: .75rem; font-weight: 400; }
 .etp-info dd small { display: block; color: var(--muted); font-size: .75rem; }
 .us-movers-map { height: clamp(180px, 30cqw, 280px); margin-bottom: 12px; }
+
+/* ======== v3.2: market view tabs ======== */
+/* The US panel is now a wrapper (status strip + four tabs), each tab holding its own panel. */
+.us-market-panel { display: grid; gap: 12px; min-width: 0; }
+.us-market-panel > :not(.panel-heading) { margin-inline: 0; }
+.us-market-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.us-vix { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.us-vix > span:first-child { color: var(--muted); font-size: .8125rem; font-weight: 600; }
+.us-vix strong { font-size: 1.0625rem; }
+.us-vix .rise { color: var(--up); }
+.us-vix .fall { color: var(--down); }
+.market-explorer .sub-tabs-list { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.market-explorer .sub-tabs-list::-webkit-scrollbar { display: none; }
+.market-explorer .sub-tabs-list [role="tab"] { white-space: nowrap; }

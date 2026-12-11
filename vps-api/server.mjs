@@ -14,7 +14,7 @@ import { STATUS_CODES } from 'node:http'
 import { timingSafeEqual } from 'node:crypto'
 import Fastify, { LogController } from 'fastify'
 import rateLimit from '@fastify/rate-limit'
-import { configureMemberFred, createFredProvider, FredError } from './fred-provider.mjs'
+import { configureMemberFred, configureMemberFredVix, createFredProvider, FredError } from './fred-provider.mjs'
 import { createMarketCache, MarketError } from './market-cache.mjs'
 
 import { createFxProvider, fxCurrencies, fxPeriods } from './fx-provider.mjs'
@@ -79,6 +79,7 @@ function handleClientError(error, socket) {
 export async function buildApp({
   provider,
   usIntraday,
+  fredVix,
   localIndexResearch,
   localKrx,
   memberKrx,
@@ -625,7 +626,7 @@ export async function buildApp({
     return krx.investorFlows(request.params.symbol)
   })
 
-  const usOverview = memberUs && createUsOverview({ memberUs, intraday: usIntraday })
+  const usOverview = memberUs && createUsOverview({ memberUs, intraday: usIntraday, vixFallback: fredVix })
   app.get('/api/v1/market/us/overview', { schema: { querystring: noQuery } }, async (request, reply) => {
     if (!usOverview) return reply.code(503).send({ code: 'US_MARKET_NOT_CONFIGURED' })
     return sendMarket(reply, 'us-overview', policies.snapshot, () => usOverview().then(data => ({ data, asOf: null })))
@@ -706,8 +707,13 @@ export async function buildApp({
       // Toss rankings carry symbols only. Names come from the cached KRX listings; an unknown symbol stays unnamed.
       const issues = request.query.market === 'KR' ? await Promise.resolve(krxFor(request)?.listIssues?.()).catch(() => null) : null
       const known = new Map((issues ?? []).map(issue => [issue.symbol, issue]))
+      // Symbols outside the KRX listing cache (new listings, ETN/ETF, warrants) take Toss's own stock-info name.
+      const unknown = result.rankings.map(row => row.symbol).filter(symbol => typeof symbol === 'string' && !known.has(symbol))
+      const extra = request.query.market === 'KR' && unknown.length && typeof toss?.stockNames === 'function'
+        ? await toss.stockNames(unknown).catch(() => new Map()) : new Map()
+      const named = symbol => known.get(symbol) ?? extra.get(symbol)
       return { source: 'Toss Securities Open API', ...result,
-        rankings: result.rankings.map(row => ({ ...row, name: known.get(row.symbol)?.name ?? null, listedMarket: known.get(row.symbol)?.market ?? null })) }
+        rankings: result.rankings.map(row => ({ ...row, name: named(row.symbol)?.name ?? null, listedMarket: named(row.symbol)?.market ?? null })) }
     }))
     app.get('/api/v1/toss/calendar/:market', { config: owner, schema: { querystring: noQuery, params: { type: 'object', required: ['market'], properties: { market: { enum: ['KR', 'US'] } } } } },
       request => guard(() => toss.calendar(request.params.market)))
@@ -860,6 +866,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       memberUs,
       // Opt-in (US_INTRADAY_QUOTES=1 or FINNHUB_API_KEY); without either the US screens keep the daily close.
       usIntraday: memberUs ? configureUsIntraday() : undefined,
+      // VIX daily close from FRED VIXCLS when the collector has no ^VIX (member FRED must be on).
+      fredVix: memberUs && memberFred && process.env.FRED_API_KEY?.trim() ? configureMemberFredVix() : undefined,
       sec,
       ...(privateFred ? {} : (() => { const toss = configureToss(); return { toss, tossStream: configureTossStream(toss) } })()),
       trends: configureTrends(),
