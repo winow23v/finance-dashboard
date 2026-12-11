@@ -43,7 +43,7 @@
   /* Price colours. KRX panels always use the Korean pair (--red up, --blue down);
      --up/--down follow the user's setting: Korean by default, data-colors="green" swaps to global. */
   --kr-up: #f04452;
-  --kr-down: #4a92ff;
+  --kr-down: #3182f6;
   --gl-up: #2fc27a;
   --gl-down: #f04452;
   --green: #2fc27a;
