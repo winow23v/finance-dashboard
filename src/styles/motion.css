@@ -31,13 +31,6 @@ dialog[open]:not(#mobile-menu):not(.command-dialog) { animation: fd-scale var(--
 @keyframes fd-spin { to { transform: rotate(360deg); } }
 
 /* ---- Index / FX / economy cards: compact 2-up on phones, swipe with proximity snap ---- */
-@media (max-width: 780px) {
-  .market-overview .overview-quotes { scroll-snap-type: x proximity; gap: 8px; }
-  .overview-quotes::after { display: none; }
-  .overview-quotes .index-slide { flex: 0 0 calc(50% - 4px); scroll-snap-align: start; }
-  .overview-quotes .compact-market-quote { padding: 10px 12px; gap: 2px; min-height: 0; }
-  .overview-quotes .compact-market-quote strong { font-size: 1.05rem; }
-}
 
 /* ---- Bottom navigation: compact, safe-area, clear active state ---- */
 @media (max-width: 780px) {
@@ -138,8 +131,6 @@ html.sheet-open { overflow: hidden; overscroll-behavior: none; }
 /* ---- Press feedback ---- */
 
 /* ---- Carousel: 2-up on phones, 1-up on very narrow screens ---- */
-@media (max-width: 340px) { .overview-quotes .index-slide { flex-basis: 100%; } }
-.overview-quotes .compact-market-quote :is(strong, small, a) { overflow-wrap: anywhere; min-width: 0; }
 
 /* ---- Member admin: compact filters, real empty state ---- */
 .member-filter { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; margin: 0; }
