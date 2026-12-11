@@ -143,7 +143,7 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
             { id: 'chart', label: '차트 · 시세', icon: CandlestickChart, content: <>
           <LiveTossQuote symbol={symbol} reference={quote ? { price: quote.price, change: quote.change, tradingDate: quote.tradingDate } : null} />
           {toss.result && <p className="heatmap-meta provider-basis" data-provider={selection.provider}>
-            분석 기준 자료: {viaToss ? `토스증권 수정주가 일봉(소유자 전용) ${history!.bars.length}개 · 기준일 ${history!.bars.at(-1)?.tradingDate}` : `KRX 일봉 ${data.history.bars.length}개 · 토스 일봉은 ${selection.reason === 'toss-shorter-than-krx' ? '표본이 더 짧아' : selection.reason === 'toss-older-than-krx' ? '기준일이 더 오래되어' : '사용할 수 없어'} 대체하지 않음`}
+            분석 기준 자료: {viaToss ? `토스증권 수정주가 일봉 ${history!.bars.length}개 · 기준일 ${history!.bars.at(-1)?.tradingDate}` : `KRX 일봉 ${data.history.bars.length}개 · 토스 일봉은 ${selection.reason === 'toss-shorter-than-krx' ? '표본이 더 짧아' : selection.reason === 'toss-older-than-krx' ? '기준일이 더 오래되어' : '사용할 수 없어'} 대체하지 않음`}
             {selection.excludedUnconfirmed && ` · 미확정 일봉(${selection.excludedUnconfirmed}) 제외`} · 두 공급자의 가격 계열은 섞지 않습니다.
           </p>}
           <KrxAfterHoursStatus details={data.afterHours} />

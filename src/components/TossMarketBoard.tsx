@@ -3,10 +3,12 @@ import { getJson } from '../services/apiFinanceService'
 import { financialNumber, financialPercent, shareVolume } from '../services/financialNumbers'
 import { formatWon } from '../services/formatWon'
 import { stockHref } from '../services/marketListings'
-import { indexName, kstStamp, parseTossIndices, parseTossIntraday, parseTossRanking, rankingPath, rankingViews, sessionLabel, type KrSession, type TossIndex, type TossIntraday, type TossRankRow } from '../services/tossMarket'
+import { cachedName, pendingNameLabel, rememberNames, useSymbolNames } from '../services/symbolNames'
+import { useTossIndices } from '../services/tossIndicesShared'
+import { indexName, kstStamp, parseTossIntraday, parseTossRanking, rankingPath, rankingViews, sessionLabel, type KrSession, type TossIndex, type TossIntraday, type TossRankRow } from '../services/tossMarket'
 import type { MarketIndex } from '../types/finance'
 
-// Owner-only. Rendered by App only for the owner account, so other users never call /api/v1/toss/*.
+// Rendered by App only for the owner account, so other users never call /api/v1/toss/*.
 // Toss current values and KRX confirmed closes are shown separately and never merged into one list.
 function usePolled<T>(path: string, parse: (value: unknown) => T, revision: number, everyMs = 30_000) {
   const [state, setState] = useState<{ path: string; data: T | null; failed: boolean }>()
@@ -73,7 +75,7 @@ function IndexCard({ index, session, revision }: { index: TossIndex; session: Kr
 }
 
 function Indices({ revision, closes }: { revision: number; closes: MarketIndex[] }) {
-  const result = usePolled('/api/v1/toss/kr/indicators', parseTossIndices, revision)
+  const result = useTossIndices(true, revision)
   if (!result) return <p className="state" role="status">토스 지수를 불러오는 중입니다.</p>
   if (!result.data) {
     const confirmed = closes.flatMap(quote => quote.market === 'KR' && quote.status !== 'unavailable' ? [quote] : [])
@@ -105,8 +107,9 @@ function Indices({ revision, closes }: { revision: number; closes: MarketIndex[]
 function Row({ row, view }: { row: TossRankRow; view: typeof rankingViews[number]['key'] }) {
   return <li>
     <a className="stock-detail-link" href={stockHref({ market: 'KR', exchange: 'XKRX', symbol: row.symbol })}>
-      <span className="mover-name">{row.rank}. {row.name ?? row.symbol}</span>
-      <small>{[row.listedMarket, row.name ? row.symbol : '종목명 미확인'].filter(Boolean).join(' · ')}</small>
+      {/* Toss's own name first, then a name learned from KRX/DART; a bare code is never shown alone. */}
+      <span className="mover-name">{row.rank}. {row.name ?? cachedName({ market: 'KR', symbol: row.symbol }) ?? pendingNameLabel(row.symbol)}</span>
+      <small>{[row.listedMarket, row.symbol].filter(Boolean).join(' · ')}</small>
     </a>
     <span className="toss-rank-value">
       <span>{row.price === null ? '가격 미제공' : financialNumber(row.price, 0) + '원'} <span className={movement(row.changePercent)}>{row.changePercent === null ? '' : financialPercent(row.changePercent, true)}</span></span>
@@ -120,8 +123,11 @@ export function TossMarketBoard({ revision, closes, summary }: { revision: numbe
   const [key, setKey] = useState<typeof rankingViews[number]['key']>('gainers')
   const view = rankingViews.find(item => item.key === key)!
   const result = usePolled(rankingPath(view, summary ? 5 : 20), parseTossRanking, revision)
+  useSymbolNames()
+  const rows = result?.data?.rankings
+  useEffect(() => { if (rows) rememberNames(rows.map(row => [{ market: 'KR', symbol: row.symbol }, row.name] as const)) }, [rows])
   return <section className="panel toss-market" aria-label="토스 시장 현황">
-    <div className="section-heading"><h2>시장 현황 <small>토스증권 · 소유자 전용</small></h2></div>
+    <div className="section-heading"><h2>시장 현황 <small>토스증권</small></h2></div>
     <Indices revision={revision} closes={closes} />
     <div className="periods" role="group" aria-label="토스 순위 기준">
       {rankingViews.map(item => <button key={item.key} type="button" aria-pressed={key === item.key} onClick={() => setKey(item.key)}>{item.label}</button>)}
