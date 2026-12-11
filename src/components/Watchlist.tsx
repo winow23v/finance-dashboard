@@ -22,6 +22,7 @@ import { summarizeWatchlistHistory, storeWatchlistAnalysis, type AnalysisSummary
 import { type WatchlistTrend } from '../services/watchlistView'
 import { technicalQualityMessage } from '../services/technicalIndicators'
 import { WatchlistWorkspace } from './WatchlistWorkspace'
+import { cachedName, pendingNameLabel, useSymbolNames } from '../services/symbolNames'
 
 const analysisCache = createRequestCache<AnalysisSummary | null>(64, 5 * 60_000)
 const trendLabels: Record<WatchlistTrend, string> = {
@@ -53,9 +54,12 @@ function shortDate(date: string) {
 function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteStatus, analysisControls, toss, sparklines }: {
   sparklines?: boolean; pending?: ReadonlySet<string>; toss?: TossLive | null; rows: Row[]; saved: Set<string>; onToggle: Props['onToggle']; label: string; blocked?: boolean; showQuoteStatus?: boolean; analysisControls?: (listing: MarketSymbol) => React.ReactNode
 }) {
+  useSymbolNames()
   return <ul className="stock-list" aria-label={label}>
     {rows.map(({ listing, observation }) => {
-      const { name, segment, currency, quote, regular, afterHours } = { ...registeredObservation(listing), ...observation }
+      const merged = { ...registeredObservation(listing), ...observation }
+      const { segment, currency, quote, regular, afterHours } = merged
+      const name = merged.name ?? cachedName(listing)
       const active = saved.has(favoriteKey(listing))
       const venue = segment ?? (listing.exchange === 'US' ? '거래소 미확인' : listing.exchange)
       const status = regular?.usingPreviousClose ? '이전 정상 종가 사용' : regular?.reason && !['before-collection', 'weekend'].includes(regular.reason) ? regularQuoteStatus(regular.reason)
@@ -65,7 +69,7 @@ function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteSt
       const busy = !!pending?.has(favoriteKey(listing))
       return <li className="watch-row" key={marketSymbolKey(listing)} data-pending={busy || undefined}>
         <a className="stock-detail-link watch-identity" href={stockHref(listing)} title={name}>
-          <span className="watch-name">{name ?? (listing.market === 'KR' ? listing.symbol : '종목명 미확인')}</span>
+          <span className="watch-name">{name ?? pendingNameLabel(listing.symbol)}</span>
           <small className="watch-symbol"><span>{listing.symbol}</span><span>{venue}</span>
             {status && !quote && <i className="status-dot-inline" data-tone="delayed" title={status} aria-label={'상태: ' + status} />}</small>
         </a>

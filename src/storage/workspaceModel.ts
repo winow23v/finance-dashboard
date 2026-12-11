@@ -25,9 +25,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> => !!value &
 const isTime = (value: unknown): value is string => typeof value === 'string' && Number.isFinite(Date.parse(value))
 const cleanName = (name: string) => name.replace(/\s+/g, ' ').trim().slice(0, limits.groupName)
 
-export function createWorkspace(ids: string[]): Workspace {
+// defaultGroupNames are offered as templates in the "그룹 추가" dialog. A new workspace starts with no groups unless ids
+// are passed (one default group per id, in order), so a first visit is not a wall of 13 empty groups.
+export function createWorkspace(ids: string[] = []): Workspace {
   return { version: 1, updatedAt: null, notes: {}, addedAt: {},
-    groups: defaultGroupNames.map((name, index) => ({ id: ids[index] ?? 'g' + index, name, collapsed: false, members: [] })) }
+    groups: ids.slice(0, defaultGroupNames.length).map((id, index) => ({ id, name: defaultGroupNames[index], collapsed: false, members: [] })) }
 }
 
 /** Accepts only well-formed data; anything malformed is dropped rather than trusted. */

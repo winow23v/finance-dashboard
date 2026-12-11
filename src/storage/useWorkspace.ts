@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { guestPreferences } from './guestStorage'
-import { createWorkspace, defaultGroupNames, parseWorkspace, recordAdded, addMember, type Workspace } from './workspaceModel'
+import { createWorkspace, parseWorkspace, recordAdded, addMember, type Workspace } from './workspaceModel'
 
 // Saved in this browser, per account (the guest workspace never flows into an account). A database table for
 // cross-device sync is prepared as a migration but not applied; until then export/import moves the data.
@@ -9,7 +9,7 @@ const newId = () => (globalThis.crypto?.randomUUID?.() ?? Math.random().toString
 
 export function useWorkspace(userId: string | undefined, watchedKeys: string[], ready: boolean) {
   const [workspace, setWorkspace] = useState<Workspace>(() =>
-    parseWorkspace(guestPreferences.load(keyFor(userId))) ?? createWorkspace(defaultGroupNames.map(newId)))
+    parseWorkspace(guestPreferences.load(keyFor(userId))) ?? createWorkspace())
   const [saveFailed, setSaveFailed] = useState(false)
   const target = useRef<string | null>(null) // group that receives symbols added from its "종목 추가" button
   const baseline = useRef<Set<string> | null>(null)

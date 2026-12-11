@@ -31,6 +31,7 @@ import { configureSec } from './edgar-provider.mjs'
 import { aggregateMinutes, configureToss } from './toss-provider.mjs'
 import { configureTossStream } from './toss-stream-provider.mjs'
 import { createUsOverview } from './us-overview-provider.mjs'
+import { configureUsIntraday } from './us-intraday-provider.mjs'
 import { configureTrends, trendKeywordPattern, trendPeriods } from './trends-provider.mjs'
 
 const periods = ['1D', '1W', '1M', '3M', '1Y']
@@ -77,6 +78,7 @@ function handleClientError(error, socket) {
 
 export async function buildApp({
   provider,
+  usIntraday,
   localIndexResearch,
   localKrx,
   memberKrx,
@@ -516,20 +518,34 @@ export async function buildApp({
     const domestic = krx && symbols.length ? await Promise.allSettled(['KOSPI', 'KOSDAQ'].map(market =>
       krx.stocks({ market, symbols }))) : []
     const stocks = domestic.flatMap(result => result.status === 'fulfilled' ? result.value.items : [])
+    // KRX trades cover KOSPI/KOSDAQ common stocks only. Other KR listings (REITs, SPACs, KONEX, …) take their name from the
+    // DART company catalog when it is already in memory or arrives within 1.5 s; ETFs/ETNs are not DART companies.
+    const unmatched = symbols.filter(symbol => stocks.filter(stock => stock.symbol === symbol).length !== 1)
+    const dartNames = new Map()
+    if (unmatched.length && typeof dart.catalogCompanies === 'function') {
+      let timer
+      const companies = await Promise.race([dart.catalogCompanies().catch(() => []),
+        new Promise(resolve => { timer = setTimeout(resolve, 1500, []) })]).finally(() => clearTimeout(timer))
+      for (const company of Array.isArray(companies) ? companies : []) {
+        if (unmatched.includes(company?.ticker) && typeof company.name === 'string' && company.name.trim()) dartNames.set(company.ticker, company.name.trim())
+      }
+    }
     return { items: await Promise.all(items.map(async item => {
       if (item.market === 'KR') {
         const matches = stocks.filter(stock => stock.symbol === item.symbol)
-        if (matches.length !== 1) return { listing: item }
+        if (matches.length !== 1) return dartNames.has(item.symbol)
+          ? { listing: item, name: dartNames.get(item.symbol), segment: 'KRX', currency: 'KRW' } : { listing: item }
         const { name, market, quote } = matches[0]
         const catalog = domestic.find(result => result.status === 'fulfilled' && result.value.market === market)?.value
         return { listing: item, name, segment: market, currency: 'KRW', quote,
           regular: catalog?.trades, afterHours: catalog?.afterHours }
       }
-      const quote = (await memberUs?.stock(item.symbol).catch(() => null))?.quote
+      const [daily, live] = await Promise.all([memberUs?.stock(item.symbol).catch(() => null), usIntraday?.quote(item.symbol).catch(() => null)])
+      const quote = daily?.quote
       return { listing: item, ...(quote && {
         currency: 'USD',
         quote: { price: quote.close, changePercent: quote.changePercent, tradingDate: quote.tradingDate },
-      }) }
+      }), ...(live && memberUs && { currency: 'USD', live: { price: live.price, changePercent: live.changePercent, observedAt: live.observedAt, session: live.session, source: live.source } }) }
     })) }
   })
 
@@ -604,7 +620,7 @@ export async function buildApp({
     return krx.investorFlows(request.params.symbol)
   })
 
-  const usOverview = memberUs && createUsOverview({ memberUs })
+  const usOverview = memberUs && createUsOverview({ memberUs, intraday: usIntraday })
   app.get('/api/v1/market/us/overview', { schema: { querystring: noQuery } }, async (request, reply) => {
     if (!usOverview) return reply.code(503).send({ code: 'US_MARKET_NOT_CONFIGURED' })
     return sendMarket(reply, 'us-overview', policies.snapshot, () => usOverview().then(data => ({ data, asOf: null })))
@@ -837,6 +853,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       localKrx: krx,
       memberKrx,
       memberUs,
+      // Opt-in (US_INTRADAY_QUOTES=1 or FINNHUB_API_KEY); without either the US screens keep the daily close.
+      usIntraday: memberUs ? configureUsIntraday() : undefined,
       sec,
       ...(privateFred ? {} : (() => { const toss = configureToss(); return { toss, tossStream: configureTossStream(toss) } })()),
       trends: configureTrends(),

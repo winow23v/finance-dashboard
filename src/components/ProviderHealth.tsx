@@ -61,11 +61,11 @@ const exposureLabel: Record<string, string> = { members: '승인 회원', owner:
 const statusLabel: Record<string, string> = { active: '사용 중', candidate: '검토 후보', rejected: '사용 안 함' }
 function AccessTable({ access }: { access: NonNullable<ReturnType<typeof parseAccess>> }) {
   const flagged = access.providers.filter(row => row.mismatch)
-  return <section className="access-review" aria-label="데이터 이용 권한">
-    <h3>데이터 이용 권한 <small>약관 확인 {access.termsCheckedAt ?? '—'}</small></h3>
-    {!!flagged.length && <p className="notice" data-state="error" role="note">
-      승인 회원에게 표시 중이지만 약관상 제3자 표시가 명확히 허용되지 않은 공급자: {flagged.map(row => row.name).join(', ')}.
-      노출 범위 변경은 소유자 결정 사항이며 자동으로 바뀌지 않습니다.</p>}
+  // Personal dashboard: terms review and unused/candidate rows stay available but collapsed below the live status.
+  const active = access.providers.filter(row => row.status === 'active').length
+  return <details className="access-review">
+    <summary><h3>데이터 이용 권한·약관 <small>사용 중 {active}곳 · 전체 {access.providers.length}곳 · 약관 확인 {access.termsCheckedAt ?? '—'}{flagged.length ? ` · 확인 필요 ${flagged.length}` : ''}</small></h3></summary>
+    {!!flagged.length && <p className="notice" role="note">제3자 표시 허용이 명확하지 않은 공급자: {flagged.map(row => row.name).join(', ')}.</p>}
     <div className="table-scroll"><table className="data-table access-table">
       <thead><tr><th scope="col">공급자</th><th scope="col">상태</th><th scope="col">표시 범위</th><th scope="col">공식 API</th>
         <th scope="col">제3자 표시</th><th scope="col">캐시</th><th scope="col">근거</th></tr></thead>
@@ -75,7 +75,7 @@ function AccessTable({ access }: { access: NonNullable<ReturnType<typeof parseAc
         <td>{yesNo(row.redistributionAllowed)}{row.mismatch ? ' ⚠' : ''}</td><td>{row.caching}</td>
         <td><small>{row.note}{row.attribution && row.attribution !== '—' && row.attribution !== 'not-stated' && row.attribution !== 'unverified' ? ` · 표시: ${row.attribution}` : ''}</small></td></tr>)}</tbody>
     </table></div>
-  </section>
+  </details>
 }
 
 function nextRefresh(row: Row) {

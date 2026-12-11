@@ -3,6 +3,7 @@ import type { EconomyIndicators, FredIndicator, KrxAnalysis, KrxMarket, KrxMarke
 import type { FinanceService } from './financeService'
 import { fetchMemberApi } from './memberTransport'
 import { recordProviderStatus } from './providerStatus'
+import { rememberNames } from './symbolNames'
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -122,7 +123,9 @@ export async function getKrxStocks(market: KrxMarket, filters: { q?: string; sym
     || !validStatus(value.listings) || !validStatus(value.trades)
     || (isRecord(value.trades) && value.trades.tradingDate !== undefined && !isOptionalDate(value.trades.tradingDate))
     || (value.listingDate !== null && !isDate(value.listingDate))) throw new Error('Invalid KRX stock response')
-  return value as unknown as KrxStocks
+  const stocks = value as unknown as KrxStocks
+  rememberNames(stocks.items.map(item => [{ market: 'KR', symbol: item.symbol }, item.name]))
+  return stocks
 }
 
 export async function getKrxAnalysis(symbol: string, signal: AbortSignal): Promise<KrxAnalysis> {
@@ -141,6 +144,7 @@ export async function getKrxAnalysis(symbol: string, signal: AbortSignal): Promi
     || !Array.isArray(value.history.bars) || value.history.bars.length > 500
     || !value.history.bars.every(bar => isRecord(bar) && isDate(bar.tradingDate)
       && [bar.open, bar.high, bar.low, bar.close, bar.volume].every(isNumber) && hasKrxTradeValues(bar))) throw new Error('Invalid KRX history')
+  rememberNames([[{ market: 'KR', symbol }, value.name]])
   return value as unknown as KrxAnalysis
 }
 

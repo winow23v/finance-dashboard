@@ -15,6 +15,13 @@ test('existing watchlist items stay in 미분류 until the user groups them; def
   assert.deepEqual(unassigned(grouped, ['KR:005930', 'US:NVDA']), ['US:NVDA'])
 })
 
+test('a new workspace starts without groups; default names are templates only', () => {
+  const workspace = createWorkspace()
+  assert.equal(workspace.groups.length, 0)
+  assert.deepEqual(unassigned(workspace, ['KR:005930']), ['KR:005930'])
+  assert.equal(addGroup(workspace, 'g-new', defaultGroupNames[0], now).groups[0].name, '반도체·AI')
+})
+
 test('groups: create, rename, reorder, delete (members fall back to 미분류, never unwatched)', () => {
   let workspace = createWorkspace(ids)
   workspace = addGroup(workspace, 'mine', '  내   관심  ', now)

@@ -2,6 +2,15 @@ import { useId, useState } from 'react'
 import { ArrowLeftRight, Calculator } from 'lucide-react'
 import { currencies, latestRate, useFxLatest, type Currency } from '../../services/fxRates'
 
+const quickAmounts = [100, 1_000, 10_000, 100_000]
+const kstToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date())
+// ECB publishes around 16:00 CET, i.e. after midnight KST, so the latest rate is normally the previous KST day's.
+function basisBadge(observationDate: string | null | undefined) {
+  if (!observationDate) return 'ECB 고시 기준환율'
+  const yesterday = new Date(Date.parse(kstToday() + 'T00:00:00Z') - 86_400_000).toISOString().slice(0, 10)
+  return `${observationDate === yesterday ? '전일 기준' : observationDate >= kstToday() ? '당일 고시' : '최근 고시일 기준'} · ECB 고시 (${observationDate.slice(5)})`
+}
+
 const parseAmount = (text: string) => {
   const value = Number(text.replace(/,/g, ''))
   return text.trim() !== '' && Number.isFinite(value) && value >= 0 ? value : null
@@ -25,7 +34,8 @@ export function FxConverter({ revision }: { revision: number }) {
       </select>
     </label>
   return <section className="panel fx-converter" aria-labelledby={id}>
-    <header className="panel-heading"><h2 id={id}><Calculator size={17} strokeWidth={1.75} aria-hidden="true" /> 환율 계산기</h2></header>
+    <header className="panel-heading"><h2 id={id}><Calculator size={17} strokeWidth={1.75} aria-hidden="true" /> 환율 계산기</h2>
+      {latest !== undefined && from !== to && rate && <span className="badge" title="실시간 환율이 아닌 ECB 고시 기준환율입니다">{basisBadge(rate.observationDate)}</span>}</header>
     <div className="fx-converter-row">
       <label className="field"><span>금액</span>
         <input inputMode="decimal" autoComplete="off" value={amount} onChange={event => setAmount(event.target.value)} aria-invalid={value === null} />
@@ -36,12 +46,16 @@ export function FxConverter({ revision }: { revision: number }) {
       </button>
       {select('바꿀 통화', to, setTo)}
     </div>
+    <div className="periods fx-quick" role="group" aria-label="빠른 금액 입력">
+      {quickAmounts.map(preset => <button key={preset} type="button" aria-pressed={value === preset}
+        onClick={() => setAmount(String(preset))}>{preset.toLocaleString('ko-KR')}</button>)}
+    </div>
     <p className="fx-converter-result" role="status">
       {value === null ? '금액을 숫자로 입력하세요.'
         : latest === undefined ? '기준환율을 불러오는 중입니다.'
         : result === null ? `${from}/${to} 기준환율 미제공`
         : <><strong className="num">{format.format(result)} {to}</strong>
-          <small>{rate?.observationDate ? `ECB 기준환율 ${rate.observationDate} · ` : ''}실제 환전 시 은행 우대·수수료에 따라 달라집니다.</small></>}
+          <small>실제 환전 시 은행 우대·수수료에 따라 달라집니다.</small></>}
     </p>
   </section>
 }
