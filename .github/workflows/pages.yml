@@ -120,7 +120,9 @@ jobs:
           mkdir audited-pages
           tar -xf pages-artifact/artifact.tar -C audited-pages
           for attempt in 1 2 3 4 5; do
-            if python3 .github/scripts/pages-audit.py --dist audited-pages --url "${PAGES_URL%/}/"; then
+            # GitHub Pages cannot send HSTS on the custom domain: reported as a security warning, not as applied.
+            if python3 .github/scripts/pages-audit.py --dist audited-pages --url "${PAGES_URL%/}/" \
+                --hsts-unavailable-host fin.winowlab.com; then
               exit 0
             fi
             if [[ $attempt -lt 5 ]]; then sleep 15; fi

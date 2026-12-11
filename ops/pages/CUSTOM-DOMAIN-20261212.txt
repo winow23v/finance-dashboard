@@ -34,3 +34,17 @@ Desktop browser, same browser profile that was used before:
     Values already on the new domain are printed first as NEW-ORIGIN BACKUP (keep that line if it is not empty), then
     replaced by the old ones. Open https://fin.winowlab.com/ afterwards.
 Phones: there is no console; data saved only on a phone stays on the old origin unless moved with remote debugging.
+
+SECURITY HEADERS ON THE CUSTOM DOMAIN (v3.3.1, 2026-12-12)
+- GitHub Pages offers no setting for response headers, and no HSTS on custom domains. https://fin.winowlab.com sends no
+  Strict-Transport-Security, Content-Security-Policy, Referrer-Policy, X-Content-Type-Options or X-Frame-Options header.
+  (Checked the same day from Korea: winow23v.github.io and other github.io sites also showed no HSTS header.)
+- Status: HSTS NOT applied. HTTPS depends on Pages "Enforce HTTPS" (http:// -> 301 https://, verified). A first visit over
+  http:// on a hostile network can still be downgraded.
+- CSP and referrer policy are delivered by <meta> in index.html (build audit). frame-ancestors cannot be set by <meta>, so
+  framing protection (X-Frame-Options / frame-ancestors) is absent; nosniff is absent.
+- pages-audit.py --hsts-unavailable-host fin.winowlab.com: a missing HSTS on that exact host is printed as
+  "SECURITY WARNING ... HSTS NOT applied", annotated in Actions and listed in the job summary instead of failing the job.
+  Other hosts still fail on missing HSTS; HTTP->HTTPS redirect, TLS verification, file integrity and MIME checks unchanged.
+- Ways to get real headers (all need a decision, none applied): Cloudflare proxy with HSTS/headers (changes DNS-only
+  policy), serving the site from the Oracle nginx, or asking GitHub Support.
