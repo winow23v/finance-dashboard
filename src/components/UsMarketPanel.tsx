@@ -16,7 +16,7 @@ import { usHeatmapBasis, usHeatmapWeight } from '../services/usHeatmap'
 type Row = { symbol: string; name: string; price: number; changePercent: number; volume?: number }
 type Overview = {
   source: string; collectedAt: string; tradingDate?: string | null; sessionData: Record<'premarket' | 'regular' | 'afterhours', { status: 'available' | 'unavailable'; reason?: string }>
-  vix: { value: number; change: number | null; changePercent: number | null; observedAt: string; live?: boolean; close?: boolean; source?: string } | null
+  vix: { value: number; change: number | null; changePercent: number | null; observedAt: string; tradingDate?: string | null; live?: boolean; close?: boolean; stale?: boolean; source?: string } | null
   live?: { session: 'premarket' | 'regular' | 'afterhours'; source: string; observedAt: string } | null
   sectors: { id: string; name: string; etf: string; changePercent: number }[]; movers: Row[]
 }
@@ -135,7 +135,7 @@ export function UsMarketPanel({ owner = false }: { owner?: boolean }) {
       <span className="us-vix"><span>VIX</span>{!result ? <small>확인 중</small> : vix ? <>
         <strong className="num">{financialNumber(vix.value)}</strong>
         {vix.change !== null && <small className={vix.change > 0 ? 'rise' : 'fall'}>{financialNumber(vix.change, 2, true)}{vix.changePercent !== null && ` (${financialPercent(vix.changePercent, true)})`}</small>}
-        <small className="muted">{vix.live ? '준실시간' : vix.observedAt.slice(0, 10) + ' 종가'}{vix.source ? ' · ' + vix.source : ''}</small>
+        <small className="muted">{vix.live ? '준실시간' : (vix.tradingDate ?? vix.observedAt.slice(0, 10)) + ' 종가'}{vix.stale ? ' · 갱신 지연' : ''}{vix.source ? ' · ' + vix.source : ''}</small>
       </> : <small>미제공</small>}</span>
     </div>
     {!result ? <LoadingSkeleton message="미국 시장 지표를 불러오는 중입니다." shape="rows" />

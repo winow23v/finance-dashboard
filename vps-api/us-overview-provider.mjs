@@ -52,7 +52,9 @@ export function createUsOverview({ memberUs, intraday, vixFallback, clock = Date
         afterhours: extended('afterhours'),
       },
       vix: vixLive ? { value: vixLive.price, change: vixLive.change, changePercent: vixLive.changePercent, observedAt: vixLive.observedAt, live: true }
-        : vixOk ? { value: vix.price, change: vix.change, changePercent: vix.changePercent, observedAt: vix.observedAt ?? vix.collectedAt }
+        // Collector ^VIX: a Cboe daily close as published by Yahoo, never shown as live; stale after the next close.
+        : vixOk ? { value: vix.price, change: vix.change, changePercent: vix.changePercent, observedAt: vix.observedAt ?? vix.collectedAt,
+          tradingDate: vix.tradingDate ?? null, close: true, stale: vix.status === 'stale', source: 'Cboe VIX 일 종가 · Yahoo Finance via yfinance' }
           : fredVix ? { ...fredVix, close: true } : null,
       sectors: rows, movers,
     }

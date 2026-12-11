@@ -400,7 +400,7 @@ def test_automatic_repairs_old_interior_gap_without_refetching_healthy_assets(tm
     assert all(us.path_for(tmp_path, symbol).read_bytes() == value for symbol, value in before.items())
     assert us.check_cache(tmp_path, [*healthy, "V"], CALENDAR, US_NOW) == 0
     summary = json.loads(capsys.readouterr().out.splitlines()[-1].split(" ", 1)[1])
-    assert summary["success"] == 13 and summary["recovered"] == 1
+    assert summary["success"] == len(us.INDICES) + len(us.STOCKS) and summary["recovered"] == 1
 
 
 def test_cli_readonly_modes_and_shared_lock(tmp_path, monkeypatch):

@@ -83,6 +83,15 @@ test('overview prefers live quotes and labels the session; without them it keeps
   assert.equal(dailyOnly.movers[0].price, 50)
   assert.equal(dailyOnly.live, null)
   assert.equal(dailyOnly.sessionData.premarket.status, 'unavailable')
+  // Collected ^VIX bars: a daily close with its source and date, flagged when the collector fell behind.
+  assert.equal(dailyOnly.vix.close, true)
+  assert.equal(dailyOnly.vix.stale, false)
+  assert.match(dailyOnly.vix.source, /Cboe VIX 일 종가/)
+  const staleVix = { ...memberUs, index: async () => ({ status: 'stale', tradingDate: '2026-12-08', observedAt: '2026-12-08T21:00:00.000Z', price: 15, change: 1, changePercent: 7 }) }
+  const late = (await createUsOverview({ memberUs: staleVix })()).vix
+  assert.equal(late.stale, true)
+  assert.equal(late.tradingDate, '2026-12-08')
+  assert.equal(late.live, undefined)
   // No ^VIX bars in the collector cache: the FRED VIXCLS close fills in, marked as a close.
   const noVix = { ...memberUs, index: async () => ({ status: 'unavailable', reason: 'not-published' }) }
   const fred = { value: 16.5, change: 1.5, changePercent: 10, observedAt: '2026-12-09', source: 'FRED VIXCLS (CBOE 일 종가)' }

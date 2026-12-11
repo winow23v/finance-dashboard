@@ -16,9 +16,22 @@ import exchange_calendars as xcals
 import numpy as np
 import pandas as pd
 
-from collect import DataError, Downloader, PRICE_COLUMNS, RateLimited, completed_session, normalize, prepare
+from collect import DataError, Downloader, PRICE_COLUMNS, RateLimited, ZONE, completed_session, normalize, prepare
 
-INDICES = ("^GSPC", "^IXIC", "^DJI")
+# ^VIX: Cboe volatility index (index bars, volume 0), shown on the US market screen as a daily close.
+INDICES = ("^GSPC", "^IXIC", "^DJI", "^VIX")
+# Cboe publishes ^VIX on some NYSE holidays and Yahoo returns empty placeholder rows for others. Keep only
+# NYSE sessions so it lines up with the other indices; a missing NYSE session is still rejected later.
+CBOE_INDICES = frozenset({"^VIX"})
+
+
+def nyse_sessions_only(frame, calendar):
+    if frame is None or frame.empty or not isinstance(frame.index, pd.DatetimeIndex):
+        return frame
+    days = frame.index.tz_convert(ZONE).tz_localize(None) if frame.index.tz is not None else frame.index
+    days = days.normalize()
+    sessions = calendar.sessions_in_range(days.min(), days.max())
+    return frame[days.isin(sessions)]
 STOCKS = ("AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "DELL", "V", "BRK-B", "VOO", "SCHD")
 TICKER = re.compile(r"[A-Z][A-Z0-9]{0,9}(?:-[A-Z0-9]{1,5})?")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -662,7 +675,10 @@ def main():
             except BlockingIOError:
                 logging.info("US_COLLECTION_BUSY")
                 return 0
-            return collect(args.cache, selected_symbols(expire_queue=not args.apply), Downloader(attempts=1, minimum_interval=args.minimum_interval),
+            downloader = Downloader(attempts=1, minimum_interval=args.minimum_interval,
+                                    keep_rows=lambda symbol, frame: nyse_sessions_only(frame, calendar)
+                                    if symbol in CBOE_INDICES else frame)
+            return collect(args.cache, selected_symbols(expire_queue=not args.apply), downloader,
                            calendar, now, apply_only=args.apply, dates=dates,
                            max_requests=args.max_requests, minimum_interval=args.minimum_interval,
                            rebuild_basis=args.rebuild_basis)
