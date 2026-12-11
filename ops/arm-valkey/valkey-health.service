@@ -1,0 +1,6 @@
+[Unit]
+Description=finance-valkey INFO counters
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/valkey-health.py
+TimeoutStartSec=20
