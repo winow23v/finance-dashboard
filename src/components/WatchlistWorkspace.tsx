@@ -385,7 +385,7 @@ function GroupOverview({ sections, statsFor, turnoverFor, nameOf, notes, onFocus
         <td data-label="단순 평균" className={'num ' + direction(stats.averageChangePercent)} data-market={stats.market}>{stats.averageChangePercent === null ? '—' : financialPercent(stats.averageChangePercent, true)}</td>
         <td data-label="거래대금 합계" className="num">{(() => {
           const turnover = turnoverFor(section.keys, stats)
-          return turnover ? <>{financialNumber(turnover.amount / 1e8, 0)}억원<small>동일 기준일 확인 {turnover.count}종목</small></> : '미제공'
+          return turnover ? <>{financialNumber(turnover.amount / 1e8, 0)}억원<small>동일 기준일 확인 {turnover.count}종목</small></> : <small>미제공</small>
         })()}</td>
         <td data-label="상승률 상위">{stats.topGainer && stats.up ? nameOf(stats.topGainer) : '—'}</td><td data-label="하락률 상위">{stats.topLoser && stats.down ? nameOf(stats.topLoser) : '—'}</td>
         <td data-label="거래대금 상위">{stats.topTurnover ? nameOf(stats.topTurnover) : stats.market === 'US' ? '미제공' : '—'}</td>

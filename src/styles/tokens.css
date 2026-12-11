@@ -125,11 +125,15 @@
 }
 :root[data-colors="green"] { --up: var(--gl-up); --down: var(--gl-down); }
 
-/* Every price, index, rate, quantity and time uses the monospace figure set. */
-.num, time, td, .terminal-metrics, .financial-amount, .economic-value, .quote-card strong, .fx-quote strong,
+/* Numbers only: prices, rates, quantities and times use the monospace figure set. Labels, names, notes and
+   "미제공"-style states stay in the text face; plain cells still get aligned (tabular) figures. */
+td, th { font-variant-numeric: tabular-nums; }
+.num, .num-col, time, .terminal-metrics, .financial-amount, .economic-value, .quote-card strong, .fx-quote strong,
 .breadth-counts dd, .breadth-totals dd, .provider-summary strong, .scenario-price-cards dd, .technical-zones strong,
-.us-history-table, .chart-data-scroll table, .live-quote, .company-code {
+:is(.us-history-table, .chart-data-scroll table) td, .live-quote, .company-code {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   letter-spacing: -.01em;
 }
+/* Inside a numeric cell, words (headers, states, captions) keep the text face. */
+:is(.num, .num-col) :is(small, .muted, .sr-only), .num-col .sort-button, th.num-col, .data-grid th, .state-word { font-family: var(--font-sans); letter-spacing: normal; }
