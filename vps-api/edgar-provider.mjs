@@ -44,7 +44,8 @@ function saveBlocked(file, blocked) {
   } catch { /* best effort: the in-memory cool-down still applies */ }
 }
 
-export function createSecProvider({ userAgent, fetchImpl = fetch, clock = Date.now, minGapMs = 150, stateFile }) {
+// 500 ms gap = at most 2 requests/second, well under SEC's 10/s fair-access limit (this app needs only a few calls per page).
+export function createSecProvider({ userAgent, fetchImpl = fetch, clock = Date.now, minGapMs = 500, stateFile }) {
   const cache = new Map()
   const stale = new Map() // last good value per key, served only when SEC cannot be asked or fails
   let blocked = loadBlocked(stateFile, clock)
