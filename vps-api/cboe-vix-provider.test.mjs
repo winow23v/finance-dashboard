@@ -72,7 +72,7 @@ test('off unless CBOE_VIX_DAILY=1; the module never writes files', async () => {
   assert.doesNotMatch(source, /node:fs|writeFile|sqlite|supabase/i)
 })
 
-test('VIX route: admin only, checked before any Cboe call; no shared cache; 503 when disabled', async t => {
+test('VIX route: admin only, checked before any Cboe call; no shared cache; enabled: false when off', async t => {
   let calls = 0
   const cboeVix = async () => { calls++; return { value: 26.23, tradingDate: '2026-12-10', source: 'Cboe' } }
   const membership = { verify: token => ({ 'a.a.a': { id: 'admin' }, 'm.m.m': { id: 'member' }, 'p.p.p': { id: 'pending' } })[token] ?? null,
@@ -93,6 +93,7 @@ test('VIX route: admin only, checked before any Cboe call; no shared cache; 503 
   const admin = await get('a.a.a')
   assert.equal(admin.statusCode, 200)
   assert.equal(admin.json().value, 26.23)
+  assert.equal(admin.json().enabled, true)
   assert.equal(admin.headers['cache-control'], 'no-store')
   assert.equal(admin.headers['x-cache-stored-at'], undefined)
   assert.equal(calls, 1)
@@ -100,7 +101,7 @@ test('VIX route: admin only, checked before any Cboe call; no shared cache; 503 
   const disabled = await buildApp({ logger: false, membership })
   t.after(() => disabled.close())
   const off = await disabled.inject({ url: '/api/v1/market/us/vix', headers: { authorization: 'Bearer a.a.a' } })
-  assert.equal(off.statusCode, 503)
-  assert.equal(off.json().code, 'CBOE_VIX_DISABLED')
+  assert.equal(off.statusCode, 200)
+  assert.deepEqual(off.json(), { enabled: false })
   assert.equal((await disabled.inject({ url: '/api/v1/market/us/vix', headers: { authorization: 'Bearer m.m.m' } })).statusCode, 403)
 })

@@ -635,11 +635,12 @@ export async function buildApp({
 
   // VIX (Cboe daily close): owner/admin only, checked by the onRequest hook from the verified token and the member
   // registry before this handler runs, so other members never reach Cboe. Kept out of the shared market cache; the
-  // global no-store header keeps it out of browser and proxy caches. Disabled (503) unless CBOE_VIX_DAILY=1.
+  // global no-store header keeps it out of browser and proxy caches. Unless CBOE_VIX_DAILY=1 it answers { enabled: false }
+  // (200, so the owner's screen logs no failed request; the card is simply not shown).
   if (membership) {
     app.get('/api/v1/market/us/vix', { config: { access: 'admin' }, schema: { querystring: noQuery } }, async (_request, reply) => {
-      if (!cboeVix) return reply.code(503).send({ code: 'CBOE_VIX_DISABLED' })
-      return cboeVix()
+      if (!cboeVix) return { enabled: false }
+      return { enabled: true, ...await cboeVix() }
     })
   }
 
