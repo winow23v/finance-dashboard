@@ -263,7 +263,15 @@ main { gap: 16px; padding-block: 20px 40px; }
 
 /* ---------- Tablet & phone ---------- */
 @media (max-width: 1100px) { .app { --rail-width: 200px; } .command-trigger-label { display: none; } }
-@media (min-width: 781px) and (max-width: 1300px) { .ticker-item { padding-inline: 8px; } }
+@media (min-width: 781px) and (max-width: 1300px) {
+  /* Compact rail range: keep all five ticker items visible (USD/KRW was clipped at 1024px). */
+  .ticker-item { padding-inline: 7px; column-gap: 6px; }
+  .ticker-price { font-size: .8125rem; }
+  .ticker-delta { font-size: .6875rem; }
+  .command-trigger { min-width: 44px; padding-inline: 12px; }
+  .command-trigger kbd { display: none; }
+  .status-dot > span { display: none; }
+}
 @media (max-width: 780px) {
   .app { --header-height: 104px; }
   .sidebar { display: none; }
@@ -439,7 +447,7 @@ main { gap: 16px; padding-block: 20px 40px; }
 .sparkline polyline { stroke: var(--muted); }
 .sparkline[data-tone="up"] polyline { stroke: var(--up); }
 .sparkline[data-tone="down"] polyline { stroke: var(--down); }
-@media (max-width: 380px) { .stock-list .watch-row:has(> .sparkline) { grid-template-columns: minmax(0, 1fr) minmax(0, max-content) 44px; } .watch-row > .sparkline { display: none; } }
+@media (max-width: 480px) { .stock-list .watch-row:has(> .sparkline) { grid-template-columns: minmax(0, 1fr) minmax(0, max-content) 44px; } .watch-row > .sparkline { display: none; } }
 
 /* ---------- ⑩ A vs B compare ---------- */
 .compare { display: grid; gap: 14px; padding: 16px; }
@@ -451,3 +459,20 @@ main { gap: 16px; padding-block: 20px 40px; }
 .compare-pick[data-slot="b"] .compare-swatch { background: var(--favorite); }
 .compare-note { margin: 0; color: var(--muted); font-size: .75rem; }
 @media (max-width: 780px) { .compare-pickers { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- ⑨ Phone touch targets: every control at least 44×44 ---------- */
+@media (max-width: 780px) {
+  .skip-link { min-height: 44px; display: inline-flex; align-items: center; }
+  :is(.text-link, .side-card-more, .footer-links a, .ws-name, .table-stock, .section-heading > a[href]) { display: inline-flex; align-items: center; min-height: 44px; }
+  .table-stock { display: inline-grid; align-content: center; }
+  .segmented button, .chip, .overview-watch .panel-heading .button { min-height: 44px; min-width: 44px; }
+  .info-tip, .watch-basis.info-tip { min-width: 44px; min-height: 44px; }
+  .sort-button, .data-grid .favorite-button { min-height: 44px; min-width: 44px; }
+  details > summary { min-height: 44px; display: flex; align-items: center; }
+  :is(.fx-preferences, .currency-options, .market-heatmap, .watch-workspace) label:has(> input[type="checkbox"]) { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+}
+@media (max-width: 780px) {
+  :is(.text-link, .side-card-more, .footer-links a, .ws-name) { min-width: 44px; justify-content: center; }
+  .periods button, .segment-tabs button, [role="tablist"] button { min-width: 44px; min-height: 44px; }
+}
+@media (max-width: 780px) { table th[scope="row"] > a[href] { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; } }

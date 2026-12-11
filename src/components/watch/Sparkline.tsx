@@ -1,8 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { readKrxStockHistory, readUsStockHistory } from '../../services/stockHistoryCache'
 import type { MarketSymbol } from '../../types/marketSymbol'
 
 const width = 72, height = 24, sessions = 20
+// Hidden on narrow phones (cockpit.css); skip the history request there too.
+const narrowQuery = '(max-width: 480px)'
+const subscribe = (change: () => void) => {
+  const media = matchMedia(narrowQuery)
+  media.addEventListener('change', change)
+  return () => media.removeEventListener('change', change)
+}
+const isNarrow = () => matchMedia(narrowQuery).matches
 
 async function closes(listing: MarketSymbol): Promise<number[] | null> {
   const data = listing.market === 'KR' ? await readKrxStockHistory(listing.symbol) : await readUsStockHistory(listing.symbol)
@@ -15,12 +23,15 @@ async function closes(listing: MarketSymbol): Promise<number[] | null> {
 export function Sparkline({ listing }: { listing: MarketSymbol }) {
   const key = listing.market + ':' + listing.symbol
   const [state, setState] = useState<{ key: string; values: number[] | null }>()
+  const narrow = useSyncExternalStore(subscribe, isNarrow, () => false)
   useEffect(() => {
+    if (narrow) return
     let active = true
     closes(listing).then(values => { if (active) setState({ key, values }) }, () => { if (active) setState({ key, values: null }) })
     return () => { active = false }
-  }, [key, listing])
+  }, [key, listing, narrow])
   const values = state?.key === key ? state.values : undefined
+  if (narrow) return null
   if (!values || values.length < 2) return <span className="sparkline" aria-hidden="true" />
   const min = Math.min(...values), max = Math.max(...values), span = max - min || 1
   const points = values.map((value, index) => `${(index / (values.length - 1) * width).toFixed(1)},${(height - 2 - (value - min) / span * (height - 4)).toFixed(1)}`).join(' ')
