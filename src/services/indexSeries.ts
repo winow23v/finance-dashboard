@@ -22,8 +22,13 @@ async function krCandles(id: 'kospi' | 'kosdaq', minute: boolean): Promise<Chart
   // Owner-only Toss index candles (callers gate on owner access).
   const value = await getJson(`/api/v1/toss/kr/indicators/${id.toUpperCase()}/candles?interval=${minute ? '1m' : '1d'}&count=${minute ? 400 : 240}`, false, undefined, 20_000)
   if (!record(value) || !Array.isArray(value.bars)) throw new Error('Invalid index candles')
-  return value.bars.flatMap(bar => record(bar) && typeof bar.time === 'string' && typeof bar.close === 'number' && Number.isFinite(bar.close)
+  const bars = value.bars.flatMap(bar => record(bar) && typeof bar.time === 'string' && typeof bar.close === 'number' && Number.isFinite(bar.close)
     ? [{ time: minute ? bar.time : (typeof bar.tradingDate === 'string' ? bar.tradingDate : bar.time.slice(0, 10)), close: bar.close }] : [])
+  // Ascending, one bar per time: the chart library mis-draws repeated times, and a daily list could carry two bars for
+  // one KST date (e.g. the current day's bar next to the stored one). The later bar for a date wins. Values are not changed.
+  const byTime = new Map<string, ChartBar>()
+  for (const bar of bars) byTime.set(bar.time, bar)
+  return [...byTime.values()].sort((a, b) => a.time.localeCompare(b.time))
 }
 
 export function useIndexSeries(id: IndexId, period: Period, mode: 'api' | 'demo', revision: number): SeriesResult {
