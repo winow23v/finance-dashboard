@@ -2,7 +2,8 @@ import { ArrowUpRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { PriceChart, type CrosshairValues } from '../charts/PriceChart'
 import { LoadingSkeleton } from '../LoadingSkeleton'
-import { percentFrom } from '../../services/indexWindow'
+import { useTossIndices } from '../../services/tossIndicesShared'
+import { dayBase, percentFrom } from '../../services/indexWindow'
 import { supportsPeriod, useIndexSeries, type IndexId } from '../../services/indexSeries'
 import { financialNumber, financialPercent } from '../../services/financialNumbers'
 import type { Period } from '../../types/finance'
@@ -22,7 +23,11 @@ export function MainIndexChart({ indices, mode, revision }: { indices: IndexId[]
   const bars = series.status === 'ready' ? series.bars : undefined
   // 1D is the day change (from the previous close); longer periods are cumulative, with the latest day change beside it.
   const oneDay = period === '1D'
-  const first = (oneDay && series.status === 'ready' ? series.previousClose : null) ?? bars?.[0]?.close, last = bars?.at(-1)?.close
+  // The strip and summary measure from the official previous close of these indicators; the 1D chart uses the same one.
+  const official = useTossIndices(oneDay && mode === 'api' && (id === 'kospi' || id === 'kosdaq'), revision)?.data?.indices.find(row => row.symbol === id.toUpperCase())
+  const base = oneDay && series.status === 'ready' && series.intraday && bars
+    ? dayBase({ date: series.sessionDate ?? null, previousClose: series.previousClose ?? null, bars }, official) : null
+  const first = base ? base.value : bars?.[0]?.close, last = bars?.at(-1)?.close
   const daily = !oneDay && series.status === 'ready' && !series.intraday ? percentFrom(bars?.at(-2)?.close, last) : null
   const shown = hover?.close ?? last
   const change = first !== undefined && shown !== undefined && first !== 0 ? { amount: shown - first, percent: (shown - first) / first * 100 } : null
@@ -44,7 +49,7 @@ export function MainIndexChart({ indices, mode, revision }: { indices: IndexId[]
       <h2 id="main-chart-title" className="sr-only">{names[id]} 차트</h2>
       <strong className="hero-price num">{shown !== undefined ? financialNumber(shown) : '—'}</strong>
       {change && <span className={'hero-change num ' + direction}>{financialNumber(change.amount, 2, true)} ({financialPercent(change.percent, true)})</span>}
-      <small className="num">{hoverTime ?? (series.status === 'ready' ? oneDay ? '전일 종가 대비' : `${period} 누적${daily === null ? '' : ` · 일간 ${financialPercent(daily, true)}`}` : '')}</small>
+      <small className="num">{hoverTime ?? (series.status === 'ready' ? oneDay ? base?.fromPreviousClose === false ? '당일 첫 봉 대비' : '전일 종가 대비' : `${period} 누적${daily === null ? '' : ` · 일간 ${financialPercent(daily, true)}`}` : '')}</small>
     </div>
     {series.status === 'loading' ? <LoadingSkeleton message="지수 차트를 불러오는 중입니다." shape="chart" />
       : series.status === 'error' ? <p className="state" role="status">{series.message}</p>

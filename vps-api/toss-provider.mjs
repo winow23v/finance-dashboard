@@ -3,6 +3,7 @@
 // - OAuth2 client credentials; one valid token per client, so issuance is single-flight.
 // - Only an allowlist of GET market-data paths is callable. No account, order or conditional-order path exists here.
 // - Secrets, tokens and response bodies are never logged or placed in error messages.
+import { createKrxCalendar } from './krx-calendar-provider.mjs'
 import { ProviderError } from './public-provider.mjs'
 
 const baseUrl = 'https://openapi.tossinvest.com'
@@ -32,6 +33,7 @@ const allowlist = [
 export const tossEndpointAllowed = path => allowlist.some(([pattern]) => pattern.test(path))
 const groupFor = path => allowlist.find(([pattern]) => pattern.test(path))?.[1]
 
+const krx = createKrxCalendar()
 const number = value => {
   if (value === null || value === undefined || value === '') return null
   const parsed = Number(value)
@@ -336,7 +338,9 @@ export function createTossProvider({
       const after = today?.integrated?.afterMarket ?? null
       const inside = session => session && Date.parse(session.startTime) <= now && now < Date.parse(session.endTime)
       const date = typeof today?.date === 'string' ? today.date : null
-      const phase = !date ? 'unknown' : date !== kstDay(new Date(now).toISOString()) ? 'unknown'
+      const todayKst = kstDay(new Date(now).toISOString())
+      // A weekend or exchange holiday stays one even when the provider's calendar names another day as "today".
+      const phase = !date || date !== todayKst ? (krx.closed(todayKst) ? 'holiday' : 'unknown')
         : !today.integrated ? 'holiday' : inside(regular) ? 'regular' : inside(pre) ? 'pre' : inside(after) ? 'after'
           : regular && now < Date.parse(regular.startTime) ? 'before-open' : 'closed'
       return { date, phase, regularStart: iso(regular?.startTime), regularEnd: iso(regular?.endTime),

@@ -17,3 +17,11 @@ export const periodBars = <T>(bars: readonly T[], sessions: number) => bars.slic
 
 export const percentFrom = (base: number | null | undefined, value: number | undefined) =>
   base ? value === undefined ? null : (value - base) / base * 100 : null
+
+/** The 1D base: the official previous close of the same session when the provider gives one, else the prior minute bar,
+ *  else (labelled as such) the day's first bar. */
+export function dayBase(session: { date: string | null; previousClose: number | null; bars: Bar[] },
+  official?: { tradingDate: string | null; previousClose: number | null } | null): { value: number | undefined; fromPreviousClose: boolean } {
+  const value = official && official.tradingDate === session.date ? official.previousClose ?? session.previousClose : session.previousClose
+  return value === null ? { value: session.bars[0]?.close, fromPreviousClose: false } : { value, fromPreviousClose: true }
+}

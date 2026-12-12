@@ -22,6 +22,9 @@ export const indexCandlesPath = (symbol: string, minute: boolean) =>
 
 export const liveTossPhases: KrSessionPhase[] = ['pre', 'regular', 'after']
 
+// Consumers without the page's refresh counter (stock detail, index page) pass 0 and share the newest one, so a manual
+// refresh never leaves the indicators being polled under two keys.
+let latestRevision = 0
 export function useTossIndices(enabled: boolean, revision: number, everyMs = 30_000) {
   const [state, setState] = useState<{ revision: number; data: TossIndices | null; failed: boolean }>()
   useEffect(() => {
@@ -32,7 +35,8 @@ export function useTossIndices(enabled: boolean, revision: number, everyMs = 30_
     const tick = async () => {
       if (!loaded || document.visibilityState === 'visible') {
         try {
-          const data = await cache.load(String(revision), async () => parseTossIndices(await getJson(path, false, undefined, 20_000)))
+          latestRevision = Math.max(latestRevision, revision)
+          const data = await cache.load(String(latestRevision), async () => parseTossIndices(await getJson(path, false, undefined, 20_000)))
           loaded = true
           if (active) setState({ revision, data, failed: false })
         } catch {

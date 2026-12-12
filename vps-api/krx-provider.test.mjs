@@ -648,6 +648,36 @@ test('scheduled OHLCV persistence failure retains the last successful close', as
   assert.equal((await member.stockHistory('005930')).quote.price, 102)
 })
 
+test('a Saturday restart collects the unpublished Friday close once and nothing when it is stored', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'krx-weekend-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  let now = Date.parse('2026-12-10T12:15:00Z')
+  const calls = []
+  let published = false
+  const options = { enabled: '1', root, key: 'fixture', clock: () => now, fetchImpl(url) {
+    const date = url.searchParams.get('basDd')
+    calls.push(url.pathname.split('/').at(-1) + ':' + date)
+    if (!url.pathname.endsWith('/stk_bydd_trd') || (date === '20261211' && !published)) return response([])
+    return response([{ BAS_DD: date, MKT_NM: 'KOSPI', ISU_CD: '005930', ISU_NM: '삼성전자',
+      TDD_CLSPRC: date === '20261211' ? '102' : '100', TDD_OPNPRC: '100', TDD_HGPRC: '103', TDD_LWPRC: '99', ACC_TRDVOL: '10' }])
+  } }
+  const stockCalls = () => calls.filter(call => call.startsWith('stk_bydd_trd:20261211')).length
+  await configureMemberKrx(options).collect()
+  now = Date.parse('2026-12-11T12:15:00Z') // Friday evening: not published yet
+  await configureMemberKrx(options).collect()
+  assert.equal(stockCalls(), 1)
+  published = true
+  now = Date.parse('2026-12-11T23:10:00Z') // Saturday 08:10 KST
+  const restarted = configureMemberKrx(options)
+  await restarted.collect()
+  assert.equal(stockCalls(), 2)
+  assert.equal((await restarted.stockHistory('005930')).latestDate, '2026-12-11')
+  calls.length = 0
+  now = Date.parse('2026-12-12T01:10:00Z') // Saturday 10:10 KST
+  await configureMemberKrx(options).collect()
+  assert.deepEqual(calls.filter(call => call.startsWith('stk_bydd_trd:')), [])
+})
+
 test('Fastify shutdown stops the timer and drains the current run', async () => {
   const app = await buildApp({ logger: false })
   let runs = 0

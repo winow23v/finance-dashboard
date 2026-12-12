@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { PriceChart } from './charts/PriceChart'
-import { latestSession, percentFrom, periodBars } from '../services/indexWindow'
-import { indexCandlesPath } from '../services/tossIndicesShared'
+import { dayBase, latestSession, percentFrom, periodBars } from '../services/indexWindow'
+import { indexCandlesPath, useTossIndices } from '../services/tossIndicesShared'
 import { createRequestCache } from '../services/requestCache'
 import { usePublicData } from '../services/usePublicData'
 import { financialNumber, financialPercent } from '../services/financialNumbers'
@@ -27,15 +27,17 @@ export default function KrIndexHistory({ symbol }: { symbol: 'KOSPI' | 'KOSDAQ' 
   const [frame, setFrame] = useState<typeof frames[number][0]>('60')
   const minute = frame === '1m'
   const result = usePublicData(indexCandlesPath(symbol, minute), 0, parse, 20_000, false, candleCache)
-  const { points, previousClose } = useMemo(() => {
+  const official = useTossIndices(minute, 0)?.data?.indices.find(row => row.symbol === symbol)
+  const { points, session } = useMemo(() => {
     const bars = result?.data?.bars ?? []
     const session = minute ? latestSession(bars) : null
-    return { previousClose: session?.previousClose ?? null, points: (session ? session.bars : periodBars(bars, Number(frame)))
+    return { session, points: (session ? session.bars : periodBars(bars, Number(frame)))
       .map(bar => ({ ...bar, label: minute ? kstTime.format(new Date(bar.time)) : bar.tradingDate ?? bar.time.slice(0, 10) })) }
   }, [result, frame, minute])
   const chartBars = useMemo(() => points.map(point => ({ time: minute ? point.time : point.label, close: point.close })), [points, minute])
   const first = points[0]?.close, last = points.at(-1)?.close
-  const base = previousClose ?? first
+  const day = session ? dayBase(session, official) : null
+  const base = day ? day.value : first
   const change = percentFrom(base, last)
   const daily = minute ? null : percentFrom(points.at(-2)?.close, last)
   return <section className="stock-history" aria-label={symbol + ' 지수 추이'}>
@@ -50,7 +52,7 @@ export default function KrIndexHistory({ symbol }: { symbol: 'KOSPI' | 'KOSDAQ' 
         : points.length < 2 ? <p className="state" role="status">표시할 봉이 없습니다.</p>
           : <>
             <p className="heatmap-meta">{points[0].label} → {points.at(-1)!.label} · {financialNumber(first)} → {financialNumber(last)}
-              {change !== null && <span className={change > 0 ? 'krx-up' : change < 0 ? 'krx-down' : 'krx-flat'}> ({minute && previousClose !== null ? '전일 대비' : '기간 누적'} {financialPercent(change, true)})</span>}
+              {change !== null && <span className={change > 0 ? 'krx-up' : change < 0 ? 'krx-down' : 'krx-flat'}> ({day ? day.fromPreviousClose ? '전일 대비' : '당일 첫 봉 대비' : '기간 누적'} {financialPercent(change, true)})</span>}
               {daily !== null && ` · 일간 ${financialPercent(daily, true)}`}
               {minute && result.data.tradingDate && ` · ${result.data.tradingDate} 세션`}</p>
             <PriceChart label={symbol + ' 지수 추이'} mode="area" height={300} intraday={minute} baseline={base} formatPrice={formatIndex}

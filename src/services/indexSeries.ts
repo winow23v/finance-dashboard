@@ -10,7 +10,7 @@ import type { Period } from '../types/finance'
 
 export type IndexId = 'kospi' | 'kosdaq' | 'spx' | 'nasdaq' | 'dow'
 export type SeriesResult = { status: 'loading' } | { status: 'error'; message: string }
-  | { status: 'ready'; bars: ChartBar[]; intraday: boolean; source: string; simulated?: boolean; previousClose?: number | null }
+  | { status: 'ready'; bars: ChartBar[]; intraday: boolean; source: string; simulated?: boolean; previousClose?: number | null; sessionDate?: string | null }
 
 const dailyCounts: Record<Exclude<Period, '1D'>, number> = { '1W': 5, '1M': 21, '3M': 63, '1Y': 252 }
 const usCache = createRequestCache<Awaited<ReturnType<typeof getUsAnalysis>>>(6, 5 * 60_000)
@@ -48,7 +48,7 @@ export function useIndexSeries(id: IndexId, period: Period, mode: 'api' | 'demo'
         const bars = await krCandles(id, minute, revision)
         const session = minute ? latestSession(bars) : null
         return { status: 'ready', intraday: minute, source: '토스증권 지수 ' + (minute ? '1분봉' : '일봉 종가'),
-          bars: session ? session.bars : periodBars(bars, dailyCounts[period as keyof typeof dailyCounts]), previousClose: session?.previousClose }
+          bars: session ? session.bars : periodBars(bars, dailyCounts[period as keyof typeof dailyCounts]), previousClose: session?.previousClose, sessionDate: session?.date }
       }
       if (period === '1D') return { status: 'error', message: '미국 지수는 일봉만 제공합니다.' }
       const data = await usCache.load(JSON.stringify([memberDataEpoch(), id]), () => getUsAnalysis(id, AbortSignal.timeout(15_000), false, id))
