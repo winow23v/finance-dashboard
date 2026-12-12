@@ -181,6 +181,26 @@ test('KRX evidence uses strict session dates and preserves valid coverage throug
   }
 })
 
+test('sample ETP search and history use the same product, without adding funds to the stock catalog', async t => {
+  const { sampleResponse, krStocks } = await server.ssrLoadModule('/src/mocks/sampleApi.ts')
+  const { searchKrxListings } = await server.ssrLoadModule('/src/services/krxSearch.ts')
+  t.mock.method(globalThis, 'fetch', async url => sampleResponse(String(url), 'GET'))
+  const { signal } = new AbortController()
+  for (const [market, symbol, count] of [['ETF', '0184E0', 400], ['ETN', '580074', 60]]) {
+    const results = await searchKrxListings(symbol.toLowerCase(), 'ALL', signal)
+    assert.equal(results.failed, false)
+    assert.deepEqual(results.entries.map(row => row.href), ['#stock/KR/XKRX/' + symbol])
+    assert.equal((await searchKrxListings(symbol, 'STOCK', signal)).entries.length, 0)
+    const detail = await getKrxAnalysis(symbol, signal)
+    assert.equal(detail.market, market)
+    assert.equal(detail.history.bars.length, count)
+    assert.ok(detail.details[market === 'ETF' ? 'nav' : 'indicativeValue'] > 0)
+    assert.ok(!krStocks.some(row => row.symbol === symbol))
+  }
+  assert.equal(sampleResponse('/api/v1/watchlist', 'POST').status, 204)
+  assert.equal(sampleResponse('/api/v1/watchlist/KR/XKRX/0184E0', 'DELETE').status, 204)
+})
+
 test('watchlist retries degraded history, rejects transport and HTTP failures, and caches recovered data', async t => {
   const cache = createRequestCache(64, 5 * 60_000)
   const symbol = 'GOOGL'
