@@ -18,7 +18,7 @@ for (const theme of ['dark', 'light']) {
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
   for (const route of pages) {
-    await page.goto('http://127.0.0.1:4173/finance-dashboard/#' + route)
+    await page.goto('http://127.0.0.1:4173/#' + route)
     await page.waitForTimeout(900)
     for (const width of [1920, 1280, 1024, 768, 390, 360]) {
       await page.setViewportSize({ width, height: width < 800 ? 844 : 1080 })

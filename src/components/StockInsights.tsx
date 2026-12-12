@@ -50,7 +50,7 @@ const interimLabels: Record<string, string> = { revenue: '매출', operatingInco
 const periodLabels = { q1: '1분기', half: '반기', q3: '3분기' }
 const trailingReasons: Record<string, string> = { 'interim-period-unverified': '분기 회계기간 미확인', 'preceding-annual-report-unavailable': '직전 사업보고서 미확보', 'consolidation-scope-differs': '연결·별도 기준 불일치' }
 const interimReasons: Record<string, string> = {
-  'not-collected': '이 종목의 분기 보고서를 아직 수집하지 않았습니다. 조회하면 수집 대기열에 등록됩니다.',
+  'not-collected': '이 종목의 분기 보고서를 아직 수집하지 않았습니다. 조회하면 순서대로 수집합니다.',
   'no-newer-interim-report': '직전 사업보고서 이후의 분기·반기 보고서가 없습니다.', 'fiscal-year-end-unsupported': '12월 결산이 아닌 법인은 분기 실적을 지원하지 않습니다.',
   'superseded-by-annual': '사업보고서가 공시되어 이전 분기 자료는 사용하지 않습니다.', 'filing-date-unverified': '분기 보고서의 접수일을 확인하지 못했습니다.',
   'filed-after-evaluation-date': '분기 보고서가 평가 기준일 이후에 접수되었습니다.', 'identity-unverified': '저장된 분기 자료의 종목 식별이 현재와 일치하지 않습니다.',

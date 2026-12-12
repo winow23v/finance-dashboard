@@ -15,7 +15,7 @@ for (const phase of touchOnly ? [] : ['before', 'after']) {
     const errors = []
     page.on('pageerror', e => errors.push(e.message))
     page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()) })
-    await page.goto(`http://127.0.0.1:${phase === 'before' ? 4174 : 4175}/finance-dashboard/`)
+    await page.goto(`http://127.0.0.1:${phase === 'before' ? 4174 : 4175}/`)
     await page.getByRole('heading', { name: '회원 전용 대시보드', exact: true }).waitFor()
     for (const width of [1920, 1280, 1024, 768, 390, 360]) {
       await page.setViewportSize({ width, height: width < 800 ? 844 : 1080 })
@@ -31,7 +31,7 @@ for (const phase of touchOnly ? [] : ['before', 'after']) {
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
 await context.addInitScript(() => localStorage.setItem('finance-sample-admin', '1'))
 const page = await context.newPage()
-await page.goto('http://127.0.0.1:4173/finance-dashboard/#overview')
+await page.goto('http://127.0.0.1:4173/#overview')
 await page.waitForTimeout(600)
 const luminance = hex => {
   const value = hex.replace('#', '')
@@ -70,7 +70,7 @@ await touch.addInitScript(() => {
   localStorage.setItem('finance.settings', JSON.stringify({ version: 1, data: { theme: 'dark', fontSize: 'large' } }))
 })
 const touchPage = await touch.newPage()
-await touchPage.goto('http://127.0.0.1:4173/finance-dashboard/#watchlist')
+await touchPage.goto('http://127.0.0.1:4173/#watchlist')
 await touchPage.waitForTimeout(600)
 const targets = await touchPage.locator('.ws-row-actions button').evaluateAll(elements => elements.map(el => ({ label: el.getAttribute('aria-label'), width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height })))
 assert(targets.length > 0 && targets.every(target => target.width >= 44 && target.height >= 44))

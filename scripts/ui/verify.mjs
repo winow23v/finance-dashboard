@@ -23,7 +23,7 @@ const errors = []
 page.on('pageerror', error => errors.push(error.message))
 page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
 const visit = async hash => {
-  await page.goto('http://127.0.0.1:4173/finance-dashboard/#' + hash)
+  await page.goto('http://127.0.0.1:4173/#' + hash)
   await page.waitForTimeout(750)
 }
 const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('finance.workspace.sample-user')).data)

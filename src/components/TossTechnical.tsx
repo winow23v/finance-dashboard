@@ -44,7 +44,7 @@ export function TossTechnical({ symbol }: { symbol: string }) {
   if (!daily) return null
   const history = daily.history
   return <section className="technical-detail-group" aria-label="토스 일봉 기술적 분석">
-    <h3>토스 보조 분석: 주봉 · 월봉 · 15분봉 <small>(소유자 전용 · 토스증권 Open API · 일봉 지표는 위 종합 분석에 통합)</small></h3>
+    <h3>토스 보조 분석: 주봉 · 월봉 · 15분봉 <small>(토스증권 Open API · 일봉 지표는 위 종합 분석에 통합)</small></h3>
     <p className="heatmap-meta">
       수정주가 일봉 {daily.received}/{daily.requested}개{daily.shortfall ? ' · 요청 개수 미달' : ''}{history?.bars.at(-1) ? ` · 최신 ${history.bars.at(-1)!.tradingDate}` : ''}
     </p>

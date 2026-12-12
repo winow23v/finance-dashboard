@@ -32,7 +32,7 @@ export default function KrIndexHistory({ symbol }: { symbol: 'KOSPI' | 'KOSDAQ' 
   const change = first !== undefined && last !== undefined && first !== 0 ? (last - first) / first * 100 : null
   return <section className="stock-history" aria-label={symbol + ' 지수 추이'}>
     <div className="analysis-heading">
-      <div><h2>{symbol} 추이</h2><small>토스증권 지수 {minute ? '1분봉 (봉 시작 시각)' : '일봉 종가'} · 소유자 전용</small></div>
+      <div><h2>{symbol} 추이</h2><small>토스증권 지수 {minute ? '1분봉 (봉 시작 시각)' : '일봉 종가'}</small></div>
       <div className="periods" role="group" aria-label="기간">
         {frames.map(([key, label]) => <button key={key} type="button" aria-pressed={frame === key} onClick={() => setFrame(key)}>{label}</button>)}
       </div>

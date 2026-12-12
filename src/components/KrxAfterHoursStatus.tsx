@@ -19,7 +19,7 @@ export function KrxAfterHoursStatus({ details, compact = false }: { details?: Kr
   if (compact) return <small className="watchlist-quote">시간외 · {details.map(entry => entry.venue + ' ' + state(entry)).join(' · ')}</small>
   return <details className="technical-detail-group">
     <summary>시간외 가격 · {details.map(entry => entry.venue + ' ' + state(entry)).join(' · ')}</summary>
-    <p className="heatmap-meta">KRX·NXT를 구분한 시간외 가격은 지원하지 않습니다. 토스증권 통합 시세(소유자 전용)는 거래소 구분 없이 별도로 표시합니다.</p>
+    <p className="heatmap-meta">KRX·NXT를 구분한 시간외 가격은 지원하지 않습니다. 토스증권 통합 시세는 거래소 구분 없이 별도로 표시합니다.</p>
     <dl className="stock-detail-fields">
       {details.map(entry => <div key={entry.venue}>
         <dt>{entry.venue}</dt><dd>{state(entry)}<small>{entry.tradingDate} · 거래 대상 종목 여부 미확인</small>
