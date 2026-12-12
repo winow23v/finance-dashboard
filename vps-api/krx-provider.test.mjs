@@ -588,9 +588,14 @@ test('scheduled rate limiting stops other endpoints until the next allowed windo
 test('KST schedule handles weekends, holidays, next-session retry, year coverage and special closes', () => {
   const calendar = createKrxCalendar()
   const at = date => krxCollectionSession(Date.parse(date), calendar)
-  assert.equal(at('2026-11-22T12:00Z').canCollect, false)
-  assert.equal(at('2026-12-25T08:00Z').canCollect, false)
-  assert.equal(at('2026-07-17T08:00Z').canCollect, false)
+  // Closed days collect only the earlier session, from the first morning slot: a Friday close published over the
+  // weekend must not wait for Monday (2026-12-11 was missing all Saturday).
+  assert.equal(at('2026-12-11T23:09Z').canCollect, false)
+  const saturday = at('2026-12-12T01:10Z')
+  assert.deepEqual([saturday.canCollect, saturday.date, saturday.closed, saturday.recoveryWindow], [true, '2026-12-11', true, false])
+  assert.equal(at('2026-11-22T12:00Z').date, '2026-11-20')
+  assert.equal(at('2026-12-25T08:00Z').date, '2026-12-24')
+  assert.equal(at('2026-07-17T08:00Z').date, '2026-07-16')
   assert.equal(at('2026-11-22T16:00Z').today, '2026-11-23')
   assert.equal(at('2026-11-22T23:00Z').date, '2026-11-20')
   assert.equal(at('2026-11-22T23:09Z').canCollect, false)
@@ -605,7 +610,7 @@ test('KST schedule handles weekends, holidays, next-session retry, year coverage
   assert.equal(krxCollectionSession(Date.parse('2027-01-06T07:00Z'), override).afterCheckAt, '2027-01-06T11:45:00.000Z')
   assert.equal(krxCollectionSession(Date.parse('2027-01-06T12:59Z'), override).date, '2027-01-05')
   assert.equal(krxCollectionSession(Date.parse('2027-01-06T13:00Z'), override).date, '2027-01-06')
-  assert.equal(krxCollectionSession(Date.parse('2027-01-07T07:00Z'), override).canCollect, false)
+  assert.equal(krxCollectionSession(Date.parse('2027-01-07T07:00Z'), override).date, '2027-01-06')
   assert.equal(krxCollectionSession(Date.parse('2027-01-08T01:10Z'), override).date, '2027-01-06')
 })
 
@@ -641,6 +646,36 @@ test('scheduled OHLCV persistence failure retains the last successful close', as
   now = Date.parse('2026-11-24T01:10:00Z')
   await member.collect()
   assert.equal((await member.stockHistory('005930')).quote.price, 102)
+})
+
+test('a Saturday restart collects the unpublished Friday close once and nothing when it is stored', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'krx-weekend-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  let now = Date.parse('2026-12-10T12:15:00Z')
+  const calls = []
+  let published = false
+  const options = { enabled: '1', root, key: 'fixture', clock: () => now, fetchImpl(url) {
+    const date = url.searchParams.get('basDd')
+    calls.push(url.pathname.split('/').at(-1) + ':' + date)
+    if (!url.pathname.endsWith('/stk_bydd_trd') || (date === '20261211' && !published)) return response([])
+    return response([{ BAS_DD: date, MKT_NM: 'KOSPI', ISU_CD: '005930', ISU_NM: '삼성전자',
+      TDD_CLSPRC: date === '20261211' ? '102' : '100', TDD_OPNPRC: '100', TDD_HGPRC: '103', TDD_LWPRC: '99', ACC_TRDVOL: '10' }])
+  } }
+  const stockCalls = () => calls.filter(call => call.startsWith('stk_bydd_trd:20261211')).length
+  await configureMemberKrx(options).collect()
+  now = Date.parse('2026-12-11T12:15:00Z') // Friday evening: not published yet
+  await configureMemberKrx(options).collect()
+  assert.equal(stockCalls(), 1)
+  published = true
+  now = Date.parse('2026-12-11T23:10:00Z') // Saturday 08:10 KST
+  const restarted = configureMemberKrx(options)
+  await restarted.collect()
+  assert.equal(stockCalls(), 2)
+  assert.equal((await restarted.stockHistory('005930')).latestDate, '2026-12-11')
+  calls.length = 0
+  now = Date.parse('2026-12-12T01:10:00Z') // Saturday 10:10 KST
+  await configureMemberKrx(options).collect()
+  assert.deepEqual(calls.filter(call => call.startsWith('stk_bydd_trd:')), [])
 })
 
 test('Fastify shutdown stops the timer and drains the current run', async () => {

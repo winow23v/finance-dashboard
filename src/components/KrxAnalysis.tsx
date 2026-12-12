@@ -21,6 +21,7 @@ import { confirmedKrxTick, formatAnalysisPrice, formatPercent } from '../service
 import type { KrxStocks } from '../types/finance'
 import { selectDailyProvider } from '../services/priceBasis'
 import { useTossDaily } from '../services/useTossOwner'
+import { cachedName, useSymbolNames } from '../services/symbolNames'
 import { LiveTossQuote } from './LiveTossQuote'
 
 const StockHistoryChart = lazy(() => import('./StockHistoryChart'))
@@ -69,7 +70,7 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
       if (controller.signal.aborted) return
       onRefreshResult?.("stock", true)
       const code = error instanceof FinanceApiError ? error.code : undefined
-      setResult({ message: code === 'KRX_LISTING_NOT_FOUND' ? '현재 상장 목록에 이 종목이 없습니다.'
+      setResult({ message: code === 'KRX_LISTING_NOT_FOUND' ? 'KRX 수집 목록에 아직 없는 종목입니다. 신규 상장 종목은 첫 거래일 자료가 수집된 뒤 표시됩니다.'
         : marketRequestMessage(error, 'KRX 일별 시계열 조회 실패') })
     })
     return () => controller.abort()
@@ -89,6 +90,8 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
   const tick = listing?.symbol === symbol && market && date ? confirmedKrxTick(listing.data, market, symbol, date) : undefined
   const quote = data?.quote
   const toss = useTossDaily(symbol)
+  useSymbolNames()
+  const knownName = cachedName({ market: 'KR', symbol })
   // One provider's series feeds the whole analysis (never blended). Toss replaces KRX only when it is longer and current;
   // an in-progress Toss daily bar is excluded. Non-owners and failures fall back to KRX.
   const selection = useMemo(() => selectDailyProvider({ krx: data?.history, toss: toss.result?.history }), [data?.history, toss.result])
@@ -115,11 +118,13 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
   const histogram = macd?.histogram
 
   return <section className="panel stock-detail krx-analysis terminal-detail" aria-label="종목 상세">
-    {!data && <header className="stock-identity"><h1>{symbol}</h1><small>국내시장 (XKRX), KRW</small>{actions}</header>}
+    {!data && <header className="stock-identity"><h1>{knownName ?? symbol}</h1><small>{knownName ? symbol + ', ' : ''}국내시장 (XKRX), KRW</small>{actions}</header>}
     {!result ? <LoadingSkeleton message="KRX 시세를 불러오는 중입니다." shape="detail" />
-      : 'message' in result || !data ? <div className="detail-state"><p role="alert">{'message' in result ? result.message : '자료 없음'}</p>
+      // Without KRX daily bars the rest of the page still works: live price, owner chart and notes do not depend on them.
+      : 'message' in result || !data ? <><div className="detail-state"><p role="alert">{'message' in result ? result.message : '자료 없음'}</p>
         <p>최신 위험 상태 확인 불가</p>
         <button className="button" onClick={() => { setResult(undefined); retry(value => value + 1) }}>다시 조회</button></div>
+        <LiveTossQuote symbol={symbol} />{chartExtra}{notes}</>
         : <>
           <header className="analysis-quote">
             <div className="stock-identity">

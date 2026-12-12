@@ -322,6 +322,8 @@ test('KR session phase comes from the Toss calendar and is unknown when the cale
   assert.equal((await toss.krSession(at('2026-12-10T16:00:00+09:00'))).phase, 'after')
   assert.equal((await toss.krSession(at('2026-12-10T21:00:00+09:00'))).phase, 'closed')
   assert.equal((await toss.krSession(at('2026-12-11T10:00:00+09:00'))).phase, 'unknown')
+  // Saturday: the calendar still names an earlier business day, the market is closed all the same.
+  assert.equal((await toss.krSession(at('2026-12-12T10:00:00+09:00'))).phase, 'holiday')
   const holiday = harness({ api: indicatorApi({ calendar: { today: { date: '2026-12-10', integrated: null } } }) })
   assert.equal((await holiday.toss.krSession(at('2026-12-10T10:00:00+09:00'))).phase, 'holiday')
 })

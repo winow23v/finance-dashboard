@@ -28,6 +28,9 @@ function parseOverview(value: unknown): Overview {
 }
 const etFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'America/New_York', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const sessionNames = { premarket: '프리마켓 04:00–09:30', regular: '정규장 09:30–16:00', afterhours: '애프터마켓 16:00–20:00' } as const
+// The same windows on the Korean clock: KST is ET+13 during US daylight saving, ET+14 otherwise.
+const sessionKst = { daylight: { premarket: '17:00–22:30', regular: '22:30–05:00', afterhours: '05:00–09:00' },
+  standard: { premarket: '18:00–23:30', regular: '23:30–06:00', afterhours: '06:00–10:00' } } as const
 
 type TossLast = { price: number; observedAt: string | null }
 /** Owner only: Toss last trades for the leaders during the ET extended day (owner-only route, never the shared overview cache). */
@@ -105,7 +108,7 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
     <ul className="session-list">{(Object.keys(sessionNames) as (keyof typeof sessionNames)[]).map(id => {
       const status = data?.sessionData[id]
       return <li key={id} data-active={session.id === id}>
-        <strong>{sessionNames[id]}</strong>
+        <strong>{sessionNames[id]} <span className="session-kst">ET · 한국 {sessionKst[session.dst ? 'daylight' : 'standard'][id]}</span></strong>
         <small>{!result ? '확인 중' : !data ? '세션별 시세 미연동' : status?.status === 'available' ? '시세 제공' + (status.reason ? ' · ' + status.reason : '')
           : session.id === id && toss.size > 0 ? '세션별 확정 시세 미제공 · 토스 최근 체결가만 참고용 표시 (주요 종목 탭)' : '시세 미제공' + (status?.reason ? ' · ' + status.reason : '')}</small></li>
     })}</ul>

@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { getJson } from '../services/apiFinanceService'
 import { financialNumber, financialPercent, shareVolume } from '../services/financialNumbers'
 import { formatWon } from '../services/formatWon'
 import { stockHref } from '../services/marketListings'
 import { cachedName, pendingNameLabel, rememberNames, useSymbolNames } from '../services/symbolNames'
-import { useTossIndices } from '../services/tossIndicesShared'
+import { indexCandlesPath, readTossShared, useTossIndices } from '../services/tossIndicesShared'
+import { latestSession } from '../services/indexWindow'
 import { indexName, kstStamp, parseTossIntraday, parseTossRanking, rankingPath, rankingViews, sessionLabel, type KrSession, type TossIndex, type TossIntraday, type TossRankRow } from '../services/tossMarket'
 import type { MarketIndex } from '../types/finance'
 
@@ -19,7 +19,7 @@ function usePolled<T>(path: string, parse: (value: unknown) => T, revision: numb
     const tick = async () => {
       if (!loaded || document.visibilityState === 'visible') {
         try {
-          const data = parse(await getJson(path, false, controller.signal, 20_000))
+          const data = parse(await readTossShared(path, revision))
           loaded = true
           if (!controller.signal.aborted) setState({ path, data, failed: false })
         } catch {
@@ -59,7 +59,7 @@ function Sparkline({ data, previousClose }: { data: TossIntraday; previousClose:
 function IndexCard({ index, session, revision }: { index: TossIndex; session: KrSession | null; revision: number }) {
   const live = session?.phase === 'regular' || session?.phase === 'pre' || session?.phase === 'after'
   // Minute bars refresh every 60 s only while a session is open; otherwise the last session is loaded once.
-  const intraday = usePolled(`/api/v1/toss/kr/indicators/${index.symbol}/candles?interval=1m`, parseTossIntraday, revision, live ? 60_000 : 0)
+  const intraday = usePolled(indexCandlesPath(index.symbol, true), parseTossIntraday, revision, live ? 60_000 : 0)
   return <div className="toss-index-card">
     <dt>{indexName[index.symbol]}</dt>
     <dd>
@@ -68,7 +68,7 @@ function IndexCard({ index, session, revision }: { index: TossIndex; session: Kr
         : <span className={movement(index.change)}> {financialNumber(index.change, 2, true)} ({financialPercent(index.changePercent, true)})</span>}
       <small>{live ? '토스 장중 현재가' : '토스 최근 값'} · {kstStamp(index.observedAt)}</small>
       {index.previousClose !== null && <small>기준: {index.previousTradingDate} 종가 {financialNumber(index.previousClose)} (토스 일봉)</small>}
-      {intraday?.data ? <Sparkline data={intraday.data} previousClose={index.previousClose} />
+      {intraday?.data ? <Sparkline data={{ ...intraday.data, bars: latestSession(intraday.data.bars).bars }} previousClose={index.previousClose} />
         : intraday && <small className="index-spark-empty">장중 차트 사용 불가</small>}
     </dd>
   </div>
