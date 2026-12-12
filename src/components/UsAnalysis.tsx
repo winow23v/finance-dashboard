@@ -185,5 +185,7 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
           {!indexId && <StockInsights key={'insights' + symbol} symbol={symbol} market="US" evidence={evidence} />}
         </>}
       </>}
+    {/* Without stored daily bars the owner's live price and the notes still work. */}
+    {!indexId && state && !quote && <>{chartExtra}{notes}</>}
   </section>
 }

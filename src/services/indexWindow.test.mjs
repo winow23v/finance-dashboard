@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { latestSession, percentFrom, periodBars } from './indexWindow.ts'
+
+test('1D keeps only the latest KST session and measures from the close before it', () => {
+  const bars = [{ time: '2026-12-10T06:29:00Z', close: 100 }, { time: '2026-12-10T06:30:00Z', close: 101 },
+    { time: '2026-12-11T00:00:00Z', close: 103 }, { time: '2026-12-11T06:30:00Z', close: 102 }]
+  const session = latestSession(bars)
+  assert.deepEqual(session.bars.map(bar => bar.close), [103, 102])
+  assert.deepEqual([session.date, session.previousClose], ['2026-12-11', 101])
+  assert.equal(latestSession(bars.slice(2)).previousClose, null)
+  assert.deepEqual(latestSession([]), { bars: [], date: null, previousClose: null })
+})
+
+test('a period includes the base close and percentages need a base', () => {
+  assert.deepEqual(periodBars([1, 2, 3, 4, 5, 6, 7], 5), [2, 3, 4, 5, 6, 7])
+  assert.equal(percentFrom(100, 101), 1)
+  assert.equal(percentFrom(null, 101), null)
+  assert.equal(percentFrom(100, undefined), null)
+})

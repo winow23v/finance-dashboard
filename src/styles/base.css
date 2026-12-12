@@ -761,7 +761,7 @@ span.chart-body { display: block; }
 }
 .watch-metrics :is(strong, span) { white-space: nowrap; }
 @media (max-width: 780px) {
-  .stock-list .watch-row:has(.watch-metrics) { grid-template-columns: minmax(0, 1fr) fit-content(38%) 44px; gap: 4px 6px; }
+  .stock-list .watch-row:has(.watch-metrics) { grid-template-columns: minmax(0, 1fr) minmax(min-content, max-content) 44px; gap: 4px 6px; }
   .watch-metrics { font-size: .875rem; }
   .watch-metrics small { line-height: 1.3; }
 }

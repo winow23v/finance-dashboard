@@ -468,7 +468,7 @@ main { gap: 16px; padding-block: 20px 40px; }
 .sparkline polyline { stroke: var(--muted); }
 .sparkline[data-tone="up"] polyline { stroke: var(--up); }
 .sparkline[data-tone="down"] polyline { stroke: var(--down); }
-@media (max-width: 480px) { .stock-list .watch-row:has(> .sparkline) { grid-template-columns: minmax(0, 1fr) minmax(0, max-content) 44px; } .watch-row > .sparkline { display: none; } }
+@media (max-width: 480px) { .stock-list .watch-row:has(> .sparkline) { grid-template-columns: minmax(0, 1fr) minmax(min-content, max-content) 44px; } .watch-row > .sparkline { display: none; } }
 
 /* ---------- ⑩ A vs B compare ---------- */
 .compare { display: grid; gap: 14px; padding: 16px; }
@@ -622,3 +622,20 @@ img.flag { display: inline-block; flex: none; border-radius: 50%; vertical-align
 .storage-places dd { margin: 0; color: var(--text-secondary); }
 @media (max-width: 780px) { .storage-places > div { grid-template-columns: 1fr; gap: 2px; } }
 .fx-copy { margin-left: 4px; vertical-align: middle; }
+
+/* Phones: the header is two rows (104px) plus the top safe area. Anything scrolled or stuck below it has to clear both. */
+@media (max-width: 780px) {
+  html { scroll-padding-top: calc(104px + env(safe-area-inset-top) + 8px); }
+  .sub-tabs-list.sticky { top: calc(var(--header-height) + env(safe-area-inset-top) + 4px); }
+  /* A faded right edge says the index strip scrolls; the end padding keeps the last item clear of the fade. */
+  .ticker-strip { scroll-snap-type: x proximity; mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); padding-inline-end: 24px; }
+}
+@media (max-width: 480px) {
+  /* Four market tabs fit one phone row without their icons. */
+  .market-explorer .sub-tabs-list { justify-self: stretch; }
+  .market-explorer .sub-tabs-list [role="tab"] { flex: 1 0 auto; justify-content: center; padding-inline: 8px; }
+  .market-explorer .sub-tabs-list [role="tab"] svg { display: none; }
+  .stock-toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stock-toolbar > * { justify-content: center; }
+}
+.session-kst { display: inline-block; font-weight: 500; font-size: .75rem; color: var(--muted); }

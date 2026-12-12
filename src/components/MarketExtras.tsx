@@ -56,7 +56,7 @@ export function KrSectorsFlows({ summary }: { summary?: boolean } = {}) {
             <SectorBars domestic label="업종별 등락률" turnoverCurrency="KRW" rows={result.data.sectors.map(sector => ({ id: sector.market + sector.name, name: sector.name,
               note: sector.market === 'TOSS' ? undefined : sector.market, changePercent: sector.changePercent, turnover: sector.turnover ?? undefined }))} />
           </> : <p className="state" role="status">업종 등락 데이터가 없습니다.</p>}
-          <p className="heatmap-meta">기준일 {result.data.tradingDate ?? '공급자 미제공'} · 출처 {result.data.source}{result.data.sectorBasis === 'toss-top-trading-amount-1d' ? ' · 거래대금 상위 업종(토스 자체 분류, 공식 업종지수 아님)' : ' · 공식 업종지수가 아닙니다'}</p>
+          <p className="heatmap-meta">기준일 {result.data.tradingDate ?? '공급자 미제공'} · 출처 {result.data.sectorBasis === 'toss-top-trading-amount-1d' ? '토스증권 Open API · 거래대금 상위 업종(토스 자체 분류, 공식 업종지수 아님)' : result.data.source + ' · 공식 업종지수가 아닙니다'}</p>
         </>}
   </section>
 }
