@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import type { MarketIndex } from '../../types/finance'
 import { financialNumber, financialPercent } from '../../services/financialNumbers'
@@ -19,13 +20,26 @@ export function OneMinuteSummary({ indices, domestic = [], usdKrw, movers }: { i
     spx !== null || nasdaq !== null ? <>미국 증시 마감 {spx !== null && <>S&amp;P 500 <b className={'num ' + tone(spx)}>{financialPercent(spx, true)}</b></>}
       {spx !== null && nasdaq !== null && ' · '}{nasdaq !== null && <>NASDAQ <b className={'num ' + tone(nasdaq)}>{financialPercent(nasdaq, true)}</b></>}</> : null,
     usdKrw ? <>원/달러 기준환율 <b className="num">{financialNumber(usdKrw)}원</b></> : null,
-    movers.length ? <>관심종목 큰 변동 {movers.slice(0, 4).map((mover, index) => <span key={mover.href}>{index > 0 && ' · '}
-      <a href={mover.href}>{mover.name}</a> <b className={'num ' + tone(mover.percent)}>{financialPercent(mover.percent, true)}</b></span>)}</>
-      : null,
   ].filter(Boolean)
-  if (!lines.length) return null
+  if (!lines.length && !movers.length) return null
   return <section className="one-minute" aria-label="1분 요약">
     <span className="one-minute-badge"><Sparkles size={14} strokeWidth={1.75} aria-hidden="true" />1분 요약</span>
-    <ul>{lines.map((line, index) => <li key={index}>{line}</li>)}</ul>
+    {!!lines.length && <ul>{lines.map((line, index) => <li key={index}>{line}</li>)}</ul>}
+    {!!movers.length && <MoverTicker movers={movers} />}
   </section>
+}
+
+/** Watchlist ±3% movers on one scrolling line. Pauses on hover, keyboard focus or a tap; static with reduced motion. */
+function MoverTicker({ movers }: { movers: Mover[] }) {
+  const [paused, setPaused] = useState(false)
+  const items = (copy: number) => movers.map(mover => <li key={copy + mover.href} aria-hidden={copy ? true : undefined}>
+    <a href={mover.href} tabIndex={copy ? -1 : undefined}>{mover.name}</a> <b className={'num ' + tone(mover.percent)}>{financialPercent(mover.percent, true)}</b>
+  </li>)
+  return <div className={'mover-ticker' + (paused ? ' paused' : '') + (movers.length < 3 ? ' still' : '')} aria-label="관심종목 큰 변동 (±3% 이상)"
+    onPointerUp={event => { if (event.pointerType === 'touch' && !(event.target as HTMLElement).closest('a')) setPaused(value => !value) }}>
+    <span className="mover-ticker-label">관심종목 큰 변동</span>
+    <div className="mover-ticker-window">
+      <ul className="mover-ticker-track" style={{ animationDuration: Math.max(12, movers.length * 5) + 's' }}>{items(0)}{movers.length >= 3 && items(1)}</ul>
+    </div>
+  </div>
 }

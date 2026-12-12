@@ -502,10 +502,6 @@ main { gap: 16px; padding-block: 20px 40px; }
 .us-market-panel .panel-heading.compact { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 0 8px; border: 0; }
 .us-market-panel .panel-heading.compact h3 { margin: 0; }
 .ws-chips .ws-chip-add { color: var(--accent); }
-.ws-backup { position: relative; }
-.ws-backup > summary { list-style: none; cursor: pointer; }
-.ws-backup > summary::-webkit-details-marker { display: none; }
-.ws-backup > div { position: absolute; inset-inline-end: 0; z-index: 5; display: grid; gap: 4px; margin-top: 4px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .ws-sync[data-state="error"] strong { color: var(--danger, var(--down)); }
 .ws-quick-group { max-width: 7.5rem; min-height: 44px; font-size: .75rem; }
 .ws-templates { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 0; border: 0; padding: 0; background: none; }
@@ -527,3 +523,102 @@ main { gap: 16px; padding-block: 20px 40px; }
 .indicator-coverage summary { cursor: pointer; color: var(--muted); }
 .indicator-coverage ul { margin: 6px 0 0; padding-left: 18px; }
 .indicator-coverage li[data-ready="false"] { color: var(--muted); }
+
+/* ======== v3.2: market view tabs ======== */
+/* The US panel is now a wrapper (status strip + four tabs), each tab holding its own panel. */
+.us-market-panel { display: grid; gap: 12px; min-width: 0; }
+.us-market-panel > :not(.panel-heading) { margin-inline: 0; }
+.us-market-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.us-vix { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.us-vix > span:first-child { color: var(--muted); font-size: .8125rem; font-weight: 600; }
+.us-vix strong { font-size: 1.0625rem; }
+.us-vix .rise { color: var(--up); }
+.us-vix .fall { color: var(--down); }
+.market-explorer .sub-tabs-list { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.market-explorer .sub-tabs-list::-webkit-scrollbar { display: none; }
+.market-explorer .sub-tabs-list [role="tab"] { white-space: nowrap; }
+
+/* Watchlist: the AI comment cell is one line; details open with the row. */
+.ws-comment-compact strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; word-break: keep-all; }
+.ws-comment-sector { color: var(--accent); font-weight: 700; }
+@media (max-width: 780px) { .ws-comment-compact strong { -webkit-line-clamp: 2; line-clamp: 2; } }
+
+/* Circular flags (circle-flags, MIT) */
+img.flag { display: inline-block; flex: none; border-radius: 50%; vertical-align: -3px; box-shadow: 0 0 0 1px var(--border-subtle, transparent); }
+.flag-select { position: relative; display: flex; align-items: center; }
+.flag-select > img.flag { position: absolute; left: 10px; pointer-events: none; }
+.flag-select > select { width: 100%; padding-left: 36px; }
+.fx-result-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+/* Loading skeletons: a soft pulse (still under prefers-reduced-motion) */
+@keyframes fd-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+.loading-skeleton i, .skeleton-card i, .chart-skeleton { animation: fd-pulse 1.4s ease-in-out infinite; }
+.skeleton-card { display: grid; gap: 10px; min-height: 112px; }
+.skeleton-card i { display: block; height: 14px; border-radius: 4px; background: var(--control); }
+.skeleton-card i:nth-child(1) { width: 60%; }
+.skeleton-card i:nth-child(2) { width: 40%; height: 26px; }
+.skeleton-card i:nth-child(3) { width: 75%; }
+@media (prefers-reduced-motion: reduce) { .loading-skeleton i, .skeleton-card i, .chart-skeleton { animation: none; } }
+
+/* Portfolio first visit */
+.portfolio-empty { display: grid; justify-items: center; gap: 10px; padding: 40px 20px; text-align: center; }
+.portfolio-empty > svg { color: var(--accent); }
+.portfolio-empty h2 { margin: 0; font-size: 1.125rem; }
+.portfolio-empty p { margin: 0; max-width: 42ch; color: var(--muted); }
+.portfolio-empty .member-actions { justify-content: center; }
+.portfolio-preview { display: grid; gap: 8px; }
+.portfolio-preview p { margin: 0; }
+
+/* Compare: chart-shaped skeleton while both daily series load */
+.compare-chart-skeleton { display: flex; align-items: flex-end; gap: 6%; height: 320px; padding: 16px 4%; border-radius: 8px; background: color-mix(in srgb, var(--control) 35%, transparent); }
+.compare-chart-skeleton i { flex: 1; border-radius: 4px 4px 0 0; background: var(--control); animation: fd-pulse 1.4s ease-in-out infinite; }
+.compare-chart-skeleton i:nth-child(1) { height: 40%; } .compare-chart-skeleton i:nth-child(2) { height: 55%; }
+.compare-chart-skeleton i:nth-child(3) { height: 48%; } .compare-chart-skeleton i:nth-child(4) { height: 66%; }
+.compare-chart-skeleton i:nth-child(5) { height: 58%; } .compare-chart-skeleton i:nth-child(6) { height: 75%; }
+.compare-chart-skeleton i:nth-child(7) { height: 70%; } .compare-chart-skeleton i:nth-child(8) { height: 84%; }
+@media (prefers-reduced-motion: reduce) { .compare-chart-skeleton i { animation: none; } }
+.compare-reason { display: block; color: var(--muted); font-size: .75rem; }
+
+/* Overview: one-line ticker of watchlist movers (±3%) */
+@keyframes fd-ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.mover-ticker { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: .875rem; }
+.mover-ticker-label { flex: none; color: var(--muted); }
+.mover-ticker-window { flex: 1; min-width: 0; overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); }
+.mover-ticker-track { display: flex; width: max-content; gap: 24px; margin: 0; padding: 0 12px 0 0; list-style: none; animation: fd-ticker 20s linear infinite; }
+.mover-ticker-track li { white-space: nowrap; }
+.mover-ticker:is(:hover, :focus-within, .paused) .mover-ticker-track { animation-play-state: paused; }
+.mover-ticker.still .mover-ticker-track { animation: none; }
+.mover-ticker.still .mover-ticker-window { mask-image: none; }
+@media (prefers-reduced-motion: reduce) {
+  .mover-ticker-track { animation: none; flex-wrap: wrap; width: auto; }
+  .mover-ticker-track li[aria-hidden] { display: none; }
+  .mover-ticker-window { mask-image: none; }
+}
+
+/* sonner toasts: app font and tokens (sonner's own stylesheet is imported statically for the CSP) */
+[data-sonner-toaster] { font-family: inherit; }
+[data-sonner-toaster] .fd-toast { font-size: .875rem; border-radius: 10px; }
+.settings-backup > :not(.panel-heading) { margin-inline: 16px; }
+.settings-backup > .member-actions { margin-bottom: 16px; }
+/* The ticker is its own full-width row under the summary lines (the summary itself is a flex row). */
+.one-minute { flex-wrap: wrap; }
+.one-minute > .mover-ticker { flex: 1 1 100%; padding-top: 6px; border-top: 1px dashed var(--border-subtle); }
+.one-minute ul.mover-ticker-track { display: flex; gap: 24px; line-height: 1.6; }
+@media (prefers-reduced-motion: reduce) { .one-minute ul.mover-ticker-track { flex-wrap: wrap; gap: 4px 16px; } }
+@media (max-width: 780px) {
+  .one-minute { flex-wrap: nowrap; }
+  .one-minute > .mover-ticker { flex: none; width: 100%; }
+  .mover-ticker { flex-wrap: wrap; gap: 4px 10px; }
+  .mover-ticker-window { flex: 1 1 100%; }
+}
+/* Confirm dialog (replaces window.confirm) */
+.confirm-message { margin: 0 0 16px; line-height: 1.6; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.button.button-danger { background: var(--red); border-color: transparent; color: #fff; }
+@media (max-width: 780px) { .confirm-actions .button { flex: 1; min-height: 44px; } }
+.storage-places { display: grid; gap: 6px; margin: 0 0 12px; font-size: .875rem; }
+.storage-places > div { display: grid; grid-template-columns: minmax(140px, 200px) 1fr; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border-subtle); }
+.storage-places dt { font-weight: 650; }
+.storage-places dd { margin: 0; color: var(--text-secondary); }
+@media (max-width: 780px) { .storage-places > div { grid-template-columns: 1fr; gap: 2px; } }
+.fx-copy { margin-left: 4px; vertical-align: middle; }

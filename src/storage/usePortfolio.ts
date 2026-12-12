@@ -12,14 +12,18 @@ export const portfolioStorageKey = (account: PortfolioAccount, userId?: string) 
 
 type Quote = { price: number | null; change: number | null }
 
-export function usePortfolio({ account = 'real', userId, live }: { account?: PortfolioAccount; userId?: string; live: boolean }) {
+// `preview` = fixed sample trades shown read-only: never loaded from or written to storage.
+export function usePortfolio({ account = 'real', userId, live, preview }: { account?: PortfolioAccount; userId?: string; live: boolean; preview?: Transaction[] }) {
   const storageKey = portfolioStorageKey(account, userId)
   const [state, setState] = useState(() => ({ key: storageKey, transactions: parseTransactions(guestPreferences.load(storageKey)) }))
   // Switching account or user reloads that ledger instead of writing the previous one under the new key.
-  const transactions = state.key === storageKey ? state.transactions : parseTransactions(guestPreferences.load(storageKey))
-  if (state.key !== storageKey) setState({ key: storageKey, transactions })
-  const setTransactions = (update: (previous: Transaction[]) => Transaction[]) =>
-    setState(previous => ({ key: storageKey, transactions: update(previous.key === storageKey ? previous.transactions : transactions) }))
+  const stored = state.key === storageKey ? state.transactions : parseTransactions(guestPreferences.load(storageKey))
+  if (state.key !== storageKey) setState({ key: storageKey, transactions: stored })
+  const transactions = preview ?? stored
+  const setTransactions = (update: (previous: Transaction[]) => Transaction[]) => {
+    if (preview) return
+    setState(previous => ({ key: storageKey, transactions: update(previous.key === storageKey ? previous.transactions : stored) }))
+  }
   const [saveError, setSaveError] = useState(false)
   const [quotes, setQuotes] = useState<Record<string, Quote>>({})
   const { holdings, errors } = useMemo(() => buildHoldings(transactions), [transactions])

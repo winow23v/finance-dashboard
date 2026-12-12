@@ -12,6 +12,8 @@ const series = [
 ]
 
 export const fredSeriesIds = series.map(({ id }) => id)
+// The 경제지표 screen's default set (VIX is not read from FRED; see cboe-vix-provider.mjs).
+export const economySeriesIds = fredSeriesIds
 
 const dayMs = 86_400_000
 const maxBytes = 64 * 1024
@@ -71,7 +73,7 @@ async function readJson(response) {
 }
 
 function normalize(definition, metadata, observations, collectedAt) {
-  const { id, name, agency, frequency, staleDays } = definition
+  const { id, name, agency, frequency, staleDays, units = 'Percent', unit = '%' } = definition
   const cpi = id === 'CPIAUCSL'
   const info = metadata?.seriess?.[0]
   const rows = observations?.observations
@@ -79,7 +81,7 @@ function normalize(definition, metadata, observations, collectedAt) {
     (id === 'DFEDTARU' && info?.frequency === 'Daily, 7-Day')
   if (!Array.isArray(metadata?.seriess) || metadata.seriess.length !== 1 ||
     info?.id !== id || !expectedFrequency ||
-    (cpi ? info.units !== 'Index 1982-1984=100' : info.units !== 'Percent') ||
+    (cpi ? info.units !== 'Index 1982-1984=100' : info.units !== units) ||
     !Array.isArray(rows) || rows.length > (cpi ? 24 : 14)) throw new FredError(502)
 
   const values = new Map()
@@ -114,7 +116,7 @@ function normalize(definition, metadata, observations, collectedAt) {
     }
   }
   const result = [{
-    ...indicator(id, name, cpi ? 'index' : '%', value),
+    ...indicator(id, name, cpi ? 'index' : unit, value),
     previousObservationDate: previousValue == null ? null : previousDate,
     change: value === null || previousValue == null ? null : value - previousValue,
   }]
@@ -138,10 +140,11 @@ function normalize(definition, metadata, observations, collectedAt) {
 export function createFredProvider({
   fetchImpl = fetch,
   now = () => new Date(),
-  timeoutMs = 5000,
+  timeoutMs = 9000,
+  retryDelayMs = 300,
   clock = () => performance.now(),
   maxBatchesPerMinute = 8,
-  enabledSeries = fredSeriesIds,
+  enabledSeries = economySeriesIds,
   cacheMs = 0,
 } = {}) {
   const selectedSeries = series.filter(({ id }) => enabledSeries.includes(id))
@@ -155,31 +158,45 @@ export function createFredProvider({
     const controller = new AbortController()
     const { signal } = controller
     let timer
+    // Settles at the deadline even if a fetch implementation ignores the abort signal.
+    const aborted = new Promise((_, reject) => signal.addEventListener('abort', () => reject(new FredError(503, 'FRED_TIMEOUT')), { once: true }))
+    aborted.catch(() => {})
     async function request(path, id, params) {
       const url = new URL(path, 'https://api.stlouisfed.org')
       url.search = new URLSearchParams({ series_id: id, api_key: apiKey, file_type: 'json', ...params })
-      return readFredResponse(await fetchImpl(url, { signal, redirect: 'error', cache: 'no-store' }))
+      const once = () => Promise.race([aborted, Promise.resolve(fetchImpl(url, { signal, redirect: 'error', cache: 'no-store' })).then(readFredResponse)])
+      try {
+        return await once()
+      } catch (error) {
+        // One retry for a transient upstream failure (network error, 5xx) while the deadline allows. Auth,
+        // rate-limit and timeout outcomes are final.
+        const transient = !(error instanceof FredError) || ['FRED_UNAVAILABLE', 'FRED_UPSTREAM_ERROR'].includes(error.code)
+        if (!transient || signal.aborted) throw error
+        await Promise.race([aborted, new Promise(resolve => setTimeout(resolve, retryDelayMs))])
+        return once()
+      }
     }
 
     try {
-      const timeout = new Promise((_, reject) => {
-        timer = setTimeout(() => {
-          reject(new FredError(503, 'FRED_TIMEOUT'))
-          controller.abort()
-        }, timeoutMs)
-      })
-      const requests = selectedSeries.map(({ id }) => [
+      let timedOut = false
+      timer = setTimeout(() => { timedOut = true; controller.abort() }, timeoutMs)
+      const requests = selectedSeries.map(({ id }) => Promise.all([
         request('/fred/series', id),
         request('/fred/series/observations', id, { sort_order: 'desc', limit: id === 'CPIAUCSL' ? '24' : '14' }),
-      ])
+      ]))
       draining = true
-      void Promise.allSettled(requests.flat()).then(() => { draining = false })
-      const data = await Promise.race([timeout, Promise.all(requests.map(pair => Promise.all(pair)))])
+      // One slow or invalid series no longer blanks the others: each series is normalized on its own.
+      const settled = await Promise.allSettled(requests).finally(() => { draining = false })
       const collectedAt = now().toISOString()
-      return {
-        source: { label: 'FRED', simulated: false },
-        indicators: selectedSeries.flatMap((definition, index) => normalize(definition, ...data[index], collectedAt)),
-      }
+      const failures = []
+      const indicators = selectedSeries.flatMap((definition, index) => {
+        const result = settled[index]
+        if (result.status === 'rejected') { failures.push(result.reason); return [] }
+        try { return normalize(definition, ...result.value, collectedAt) } catch (error) { failures.push(error); return [] }
+      })
+      if (!indicators.length) throw failures.find(error => error instanceof FredError && error.code !== 'FRED_UPSTREAM_ERROR')
+        ?? (timedOut ? new FredError(503, 'FRED_TIMEOUT') : failures[0])
+      return { source: { label: 'FRED', simulated: false }, indicators }
     } catch (error) {
       if (error instanceof FredError) throw error
       throw new FredError(502)
@@ -195,6 +212,8 @@ export function createFredProvider({
     if (pending) return pending
     const time = clock()
     if (cached && cached.expires > time) return cached.data
+    // No stale fallback: the FRED API terms forbid storing/caching FRED content beyond the existing short cache
+    // (ops/PROVIDER-REVIEW-20261210.txt), so a failed refresh stays an error.
     while (started.length && time - started[0] >= 60_000) started.shift()
     if (draining || started.length >= maxBatchesPerMinute) throw new FredError(503)
     started.push(time)
@@ -209,10 +228,11 @@ export function createFredProvider({
 
 export function configureMemberFred({ configuredSeries = process.env.FRED_MEMBER_SERIES, ...options } = {}) {
   // An explicitly empty value disables member FRED. Unset uses the supported series.
-  const enabledSeries = configuredSeries === undefined ? fredSeriesIds
+  const enabledSeries = configuredSeries === undefined ? economySeriesIds
     : configuredSeries.split(',').map(id => id.trim()).filter(Boolean)
   if (new Set(enabledSeries).size !== enabledSeries.length || enabledSeries.some(id => !fredSeriesIds.includes(id))) {
     throw new Error('Invalid FRED member series configuration')
   }
   return enabledSeries.length ? createFredProvider({ cacheMs: 5 * 60_000, ...options, enabledSeries }) : undefined
 }
+

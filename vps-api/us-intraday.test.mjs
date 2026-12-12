@@ -61,11 +61,11 @@ test('Finnhub is preferred for stocks when a key is set; indices still use Yahoo
     urls.push(new URL(url).hostname)
     return url.includes('finnhub') ? json({ c: 210, pc: 200, t: at('10:59') / 1000 }) : json(yahooBody([20], 19, at('10:58') / 1000))
   } })
-  const [stock, vix] = await intraday.quotes(['NVDA', '^VIX'])
+  const [stock, index] = await intraday.quotes(['NVDA', '^GSPC'])
   assert.deepEqual(urls, ['finnhub.io', 'query1.finance.yahoo.com'])
   assert.equal(stock.source, 'Finnhub')
   assert.equal(stock.changePercent, 5)
-  assert.equal(vix.source, 'Yahoo Finance')
+  assert.equal(index.source, 'Yahoo Finance')
 })
 
 test('overview prefers live quotes and labels the session; without them it keeps the daily close', async () => {
@@ -75,7 +75,8 @@ test('overview prefers live quotes and labels the session; without them it keeps
   const withLive = await createUsOverview({ memberUs, intraday: { quotes: async symbols => symbols.map(() => live), session: () => 'regular' } })()
   assert.equal(withLive.movers[0].price, 52)
   assert.equal(withLive.sectors[0].changePercent, 4)
-  assert.equal(withLive.vix.value, 52)
+  // The shared overview never carries VIX (owner-only route /api/v1/market/us/vix).
+  assert.equal('vix' in withLive, false)
   assert.equal(withLive.sessionData.regular.status, 'available')
   assert.match(withLive.sessionData.regular.reason, /준실시간/)
   assert.equal(withLive.live.session, 'regular')
@@ -83,6 +84,7 @@ test('overview prefers live quotes and labels the session; without them it keeps
   assert.equal(dailyOnly.movers[0].price, 50)
   assert.equal(dailyOnly.live, null)
   assert.equal(dailyOnly.sessionData.premarket.status, 'unavailable')
+  assert.equal('vix' in dailyOnly, false)
 })
 
 test('watchlist observations name non-KRX-trade KR listings from the DART catalog', async t => {

@@ -36,7 +36,7 @@ export function FlowShockPanel({ symbol }: { symbol: string }) {
   const failed = all.find(item => !item?.data)
   if (failed) return <div className="state insight-unconnected" role="status" data-state="unavailable">
     <p>수급 충격 진단에 필요한 토스증권 데이터를 불러오지 못했습니다.</p>
-    <small>{codeReason(failed.errorCode, '토스증권 연동 대기 — 소유자 로그인과 서버 설정이 필요합니다. 임의 데이터는 만들지 않습니다.')}</small>
+    <small>{codeReason(failed.errorCode, '토스증권 연동 대기 — 서버 설정을 확인하세요. 임의 데이터는 만들지 않습니다.')}</small>
   </div>
   const bars = confirmedDailyBars(candles!.data!.bars).filter(bar => bar.volume !== null).map(bar => ({ date: bar.tradingDate!, close: bar.close, volume: bar.volume as number }))
   const input: ShockInput = {

@@ -1,5 +1,5 @@
+import { toast } from 'sonner'
 import { useCallback, useEffect, useState } from 'react'
-import { X } from 'lucide-react'
 import type { WatchlistSync } from '../storage/useWatchlist'
 
 const messages = {
@@ -9,15 +9,13 @@ const messages = {
   error: '관심종목 동기화에 실패했습니다. 연결을 확인하고 다시 시도해 주세요.',
 }
 
+/** One-shot activity message as a sonner toast (bottom centre). The id dedupes StrictMode's double effect. */
 export function ActivityNotice({ message, failed = false, onClose }: { message: string; failed?: boolean; onClose: () => void }) {
   useEffect(() => {
-    const timeout = window.setTimeout(onClose, 4000)
-    return () => window.clearTimeout(timeout)
-  }, [onClose])
-  return <div className="notice watchlist-saved data-message" data-state={failed ? 'error' : 'success'}>
-    <span role="status">{message}</span>
-    <button type="button" className="icon-button" aria-label="알림 닫기" onClick={onClose}><X size={16} aria-hidden="true" /></button>
-  </div>
+    (failed ? toast.error : toast.success)(message, { id: (failed ? 'error:' : 'ok:') + message, duration: 4000 })
+    onClose()
+  }, [message, failed, onClose])
+  return null
 }
 
 export function WatchlistStatus({ sync, email, compact }: { sync: NonNullable<WatchlistSync>; email?: string; compact?: boolean }) {

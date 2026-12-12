@@ -168,7 +168,7 @@ export function buildKrAnalysis(fundamentals, symbol) {
       question(5, '성장을 감당할 자금이 있는가?', ['debtRatio'], '총부채 ÷ 총자본입니다.'),
       shareholderQuestion(dividends, treasury),
       question(7, '현재 주가는 저평가인가, 적정 가치 범위는?', ['per', 'pbr'], '기준일 시가총액 대비 연간 이익·자본입니다. 적정 가치 범위는 근거 모델이 없어 제공하지 않습니다.'),
-      { id: 8, title: '포지션 청산·수급 충격 위험은?', summary: '투자자별 포지션·신용잔고·공매도 데이터가 필요합니다.', ...unsupported('공개 분석 API에는 수급·신용·공매도 데이터가 없습니다(토스 데이터는 소유자 전용). 소유자 로그인 시 아래 진단 패널에 표시됩니다') },
+      { id: 8, title: '포지션 청산·수급 충격 위험은?', summary: '투자자별 포지션·신용잔고·공매도 데이터가 필요합니다.', ...unsupported('분석 API에는 수급·신용·공매도 데이터가 없습니다') },
     ],
     annual: trend,
     ...(segmentAnalysis(fundamentals.segments) && { segments: segmentAnalysis(fundamentals.segments) }),

@@ -22,7 +22,7 @@ export type FundamentalMetric = {
   sources: { financial: { name: string; url: string } | null; financialCollectedAt: string | null; market: string[] }
   calculatedAt: string; coverageReason?: string | null
 }
-export type Fundamentals = { version: '1'; mode: 'observed'; evaluationDate: string; calculatedAt: string; metrics: FundamentalMetric[] }
+export type Fundamentals = { version: '1'; mode: 'observed'; evaluationDate: string; calculatedAt: string; metrics: FundamentalMetric[]; mappingReason?: string | null }
 
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 512
@@ -66,8 +66,9 @@ export function parseFundamentals(value: unknown, symbol: string): Fundamentals 
         || metric.unit === 'currency' && metric.currency === null)) return fail()
   }
   // Trend arrays can mix CFS/OFS. They are deliberately not presented as a comparable time series.
+  const mappingReason = record(value.mapping) && text(value.mapping.reason) ? value.mapping.reason : null
   return { version: '1', mode: 'observed', evaluationDate: value.evaluationDate,
-    calculatedAt: value.calculatedAt, metrics: value.metrics as FundamentalMetric[] }
+    calculatedAt: value.calculatedAt, metrics: value.metrics as FundamentalMetric[], mappingReason }
 }
 
 export class FundamentalsApiError extends Error {
@@ -102,7 +103,7 @@ export function fundamentalsErrorMessage(error: unknown) {
   if (error.code === 'DART_FINANCIAL_SAMPLE_NOT_FOUND') return '이 종목은 현재 재무비율 제공 대상에 포함되지 않습니다. 샘플 종목만 지원합니다.'
   if (error.status === 401) return '로그인이 필요합니다. 로그인 상태를 다시 확인해 주세요.'
   if (error.code === 'MEMBER_NOT_APPROVED') return '승인된 회원 계정이 필요합니다.'
-  if (error.status === 403) return '현재 재무비율은 관리자에게만 제공됩니다.'
+  if (error.status === 403) return '이 계정으로는 재무비율을 조회할 수 없습니다.'
   if (error.status === 404) return '재무비율 API가 활성화되어 있지 않거나 이 경로를 제공하지 않습니다.'
   if (error.status === 429) return '조회 요청 한도에 도달했습니다. 잠시 후 다시 확인해 주세요.'
   if (error.code === 'FUNDAMENTAL_EVALUATION_BUSY') return '재무비율 계산 요청이 많습니다. 잠시 후 다시 확인해 주세요.'

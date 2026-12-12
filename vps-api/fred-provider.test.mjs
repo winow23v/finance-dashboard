@@ -156,8 +156,9 @@ test('CPI uses dates even when rows are sparse and out of order, and never fills
 test('malformed provider observations, HTTP errors and oversized responses return sanitized 502/503', async t => {
   key(t)
   const responses = [
-    [url => mockResponse(url, { ...fixtureRows, UNRATE: [['2026-02-30', '4.1']] }), 502],
-    [url => mockResponse(url, { ...fixtureRows, UNRATE: [['2026-10-01', '']] }), 502],
+    // One malformed series is dropped; the other series are still served.
+    [url => mockResponse(url, { ...fixtureRows, UNRATE: [['2026-02-30', '4.1']] }), 200],
+    [url => mockResponse(url, { ...fixtureRows, UNRATE: [['2026-10-01', '']] }), 200],
     [() => new Response('api_key=' + mockKey, { status: 500 }), 502],
     [() => new Response('busy', { status: 429 }), 503],
     [() => new Response('x'.repeat(66_000)), 502],
@@ -171,10 +172,25 @@ test('malformed provider observations, HTTP errors and oversized responses retur
     fetchImpl = response
     const result = await requestPrivate(app)
     assert.equal(result.statusCode, status)
+    if (status === 200) assert.ok(!result.json().indicators.some(row => row.seriesId === 'UNRATE') && result.json().indicators.length > 0)
     assert.ok(!result.body.includes(mockKey) && !result.body.includes(privateAccessToken) && !result.body.includes('api_key'), 'Credential leaked in response')
   }
   assert.ok(logs.includes('Request failed'))
   assert.ok(!logs.includes(mockKey) && !logs.includes(privateAccessToken) && !logs.includes('api_key'), 'Credential leaked in logs')
+})
+
+test('a failed refresh is an error (no stale FRED copy is kept)', async () => {
+  const previous = process.env.FRED_API_KEY
+  process.env.FRED_API_KEY = mockKey
+  try {
+    let time = 0
+    let fail = false
+    const provider = createFredProvider({ cacheMs: 1000, clock: () => time, fetchImpl: url => fail ? new Response('busy', { status: 500 }) : mockResponse(url) })
+    const first = await provider()
+    time = 5000; fail = true
+    await assert.rejects(provider())
+    assert.ok(first.indicators.length > 0)
+  } finally { if (previous === undefined) delete process.env.FRED_API_KEY; else process.env.FRED_API_KEY = previous }
 })
 
 test('times out and aborts outstanding FRED requests', async t => {
@@ -190,8 +206,10 @@ test('times out and aborts outstanding FRED requests', async t => {
   assert.equal((await requestPrivate(app)).statusCode, 503)
   assert.equal(signals.length, 12)
   assert.ok(signals.every(signal => signal.aborted))
+  // Every request of the timed-out batch has settled, so the next call may try again (quota still applies).
   assert.equal((await requestPrivate(app)).statusCode, 503)
-  assert.equal(signals.length, 12)
+  assert.equal(signals.length, 24)
+  assert.ok(signals.every(signal => signal.aborted))
 })
 
 test('FRED has a shared rolling quota independent of caller IP and recovers after the window', async t => {
@@ -316,4 +334,26 @@ test('member FRED distinguishes absent credentials, supplier key rejection and r
   assert.ok(!rejected.body.includes(mockKey))
   reply = () => new Response('busy', { status: 429 })
   assert.equal((await request()).json().code, 'FRED_RATE_LIMITED')
+})
+
+test('a transient FRED 5xx is retried once; a series that keeps failing is dropped while the others stay', async t => {
+  key(t)
+  const calls = new Map()
+  const fetchImpl = url => {
+    const id = url.searchParams.get('series_id')
+    const name = id + url.pathname
+    calls.set(name, (calls.get(name) ?? 0) + 1)
+    if (id === 'DGS10' && calls.get(name) === 1) return new Response('busy', { status: 502 })
+    if (id === 'UNRATE') throw new TypeError('fetch failed')
+    if (id === 'DGS2' && url.pathname === '/fred/series') return new Response('denied', { status: 403 })
+    return mockResponse(url)
+  }
+  const data = await createFredProvider({ fetchImpl, retryDelayMs: 1 })()
+  const ids = data.indicators.map(row => row.id)
+  assert.ok(ids.includes('DGS10'), 'retried series is present')
+  assert.ok(!ids.includes('UNRATE') && !ids.includes('DGS2'))
+  assert.ok(ids.includes('DFEDTARU') && ids.includes('CPIAUCSL_YOY'))
+  assert.equal(calls.get('DGS10/fred/series'), 2)
+  assert.equal(calls.get('UNRATE/fred/series'), 2, 'network errors are retried once')
+  assert.equal(calls.get('DGS2/fred/series'), 1, 'access denials are not retried')
 })

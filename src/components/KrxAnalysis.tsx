@@ -49,7 +49,7 @@ const historyFreshness = {
   unavailable: '최신 시세 확인 불가',
 }
 
-export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evidence, notes, chartExtra }: { evidence?: ReactNode; notes?: ReactNode; chartExtra?: ReactNode; symbol: string; actions: ReactNode; refresh?: number; onRefreshResult?: (key: string, failed: boolean) => void }) {
+export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evidence, notes, chartExtra, owner = false }: { evidence?: ReactNode; notes?: ReactNode; chartExtra?: ReactNode; owner?: boolean; symbol: string; actions: ReactNode; refresh?: number; onRefreshResult?: (key: string, failed: boolean) => void }) {
   const [result, setResult] = useState<{ data: Analysis } | { message: string }>()
   const [listing, setListing] = useState<{ symbol: string; data: KrxStocks }>()
   const [revision, retry] = useState(0)
@@ -197,7 +197,7 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
             data.market === 'ETF' || data.market === 'ETN'
               ? { id: 'product', label: '상품 정보', icon: Landmark, content: <EtpProductInfo data={data} /> }
               : { id: 'finance', label: '재무 · 밸류', icon: Landmark, content: <>
-          <StockInsights key={'insights' + symbol} symbol={symbol} market="KR" evidence={evidence} />
+          <StockInsights key={'insights' + symbol} symbol={symbol} market="KR" evidence={evidence} owner={owner} />
           <StockDisclosures key={symbol} symbol={symbol} />
             </> },
             ...(notes ? [{ id: 'notes', label: '내 메모', icon: NotebookPen, content: notes }] : []),

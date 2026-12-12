@@ -4,26 +4,26 @@ import { createWorkspace, parseWorkspace, recordAdded, addMember, type Workspace
 
 // Saved in this browser, per account (the guest workspace never flows into an account). A database table for
 // cross-device sync is prepared as a migration but not applied; until then export/import moves the data.
-const keyFor = (userId?: string) => 'finance.workspace.' + (userId ?? 'guest')
+export const workspaceKey = (userId?: string) => 'finance.workspace.' + (userId ?? 'guest')
 const newId = () => (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36)).slice(0, 40)
 
 export function useWorkspace(userId: string | undefined, watchedKeys: string[], ready: boolean) {
   const [workspace, setWorkspace] = useState<Workspace>(() =>
-    parseWorkspace(guestPreferences.load(keyFor(userId))) ?? createWorkspace())
+    parseWorkspace(guestPreferences.load(workspaceKey(userId))) ?? createWorkspace())
   const [saveFailed, setSaveFailed] = useState(false)
   const target = useRef<string | null>(null) // group that receives symbols added from its "종목 추가" button
   const baseline = useRef<Set<string> | null>(null)
 
   const lastWritten = useRef<string | null>(null)
   useEffect(() => {
-    const ok = guestPreferences.save(keyFor(userId), workspace)
-    lastWritten.current = ok ? localStorage.getItem(keyFor(userId)) : null
+    const ok = guestPreferences.save(workspaceKey(userId), workspace)
+    lastWritten.current = ok ? localStorage.getItem(workspaceKey(userId)) : null
     setSaveFailed(!ok)
   }, [workspace, userId])
   // Another tab (e.g. a stock detail opened from the workspace) saved a note: adopt it instead of overwriting it later.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== keyFor(userId) || event.newValue === null || event.newValue === lastWritten.current) return
+      if (event.key !== workspaceKey(userId) || event.newValue === null || event.newValue === lastWritten.current) return
       let stored: unknown
       try { stored = JSON.parse(event.newValue) } catch { return }
       const data = stored && typeof stored === 'object' && 'version' in stored && (stored as { version: unknown }).version === 1 && 'data' in stored

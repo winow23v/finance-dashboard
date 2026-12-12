@@ -371,6 +371,29 @@ export function createTossProvider({
       return { rankedAt: iso(result.rankedAt), rankings: (result.rankings ?? []).map(row => ({ rank: row.rank, symbol: row.symbol, currency: row.currency ?? null,
         price: number(row.price?.lastPrice ?? row.price?.price), changePercent: percent(row.price?.changeRate), tradingVolume: number(row.tradingVolume), tradingAmount: number(row.tradingAmount) })) }
     },
+    // Names for symbols the KRX listing cache does not know (new listings, ETN/ETF, warrants). GET /api/v1/stocks
+    // (StockInfo: name = Korean name, market, securityType). Cached per symbol for 6 h; a failure returns what is known.
+    async stockNames(symbols) {
+      const list = [...new Set(symbols.map(checkSymbol))].slice(0, 200)
+      const names = new Map()
+      const missing = []
+      for (const symbol of list) {
+        const hit = cache.get('sn:' + symbol)
+        if (hit && hit.expires > clock()) { if (hit.value) names.set(symbol, hit.value) } else missing.push(symbol)
+      }
+      if (!missing.length) return names
+      const rows = await cached('sni:' + missing.join(), 60_000, () => request('/api/v1/stocks', { symbols: missing.join(',') })).catch(() => null)
+      if (!Array.isArray(rows)) return names
+      for (const row of rows) {
+        if (typeof row?.symbol !== 'string' || typeof row.name !== 'string' || !row.name.trim()) continue
+        const value = { name: row.name.trim(), market: ['KOSPI', 'KOSDAQ'].includes(row.market) ? row.market : null, securityType: row.securityType ?? null }
+        cache.set('sn:' + row.symbol, { value, expires: clock() + 6 * 3600_000 })
+        names.set(row.symbol, value)
+      }
+      // Symbols Toss did not describe are not asked again for 30 minutes (rankings poll every 15-30 s).
+      for (const symbol of missing) if (!names.has(symbol)) cache.set('sn:' + symbol, { value: null, expires: clock() + 30 * 60_000 })
+      return names
+    },
     async calendar(market) {
       if (!['KR', 'US'].includes(market)) fail(400, 'TOSS_INVALID_MARKET')
       return cached('cal:' + market, 300_000, () => request('/api/v1/market-calendar/' + market))

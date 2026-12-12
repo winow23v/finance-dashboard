@@ -1,6 +1,7 @@
 import { AdminNav } from './AdminNav'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { useEffect, useState } from 'react'
+import { useConfirm } from './ui/ConfirmDialog'
 import { membershipApi, MemberApiError, type Member, type MemberPage, type MemberStatus } from '../services/membership'
 
 const labels = { pending: '대기', approved: '승인', rejected: '거절', suspended: '정지' }
@@ -13,6 +14,7 @@ function actionLabel(current: MemberStatus, next: MemberStatus) {
 }
 
 export function MemberAdmin({ userId }: { userId: string }) {
+  const [confirm, confirmDialog] = useConfirm()
   const [email, setEmail] = useState('')
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<MemberStatus | ''>('pending')
@@ -36,7 +38,7 @@ export function MemberAdmin({ userId }: { userId: string }) {
 
   async function update(member: Member, next: MemberStatus) {
     const label = actionLabel(member.status, next)
-    if (busy || !window.confirm(member.email + ' 계정을 ' + label + ' 처리할까요?')) return
+    if (busy || !await confirm(member.email + ' 계정을 ' + label + ' 처리할까요?', { title: '회원 ' + label, confirmLabel: label, danger: next !== 'approved' })) return
     setBusy(true)
     setError('')
     setNotice('')
@@ -54,6 +56,7 @@ export function MemberAdmin({ userId }: { userId: string }) {
   }
 
   return <section className="panel member-panel" aria-label="회원 승인 관리">
+    {confirmDialog}
     <div className="section-heading"><h2>회원 목록</h2>
       <button className="button" disabled={busy} onClick={() => { setError(''); reload(value => value + 1) }}>목록 새로고침</button>
     </div>
