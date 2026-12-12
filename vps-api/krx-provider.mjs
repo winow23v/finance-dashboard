@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { get as httpsGet } from 'node:https'
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { link, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -70,6 +70,12 @@ function requestKind(path) {
   return path.endsWith('_bydd_trd') ? 'trades' : path.endsWith('_base_info') ? 'listings' : 'index'
 }
 const recoveryLookback = 10
+// ETF/ETN history backfill: one batch request per product and trading day, at most etpDailyRequests a rolling day,
+// and never below etpReserve requests left in the shared 300/24h ledger, which stays for the scheduled collection.
+const etpTargetSessions = 400
+const etpDailyRequests = 100
+const etpReserve = 60
+const etpPauseMs = 6 * 3_600_000
 const recoveryLimit = 4
 const retryableHttp = new Set([408, 500, 502, 503, 504])
 
@@ -251,6 +257,8 @@ export function createKrxProvider({
   key = process.env.KRX_API_KEY,
   root = fileURLToPath(new URL('.krx-cache/', import.meta.url)),
   fetchImpl = fetchKrx, retryDelays = [2_000, 5_000], timeouts = defaultTimeouts, clock = Date.now, scheduledOnly = false, calendar = createKrxCalendar(),
+  // Opt-in: after the evening scheduled collection, fetch one capped batch of past ETF/ETN trading days.
+  etpBackfillAuto = process.env.KRX_ETP_BACKFILL === '1',
   readHistoryFile = readFile,
   log = scheduledOnly ? entry => console.info(JSON.stringify(entry)) : () => {},
 } = {}) {
@@ -279,7 +287,7 @@ export function createKrxProvider({
     if (response.status === 429) {
       const header = response.headers.get('retry-after')
       const resume = header && /^\d+$/.test(header) ? clock() + Number(header) * 1000 : Date.parse(header ?? '')
-      ledger.blockedUntil = Number.isFinite(resume) && resume >= clock() ? resume : clock() + 30 * 60_000
+      ledger.blockedUntil = Math.max(clock() + 30 * 60_000, Number.isFinite(+new Date(resume)) ? resume : 0)
       await persistLedger()
     }
     return response
@@ -439,12 +447,16 @@ export function createKrxProvider({
     }
   }
 
-  async function save(file, state) {
+  async function save(file, state, { createOnly = false } = {}) {
     const temp = file + '.' + randomUUID() + '.tmp'
     try {
       await mkdir(root, { recursive: true, mode: 0o700 })
       await writeFile(temp, JSON.stringify(state), { mode: 0o600, flag: 'wx' })
-      await rename(temp, file)
+      if (createOnly) {
+        // Publish the complete file atomically without replacing a concurrent import.
+        await link(temp, file)
+        await unlink(temp)
+      } else await rename(temp, file)
     } catch {
       await unlink(temp).catch(() => {})
       return false
@@ -468,7 +480,13 @@ export function createKrxProvider({
   }
 
   async function readHistoryDay(path, date) {
-    const stored = await readHistoryFile(path, 'utf8').then(JSON.parse).catch(() => null)
+    // Only ENOENT denotes a missing day. Backfill must preserve unreadable or invalid files.
+    let stored
+    try {
+      stored = JSON.parse(await readHistoryFile(path, 'utf8'))
+    } catch (error) {
+      return error.code === 'ENOENT' ? undefined : null
+    }
     if (stored?.date !== date || !Array.isArray(stored.rows) ||
         (stored.noTrades !== undefined && (!Array.isArray(stored.noTrades) ||
           !stored.noTrades.every(code => typeof code === 'string' && codePattern.test(code))))) return null
@@ -487,7 +505,7 @@ export function createKrxProvider({
     return stored
   }
 
-  async function saveHistory(market, date, rows) {
+  async function saveHistory(market, date, rows, options) {
     const bars = rows.map(toBar).filter(Boolean)
     const noTrades = rows.filter(row => row.volume === 0).map(row => row.symbol)
     if (rows.length && !bars.length && !noTrades.length) throw new ProviderError(502, 'KRX_INVALID_OBSERVATIONS')
@@ -496,7 +514,7 @@ export function createKrxProvider({
       const { turnover, marketCap, listedShares } = tradeValues(row)
       return [row.symbol, [turnover, marketCap, listedShares]]
     }).filter(([, values]) => values.some(validTradeValue)))
-    const stored = await save(historyFile(market, date), { date, rows: bars, noTrades, tradeData })
+    const stored = await save(historyFile(market, date), { date, rows: bars, noTrades, tradeData }, options)
     if (!stored) throw new ProviderError(503, 'KRX_HISTORY_CACHE_FAILED')
   }
 
@@ -739,7 +757,7 @@ export function createKrxProvider({
   }
 
   // ETF/ETN chart history: the latest collected snapshot plus saved daily files, walking back until the first trading
-  // day that was not collected (ETP history accumulates from the scheduled collection; nothing is bulk-fetched).
+  // day that was not collected. Reading a chart never triggers a history backfill.
   async function etpHistory(symbol) {
     const target = targetFor()
     const states = await Promise.all(krxProducts.map(product => load(etpEndpoint[product], target)))
@@ -769,7 +787,7 @@ export function createKrxProvider({
       const [turnover = null, marketCap = null, listedShares = null] = cached?.tradeData?.[symbol] ?? []
       bars.push({ tradingDate: date, open, high, low, close, volume, ...(date === latestDate ? tradeValues(row) : { turnover, marketCap, listedShares }) })
     }
-    const isLatest = latestDate === target.date && Boolean(item.quote)
+    const isLatest = latestDate === target.date && bars.length > 0
     const coverage = { requestedSessions: historySessions, availableSessions: bars.length, firstDate: bars.at(-1)?.tradingDate ?? null,
       lastDate: bars[0]?.tradingDate ?? null, contiguous: bars.length > 0, requestedPeriodComplete: isLatest && bars.length === historySessions,
       shortfallReason, targetDate: target.date, isLatest,
@@ -781,6 +799,147 @@ export function createKrxProvider({
       usingPreviousClose, stoppedAt, stoppedReason, coverage, afterHours: afterHours(target),
       history: { currency: 'KRW', timeZone: 'Asia/Seoul', adjustment: 'unadjusted', volumeAdjustment: 'unadjusted',
         completeness: coverage.contiguous ? 'complete' : 'missing-observations', bars: bars.reverse() } }
+  }
+
+  const etpProgressFile = join(root, 'etp-backfill.json')
+
+  async function readEtpProgress() {
+    const saved = await readJson(etpProgressFile).catch(() => { throw new ProviderError(503, 'KRX_HISTORY_CACHE_FAILED') })
+    if (saved === undefined) return { version: 1, requests: [], pausedUntil: 0, resumeFrom: null, dates: {} }
+    if (saved?.version !== 1 || !Array.isArray(saved.requests) || !saved.requests.every(Number.isFinite) ||
+        !Number.isFinite(saved.pausedUntil) || !saved.dates || typeof saved.dates !== 'object' || Array.isArray(saved.dates)) {
+      throw new ProviderError(503, 'KRX_HISTORY_CACHE_FAILED')
+    }
+    return saved
+  }
+
+  // Newest to oldest from the latest ETF/ETN snapshot. A day already saved (with rows, or confirmed empty) is skipped;
+  // a product stops once it has targetSessions saved or planned sessions. Days that failed in the last 20 hours wait.
+  async function planEtpBackfill({ targetSessions = etpTargetSessions, progress } = {}) {
+    if (!Number.isInteger(targetSessions) || targetSessions < 1 || targetSessions > historySessions) {
+      throw new ProviderError(400, 'KRX_INVALID_RECOVERY_PLAN')
+    }
+    const snapshots = await Promise.all(krxProducts.map(product => readSnapshot(etpEndpoint[product])))
+    const latestDate = snapshots.map(state => state.data?.date).filter(Boolean).sort().at(-1) ?? null
+    const products = Object.fromEntries(krxProducts.map(product => [product,
+      { cachedSessions: 0, emptyDays: 0, plannedSessions: 0, waiting: 0, oldestCached: null }]))
+    const tasks = []
+    if (!latestDate) return { latestDate, targetSessions, products, tasks }
+    const progressDates = progress?.dates ?? {}
+    for (const date of tradingCandidates(latestDate, historyClosed)) {
+      const open = krxProducts.filter(product => {
+        const { cachedSessions, plannedSessions, waiting } = products[product]
+        return cachedSessions + plannedSessions + waiting < targetSessions
+      })
+      if (!open.length) break
+      for (const product of open) {
+        const summary = products[product]
+        const cached = await readHistory(product, date)
+        if (cached === null) throw new ProviderError(503, 'KRX_HISTORY_CACHE_FAILED')
+        if (cached) {
+          if (cached.rows.length || cached.noTrades?.length) { summary.cachedSessions++; summary.oldestCached = date }
+          else summary.emptyDays++
+          continue
+        }
+        const snapshot = snapshots[krxProducts.indexOf(product)]
+        const snapshotRows = [snapshot.data, snapshot.previousData].find(data => data?.date === date)?.rows
+        const previous = progressDates[product + ':' + date]
+        if (!snapshotRows && ['pending', 'error', 'not-published'].includes(previous?.status)
+            && Date.parse(previous.at) > clock() - 20 * 3_600_000) { summary.waiting++; continue }
+        summary.plannedSessions++
+        tasks.push({ product, date, snapshotRows })
+      }
+    }
+    return { latestDate, targetSessions, products, tasks }
+  }
+
+  async function runEtpBackfill({ maxRequests = etpDailyRequests, targetSessions = etpTargetSessions, dryRun = true, internal = false, signal } = {}) {
+    if (!Number.isInteger(maxRequests) || maxRequests < 1 || maxRequests > etpDailyRequests) {
+      throw new ProviderError(400, 'KRX_INVALID_RECOVERY_PLAN')
+    }
+    const progress = await readEtpProgress()
+    const now = clock()
+    const budget = dryRun ? await readLedger() : ledger
+    const usedToday = progress.requests.filter(at => at > now - dayMs).length
+    const sharedRemaining = remainingRequests(budget, now)
+    const pausedUntil = Math.max(progress.pausedUntil, budget.blockedUntil)
+    const allowance = now < pausedUntil ? 0 : Math.max(0, Math.min(maxRequests, etpDailyRequests - usedToday, sharedRemaining - etpReserve))
+    // Which bound ends this run: the run cap, the 100/day ETF/ETN cap, or the reserve kept for the scheduled collection.
+    const limitReason = [['RUN_LIMIT', maxRequests], ['KRX_ETP_DAILY_LIMIT', etpDailyRequests - usedToday],
+      ['KRX_SHARED_RESERVE', sharedRemaining - etpReserve]].sort((a, b) => a[1] - b[1])[0][0]
+    const plan = await planEtpBackfill({ targetSessions, progress })
+    const requestTasks = plan.tasks.filter(task => !task.snapshotRows).length
+    const result = {
+      dryRun, latestDate: plan.latestDate, targetSessions, products: plan.products,
+      requestsNeeded: requestTasks, usedLast24h: usedToday, sharedRemaining, reserve: etpReserve, allowance,
+      estimatedDays: requestTasks ? Math.ceil(requestTasks / etpDailyRequests) : 0,
+      pausedUntil: pausedUntil > now ? new Date(pausedUntil).toISOString() : null,
+      resumeFrom: progress.resumeFrom, requested: 0, saved: 0, notPublished: 0, failures: [], stopped: null,
+    }
+    if (dryRun) return result
+    if (!key?.trim()) throw new ProviderError(503, 'KRX_NOT_CONFIGURED')
+    const inCollectionWindow = () => {
+      if (internal) return false
+      const at = clock()
+      const session = krxCollectionSession(at, calendar)
+      return session.canCollect && at - session.slotStart < 45 * 60_000
+    }
+    if (inCollectionWindow()) throw new ProviderError(503, 'KRX_BACKFILL_COLLECTION_WINDOW')
+    if (now < pausedUntil) { result.stopped = 'PROVIDER_RATE_LIMITED'; return result }
+    const persist = async () => {
+      progress.requests = progress.requests.filter(at => at > clock() - dayMs)
+      if (!(await save(etpProgressFile, progress))) throw new ProviderError(503, 'KRX_HISTORY_CACHE_FAILED')
+    }
+    for (const { product, date, snapshotRows } of plan.tasks) {
+      if (signal?.aborted) { result.stopped = 'ABORTED'; break }
+      if (inCollectionWindow()) { result.stopped = 'KRX_BACKFILL_COLLECTION_WINDOW'; break }
+      if (await readHistory(product, date)) continue
+      if (snapshotRows) {
+        await saveHistory(product, date, snapshotRows, { createOnly: true })
+        result.saved++
+        continue
+      }
+      if (result.requested >= allowance) { result.stopped = limitReason; break }
+      if (clock() < ledger.blockedUntil) { result.stopped = 'PROVIDER_RATE_LIMITED'; break }
+      // Reserve the attempt before dispatch, as the shared ledger does. A crash
+      // must not restore an extra slot in the rolling ETP allowance.
+      const at = clock()
+      const outcome = { status: 'pending', at: new Date(at).toISOString() }
+      progress.requests.push(at)
+      progress.dates[product + ':' + date] = outcome
+      progress.resumeFrom = date
+      result.resumeFrom = date
+      await persist()
+      result.requested++
+      try {
+        const rows = await request(etpEndpoint[product], date)
+        if (await readHistory(product, date)) outcome.status = 'already-saved'
+        else if (rows.length) {
+          await saveHistory(product, date, rows, { createOnly: true })
+          outcome.status = 'available'
+          result.saved++
+        } else {
+          // The member calendar identifies actual trading sessions. An empty
+          // response there is provisional, not a permanent holiday marker.
+          if (!scheduledOnly || !calendar.known(date)) await saveHistory(product, date, [], { createOnly: true })
+          outcome.status = 'not-published'
+          result.notPublished++
+        }
+      } catch (error) {
+        outcome.status = 'error'
+        outcome.code = error.code ?? 'KRX_UNAVAILABLE'
+        result.failures.push({ product, date, code: outcome.code })
+        if (outcome.code === 'PROVIDER_RATE_LIMITED') {
+          progress.pausedUntil = Math.max(clock() + etpPauseMs, ledger.blockedUntil)
+          result.pausedUntil = new Date(progress.pausedUntil).toISOString()
+        }
+        if (backfillStopCodes.has(outcome.code)) result.stopped = outcome.code
+      }
+      await persist()
+      if (result.stopped) break
+    }
+    log({ event: 'krx-etp-backfill', ...result, products: undefined })
+    return result
   }
 
   function checkBatch(limit) {
@@ -1086,13 +1245,15 @@ export function createKrxProvider({
     if (!key?.trim() || (scheduledOnly && (!target.canCollect || completedSlot === target.slotStart))) return
     if (clock() < ledger.blockedUntil || remainingRequests() <= 0) return
     let recoveryAllowed = true
+    let etpAllowed = true
     for (const path of services) {
       if (signal?.aborted) return
       states.delete(path)
       const state = await refresh(path, target)
       // An ETF/ETN failure (e.g. a key without ETP access) must not stop stock recovery.
-      if (!etpPaths.has(path) && state.attempt?.date === target.date && backfillStopCodes.has(state.attempt.code)) {
-        recoveryAllowed = false
+      if (state.attempt?.date === target.date && backfillStopCodes.has(state.attempt.code)) {
+        if (etpPaths.has(path)) etpAllowed = false
+        else recoveryAllowed = false
       }
       if (clock() < ledger.blockedUntil || remainingRequests() <= 0) return
     }
@@ -1105,6 +1266,11 @@ export function createKrxProvider({
       }
     }
     if (scheduledOnly) completedSlot = target.slotStart
+    // Opt-in gradual ETF/ETN history: one capped batch after the evening slot, only when stock recovery is healthy.
+    if (scheduledOnly && etpBackfillAuto && recoveryAllowed && etpAllowed && target.slot >= 18 * 60 && !signal?.aborted) {
+      await runEtpBackfill({ dryRun: false, internal: true, signal })
+        .catch(error => log({ event: 'krx-etp-backfill', stopped: error.code ?? 'KRX_UNAVAILABLE' }))
+    }
   }
 
   return {
@@ -1120,6 +1286,10 @@ export function createKrxProvider({
         ...options, dryRun, target: krxCollectionSession(clock(), calendar),
       })
       return dryRun ? recover() : exclusive(recover)
+    },
+    etpBackfill({ dryRun = true, maxRequests, targetSessions, signal } = {}) {
+      const run = () => runEtpBackfill({ dryRun: dryRun !== false, maxRequests, targetSessions, signal })
+      return dryRun === false ? exclusive(run) : run()
     },
     backfill(limit = 140) {
       checkBatch(limit)

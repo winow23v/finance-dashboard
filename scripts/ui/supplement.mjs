@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright')
 const root = new URL('../../artifacts/ui-v3/', import.meta.url).pathname
+await mkdir(root, { recursive: true })
 const browser = await chromium.launch({ headless: true })
 const touchOnly = process.argv.includes('--touch')
 const results = []

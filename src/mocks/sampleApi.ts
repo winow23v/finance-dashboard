@@ -60,6 +60,15 @@ export const krStocks = [
   { symbol: '086520', name: '에코프로', english: 'EcoPro', market: 'KOSDAQ', price: 81200, shares: 267_000_000, vol: 1_800_000, vola: 0.032 },
   { symbol: '196170', name: '알테오젠', english: 'Alteogen', market: 'KOSDAQ', price: 318500, shares: 53_000_000, vol: 420_000, vola: 0.028 },
 ] as const
+// Keep product fixtures out of the company catalog, breadth and stock rankings.
+const krListings = [...krStocks,
+  { symbol: '0184E0', name: 'SAMPLE 국내 지수 ETF', english: 'Sample Index ETF', market: 'ETF', price: 12500,
+    vol: 160000, vola: 0.012, shares: 5000000, sessions: 400,
+    details: { nav: 12495, netAssets: 62475000000, indicativeValue: null, indicativeValueAmount: null, underlying: null } },
+  { symbol: '580074', name: 'SAMPLE 지수 ETN', english: 'Sample Index ETN', market: 'ETN', price: 7800,
+    vol: 1500, vola: 0.018, shares: 2000000, sessions: 60,
+    details: { nav: null, netAssets: null, indicativeValue: 7810, indicativeValueAmount: 15620000000, underlying: null } },
+] as const
 export const usStocks = [
   { symbol: 'AAPL', name: 'Apple', price: 236.4, vol: 52_000_000, vola: 0.014 },
   { symbol: 'MSFT', name: 'Microsoft', price: 438.7, vol: 21_000_000, vola: 0.013 },
@@ -81,8 +90,8 @@ export const indices = [
 ] as const
 
 const now = () => new Date().toISOString()
-const kr = (stock: typeof krStocks[number]) => {
-  const bars = makeBars('kr' + stock.symbol, stock.price, 420, stock.vola, stock.vol, true)
+const kr = (stock: typeof krListings[number]) => {
+  const bars = makeBars('kr' + stock.symbol, stock.price, 'sessions' in stock ? stock.sessions : 420, stock.vola, stock.vol, true)
   const { last, change, percent } = withChange(bars)
   return { bars, last, change: Math.round(change), percent, tradingDate: last.tradingDate }
 }
@@ -124,13 +133,14 @@ export function sampleResponse(path: string, method: string): Response | undefin
   }
 
   if (route === '/api/v1/market/kr/stocks') {
-    const market = q.get('market') === 'KOSDAQ' ? 'KOSDAQ' : 'KOSPI'
+    const market = q.get('market') ?? 'KOSPI'
     const text = (q.get('q') ?? '').toLowerCase()
     const symbol = q.get('symbol')
-    const items = krStocks.filter(stock => stock.market === market && (!symbol || stock.symbol === symbol)
+    const items = krListings.filter(stock => stock.market === market && (!symbol || stock.symbol === symbol)
       && (!text || stock.name.toLowerCase().includes(text) || stock.symbol.includes(text) || stock.english.toLowerCase().includes(text)))
       .map(stock => { const { last, change, percent, tradingDate } = kr(stock)
-        return { symbol: stock.symbol, name: stock.name, englishName: stock.english, market, listedOn: '1975-06-11', shareClass: '보통주',
+        return { symbol: stock.symbol, name: stock.name, englishName: stock.english, market,
+          ...('details' in stock ? { listedOn: null, shareClass: '', product: market, details: stock.details } : { listedOn: '1975-06-11', shareClass: '보통주' }),
           quote: { price: last.close, change, changePercent: percent, volume: last.volume, tradingDate, turnover: Math.round(last.volume * last.close),
             marketCap: Math.round(stock.shares * last.close), listedShares: stock.shares } } })
     return json({ market, listingDate: iso(lastSession()), listings: krxStatus(), trades: { ...krxStatus(), tradingDate: iso(lastSession()) }, items })
@@ -138,10 +148,11 @@ export function sampleResponse(path: string, method: string): Response | undefin
 
   const krHistory = route.match(/^\/api\/v1\/market\/kr\/stocks\/([0-9A-Z]{6})\/history$/)
   if (krHistory) {
-    const stock = krStocks.find(item => item.symbol === krHistory[1])
+    const stock = krListings.find(item => item.symbol === krHistory[1])
     if (!stock) return json({ code: 'KRX_LISTING_NOT_FOUND' }, 404)
     const { bars, last, change, percent, tradingDate } = kr(stock)
-    return json({ symbol: stock.symbol, name: stock.name, fullName: stock.english, shareClass: '보통주', market: stock.market, source: 'KRX OPEN API', reason: null,
+    return json({ symbol: stock.symbol, name: stock.name, fullName: stock.english, market: stock.market, source: 'KRX OPEN API', reason: null,
+      ...('details' in stock ? { shareClass: '', product: stock.market, details: stock.details } : { shareClass: '보통주' }),
       latestDate: tradingDate, collectedAt: now(), stoppedAt: null, stoppedReason: null,
       quote: { price: last.close, change, changePercent: percent, volume: last.volume, tradingDate, turnover: Math.round(last.volume * last.close),
         marketCap: Math.round(stock.shares * last.close), listedShares: stock.shares },
@@ -209,7 +220,10 @@ export function sampleResponse(path: string, method: string): Response | undefin
   // Fixed sample list (the sample transport has no request body, so additions are not kept).
   const sampleWatch = [['KR', 'XKRX', '005930'], ['KR', 'XKRX', '000660'], ['KR', 'XKRX', '035420'], ['KR', 'XKRX', '373220'], ['US', 'XNAS', 'NVDA'], ['US', 'XNAS', 'AAPL']]
     .map(([market, exchange, symbol]) => ({ market, exchange, symbol }))
-  if (route === '/api/v1/watchlist') return method === 'GET' ? json({ items: sampleWatch }) : json({}, 204)
+  if (route === '/api/v1/watchlist' && method === 'GET') return json({ items: sampleWatch })
+  if ((route === '/api/v1/watchlist' && method === 'POST') || (route.startsWith('/api/v1/watchlist/') && method === 'DELETE')) {
+    return new Response(null, { status: 204 })
+  }
   if (route === '/api/v1/market/watchlist/observations') {
     const day = lastSession().toISOString().slice(0, 10)
     const names: Record<string, [string, string, number, number]> = { '005930': ['SAMPLE 전자', 'KOSPI', 72400, 1.26], '000660': ['SAMPLE 반도체', 'KOSPI', 182000, -0.82],
