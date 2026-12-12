@@ -9,7 +9,23 @@ const option = name => args.find(arg => arg.startsWith(name + '='))?.slice(name.
 const root = member ? memberKrxCacheDir() : fileURLToPath(new URL('.krx-cache/', import.meta.url))
 const provider = createKrxProvider({ root, scheduledOnly: member, log: () => {} })
 
-try {
+async function etpHistory() {
+  const usage = 'Usage: krx-backfill.mjs --etp [--member] [--plan | --apply] [--max=1..100] [--sessions=1..500]'
+  if ((apply && args.includes('--plan')) || args.some(arg => !['--member', '--plan', '--apply', '--etp'].includes(arg)
+    && !/^--(max|sessions)=\d+$/.test(arg))) throw new Error(usage)
+  const number = name => {
+    const values = args.filter(arg => arg.startsWith(name + '='))
+    if (values.length > 1) throw new Error(usage)
+    return values.length ? Number(values[0].slice(name.length + 1)) : undefined
+  }
+  const result = await provider.etpBackfill({ dryRun: !apply, maxRequests: number('--max'), targetSessions: number('--sessions') })
+  console.log(JSON.stringify({ root, ...result }))
+  if (result.failures.length || (result.stopped && !['RUN_LIMIT', 'KRX_ETP_DAILY_LIMIT', 'KRX_SHARED_RESERVE'].includes(result.stopped))) {
+    process.exitCode = 1
+  }
+}
+
+async function missingDates() {
   if (args.some(arg => arg.startsWith('--') && !['--member', '--apply', '--plan'].includes(arg) &&
       !arg.startsWith('--markets=') && !arg.startsWith('--kinds=')) ||
       (apply && args.includes('--plan')) || (apply && !positionals.length)) {
@@ -26,6 +42,11 @@ try {
     console.log(JSON.stringify({ root, ...result }))
     if (result.stopped || result.outcomes.some(outcome => outcome.status === 'error')) process.exitCode = 1
   }
+}
+
+try {
+  if (args.includes('--etp')) await etpHistory()
+  else await missingDates()
 } catch (error) {
   console.error(JSON.stringify({ stopped: error.code ?? 'KRX_BACKFILL_FAILED', message: error.code ?? error.message }))
   process.exitCode = 1
