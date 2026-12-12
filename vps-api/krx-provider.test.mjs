@@ -588,9 +588,14 @@ test('scheduled rate limiting stops other endpoints until the next allowed windo
 test('KST schedule handles weekends, holidays, next-session retry, year coverage and special closes', () => {
   const calendar = createKrxCalendar()
   const at = date => krxCollectionSession(Date.parse(date), calendar)
-  assert.equal(at('2026-11-22T12:00Z').canCollect, false)
-  assert.equal(at('2026-12-25T08:00Z').canCollect, false)
-  assert.equal(at('2026-07-17T08:00Z').canCollect, false)
+  // Closed days collect only the earlier session, from the first morning slot: a Friday close published over the
+  // weekend must not wait for Monday (2026-12-11 was missing all Saturday).
+  assert.equal(at('2026-12-11T23:09Z').canCollect, false)
+  const saturday = at('2026-12-12T01:10Z')
+  assert.deepEqual([saturday.canCollect, saturday.date, saturday.closed, saturday.recoveryWindow], [true, '2026-12-11', true, false])
+  assert.equal(at('2026-11-22T12:00Z').date, '2026-11-20')
+  assert.equal(at('2026-12-25T08:00Z').date, '2026-12-24')
+  assert.equal(at('2026-07-17T08:00Z').date, '2026-07-16')
   assert.equal(at('2026-11-22T16:00Z').today, '2026-11-23')
   assert.equal(at('2026-11-22T23:00Z').date, '2026-11-20')
   assert.equal(at('2026-11-22T23:09Z').canCollect, false)
@@ -605,7 +610,7 @@ test('KST schedule handles weekends, holidays, next-session retry, year coverage
   assert.equal(krxCollectionSession(Date.parse('2027-01-06T07:00Z'), override).afterCheckAt, '2027-01-06T11:45:00.000Z')
   assert.equal(krxCollectionSession(Date.parse('2027-01-06T12:59Z'), override).date, '2027-01-05')
   assert.equal(krxCollectionSession(Date.parse('2027-01-06T13:00Z'), override).date, '2027-01-06')
-  assert.equal(krxCollectionSession(Date.parse('2027-01-07T07:00Z'), override).canCollect, false)
+  assert.equal(krxCollectionSession(Date.parse('2027-01-07T07:00Z'), override).date, '2027-01-06')
   assert.equal(krxCollectionSession(Date.parse('2027-01-08T01:10Z'), override).date, '2027-01-06')
 })
 

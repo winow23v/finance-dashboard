@@ -49,12 +49,14 @@ export function krxCollectionSession(time, calendar) {
     return day(prior)
   }
   const prior = slot === undefined ? previous() : today
-  const catchup = !closed && known && calendar.known(prior) && slot === undefined
+  // Closed days run the morning catch-up too: KRX publishes a Friday (or pre-holiday) session on a day with no session of
+  // its own, and waiting for the next trading day left that close missing all weekend. A stored session is not re-requested.
+  const catchup = known && calendar.known(prior) && slot === undefined
     ? morningSlots.findLast(minute => nowMinutes >= minute) : undefined
   return {
     today, date: prior, slot: slot ?? catchup ?? null,
     slotStart: at(slot ?? catchup ?? 0), canCollect: slot !== undefined || catchup !== undefined,
-    recoveryWindow: catchup === morningSlots.at(-1), recoveryStartsAt: at(morningSlots.at(-1)),
+    recoveryWindow: !closed && catchup === morningSlots.at(-1), recoveryStartsAt: at(morningSlots.at(-1)),
     closed, known, beforeClose: !closed && slot === undefined,
     afterCheckAt: new Date(at(Math.max(1215, calendar.after(today) + 15))).toISOString(),
   }
