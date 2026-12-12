@@ -1,0 +1,37 @@
+# Quadlet for the ARM shared cache (rootless, apprun). Installed by install.sh to
+# /var/lib/apprun/.config/containers/systemd/finance-valkey.container. Short-lived cache only: no data volume,
+# no RDB/AOF (valkey.conf), nothing is kept across restarts.
+[Unit]
+Description=finance-valkey (shared short-lived cache, no persistence)
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Container]
+ContainerName=finance-valkey
+# Pinned by digest: valkey/valkey:9.2.2 (2026-12-09 security release), linux/arm64 manifest from the OCI index
+# (index lists amd64 sha256:818fea22...). Never a floating tag.
+Image=docker.io/valkey/valkey@sha256:4ee861433f97b007e0aa3b9aee8c8f3c1aa57b290dcd4af0da96849a7b2f6f4d
+Exec=valkey-server /etc/valkey/valkey.conf
+User=999:999
+# Config + ACL (hashed passwords only), read-only. The working dir is a size-capped tmpfs.
+Volume=/var/lib/apprun/apps/finance-valkey/conf:/etc/valkey:ro,Z
+ReadOnly=true
+Tmpfs=/tmp:rw,noexec,nosuid,size=16m
+Tmpfs=/data:rw,noexec,nosuid,size=16m
+WorkingDir=/data
+# Private network only: published on the ARM private address, never 0.0.0.0. firewalld and the OCI NSG admit 10.0.0.19 only.
+PublishPort=10.0.0.17:6379:6379
+DropCapability=ALL
+NoNewPrivileges=true
+PidsLimit=128
+Memory=512m
+PodmanArgs=--cpus=0.5 --memory-swap=512m --image-volume=ignore
+LogDriver=journald
+
+[Service]
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

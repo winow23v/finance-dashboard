@@ -54,6 +54,11 @@ test('ETF/ETN rows keep product fields; missing values stay null; one request pe
   assert.equal(await krx.productOf('069500'), 'ETF')
   assert.equal(await krx.productOf('580074'), 'ETN')
   assert.equal(await krx.productOf('005930'), null)
+  const names = await krx.savedProductNames(['069500', '580074', '005930'])
+  assert.deepEqual([...names.keys()].sort(), ['069500', '580074'])
+  assert.deepEqual(names.get('069500'), { name: 'KODEX 200', market: 'ETF' })
+  assert.equal(names.get('580074').market, 'ETN')
+  assert.equal(calls.filter(path => path.endsWith('/etf_bydd_trd')).length, 1, 'saved snapshots only')
 })
 
 test('ETF history comes from saved daily files and stops at the first uncollected day', async t => {

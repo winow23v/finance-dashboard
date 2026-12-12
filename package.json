@@ -8,7 +8,7 @@
     "typecheck": "tsc --noEmit",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "bash .github/scripts/oracle-release.test.sh && node --test ops/health/probe.test.mjs ops/perf/har-summary.test.mjs src/services/tossHistory.test.mjs src/services/tossMarket.test.mjs src/services/priceBasis.test.mjs ops/dart/issuer-candidates.test.mjs src/services/requestCache.test.mjs src/services/ecosRefresh.test.mjs src/services/technicalIndicators.test.mjs src/services/flowShock.test.mjs src/services/sectorBars.test.mjs src/services/usHeatmap.test.mjs src/services/corporateActions.test.mjs src/services/marketHeatmap.test.mjs src/services/formatWon.test.mjs src/services/financialNumbers.test.mjs src/services/marketEntryPolicy.test.mjs src/services/portfolio.test.mjs src/storage/watchlistMutations.test.mjs src/storage/workspaceModel.test.mjs src/services/commentFreshness.test.mjs src/services/memberGate.test.mjs src/services/tossPolling.test.mjs && node --test --test-isolation=none src/services/memberTransport.test.mjs && node --test --test-isolation=none src/services/watchlistAnalysis.test.mjs && node --test --test-isolation=none src/services/fundamentals.test.mjs && npm --prefix vps-api test"
+    "test": "bash .github/scripts/oracle-release.test.sh && node --test ops/health/probe.test.mjs ops/perf/har-summary.test.mjs src/services/tossHistory.test.mjs src/services/tossMarket.test.mjs src/services/priceBasis.test.mjs ops/dart/issuer-candidates.test.mjs src/services/requestCache.test.mjs src/services/ecosRefresh.test.mjs src/services/technicalIndicators.test.mjs src/services/flowShock.test.mjs src/services/sectorBars.test.mjs src/services/usHeatmap.test.mjs src/services/corporateActions.test.mjs src/services/marketHeatmap.test.mjs src/services/formatWon.test.mjs src/services/financialNumbers.test.mjs src/services/marketEntryPolicy.test.mjs src/services/portfolio.test.mjs src/storage/watchlistMutations.test.mjs src/storage/workspaceModel.test.mjs src/services/commentFreshness.test.mjs src/services/memberGate.test.mjs src/services/tossPolling.test.mjs src/services/usSession.test.mjs && node --test --test-isolation=none src/services/memberTransport.test.mjs && node --test --test-isolation=none src/services/watchlistAnalysis.test.mjs && node --test --test-isolation=none src/services/fundamentals.test.mjs && npm --prefix vps-api test"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
@@ -17,6 +17,7 @@
     "@radix-ui/react-tooltip": "^1.4.4",
     "@supabase/supabase-js": "^2.119.2",
     "@tanstack/react-table": "^9.3.1",
+    "circle-flags": "^2.8.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
@@ -26,6 +27,7 @@
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "recharts": "^3.8.0",
+    "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {

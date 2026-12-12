@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useEffect, useRef, useState } from 'react'
-import { BarChart3, Briefcase, Globe2, LockKeyhole, LogOut, Star } from 'lucide-react'
+import { LogOut } from 'lucide-react'
 import { Dialog } from './Dialog'
 import { App } from '../App'
 import { dataMode } from '../services/financeService'
@@ -18,10 +18,9 @@ const statusMessage = {
   suspended: '이 계정의 이용이 정지되었습니다.',
 }
 
-const gateFeatures = [
-  { label: '지수·환율', icon: BarChart3 }, { label: '관심종목', icon: Star },
-  { label: '포트폴리오', icon: Briefcase }, { label: '경제지표', icon: Globe2 },
-]
+// Before sign-in only the contact note is reachable; the other information pages open after approval.
+const gatePages = ['contact'] as const satisfies readonly InformationPage[]
+const gatePage = (hash: string) => (gatePages as readonly string[]).includes(hash) ? hash as typeof gatePages[number] : undefined
 
 export function Membership() {
   if (dataMode === 'api') return <MemberGate />
@@ -42,7 +41,7 @@ function MemberGate() {
   const [busy, setBusy] = useState(false)
   const [page, setPage] = useState(() => location.hash.slice(1))
   const [revision, retry] = useState(0)
-  const information = Object.hasOwn(informationPages, page) ? page as InformationPage : undefined
+  const information = gatePage(page)
   const activeMember = member?.userId === identity ? member : undefined
 
   useEffect(() => {
@@ -176,11 +175,8 @@ function MemberGate() {
     </div>
     <section className="gate-card" aria-labelledby="member-access-title">
       <div className="member-brand"><img src={import.meta.env.BASE_URL + 'favicon.svg?v=19k'} alt="" width={36} height={36} /> Finance</div>
-      <h1 id="member-access-title">내 투자 현황을 한 화면에서</h1>
-      <p className="gate-lead">국내외 지수와 환율, 관심종목, 포트폴리오를 매일 1분 안에 확인하는 개인 대시보드입니다.</p>
-      <ul className="gate-features" aria-label="주요 기능">
-        {gateFeatures.map(({ label, icon: Icon }) => <li key={label}><Icon size={14} strokeWidth={1.75} aria-hidden="true" />{label}</li>)}
-      </ul>
+      <h1 id="member-access-title">로그인이 필요합니다</h1>
+      <p className="gate-lead">승인된 계정만 접속할 수 있습니다.</p>
       <div className="gate-action">
         {authClient === null ? <p role="status">Google 로그인 설정을 확인할 수 없습니다.</p>
           : (!authClient || identity === undefined && !error) ? <p role="status">로그인 상태 확인 중</p>
@@ -195,17 +191,16 @@ function MemberGate() {
               </div>
             </> : <>
               <button className="button google-login" disabled={busy} onClick={signIn}><GoogleMark /> Google로 계속하기</button>
-              <p className="gate-note"><LockKeyhole size={13} aria-hidden="true" /> 운영자가 승인한 계정만 금융 데이터를 볼 수 있습니다.</p>
             </>}
         {error && <p className="notice" role="alert">{error}</p>}
       </div>
     </section>
-    {information && <Dialog title={informationPages[information]}
-      onClose={() => { if (Object.hasOwn(informationPages, location.hash.slice(1))) location.hash = 'overview' }}>
+    {information && <Dialog title={informationPages[information]} variant="document"
+      onClose={() => { if (gatePage(location.hash.slice(1))) history.replaceState(null, '', location.pathname + location.search); setPage('') }}>
       <SiteInformation page={information} />
     </Dialog>}
-    <nav className="footer-links" aria-label="서비스 정보">
-      {Object.entries(informationPages).map(([id, label]) => <a key={id} href={'#' + id}>{label}</a>)}
+    <nav className="footer-links gate-footer-nav" aria-label="서비스 정보">
+      {gatePages.map(id => <a key={id} href={'#' + id}>{informationPages[id]}</a>)}
     </nav>
   </main>
 }

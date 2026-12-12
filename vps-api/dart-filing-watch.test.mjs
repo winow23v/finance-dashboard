@@ -45,7 +45,9 @@ function fixture(root, { start = '2026-11-27T12:00Z', store = memoryStore() } = 
     const receipt = (Number(year) + 1) + '0315000001'
     publish(year, '11011', receipt); file(`사업보고서 (${year}.12)`, receipt)
   }
-  return { collect, watcher, state, store, calls, filings, queued, file, publish, advance: ms => { now += ms } }
+  const reader = source => createDartFinancialCollector({ root, issueFor: () => issue, requestRows, clock: () => now, source, filings: state,
+    catalog: async () => [{ ticker: symbol, id: corp, name: 'fixture' }] })
+  return { collect, reader, watcher, state, store, calls, filings, queued, file, publish, advance: ms => { now += ms } }
 }
 const temporary = async t => { const root = await mkdtemp(join(tmpdir(), 'dart-watch-')); t.after(() => rm(root, { recursive: true, force: true })); return root }
 
@@ -236,4 +238,14 @@ test('an exhausted budget in the middle of the pages never completes the scan', 
   await assert.rejects(scan.watcher.run(), { code: 'DART_FINANCIAL_BUDGET_EXHAUSTED' })
   assert.deepEqual([scan.state.cursor, scan.state.lastSuccessAt, scan.state.status().lastScanComplete], ['2026-11-10', null, false])
   assert.equal(scan.calls.length, 4)
+})
+
+test('snapshots saved with a bare source label read back with the collector source object', async t => {
+  const dart = fixture(await temporary(t))
+  await dart.collect(symbol)
+  const official = { name: '금융감독원 OPEN DART', url: 'https://opendart.fss.or.kr/' }
+  const read = await dart.reader(official).readCached(symbol, '2026-12-20')
+  assert.ok(read.years.length > 0)
+  assert.ok(read.years.every(year => year.source === official))
+  assert.equal((await dart.collect.readCached(symbol, '2026-12-20')).years[0].source, 'fixture', 'a label-only collector keeps its label')
 })

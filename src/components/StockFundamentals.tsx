@@ -65,12 +65,13 @@ export function StockFundamentals({ symbol, market, access, revision = 0 }: {
     return () => controller.abort()
   }, [shown, identity, symbol, market, access])
   const current = result?.identity === identity ? result : undefined
+  // Ratios are served to the owner account only (server-checked); other accounts get no section at all.
+  if (access !== 'admin') return null
   return <section className="panel stock-fundamentals" aria-label="기업 재무비율">
     <h2>기업 재무비율</h2>
-    <p className="heatmap-meta">연간 재무자료와 기준일 시세로 계산합니다. 현재 관리자·일부 종목에 한해 제공합니다.</p>
+    <p className="heatmap-meta">연간 재무자료와 기준일 시세로 계산합니다. 일부 종목에 한해 제공합니다.</p>
     {market !== 'KR' ? <p role="status">미국 종목의 재무비율 데이터는 연결되어 있지 않습니다.</p>
-      : access !== 'admin' ? <p role="status">{access === 'guest' ? '로그인이 필요하며, 현재 조회 권한은 관리자에게만 있습니다.' : '현재 재무비율은 관리자에게만 제공됩니다. 일반 승인 회원은 조회할 수 없습니다.'}</p>
-        : <details onToggle={event => setShown(event.currentTarget.open)}>
+      : <details onToggle={event => setShown(event.currentTarget.open)}>
           <summary>PER·PBR·ROE 및 현금흐름 지표 보기</summary>
           {shown && (!current ? <p role="status">재무비율을 불러오는 중입니다.</p>
             : current.data ? <FundamentalMetrics data={current.data} />

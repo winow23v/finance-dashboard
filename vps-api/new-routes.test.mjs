@@ -83,15 +83,15 @@ test('US overview reads cached observations only and omits what is not collected
   const quote = (changePercent, close = 100) => ({ status: 'available', tradingDate: '2026-11-27', quote: { close, changePercent, volume: 10 } })
   const memberUs = {
     stock: async symbol => symbol === 'XLK' ? quote(1.5) : symbol === 'AAPL' ? quote(-0.5, 236) : { status: 'unavailable', reason: 'not-published' },
-    index: async symbol => symbol === '^VIX' ? { status: 'available', price: 14.6, change: -0.4, changePercent: -2.7, observedAt: '2026-11-27T21:00:00Z' } : { status: 'unavailable' },
+    index: async () => { throw new Error('the overview must not read any index (no ^VIX)') },
   }
   const data = await createUsOverview({ memberUs, clock: () => 0 })()
   assert.deepEqual(data.sectors.map(sector => sector.etf), ['XLK'])
   assert.deepEqual(data.movers.map(mover => mover.symbol), ['AAPL'])
-  assert.equal(data.vix.value, 14.6)
+  assert.equal('vix' in data, false)
   assert.equal(data.sessionData.premarket.status, 'unavailable')
   const empty = await createUsOverview({ memberUs: { stock: async () => ({ status: 'unavailable' }) } })()
-  assert.equal(empty.vix, null)
+  assert.equal('vix' in empty, false)
   assert.equal(empty.sessionData.regular.status, 'unavailable')
 })
 

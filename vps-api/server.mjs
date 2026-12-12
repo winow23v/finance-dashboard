@@ -15,6 +15,7 @@ import { timingSafeEqual } from 'node:crypto'
 import Fastify, { LogController } from 'fastify'
 import rateLimit from '@fastify/rate-limit'
 import { configureMemberFred, createFredProvider, FredError } from './fred-provider.mjs'
+import { configureCboeVix } from './cboe-vix-provider.mjs'
 import { createMarketCache, MarketError } from './market-cache.mjs'
 
 import { createFxProvider, fxCurrencies, fxPeriods } from './fx-provider.mjs'
@@ -79,6 +80,7 @@ function handleClientError(error, socket) {
 export async function buildApp({
   provider,
   usIntraday,
+  cboeVix,
   localIndexResearch,
   localKrx,
   memberKrx,
@@ -631,6 +633,17 @@ export async function buildApp({
     return sendMarket(reply, 'us-overview', policies.snapshot, () => usOverview().then(data => ({ data, asOf: null })))
   })
 
+  // VIX (Cboe daily close): owner/admin only, checked by the onRequest hook from the verified token and the member
+  // registry before this handler runs, so other members never reach Cboe. Kept out of the shared market cache; the
+  // global no-store header keeps it out of browser and proxy caches. Unless CBOE_VIX_DAILY=1 it answers { enabled: false }
+  // (200, so the owner's screen logs no failed request; the card is simply not shown).
+  if (membership) {
+    app.get('/api/v1/market/us/vix', { config: { access: 'admin' }, schema: { querystring: noQuery } }, async (_request, reply) => {
+      if (!cboeVix) return { enabled: false }
+      return { enabled: true, ...await cboeVix() }
+    })
+  }
+
   // ---- Toss Securities Open API (personal use, owner-only, read-only) ----
   // Every route requires the configured owner/admin account; Toss data is never served to other members.
   if (membership && toss) {
@@ -706,8 +719,19 @@ export async function buildApp({
       // Toss rankings carry symbols only. Names come from the cached KRX listings; an unknown symbol stays unnamed.
       const issues = request.query.market === 'KR' ? await Promise.resolve(krxFor(request)?.listIssues?.()).catch(() => null) : null
       const known = new Map((issues ?? []).map(issue => [issue.symbol, issue]))
+      // ETF/ETN codes are in the saved KRX ETP snapshots, not the stock listings.
+      const funds = result.rankings.map(row => row.symbol).filter(symbol => typeof symbol === 'string' && !known.has(symbol))
+      if (request.query.market === 'KR' && funds.length) {
+        const products = await Promise.resolve(krxFor(request)?.savedProductNames?.(funds)).catch(() => null)
+        for (const [symbol, product] of products ?? []) known.set(symbol, product)
+      }
+      // Symbols outside both KRX caches (new listings, warrants) take Toss's own stock-info name.
+      const unknown = result.rankings.map(row => row.symbol).filter(symbol => typeof symbol === 'string' && !known.has(symbol))
+      const extra = request.query.market === 'KR' && unknown.length && typeof toss?.stockNames === 'function'
+        ? await toss.stockNames(unknown).catch(() => new Map()) : new Map()
+      const named = symbol => known.get(symbol) ?? extra.get(symbol)
       return { source: 'Toss Securities Open API', ...result,
-        rankings: result.rankings.map(row => ({ ...row, name: known.get(row.symbol)?.name ?? null, listedMarket: known.get(row.symbol)?.market ?? null })) }
+        rankings: result.rankings.map(row => ({ ...row, name: named(row.symbol)?.name ?? null, listedMarket: named(row.symbol)?.market ?? null })) }
     }))
     app.get('/api/v1/toss/calendar/:market', { config: owner, schema: { querystring: noQuery, params: { type: 'object', required: ['market'], properties: { market: { enum: ['KR', 'US'] } } } } },
       request => guard(() => toss.calendar(request.params.market)))
@@ -860,6 +884,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       memberUs,
       // Opt-in (US_INTRADAY_QUOTES=1 or FINNHUB_API_KEY); without either the US screens keep the daily close.
       usIntraday: memberUs ? configureUsIntraday() : undefined,
+      // Opt-in (CBOE_VIX_DAILY=1, off by default pending Cboe consent): admin-only VIX daily close, memory cache only.
+      cboeVix: configureCboeVix(),
       sec,
       ...(privateFred ? {} : (() => { const toss = configureToss(); return { toss, tossStream: configureTossStream(toss) } })()),
       trends: configureTrends(),
