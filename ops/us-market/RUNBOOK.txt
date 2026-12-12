@@ -179,7 +179,7 @@ Selective recovery and service status
 Single-bar revisions
 - Yahoo restates the open, high or low of individual past sessions. The collector
   accepts this only when every close in the overlap is unchanged, at most 2 bars
-  differ, at least 5 are unchanged, no value moved more than 0.15% and the
+  differ, at least 5 are unchanged, no value moved more than 1% and the
   adjustment factor still matches on every bar. Anything else stays
   raw-adjusted-basis-mismatch and is not retried until the next session.
 - An accepted bar takes all four prices from the response on both bases and keeps

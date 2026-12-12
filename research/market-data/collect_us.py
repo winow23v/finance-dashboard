@@ -29,11 +29,11 @@ OVERLAP_SESSIONS = 10
 MAX_SNAPSHOT_BARS = 550  # Existing member API cache contract.
 # Yahoo restates the open, high or low of single past bars by a few basis points (observed up to 0.137%).
 # Only that is accepted as a bar revision; anything wider stays a basis mismatch for review.
-REVISION_LIMIT = 0.0015
+REVISION_LIMIT = 0.01
 REVISION_MAX_BARS = 2
 REVISION_MIN_UNCHANGED = 5
 # Bump when the basis rules change, so symbols blocked by the previous rules are evaluated once more.
-BASIS_POLICY = 2
+BASIS_POLICY = 3
 
 
 def read_json(path):

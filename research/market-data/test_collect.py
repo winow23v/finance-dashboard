@@ -317,7 +317,7 @@ def test_us_basis_mismatch_logs_fields_and_preserves_snapshot(tmp_path, apply_on
     raw = us_series()
     adjusted = raw.copy()
     if branch == "raw-ohlc":
-        raw.loc[PRIOR, "High"] += 1
+        raw.loc[PRIOR, "High"] += 20
     else:
         adjusted.loc[PRIOR, "High"] += 1
     downloader = USDownloader(raw, adjusted=adjusted)
@@ -634,7 +634,7 @@ def test_hotfix_bad_response_is_isolated_and_preserves_snapshot(tmp_path, branch
     if branch == "no-overlap":
         frame = frame.loc["2026-11-25":]
     elif branch == "raw-ohlc":
-        frame.loc["2026-11-24", "High"] += 1
+        frame.loc["2026-11-24", "High"] += 20
     elif branch == "adjusted-close":
         frame.loc["2026-11-24", "Adj Close"] *= 0.5
     elif branch == "empty":
@@ -908,9 +908,16 @@ def test_single_bar_revision_is_applied_archived_and_gaps_are_filled(tmp_path, c
     assert not again.calls and us.path_for(tmp_path, "GOOGL").read_bytes() == published
 
 
+def test_observed_dell_low_revision_no_longer_blocks_later_sessions(tmp_path):
+    # Production 2026-12: one cached Low restated by -0.40% with every close unchanged kept DELL two sessions behind.
+    us, original, record, code = revision_run(tmp_path, nudge(("2026-11-24", "Low"), rate=0.996036))
+    assert code == 0 and record["snapshot"]["raw"][-1]["tradingDate"] == "2026-11-30"
+    assert record["barRevision"]["bars"][0]["date"] == "2026-11-24"
+
+
 @pytest.mark.parametrize("change", [
     nudge(("2026-11-24", "Close"), rate=1.0005),
-    nudge(("2026-11-24", "High"), rate=1.002),
+    nudge(("2026-11-24", "High"), rate=1.02),
     nudge(("2026-11-20", "High"), ("2026-11-23", "High"), ("2026-11-24", "High")),
     nudge(("2026-11-24", "Adj Close"), rate=0.99),
     lambda frame: frame.__setitem__("Open", frame["Open"] * 1.001),
