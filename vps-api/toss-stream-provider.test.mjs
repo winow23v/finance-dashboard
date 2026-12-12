@@ -98,3 +98,23 @@ test('rejected symbols are reported; the connection is released after every view
   assert.equal(sockets[0].closed, true); assert.equal(stream.status().phase, 'idle')
   assert.ok(sockets[0].sent.every(item => item === 'PING' || item.startsWith('[')))
 })
+
+test('alphanumeric KR focus uses the same market key for orderbook, trade and reads', async () => {
+  const { stream, sockets, flush } = setup()
+  stream.watch('pc', { focus: ['0184e0'], watch: ['0184E0', 'ABCDEF'] })
+  await flush()
+  const [socket] = sockets
+  socket.open()
+  const topics = JSON.parse(socket.sent[0]).filter(item => item.type)
+  assert.deepEqual(topics, [
+    { type: 'trade:kr', codes: ['0184E0'] }, { type: 'orderbook:kr', codes: ['0184E0'] },
+    { type: 'trade:us', codes: ['ABCDEF'] },
+  ])
+  const timestamp = '2026-12-10T15:29:00+09:00'
+  socket.frame({ type: 'message', topic: 'trade:kr:0184E0', data: { price: '101', timestamp, currency: 'KRW' } })
+  socket.frame({ type: 'message', topic: 'orderbook:kr:0184E0', data: { asks: [{ price: '102', volume: '5' }], timestamp } })
+  const [quote] = stream.read(['0184e0'])
+  assert.equal(quote.trade.price, 101)
+  assert.equal(quote.trade.currency, 'KRW')
+  assert.deepEqual(quote.orderbook.asks, [{ price: 102, volume: 5 }])
+})

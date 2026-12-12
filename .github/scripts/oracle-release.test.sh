@@ -124,6 +124,31 @@ node -e '
   if (plan.root !== process.env.KRX_MEMBER_CACHE_DIR || plan.attempts !== 0 ||
       plan.maxRequests !== 4 || plan.remainingRequests !== 299) process.exit(1)
 ' "$plan"
+# The ETP command is a plan unless explicitly applied, even with automatic
+# collection enabled. Validate the installed file with the same shared budget.
+etp_plan=$(KRX_ETP_BACKFILL=1 node --import "$fixture/no-upstream.mjs" "$cli" --member --etp)
+limited_plan=$(node --import "$fixture/no-upstream.mjs" "$cli" --member --etp --plan --max=1 --sessions=500)
+node -e '
+  const [plan, limited] = process.argv.slice(1).map(text => JSON.parse(text))
+  if (!plan.dryRun || plan.requested || plan.targetSessions !== 400 || plan.allowance !== 100 ||
+      plan.sharedRemaining !== 299 || plan.reserve !== 60 || !limited.dryRun ||
+      limited.targetSessions !== 500 || limited.allowance !== 1) process.exit(1)
+' "$etp_plan" "$limited_plan"
+for flags in '--apply --plan' '--max=101' '--sessions=0' '--sessions=501' '--max=1,2' '--max=1 --max=2' '--sessions=0x10' '2026-12-10'; do
+  read -ra options <<< "$flags"
+  if node --import "$fixture/no-upstream.mjs" "$cli" --member --etp "${options[@]}" > "$fixture/etp-out" 2> "$fixture/etp-err"; then
+    echo "ETP CLI accepted invalid arguments $flags" >&2
+    exit 1
+  fi
+  grep -Eq 'KRX_INVALID_RECOVERY_PLAN|Usage: krx-backfill.mjs --etp' "$fixture/etp-err"
+done
+[[ ! -e $cache/backfill.flock && ! -e $cache/etp-backfill.json ]]
+if flock "$cache/backfill.flock" node --import "$fixture/no-upstream.mjs" "$cli" \
+  --member --etp --apply > "$fixture/busy-out" 2> "$fixture/busy-err"; then
+  echo 'ETP CLI ignored the collector lock' >&2
+  exit 1
+fi
+grep -Fq '"stopped":"KRX_BACKFILL_BUSY"' "$fixture/busy-err"
 if flock "$cache/backfill.flock" node --import "$fixture/no-upstream.mjs" "$cli" \
   --member --apply 2026-11-23 > "$fixture/busy-out" 2> "$fixture/busy-err"; then
   echo 'Oracle-installed CLI ignored the collector lock' >&2

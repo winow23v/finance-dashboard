@@ -201,3 +201,30 @@ Keep the cache in place. If cache recovery is necessary, extract the tar
 backup to a separate secure directory and verify the history before restoring
 only approved missing or corrupt files under a stopped writer. Preserve
 successfully collected newer files and keep the original backup.
+
+ETF and ETN history
+
+Use the same service account, member cache directory and calendar as the
+collector. Read the plan without starting any collection.
+
+  node /opt/finance-dashboard/vps-api/krx-backfill.mjs --member --etp --plan
+
+The default is 400 sessions per product. A missing latestDate means there
+is no ETP snapshot to start from. A zero request count alone does not mean
+the history is complete. Check each product's cachedSessions, waiting and
+emptyDays. The chart uses only consecutive trades for the selected symbol.
+
+After separate approval for historical collection and the cache backup,
+--apply requests one batch. --max=1..100 limits this run. --sessions=1..500
+sets the target. KRX_ETP_BACKFILL=1 separately opts into evening batches
+and must stay unset or off without approval. Neither mode changes the
+regular collection schedule. Manual runs yield during the first 45 minutes
+of each member collection window.
+
+Allow at most 100 additional attempts per rolling 24 hours with 60 left in
+the shared 300-attempt budget. After a 429, observe pausedUntil and do not
+clear the ledger or etp-backfill.json. Recent incomplete attempts and
+unpublished member sessions wait 20 hours before another request.
+Inspect the plan again after a batch. Preserve the original files when a
+cache error occurs. Stop further batches before investigating or restoring
+any approved file from backup.
