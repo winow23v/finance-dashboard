@@ -115,6 +115,22 @@ test('rendered detail and watchlist share the small-action and old-crash warning
   }
 })
 
+test('rendered coverage counts calculated indicators and explains withheld values without a negative shortfall', () => {
+  const history = trendHistory({ count: 60 })
+  const render = aligned => renderToStaticMarkup(createElement(TechnicalSummary, {
+    history, analysis: analyzeDailyHistory(history, { ...analysisSource, aligned }),
+  }))
+  const html = render(true)
+  assert.match(html, /확보 60봉 · 4\/9개 산출/)
+  assert.match(html, /거래량 50일 평균 · 거래량 조정 기준 미확인 \(N\/A\)/)
+  assert.match(html, /EMA 100 · 필요 100봉 · 부족 40봉/)
+  assert.doesNotMatch(html, /부족 (?:-|0봉)/)
+  const blocked = render(false)
+  assert.match(blocked, /확보 60봉 · 0\/9개 산출/)
+  assert.match(blocked, /EMA 20 · 기준일 불일치/)
+  assert.doesNotMatch(blocked, /data-ready="true"/)
+})
+
 test('API parsing retains verified corporate-action and volume evidence and rejects malformed evidence', async t => {
   const data = response()
   data.history.corporateActions = { status: 'verified', from: data.history.bars[0].tradingDate,

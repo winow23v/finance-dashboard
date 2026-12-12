@@ -1,10 +1,10 @@
-import { indicatorCoverage } from '../services/indicatorCoverage'
 import type { ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { PriceZone } from '../services/technicalAssessment'
 import type { TechnicalAnalysis } from '../services/technicalAnalysis'
 import type { MarketDailyHistory } from '../types/marketDataProvider'
 import { TechnicalScenarios, scenarioEntryLabel } from './TechnicalScenarios'
+import { indicatorCoverage } from '../services/indicatorCoverage'
 import { technicalRisk } from '../services/technicalRisk'
 import { technicalQualityMessage } from '../services/technicalIndicators'
 import { formatAnalysisPrice, formatMetric as format, formatPercent, formatThreshold, formatVolume, formatZone, pricePolicy, type PriceDisplay } from '../services/analysisPrices'
@@ -36,14 +36,14 @@ function ZoneList({ zones, label, display, condition }: {
   </div>
 }
 
-// Which indicators the collected daily bars can support; the rest show how many bars they need.
-function IndicatorCoverage({ available }: { available: number }) {
-  const rows = indicatorCoverage(available)
-  const missing = rows.filter(row => !row.ready)
-  if (!missing.length) return null
+function IndicatorCoverage({ analysis }: { analysis: TechnicalAnalysis }) {
+  const { available, rows, readyCount } = indicatorCoverage(analysis)
+  if (readyCount === rows.length) return null
   return <details className="indicator-coverage">
-    <summary>지표 산출 현황 · 확보 {available}봉 · {rows.length - missing.length}/{rows.length}개 산출</summary>
-    <ul>{rows.map(row => <li key={row.label} data-ready={row.ready}>{row.label} · {row.ready ? '산출' : `필요 ${row.bars}봉 · 부족 ${row.bars - available}봉 (N/A)`}</li>)}</ul>
+    <summary>지표 산출 현황 · 확보 {available}봉 · {readyCount}/{rows.length}개 산출</summary>
+    <ul>{rows.map(row => <li key={row.label} data-ready={row.ready}>
+      {row.label} · {row.ready ? '산출' : `${row.unavailable} (N/A)`}
+    </li>)}</ul>
   </details>
 }
 
@@ -57,7 +57,6 @@ export function TechnicalSummary({ analysis, history, index, tick, chart }: {
   analysis: TechnicalAnalysis; history: MarketDailyHistory; index?: boolean; tick?: PriceDisplay['tick']; chart?: ReactNode
 }) {
   const { assessment, indicators, plan, quality, source, divergence } = analysis
-  const available = quality.analysisFrom ? quality.analysisObservations : history.bars.length
   const { stale, collectedAt } = source
   const risk = technicalRisk(assessment, indicators, stale, source.volumeAvailable)
   if (!assessment || !indicators || !plan) return <><section className="technical-summary" aria-label="기술적 분석">
@@ -68,7 +67,7 @@ export function TechnicalSummary({ analysis, history, index, tick, chart }: {
       : quality.issues.includes('missing-volume') ? '거래량 자료 누락'
       : quality.issues.length ? 'OHLCV 품질 검사 실패' : quality.priceBreaks.length ? '불연속 경계 이후 분석 자료 부족'
         : '기준일에 맞는 유효한 연속 확정 일봉이 필요합니다.'}</p>
-    <IndicatorCoverage available={available} />
+    <IndicatorCoverage analysis={analysis} />
   </section>{chart}</>
   const { trend, reasons, zones, invalidation, breakVolumeConfirmed, tradingDate, priceStructure } = assessment
   const { dmi, bands, volume, atr14, cross, sma, sma20Slope, rsi14, rsiDirection, priceDirection, macd, macdCross } = indicators
@@ -84,7 +83,7 @@ export function TechnicalSummary({ analysis, history, index, tick, chart }: {
         <small><time dateTime={tradingDate}>{tradingDate}</time> 확정 일봉 · {basis}{history.adjustment !== 'unadjusted' && history.adjustmentVerification !== 'verified' && ' (공급자 표기·검증 미완료)'}{source.simulated && ' · 테스트 자료'}{stale && ' · 갱신 지연'}</small>
       </div>
       {collectedAt && <p className="heatmap-meta">수집 시각 <time dateTime={collectedAt} title={'UTC ' + collectedAt}>{kstText(collectedAt)}</time></p>}
-      <IndicatorCoverage available={available} />
+      <IndicatorCoverage analysis={analysis} />
       <p className={quality.signalStatus === 'normal' ? 'heatmap-meta' : 'detail-attention'} role="status">{technicalQualityMessage(quality)}</p>
       {!!quality.discontinuities.length && <p className="detail-attention">
         가격 연속성 확인 필요 · {quality.discontinuities.join(', ')} · 이동평균, 모멘텀, 변동성 및 가격 구간에 영향을 줄 수 있습니다.
