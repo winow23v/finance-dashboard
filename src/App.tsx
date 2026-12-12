@@ -505,9 +505,11 @@ export function App({ member, signOut, accountBusy, accountError }: {
       observedAt: quote.asOf, tradingDate: quote.asOf.slice(0, 10), collectedAt: quote.asOf, source: 'DEMO' } as MarketIndex
   }
 
-  return <Tooltip.Provider delayDuration={250}><div className={collapsed ? 'app rail-collapsed' : 'app'}>
+  return <Tooltip.Provider delayDuration={250}>
+    {/* Outside .app: the toaster renders an empty <section>, which would take a row of the app grid. */}
     <Toaster position="bottom-center" theme={resolvedTheme} closeButton duration={4000} offset={{ bottom: 24 }} mobileOffset={{ bottom: 88 }}
       toastOptions={{ className: 'fd-toast' }} containerAriaLabel="알림" />
+    <div className={collapsed ? 'app rail-collapsed' : 'app'}>
     {notice && <ActivityNotice key={notice.message} {...notice} onClose={clearNotice} />}
     <a className="skip-link" href="#main-content" onClick={event => {
       event.preventDefault()
