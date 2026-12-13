@@ -5,7 +5,8 @@ import { historyCache, historyPath, parseHistory } from '../services/fxRates'
 import { usePublicData } from '../services/usePublicData'
 import { Calculator, Plus, Trash2, Wallet } from 'lucide-react'
 import { guestPreferences } from '../storage/guestStorage'
-import { takeQueuedTrade, usePortfolio, type PortfolioAccount } from '../storage/usePortfolio'
+import { portfolioStorageKey, takeQueuedTrade, usePortfolio, type PortfolioAccount } from '../storage/usePortfolio'
+import { toast } from 'sonner'
 import { averageAfterBuy, buildHoldings, combinedKrw, paperSummary, parseTags, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
 import BenchmarkChart from './BenchmarkChart'
 import { dailySnapshot, fixTradeRates, holdReasons, netInvested, parseTradeRates, usdAtTradeRates } from '../services/benchmark'
@@ -226,7 +227,13 @@ function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, fxBasis, p
     </section>}
 
     {sheet && <Dialog title={paper ? '모의 거래 추가' : '거래 추가'} onClose={() => setSheet(null)}>
-      <TradeForm initial={sheet} live={live} transactions={transactions} onSave={tx => { setTransactions(previous => [...previous, tx]); setSheet(null) }} />
+      <TradeForm initial={sheet} live={live} transactions={transactions} onSave={tx => {
+        setTransactions(previous => [...previous, tx]); setSheet(null)
+        // The message states what the browser storage actually did.
+        if (preview) return
+        if (guestPreferences.save(portfolioStorageKey(account, userId), [...transactions, tx])) toast.success('거래를 저장했습니다.')
+        else toast.error('거래를 이 브라우저에 저장하지 못했습니다. 저장 공간을 확인한 뒤 다시 기록해 주세요.', { duration: 8000 })
+      }} />
     </Dialog>}
     {calculator && <Dialog title={(calculator.name ?? calculator.symbol) + ' 계산기'} onClose={() => setCalculator(null)}>
       <PositionCalculator holding={calculator} />

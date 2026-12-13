@@ -36,7 +36,7 @@ export function FxConverter({ revision }: { revision: number }) {
       await navigator.clipboard.writeText(text)
       toast.success('계산 결과를 복사했습니다.', { id: 'fx-copy' })
     } catch {
-      toast.error('클립보드에 복사하지 못했습니다. 결과를 길게 눌러 직접 복사해 주세요.', { id: 'fx-copy' })
+      toast.error('클립보드에 복사하지 못했습니다. 결과를 길게 눌러 직접 복사해 주세요.', { id: 'fx-copy', duration: 8000 })
     }
   }
   const select = (label: string, current: Currency, set: (next: Currency) => void) =>

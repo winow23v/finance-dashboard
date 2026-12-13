@@ -8,7 +8,7 @@ import { guestPreferences, guestStorage } from './guestStorage'
 
 type Operation = { type: 'load' } | { type: 'import'; items: MarketSymbol[] }
 type Status = 'loading' | 'ready' | 'saving' | 'saved' | 'error'
-export type WatchlistNotice = { seq: number; message: string; failed: boolean }
+export type WatchlistNotice = { seq: number; message: string; failed: boolean; retry?: () => void }
 const importedKey = 'finance.watchlist-imported'
 const empty: MarketSymbol[] = []
 
@@ -35,7 +35,8 @@ export function useWatchlist(userId?: string) {
   const lifetime = useRef<AbortController>(new AbortController())
   const listRef = useRef<MarketSymbol[] | undefined>(undefined)
   const queue = useRef<ReturnType<typeof createChangeQueue<MarketSymbol>> | undefined>(undefined)
-  const say = (message: string, failed: boolean) => setNotice({ seq: ++noticeSeq.current, message, failed })
+  const say = (message: string, failed: boolean, retry?: () => void) => setNotice({ seq: ++noticeSeq.current, message, failed, retry })
+  const toggleRef = useRef<(item: MarketSymbol) => void>(() => {})
 
   function remember(items: MarketSymbol[], adopted = false) {
     if (!items.length) return
@@ -145,11 +146,14 @@ export function useWatchlist(userId?: string) {
       const reverted = revertChange(listRef.current ?? [], revert)
       listRef.current = reverted
       setRemote(reverted)
-      say((change === 'add' ? '관심종목을 추가하지 못했습니다.' : '관심종목을 삭제하지 못했습니다.') + ' 이전 상태로 되돌렸습니다.', true)
+      say((change === 'add' ? '관심종목을 추가하지 못했습니다.' : '관심종목을 삭제하지 못했습니다.') + ' 이전 상태로 되돌렸습니다.', true,
+        () => toggleRef.current(target))
       if (!queue.current?.size) void resync() // silent: no loading state, only replaces the list with the server's truth
     })
     if (accepted) setPendingKeys(queue.current?.pendingKeys() ?? new Set())
   }
+
+  toggleRef.current = toggle
 
   async function resync() {
     if (!userId) return

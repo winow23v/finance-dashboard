@@ -1,13 +1,16 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
-  AreaSeries, type AutoscaleInfo, CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, TickMarkType, createChart,
-  type IChartApi, type ISeriesApi, type MouseEventParams, type SeriesType, type Time, type UTCTimestamp,
+  AreaSeries, type AutoscaleInfo, CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, TickMarkType, TrackingModeExitMode, createChart,
+  type IPriceLine, type ISeriesApi, type MouseEventParams, type SeriesType, type Time, type UTCTimestamp,
 } from 'lightweight-charts'
+import { barSummary, paddedRange } from '../../services/chartMath'
+import { financialNumber, financialPercent } from '../../services/financialNumbers'
 
 export type ChartBar = { time: string; open?: number; high?: number; low?: number; close: number; volume?: number }
 /** `scale: 'volume'` draws the line on the volume histogram's overlay scale (e.g. volume moving averages). */
 export type ChartLine = { id: string; label: string; color: string; points: { time: string; value: number }[]; scale?: 'volume' }
-export type CrosshairValues = { time: string; open?: number; high?: number; low?: number; close?: number; volume?: number; lines?: Record<string, number> }
+/** A level to emphasise on the main series (support, resistance). It never widens the price axis. */
+export type ChartMark = { price: number; label: string }
 
 type Props = {
   bars?: ChartBar[]
@@ -22,7 +25,9 @@ type Props = {
   baseline?: number
   label: string
   formatPrice?: (value: number) => string
-  onCrosshair?: (values: CrosshairValues | null) => void
+  marks?: ChartMark[]
+  /** 'value' for single-value series (rates, statistics): the header states date, value and change only. */
+  readout?: 'price' | 'value'
 }
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
@@ -50,17 +55,38 @@ function palette() {
   }
 }
 
+// The values under the crosshair (else the latest bar). It owns its state, so moving the crosshair re-renders nothing else.
+function CrosshairHeader({ bars, intraday, timeZone, formatPrice, readout, publish }: {
+  readout?: 'price' | 'value'; bars: ChartBar[]; intraday?: boolean; timeZone: string; formatPrice?: (value: number) => string; publish: { current: (time?: string) => void }
+}) {
+  const [time, setTime] = useState<string>()
+  publish.current = setTime
+  const summary = barSummary(bars, time)
+  if (!summary) return null
+  const { bar, change } = summary
+  const price = (value: number | undefined) => value === undefined ? '—' : formatPrice ? formatPrice(value) : financialNumber(value)
+  const when = intraday ? new Intl.DateTimeFormat('ko-KR', { timeZone, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .format(new Date(bar.time)) : bar.time
+  return <dl className="chart-readout num" data-active={time !== undefined || undefined}>
+    <div className="chart-readout-date"><dt className="sr-only">일시</dt><dd><time dateTime={bar.time}>{when}</time></dd></div>
+    {readout !== 'value' && <><div><dt>시</dt><dd>{price(bar.open)}</dd></div><div><dt>고</dt><dd>{price(bar.high)}</dd></div>
+      <div><dt>저</dt><dd>{price(bar.low)}</dd></div></>}<div><dt>{readout === 'value' ? '값' : '종'}</dt><dd>{price(bar.close)}</dd></div>
+    <div title={intraday ? '직전 분봉 대비' : '직전 봉 종가 대비'}><dt>{intraday ? '직전봉' : '등락'}</dt>
+      <dd className={change ? change.amount > 0 ? 'up' : change.amount < 0 ? 'down' : undefined : undefined}>{change ? financialPercent(change.percent, true) : '—'}</dd></div>
+  </dl>
+}
+
 /**
  * TradingView Lightweight Charts wrapper. The attribution logo is disabled because it injects a <style>
  * element the CSP blocks; the visible caption below every chart keeps the required TradingView attribution.
  */
-export function PriceChart({ bars = [], lines = [], mode = 'area', volume = false, height = 300, intraday, timeZone = 'Asia/Seoul', baseline, label, formatPrice, onCrosshair }: Props) {
+export function PriceChart({ bars = [], lines = [], mode = 'area', volume = false, height = 300, intraday, timeZone = 'Asia/Seoul', baseline, label, formatPrice, marks, readout }: Props) {
   const host = useRef<HTMLDivElement>(null)
-  const chart = useRef<IChartApi>(null)
-  const crosshair = useRef(onCrosshair)
-  crosshair.current = onCrosshair
+  const publish = useRef<(time?: string) => void>(() => {})
+  const main = useRef<ISeriesApi<SeriesType>>(null)
+  // Bumped whenever the chart is rebuilt, so the emphasised levels are drawn again on the new series.
+  const [built, setBuilt] = useState(0)
   const paletteVersion = usePaletteVersion()
-
   useEffect(() => {
     const element = host.current
     if (!element) return
@@ -75,14 +101,16 @@ export function PriceChart({ bars = [], lines = [], mode = 'area', volume = fals
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: colors.text, fontFamily: colors.font, fontSize: 11, attributionLogo: false },
       grid: { vertLines: { visible: false }, horzLines: { color: colors.grid } },
-      rightPriceScale: { borderVisible: false, scaleMargins: { top: .12, bottom: volume ? .26 : .08 } },
+      // 5% of the visible price range above and below (more below when volume bars share the pane).
+      rightPriceScale: { borderVisible: false, scaleMargins: { top: .05, bottom: volume ? .24 : .05 } },
       timeScale: { borderVisible: false, timeVisible: !!intraday, secondsVisible: false, fixLeftEdge: true, fixRightEdge: true, ...zoned },
       crosshair: { mode: CrosshairMode.Magnet, vertLine: { color: colors.line, labelBackgroundColor: colors.line }, horzLine: { color: colors.line, labelBackgroundColor: colors.line } },
       localization: { locale: 'ko-KR', dateFormat: 'yyyy-MM-dd', ...(formatPrice ? { priceFormatter: formatPrice } : {}),
         ...(intraday ? { timeFormatter: (time: Time) => md.format(instant(time)) + ' ' + hm.format(instant(time)) } : {}) },
+      // Vertical swipes scroll the page; a long press starts the crosshair and lifting the finger ends it. Pinch zoom is the default.
       handleScroll: { vertTouchDrag: false },
+      trackingMode: { exitMode: TrackingModeExitMode.OnTouchEnd },
     })
-    chart.current = api
     const series: { main?: ISeriesApi<SeriesType>; lines: Map<string, ISeriesApi<'Line'>> } = { lines: new Map() }
 
     if (bars.length) {
@@ -101,10 +129,10 @@ export function PriceChart({ bars = [], lines = [], mode = 'area', volume = fals
         area.setData(bars.map(bar => ({ time: toTime(bar.time, intraday), value: bar.close })))
         series.main = area
       }
-      // A price line is not part of autoscale: without this a gap away from the base leaves the line off the chart.
-      if (baseline !== undefined) series.main.applyOptions({ autoscaleInfoProvider: (original: () => AutoscaleInfo | null) => {
+      // The axis follows the drawn prices only; reference and average lines never stretch it.
+      series.main.applyOptions({ autoscaleInfoProvider: (original: () => AutoscaleInfo | null) => {
         const info = original()
-        return info?.priceRange ? { ...info, priceRange: { minValue: Math.min(info.priceRange.minValue, baseline), maxValue: Math.max(info.priceRange.maxValue, baseline) } } : info
+        return info?.priceRange ? { ...info, priceRange: paddedRange(info.priceRange.minValue, info.priceRange.maxValue) } : info
       } })
       if (baseline !== undefined) series.main.createPriceLine({ price: baseline, color: colors.line, lineStyle: LineStyle.Dashed, lineWidth: 1, axisLabelVisible: false })
       if (volume && bars.some(bar => bar.volume !== undefined)) {
@@ -120,34 +148,35 @@ export function PriceChart({ bars = [], lines = [], mode = 'area', volume = fals
       const onVolume = line.scale === 'volume'
       const item = api.addSeries(LineSeries, onVolume
         ? { color: resolveColor(line.color), lineWidth: 1, priceScaleId: 'volume', priceFormat: { type: 'volume' }, lineStyle: LineStyle.Dashed, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false }
-        : { color: resolveColor(line.color), lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
+        : { color: resolveColor(line.color), lineWidth: 1, priceLineVisible: false, lastValueVisible: false, autoscaleInfoProvider: () => null })
       item.setData(line.points.map(point => ({ time: toTime(point.time, intraday), value: point.value })))
       series.lines.set(line.id, item)
     }
     api.timeScale().fitContent()
+    main.current = series.main ?? null
+    setBuilt(value => value + 1)
 
-    const move = (event: MouseEventParams) => {
-      if (!crosshair.current) return
-      if (!event.time || !event.point) return crosshair.current(null)
-      const main = series.main && event.seriesData.get(series.main) as Record<string, number> | undefined
-      const bar = bars.find(item => fromTime(toTime(item.time, intraday)) === fromTime(event.time!))
-      const values: CrosshairValues = { time: bar?.time ?? fromTime(event.time), ...(bar ?? {}) }
-      if (main && 'value' in main) values.close = main.value
-      if (series.lines.size) values.lines = Object.fromEntries([...series.lines].flatMap(([id, item]) => {
-        const point = event.seriesData.get(item) as { value?: number } | undefined
-        return point?.value === undefined ? [] : [[id, point.value]]
-      }))
-      crosshair.current(values)
-    }
+    const times = new Map(bars.map(bar => [fromTime(toTime(bar.time, intraday)), bar.time]))
+    const move = (event: MouseEventParams) => publish.current(event.time && event.point ? times.get(fromTime(event.time)) : undefined)
     api.subscribeCrosshairMove(move)
     return () => {
       api.unsubscribeCrosshairMove(move)
+      publish.current(undefined)
+      main.current = null
       api.remove()
-      chart.current = null
     }
   }, [bars, lines, mode, volume, intraday, timeZone, baseline, formatPrice, paletteVersion])
 
+  // Emphasised levels are added to the existing series: hovering them never rebuilds the chart.
+  useEffect(() => {
+    const series = main.current
+    if (!series || !marks?.length) return
+    const drawn: IPriceLine[] = marks.map(mark => series.createPriceLine({ price: mark.price, title: mark.label, color: css('--accent'), lineWidth: 2, lineStyle: LineStyle.Solid, axisLabelVisible: true }))
+    return () => { if (main.current === series) for (const line of drawn) series.removePriceLine(line) }
+  }, [marks, built])
+
   return <figure className="price-chart">
+    <CrosshairHeader bars={bars} intraday={intraday} timeZone={timeZone} formatPrice={formatPrice} readout={readout} publish={publish} />
     <div ref={host} className="price-chart-canvas" role="img" aria-label={label} style={{ height }} />
     {lines.length > 0 && <ul className="chart-legend" aria-label="차트 범례">
       {lines.map(line => <li key={line.id}><i className="chart-legend-swatch" data-dashed={line.scale === 'volume' || undefined} style={{ color: line.color }} aria-hidden="true" />{line.label}</li>)}

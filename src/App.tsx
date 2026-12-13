@@ -26,7 +26,7 @@ import { KrxHeatmap, KrxMovers, krxOverviewReason } from './components/KrxMarket
 import { MarketHeatmap } from './components/MarketHeatmap'
 import { TossIndexBoard, TossRankings } from './components/TossMarketBoard'
 import { WorkspaceBackup } from './components/WorkspaceBackup'
-import { Toaster } from 'sonner'
+import { Toaster, toast } from 'sonner'
 import { UsMarketPanel } from './components/UsMarketPanel'
 import { KrSectorsFlows } from './components/MarketExtras'
 import { Watchlist } from './components/Watchlist'
@@ -44,6 +44,7 @@ import { MacroThermometer } from './components/economy/MacroThermometer'
 import { FxConverter } from './components/economy/FxConverter'
 import type { FinanceSnapshot, FredIndicator, KrxOverview, MarketIndex } from './types/finance'
 import { TickerStrip } from './components/shell/TickerStrip'
+import { WatchContext } from './components/watch/WatchStar'
 import { StatusDot, type DataTone } from './components/shell/StatusDot'
 import { SubTabs } from './components/SubTabs'
 import { MainIndexChart } from './components/overview/MainIndexChart'
@@ -254,6 +255,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const [notice, setNotice] = useState<{ message: string; failed?: boolean }>()
   const clearNotice = useCallback(() => setNotice(undefined), [])
   const [movers, setMovers] = useState<Mover[]>([])
+  const [chartIndex, setChartIndex] = useState<IndexId>('kospi')
   const onWatchObservations = useCallback((rows: { listing: MarketSymbol; observation?: Observation }[]) => {
     setMovers(rows.flatMap(({ listing, observation }) => {
       const percent = observation?.quote?.changePercent
@@ -268,7 +270,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
     if (current.keys.size) return
     refreshWork.current = null
     setRefreshingPage(undefined)
-    setNotice({ message: current.failed ? '일부 데이터를 갱신하지 못했습니다.' : '데이터를 갱신했습니다.', failed: current.failed })
+    setNotice({ message: current.failed ? '일부 데이터를 갱신하지 못했습니다. 잠시 후 새로고침을 다시 눌러 주세요.' : '데이터를 갱신했습니다.', failed: current.failed })
   }, [])
   const menuDialog = useRef<HTMLDialogElement>(null)
   const menuScroll = useRef<{ top: number; path: string }>(null)
@@ -482,6 +484,8 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const fx = snapshot?.quotes.find(quote => quote.kind === 'fx')
   const toggleWatch: typeof toggle = (listing) => {
     if (!blocked) track(watchlist.some(item => favoriteKey(item) === favoriteKey(listing)) ? 'watchlist_remove' : 'watchlist_add', { market: listing.market })
+    // Members get the message after the server answers; a browser-only list is saved at once.
+    if (!member && !blocked) toast.success(watchlist.some(item => favoriteKey(item) === favoriteKey(listing)) ? '관심종목에서 삭제했습니다.' : '관심종목에 추가했습니다.')
     return toggle(listing)
   }
   const watchlistProps = { selected: watchlist, onToggle: toggleWatch, blocked, pending: pendingFavorites, loading: sync?.status === 'loading' || sync?.failure === 'load', live: isApi }
@@ -528,6 +532,13 @@ export function App({ member, signOut, accountBusy, accountError }: {
       }),
   ]
   const overviewIndices: IndexId[] = [...(tossBoard || !isApi ? ['kospi', 'kosdaq'] as const : []), 'spx', 'nasdaq', 'dow']
+  // On the overview a headline index selects that index on the chart below (period kept); elsewhere it opens the index page.
+  const pickIndex = (id: IndexId) => {
+    setChartIndex(id)
+    const chart = document.getElementById('overview-index-chart')
+    chart?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+    chart?.focus({ preventScroll: true })
+  }
   const demoIndex = (id: typeof tickerIndices[number]): MarketIndex | undefined => {
     const item = marketIndices.find(entry => entry.id === id)!
     const quote = snapshot?.quotes.find(entry => entry.id === id)
@@ -535,9 +546,9 @@ export function App({ member, signOut, accountBusy, accountError }: {
       observedAt: quote.asOf, tradingDate: quote.asOf.slice(0, 10), collectedAt: quote.asOf, source: 'DEMO' } as MarketIndex
   }
 
-  return <Tooltip.Provider delayDuration={250}>
+  return <WatchContext.Provider value={{ selected: watchlist, onToggle: toggleWatch, blocked, pending: pendingFavorites }}><Tooltip.Provider delayDuration={250}>
     {/* Outside .app: the toaster renders an empty <section>, which would take a row of the app grid. */}
-    <Toaster position="bottom-center" theme={resolvedTheme} closeButton duration={4000} offset={{ bottom: 24 }} mobileOffset={{ bottom: 88 }}
+    <Toaster position="bottom-center" theme={resolvedTheme} closeButton duration={2000} offset={{ bottom: 24 }} mobileOffset={{ bottom: 88 }}
       toastOptions={{ className: 'fd-toast' }} containerAriaLabel="알림" />
     <div className={collapsed ? 'app rail-collapsed' : 'app'}>
     {notice && <ActivityNotice key={notice.message} {...notice} onClose={clearNotice} />}
@@ -555,6 +566,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         </span>
       </a>
       <TickerStrip loading={isApi ? indices.loading : pending}
+        onPick={overview && !stock ? id => { const known = overviewIndices.find(item => item === id); if (known) pickIndex(known); return !!known } : undefined}
         fx={isApi ? usdKrw : fx ? { rate: fx.price, observationDate: null } : undefined}
         items={tickerIndices.map(id => {
           const item = marketIndices.find(entry => entry.id === id)!
@@ -636,7 +648,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
             usdKrwDate={usdKrw?.observationDate} usBasis={usBasis} movers={movers} />
           <div className="cockpit-grid">
             <div className="cockpit-main">
-              <MainIndexChart indices={overviewIndices} mode={isApi ? 'api' : 'demo'} revision={request} />
+              <MainIndexChart indices={overviewIndices} mode={isApi ? 'api' : 'demo'} revision={request} selected={chartIndex} onSelect={setChartIndex} />
               {isApi ? <KrxHeatmap data={krxOverview?.display} message={krxOverview?.lastCheck.message} summary />
                 : <SubTabs label="히트맵 시장" items={[
                   { id: 'kr', label: '국내', content: <MarketHeatmap market="KR" favorites={watchlist} summary /> },
@@ -774,7 +786,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
       {member?.admin && <nav className="side-navigation admin-group" aria-label="모바일 관리자 메뉴"><small className="nav-group-label">관리자</small>
         {navigationLinks([memberAdminTab, providersTab], closeMobileMenuForNavigation)}</nav>}
     </dialog>
-  </div></Tooltip.Provider>
+  </div></Tooltip.Provider></WatchContext.Provider>
 }
 
 function SettingSelect<T extends string>({ label, value, options, onChange }: {

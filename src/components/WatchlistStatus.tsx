@@ -10,11 +10,13 @@ const messages = {
 }
 
 /** One-shot activity message as a sonner toast (bottom centre). The id dedupes StrictMode's double effect. */
-export function ActivityNotice({ message, failed = false, onClose }: { message: string; failed?: boolean; onClose: () => void }) {
+export function ActivityNotice({ message, failed = false, retry, onClose }: { message: string; failed?: boolean; retry?: () => void; onClose: () => void }) {
   useEffect(() => {
-    (failed ? toast.error : toast.success)(message, { id: (failed ? 'error:' : 'ok:') + message, duration: 4000 })
+    // Success disappears quickly; a failure stays long enough to read and offers the retry when there is one.
+    (failed ? toast.error : toast.success)(message, { id: (failed ? 'error:' : 'ok:') + message, duration: failed ? 8000 : 2000,
+      ...(retry && { action: { label: '다시 시도', onClick: retry } }) })
     onClose()
-  }, [message, failed, onClose])
+  }, [message, failed, retry, onClose])
   return null
 }
 
@@ -27,7 +29,7 @@ export function WatchlistStatus({ sync, email, compact }: { sync: NonNullable<Wa
   const visible = !!status && !(compact && sync.status === 'loading') || prompt || !!sync.failure || !!sync.unsupported
   return <>
     {sync.status === 'saved' && saved && <ActivityNotice message={messages.saved} onClose={clearSaved} />}
-    {sync.notice && <ActivityNotice key={sync.notice.seq} message={sync.notice.message} failed={sync.notice.failed} onClose={sync.clearNotice} />}
+    {sync.notice && <ActivityNotice key={sync.notice.seq} message={sync.notice.message} failed={sync.notice.failed} retry={sync.notice.retry} onClose={sync.clearNotice} />}
     {!visible && status && <span className="sr-only" role="status">{status}</span>}
     {visible && <div className="notice watchlist-status data-message" data-state={sync.status}>
     {status && <p role="status">{status}</p>}

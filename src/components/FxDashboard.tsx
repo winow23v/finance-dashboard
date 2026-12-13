@@ -70,7 +70,7 @@ export default function FxDashboard({ revision, requestedPair, onRefreshReady, o
       <div className="chart-body">
         {chart === undefined ? <LoadingSkeleton message="환율 추이를 불러오는 중입니다." shape="chart" contained />
           : !chart?.length ? <p className="state data-message" data-state={chart === null ? 'error' : 'empty'} role="status">{chart === null ? refreshError(chartResult?.errorCode) ?? '조회 불가' : '표시할 관측값 없음'}</p>
-          : <PriceChart label="공표 기준환율 추이" height={320} bars={chart.map(point => ({ time: point.observationDate, close: point.rate * chartMultiplier }))}
+          : <PriceChart readout="value" label="공표 기준환율 추이" height={320} bars={chart.map(point => ({ time: point.observationDate, close: point.rate * chartMultiplier }))}
               formatPrice={value => financialRate(value, quote)} />}
       </div>
       {/* Daily values are read from the chart crosshair; only the last five observations are listed. */}
