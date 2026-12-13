@@ -668,6 +668,12 @@ input[type="email"] { border: 1px solid var(--line); background: var(--surface-e
 .rsi-gauge { width: 160px; max-width: 100%; }
 .rsi-gauge path { fill: none; stroke-width: 9; }
 .rsi-gauge path.middle { stroke: var(--border-subtle); }
-.rsi-gauge path.edge { stroke: var(--favorite); }
+.rsi-gauge path.edge { stroke: var(--status-warn); }
 .rsi-gauge line { stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .rsi-gauge circle { fill: currentColor; }
+
+/* Enlarged market heatmap (desktop only). */
+.sheet.sheet-wide { width: min(1600px, calc(100vw - 48px)); max-width: none; max-height: 92dvh; }
+dialog.sheet-wide .heatmap-map { height: calc(92dvh - 150px); min-height: 360px; aspect-ratio: auto; }
+.macro-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.rsi-gauge path.high { stroke: var(--status-bad); }

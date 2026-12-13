@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react'
 // Shared dialog: centered modal on desktop, bottom sheet on phones (see .sheet in styles/motion.css).
 // variant 'document' = reading layer (blurred dashboard behind, body scrolls inside 80vh).
 // On phones the sheet has a grab handle: dragging the header down past a threshold closes it.
-export function Dialog({ title, onClose, children, variant }: { title: string; onClose: () => void; children: ReactNode; variant?: 'document' }) {
+export function Dialog({ title, onClose, children, variant }: { title: string; onClose: () => void; children: ReactNode; variant?: 'document' | 'wide' }) {
   const ref = useRef<HTMLDialogElement>(null)
   const backdropPress = useRef(false)
   const drag = useRef<{ y: number; id: number } | null>(null)

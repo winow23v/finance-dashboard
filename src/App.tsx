@@ -39,6 +39,7 @@ import { type EquityMarket } from './types/marketSymbol'
 import { financialNumber, financialPercent } from './services/financialNumbers'
 import { latestRate, useFxLatest } from './services/fxRates'
 import { EconomyCompare, type KoreaRow } from './components/economy/EconomyCompare'
+import { MacroThermometer } from './components/economy/MacroThermometer'
 import { FxConverter } from './components/economy/FxConverter'
 import type { FinanceSnapshot, FredIndicator, KrxOverview, MarketIndex } from './types/finance'
 import { TickerStrip } from './components/shell/TickerStrip'
@@ -657,6 +658,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         </>}
         {(economyPage || visitedEconomy) && (isApi || snapshot) &&
           <div className="economy-stack" hidden={!economyPage}>
+          {isApi && economyPage && <MacroThermometer usdKrw={usdKrw} tenYear={usRows?.find(row => row.seriesId === 'DGS10')} admin={!sampleMode && !!member?.admin} />}
           {isApi && <EconomyCompare koreaRows={koreaRows} usRows={usRows} usState={usState} />}
           {isApi && <KoreaEconomy revision={economyRevision} visible={economyPage} onRefreshReady={setEcosReady} onRefreshResult={onRefreshResult} onData={setKoreaRows} />}
           <Economics api={isApi && economyPage} demo={snapshot?.indicators} detailed={economyPage} revision={economyRevision} onRefreshReady={setFredReady} onRefreshResult={onRefreshResult} onData={setUsRows} onState={setUsState} />

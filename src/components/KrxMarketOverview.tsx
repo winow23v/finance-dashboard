@@ -2,6 +2,8 @@ import { financialNumber, financialPercent, shareVolume } from '../services/fina
 import { ClientPages } from './ClientPages'
 import { formatWon } from '../services/formatWon'
 import { SegmentTabs } from "./SegmentTabs"
+import { Dialog } from './Dialog'
+import { Maximize2 } from 'lucide-react'
 import { useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { heatmapColor, heatmapTextColor, layoutHeatmap } from '../services/marketHeatmap'
 import { stockHref } from '../services/marketListings'
@@ -73,6 +75,7 @@ export function KrxHeatmap({ data, message, summary }: { data?: KrxOverview | nu
   const [filter, setFilter] = useState<KrxMarket | ''>('')
   const [order, setOrder] = useState<'cap' | 'price' | 'change'>('cap')
   const [active, setActive] = useState<{ key: string; pinned: boolean }>()
+  const [expanded, setExpanded] = useState(false)
   const touch = useRef(false)
   const tooltip = useId()
   const mobile = useSyncExternalStore(subscribeMobileHeatmap, isMobileHeatmap, desktopHeatmap)
@@ -94,27 +97,8 @@ export function KrxHeatmap({ data, message, summary }: { data?: KrxOverview | nu
   }), group => group.cap).map(group => ({
     ...group, tiles: layoutHeatmap(group.row.rows, row => row.marketCap ?? 0, group.rect),
   })), [selected])
-  return <section className={summary ? "panel market-heatmap overview-heatmap" : "panel market-heatmap"} aria-label="국내 시장 히트맵">
-    <div className="section-heading"><h2>{mobile ? '시가총액 상위 종목' : '국내 시장 히트맵'}</h2>
-      {summary && <a className="text-link" href="#domestic">상세보기</a>}
-    </div>
-    {data?.tradingDate && (!summary || groups.length > 0) ? <>
-      <div className={summary ? "heatmap-controls" : "heatmap-controls terminal-filters"}>
-        {!summary && <label>시장 <select value={filter} onChange={event => {
-          setFilter(event.target.value as KrxMarket | '')
-          setActive(undefined)
-        }}><option value="">전체</option><option>KOSPI</option><option>KOSDAQ</option></select></label>}
-        {!mobile && <div className="heatmap-legend" aria-label="등락률 색상 범례">
-          {([[-3, '하락'], [0, '보합'], [3, '상승']] as const).map(([value, label]) => <span key={value}>
-            <i aria-hidden="true" style={{ background: heatmapColor('KR', value) }} />{label} {financialPercent(value, true)}
-          </span>)}
-        </div>}
-      </div>
-      <MarketBasis data={data} />
-      <p className="heatmap-meta">시가총액 상위 {mobile ? (summary ? Math.min(selected?.length ?? 0, 5) : listRows.length) : selected?.length}종목</p>
-      {groups.length ? <div className="krx-heatmap-layout">
-        {/* Phones get the list only: treemap tiles are too small to read or tap there. */}
-        {!mobile && <div className="heatmap-map">
+  // The same tiles are drawn in the page and, enlarged, in the dialog.
+  const treemap = <div className="heatmap-map">
           {groups.map(({ row, tiles }) => <div key={row.market} role="group" aria-label={row.market}>
             {tiles.map(({ row: item, rect }) => {
               if (item.changePercent === null) return null
@@ -142,7 +126,29 @@ export function KrxHeatmap({ data, message, summary }: { data?: KrxOverview | nu
               </a>
             })}
           </div>)}
+        </div>
+  return <section className={summary ? "panel market-heatmap overview-heatmap" : "panel market-heatmap"} aria-label="국내 시장 히트맵">
+    <div className="section-heading"><h2>{mobile ? '시가총액 상위 종목' : '국내 시장 히트맵'}</h2>
+      {!mobile && groups.length > 0 && <button type="button" className="button button-sm" onClick={() => { setActive(undefined); setExpanded(true) }}><Maximize2 size={14} aria-hidden="true" /> 크게 보기</button>}
+      {summary && <a className="text-link" href="#domestic">상세보기</a>}
+    </div>
+    {data?.tradingDate && (!summary || groups.length > 0) ? <>
+      <div className={summary ? "heatmap-controls" : "heatmap-controls terminal-filters"}>
+        {!summary && <label>시장 <select value={filter} onChange={event => {
+          setFilter(event.target.value as KrxMarket | '')
+          setActive(undefined)
+        }}><option value="">전체</option><option>KOSPI</option><option>KOSDAQ</option></select></label>}
+        {!mobile && <div className="heatmap-legend" aria-label="등락률 색상 범례">
+          {([[-3, '하락'], [0, '보합'], [3, '상승']] as const).map(([value, label]) => <span key={value}>
+            <i aria-hidden="true" style={{ background: heatmapColor('KR', value) }} />{label} {financialPercent(value, true)}
+          </span>)}
         </div>}
+      </div>
+      <MarketBasis data={data} />
+      <p className="heatmap-meta">시가총액 상위 {mobile ? (summary ? Math.min(selected?.length ?? 0, 5) : listRows.length) : selected?.length}종목</p>
+      {groups.length ? <div className="krx-heatmap-layout">
+        {/* Phones get the list only: treemap tiles are too small to read or tap there. */}
+        {!mobile && treemap}
         <details className="krx-heatmap-list" open={mobile || undefined}>
           <summary>{summary ? '시가총액 상위 5종목' : '종가·등락률을 종목 목록으로 보기'}</summary>
           {!summary && <p className="heatmap-meta">{filter || 'KOSPI·KOSDAQ'} 시가총액 상위 {listRows.length}종목을 정렬합니다.</p>}
@@ -169,6 +175,10 @@ export function KrxHeatmap({ data, message, summary }: { data?: KrxOverview | nu
         </aside>}
       </div> : <p className="state" role="status">이 시장에 표시할 히트맵 자료가 없습니다.</p>}
     </> : <p className="state" role="status">{message ?? state(data)}</p>}
+    {expanded && !mobile && <Dialog title="국내 시장 히트맵" variant="wide" onClose={() => { setExpanded(false); setActive(undefined) }}>
+      {treemap}
+      <p className="heatmap-meta" aria-live="polite">{focused ? `${focused.shortName} · ${rate(focused)} · 시가총액 ${formatWon(focused.marketCap)}` : `시가총액 상위 ${selected?.length}종목 · 면적 시가총액, 색 등락률 · Esc로 닫기`}</p>
+    </Dialog>}
   </section>
 }
 
