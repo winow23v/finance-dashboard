@@ -73,10 +73,10 @@ export default function StockHistoryChart({ history, symbol, minute, index }: { 
   const formatPrice = useMemo(() => (value: number) => financialNumber(value, currency === 'KRW' ? 0 : 2), [currency])
   const setRange = levels?.setRange
   useEffect(() => {
-    if (!setRange) return
+    if (!setRange || frame === 'minute') return // the minute panel reports its own span
     setRange(points.length ? priceView === 'candle' ? { min: Math.min(...points.map(point => point.low)), max: Math.max(...points.map(point => point.high)) }
       : { min: Math.min(...points.map(point => point.close)), max: Math.max(...points.map(point => point.close)) } : null)
-  }, [points, priceView, setRange])
+  }, [points, priceView, setRange, frame])
   const momentumAvailable = points.some(point => momentum === 'rsi' ? point.rsi !== null : point.histogram !== null)
   const dateAxis = <XAxis dataKey="tradingDate" tickFormatter={value => String(value).slice(5)} minTickGap={24}
     interval="preserveStartEnd" tick={axisTick} tickMargin={7} tickLine={false} axisLine={false} />
@@ -211,6 +211,11 @@ function MinuteChartPanel({ currency, symbol, timeZone }: { currency: 'KRW' | 'U
   const bars = sampleMode ? sample : live?.data?.bars ?? noBars
   const chartData = bars
   const minuteBars = useMemo(() => bars.map(bar => ({ time: bar.time, close: bar.close })), [bars])
+  const levels = useContext(LevelsContext)
+  const setRange = levels?.setRange
+  useEffect(() => {
+    setRange?.(bars.length ? { min: Math.min(...bars.map(bar => bar.close)), max: Math.max(...bars.map(bar => bar.close)) } : null)
+  }, [bars, setRange])
   return <div className="minute-panel">
     <div className="periods" role="group" aria-label="분봉 간격">
       {intervals.map(value => <button type="button" key={value} aria-pressed={interval === value} onClick={() => setInterval(value)}>{value}분</button>)}
@@ -218,7 +223,7 @@ function MinuteChartPanel({ currency, symbol, timeZone }: { currency: 'KRW' | 'U
     {chartData.length > 0 ? <>
       {sampleMode ? <p className="sample-banner" role="note">샘플 분봉 — 가상 데이터입니다.</p>
         : <p className="stock-history-range">출처 {live?.data?.source} · {timeZone === 'America/New_York' ? '미국 동부' : '한국'} 시각 · 마지막 봉{chartData.at(-1)?.confirmed === false ? '은 진행 중(미확정)' : ' 확정'} · 수정주가 미적용</p>}
-      <PriceChart label="분봉 종가 차트" intraday timeZone={tz} mode="line" height={240} bars={minuteBars} />
+      <PriceChart label="분봉 종가 차트" intraday timeZone={tz} mode="line" height={240} bars={minuteBars} marks={levels?.marks} />
     </> : !sampleMode && live === undefined && symbol ? <LoadingSkeleton message="분봉을 불러오는 중입니다." shape="chart" />
       : <div className="state" role="status" data-state="unavailable">
         <p>분봉 데이터를 제공하지 못합니다.</p>

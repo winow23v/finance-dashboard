@@ -1,6 +1,5 @@
-import { useContext, useMemo, useState, type ReactNode } from 'react'
-import { LevelsContext, type CalculatorField, type Levels } from './detail/levels'
-import type { ChartMark } from './charts/PriceChart'
+import { useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { LevelsContext, noSelection, pruneSelection, shownMarks, togglePin, zoneKey, zoneMarks, type CalculatorField, type Levels, type ZoneGroup } from './detail/levels'
 import { InfoTip } from './InfoTip'
 import { ChevronDown, Info } from 'lucide-react'
 import type { PriceZone } from '../services/technicalAssessment'
@@ -19,15 +18,13 @@ const trendLabel = {
 }
 const strengthLabel = { single: '단일 또는 보조 근거', repeated: '반복 반응', 'recent-repeated': '최근 반복 반응' }
 
-function ZoneList({ zones, label, display, condition, side, calculator }: {
-  zones: PriceZone[]; label: string; display: PriceDisplay; condition: string; side?: 'support' | 'resistance'; calculator?: boolean
+const zoneLabel: Record<ZoneGroup, string> = { support: '지지', resistance: '저항', testing: '종가 위치' }
+
+function ZoneList({ zones, group, display, condition, calculator }: {
+  zones: PriceZone[]; group: ZoneGroup; display: PriceDisplay; condition: string; calculator?: boolean
 }) {
+  const label = zoneLabel[group]
   const levels = useContext(LevelsContext)
-  const [pinned, setPinned] = useState<number>()
-  const marksOf = (zone: PriceZone): ChartMark[] => zone.low === zone.high ? [{ price: zone.low, label }]
-    : [{ price: zone.low, label: label + ' 하단' }, { price: zone.high, label: label + ' 상단' }]
-  // The pinned level comes back when the pointer leaves another one.
-  const show = (zone?: PriceZone) => levels?.setMarks(zone ? marksOf(zone) : pinned === undefined ? undefined : marksOf(zones.find(item => item.low === pinned) ?? zones[0]))
   const outside = (zone: PriceZone) => !!levels?.range && (zone.low > levels.range.max || zone.high < levels.range.min)
   return <div>
     <h4>{label}</h4>
@@ -37,7 +34,11 @@ function ZoneList({ zones, label, display, condition, side, calculator }: {
         const { entry, stop } = displayScenarioPrices({ entry: zone.high, stop: zone.low, target: null }, display)
         const { target } = displayScenarioPrices({ entry: null, stop: null, target: zone.low }, display)
         const put = (field: CalculatorField, value: number, text: string) => <button type="button" className="button button-sm" onClick={() => levels?.apply(field, value)}>{text}</button>
-        return <li key={zone.low} onPointerEnter={event => { if (event.pointerType === 'mouse') show(zone) }} onPointerLeave={event => { if (event.pointerType === 'mouse') show() }}>
+        const key = zoneKey(group, zone)
+        const pinned = levels?.pinned === key
+        // Touch has no hover: a tap only pins.
+        return <li key={zone.low} onPointerEnter={event => { if (event.pointerType === 'mouse') levels?.setPreview(key) }}
+          onPointerLeave={event => { if (event.pointerType === 'mouse') levels?.setPreview(null) }}>
           <details>
             <summary><span>{i + 1}차 {label}</span><strong>{formatZone(zone, display)}</strong></summary>
             <small>{strengthLabel[zone.strength]}, 확정 피벗 {zone.reactions}회{zone.volumeReactions > 0 && `, 거래량 급증 ${zone.volumeReactions}회`}</small>
@@ -48,13 +49,10 @@ function ZoneList({ zones, label, display, condition, side, calculator }: {
             <small>{condition}</small>
           </details>
           {levels && <div className="zone-actions">
-            <button type="button" className="button button-sm" aria-pressed={pinned === zone.low} onClick={() => {
-              const next = pinned === zone.low ? undefined : zone.low
-              setPinned(next); levels.setMarks(next === undefined ? undefined : marksOf(zone))
-            }}>차트에 표시</button>
-            {calculator && side === 'support' && <>{entry !== null && put('entry', entry, '진입가에 적용')}{stop !== null && put('stop', stop, '손절가에 적용')}</>}
-            {calculator && side === 'resistance' && target !== null && put('target', target, '목표가에 적용')}
-            {pinned === zone.low && outside(zone) && <small className="detail-attention" role="status">차트 범위 밖</small>}
+            <button type="button" className="button button-sm" aria-pressed={pinned} onClick={() => levels.pin(key)}>차트에 표시</button>
+            {calculator && group === 'support' && <>{entry !== null && put('entry', entry, '진입가에 적용')}{stop !== null && put('stop', stop, '손절가에 적용')}</>}
+            {calculator && group === 'resistance' && target !== null && put('target', target, '목표가에 적용')}
+            {pinned && outside(zone) && <small className="detail-attention" role="status">차트 범위 밖</small>}
           </div>}
         </li>
       })}
@@ -87,15 +85,22 @@ export function TechnicalSummary({ analysis, history, index, tick, chart, live, 
   analysis: TechnicalAnalysis; history: MarketDailyHistory; index?: boolean; tick?: PriceDisplay['tick']
   chart?: ReactNode; live?: ReactNode; more?: ReactNode; footer?: ReactNode
 }) {
-  const [marks, setMarks] = useState<ChartMark[]>()
+  const zones = analysis.assessment?.zones
+  const markMap = useMemo(() => zoneMarks(zones ? (['support', 'resistance', 'testing'] as const)
+    .map(group => ({ group, label: zoneLabel[group], zones: zones[group] })) : []), [zones])
+  const [selection, setSelection] = useState(noSelection)
+  useEffect(() => setSelection(current => pruneSelection(markMap, current)), [markMap])
+  const marks = useMemo(() => shownMarks(markMap, selection), [markMap, selection])
+  const pin = useCallback((key: string) => setSelection(current => togglePin(current, key)), [])
+  const setPreview = useCallback((preview: string | null) => setSelection(current => current.preview === preview ? current : { ...current, preview }), [])
   const [range, setRange] = useState<Levels['range']>(null)
   const [pick, setPick] = useState<Levels['pick']>(null)
-  const levels = useMemo<Levels>(() => ({ marks, setMarks, range, setRange, pick,
-    apply: (field, value) => setPick(previous => ({ field, value, seq: (previous?.seq ?? 0) + 1 })) }), [marks, range, pick])
+  const levels = useMemo<Levels>(() => ({ marks, pinned: selection.pinned, pin, setPreview, range, setRange, pick,
+    apply: (field, value) => setPick(previous => ({ field, value, seq: (previous?.seq ?? 0) + 1 })) }), [marks, selection.pinned, pin, setPreview, range, pick])
   const { assessment, indicators, plan, quality, source, divergence } = analysis
   const { stale, collectedAt } = source
   const risk = technicalRisk(assessment, indicators, stale, source.volumeAvailable)
-  if (!assessment || !indicators || !plan) return <LevelsContext.Provider value={levels}>
+  if (!assessment || !zones || !indicators || !plan) return <LevelsContext.Provider value={levels}>
     {chart}
     <PriceGauges bars={history.bars} rsi={indicators?.rsi14 ?? null} display={{ unit: index ? 'pt' : history.currency, tick }} stale={stale} />
     {live}
@@ -117,7 +122,7 @@ export function TechnicalSummary({ analysis, history, index, tick, chart, live, 
     </details>
     {footer && <details className="basis-guide"><summary><Info size={15} strokeWidth={1.75} aria-hidden="true" />데이터 기준 및 출처</summary>{footer}</details>}
   </LevelsContext.Provider>
-  const { trend, reasons, zones, invalidation, breakVolumeConfirmed, tradingDate, priceStructure } = assessment
+  const { trend, reasons, invalidation, breakVolumeConfirmed, tradingDate, priceStructure } = assessment
   const { dmi, bands, volume, atr14, cross, sma, sma20Slope, rsi14, rsiDirection, priceDirection, macd, macdCross } = indicators
   const display: PriceDisplay = { unit: index ? 'pt' : history.currency, tick }
   const basis = history.adjustment === 'total-return-adjusted' ? '배당·분할 조정 가격'
@@ -182,9 +187,9 @@ export function TechnicalSummary({ analysis, history, index, tick, chart, live, 
     <section className="technical-price-zones" aria-label="지지 · 저항 구간">
       <div className="analysis-heading"><h3>지지 · 저항 구간</h3><small>{pricePolicy(display)}</small></div>
       <div className="technical-zone-grid">
-        <ZoneList zones={zones.support} label="지지" side="support" calculator={!index} display={display} condition="도달 시 종가 회복을 확인하고, 하단 이탈 시 지지 가설을 재검토합니다." />
-        <ZoneList zones={zones.resistance} label="저항" side="resistance" calculator={!index} display={display} condition="상단 돌파 시 확정 종가와 거래량 동반 여부를 확인합니다." />
-        {!!zones.testing.length && <ZoneList zones={zones.testing} label="종가 위치" display={display} condition="종가가 구간 어느 쪽으로 벗어나는지 확인합니다." />}
+        <ZoneList zones={zones.support} group="support" calculator={!index} display={display} condition="도달 시 종가 회복을 확인하고, 하단 이탈 시 지지 가설을 재검토합니다." />
+        <ZoneList zones={zones.resistance} group="resistance" calculator={!index} display={display} condition="상단 돌파 시 확정 종가와 거래량 동반 여부를 확인합니다." />
+        {!!zones.testing.length && <ZoneList zones={zones.testing} group="testing" display={display} condition="종가가 구간 어느 쪽으로 벗어나는지 확인합니다." />}
       </div>
       {zones.structureAvailable && (zones.breakUp || zones.breakDown) && <p className="heatmap-meta">
         {zones.breakUp ? '종가가 직전 구간 상단 돌파' : '종가가 직전 구간 하단 이탈'}
