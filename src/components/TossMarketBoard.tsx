@@ -72,7 +72,7 @@ function IndexCard({ index, session, revision, close }: { index: TossIndex; sess
         : <span className={movement(index.change)}> {financialNumber(index.change, 2, true)} ({financialPercent(index.changePercent, true)})</span>}
       <small>{live ? '토스 장중 현재가' : '토스 최근 값'} · {kstStamp(index.observedAt)}</small>
       {/* Toss gave no change: the KRX close is listed on its own line with its date, never merged into the Toss value. */}
-      {index.change === null && close && close.status !== 'unavailable' && close.changePercent !== null && (!index.tradingDate || close.tradingDate === index.tradingDate)
+      {index.change === null && close && close.status !== 'unavailable' && close.changePercent !== null && close.tradingDate === index.tradingDate
         && <small>KRX 확정 {close.tradingDate} 종가 {financialNumber(close.price)} <span className={movement(close.changePercent)}>{financialPercent(close.changePercent, true)}</span></small>}
       {index.previousClose !== null && <small>기준: {index.previousTradingDate} 종가 {financialNumber(index.previousClose)} (토스 일봉)</small>}
       {intraday?.data ? <Sparkline data={{ ...intraday.data, bars: latestSession(intraday.data.bars).bars }} previousClose={index.previousClose} />
