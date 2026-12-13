@@ -77,7 +77,7 @@ function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteSt
           <small className="watch-symbol"><span>{listing.symbol}</span><span>{venue}</span>
             {status && !quote && <i className="status-dot-inline" data-tone="delayed" title={status} aria-label={'상태: ' + status} />}</small>
         </a>
-        {sparklines && <Sparkline listing={listing} />}
+        {sparklines && <Sparkline listing={listing} recent={observation?.recent} />}
         {(quote || showQuoteStatus) && <div className="watch-metrics">
           {quote ? <>
             <strong>{price}</strong>

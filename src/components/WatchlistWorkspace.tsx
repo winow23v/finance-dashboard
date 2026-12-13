@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { SparklineSvg } from './watch/Sparkline'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FolderPlus, Folders, NotebookPen, Pencil, Plus, Search, Shapes, SlidersHorizontal, Star, Trash2 } from 'lucide-react'
 import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { favoriteKey } from '../services/watchlist'
@@ -285,7 +286,9 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
               location.assign(stockHref(item))
             }}>
               <th scope="row"><a href={stockHref(item)} className="ws-name">{nameOf(key)}</a>
-                <small>{item.symbol} · {observations.get(marketSymbolKey(item))?.segment ?? (item.market === 'KR' ? '국내' : '미국')}</small></th>
+                <small>{item.symbol} · {observations.get(marketSymbolKey(item))?.segment ?? (item.market === 'KR' ? '국내' : '미국')}</small>
+                {(() => { const recent = observations.get(marketSymbolKey(item))?.recent
+                  return recent && <SparklineSvg values={recent.closes} from={recent.from} to={recent.to} /> })()}</th>
               <td data-label="현재가" className="num-col">{price}{quote && (() => {
                 const live = observations.get(marketSymbolKey(item))?.live
                 return live ? <small className="ws-live" data-live="true">{liveSession[live.session]} <time dateTime={live.observedAt}>{etTime(live.observedAt)}</time> ET</small>

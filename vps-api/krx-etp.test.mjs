@@ -77,6 +77,19 @@ test('ETF history comes from saved daily files and stops at the first uncollecte
   assert.equal(await krx.stockHistory('999999'), null)
 })
 
+test('recent closes for sparklines come only from saved days and stop at the first gap', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'krx-recent-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const day = (date, rows) => writeFile(join(root, 'ohlcv-ETF-' + date + '.json'), JSON.stringify({ date, rows }))
+  await day('2026-12-09', [['069500', 82000, 82500, 81800, 82020, 8000000]])
+  await day('2026-12-07', [['069500', 81000, 81500, 80800, 81010, 8000000]]) // 12-08 is missing: not bridged
+  const calls = []
+  const krx = provider(root, calls)
+  const recent = await krx.recentCloses('ETF', ['069500', '360750', '999999'])
+  assert.deepEqual([...recent], [['069500', { closes: [82020, 83695], from: '2026-12-09', to: '2026-12-10' }]])
+  assert.equal(calls.filter(path => path.endsWith('/etf_bydd_trd')).length, 1, 'no upstream history requests')
+})
+
 test('a published price without a valid traded day is not a current ETF history bar', async t => {
   const root = await seededCache(t)
   const path = join(root, 'etp-etf_bydd_trd.json')

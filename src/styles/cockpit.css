@@ -469,7 +469,8 @@ main { gap: 16px; padding-block: 20px 40px; }
 .sparkline polyline { stroke: var(--muted); }
 .sparkline[data-tone="up"] polyline { stroke: var(--up); }
 .sparkline[data-tone="down"] polyline { stroke: var(--down); }
-@media (max-width: 480px) { .stock-list .watch-row:has(> .sparkline) { grid-template-columns: minmax(0, 1fr) minmax(min-content, max-content) 44px; } .watch-row > .sparkline { display: none; } }
+@media (max-width: 480px) { .stock-list .watch-row:has(> .sparkline) { grid-template-columns: minmax(0, 1fr) 56px minmax(min-content, max-content) 44px; } .watch-row > .sparkline { width: 56px; } }
+.ws-row th .sparkline { margin-top: 4px; }
 
 /* ---------- ⑩ A vs B compare ---------- */
 .compare { display: grid; gap: 14px; padding: 16px; }
