@@ -39,10 +39,13 @@ export function StockDetail({ listing, saved, onToggle, liveQuote, usQuote, favo
   // Owner-only Toss panels are not rendered (and make no request) for other accounts; the server checks the role as well.
   const owner = fundamentalAccess === 'admin'
   const fundamentals = <StockFundamentals key={listing.market + listing.symbol} symbol={listing.symbol} market={listing.market} access={fundamentalAccess} revision={revision} />
+  // Only when the name is not watched yet and there is no data to show for it (KRX collects every listing either way).
+  const invite = saved ? undefined : <p className="detail-invite">관심종목에 추가해 두면 자료가 수집된 뒤 목록에서 바로 확인할 수 있습니다.
+    <button type="button" className="button button-primary" disabled={favoriteDisabled} onClick={onToggle}>관심 추가</button></p>
   if (liveQuote) return <>{back}<KrxAnalysis key={listing.symbol} symbol={listing.symbol} actions={actions} refresh={revision} onRefreshResult={onRefreshResult} evidence={fundamentals}
-    notes={notes} owner={owner} chartExtra={owner ? <TossTechnical key={'tt' + listing.symbol} symbol={listing.symbol} /> : undefined} /></>
+    notes={notes} invite={invite} owner={owner} chartExtra={owner ? <TossTechnical key={'tt' + listing.symbol} symbol={listing.symbol} /> : undefined} /></>
   if (usQuote) return <>{back}<UsAnalysis key={listing.symbol} symbol={listing.symbol} stock={{ name: label, meta, actions }} refresh={revision} onRefreshResult={onRefreshResult} evidence={fundamentals}
-    notes={notes} chartExtra={owner ? <LiveTossQuote symbol={listing.symbol} market="US" /> : undefined} /></>
+    notes={notes} owner={owner} watch={{ saved, add: onToggle, disabled: favoriteDisabled }} chartExtra={owner ? <LiveTossQuote symbol={listing.symbol} market="US" /> : undefined} /></>
   return <>{back}<section className="panel stock-detail terminal-detail" aria-label="종목 정보">
     <header className="stock-identity"><h1>{label}</h1><small>{meta}</small>{actions}</header>
     <p className="state" role="status">실제 일봉 데이터가 연결되면 기술적 분석을 표시합니다.</p>

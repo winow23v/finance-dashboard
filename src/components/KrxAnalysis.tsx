@@ -23,6 +23,7 @@ import { selectDailyProvider } from '../services/priceBasis'
 import { useTossDaily } from '../services/useTossOwner'
 import { cachedName, useSymbolNames } from '../services/symbolNames'
 import { LiveTossQuote } from './LiveTossQuote'
+import { InfoTip } from './InfoTip'
 
 const StockHistoryChart = lazy(() => import('./StockHistoryChart'))
 
@@ -50,7 +51,7 @@ const historyFreshness = {
   unavailable: '최신 시세 확인 불가',
 }
 
-export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evidence, notes, chartExtra, owner = false }: { evidence?: ReactNode; notes?: ReactNode; chartExtra?: ReactNode; owner?: boolean; symbol: string; actions: ReactNode; refresh?: number; onRefreshResult?: (key: string, failed: boolean) => void }) {
+export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evidence, notes, chartExtra, invite, owner = false }: { invite?: ReactNode; evidence?: ReactNode; notes?: ReactNode; chartExtra?: ReactNode; owner?: boolean; symbol: string; actions: ReactNode; refresh?: number; onRefreshResult?: (key: string, failed: boolean) => void }) {
   const [result, setResult] = useState<{ data: Analysis } | { message: string }>()
   const [listing, setListing] = useState<{ symbol: string; data: KrxStocks }>()
   const [revision, retry] = useState(0)
@@ -109,7 +110,6 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
   const returns = useMemo(() => indicator && history ? calculatePriceReturns(history) : {}, [indicator, history])
   const bars = history?.bars ?? []
   const lastClose = bars.at(-1)?.close
-  const rsi = indicator?.rsi14
   const macd = indicator?.macd
 
   const relative = (average: number | null | undefined) => average == null || lastClose == null ? ''
@@ -124,7 +124,7 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
       : 'message' in result || !data ? <><div className="detail-state"><p role="alert">{'message' in result ? result.message : '자료 없음'}</p>
         <p>최신 위험 상태 확인 불가</p>
         <button className="button" onClick={() => { setResult(undefined); retry(value => value + 1) }}>다시 조회</button></div>
-        <LiveTossQuote symbol={symbol} />{chartExtra}{notes}</>
+        {invite}<LiveTossQuote symbol={symbol} />{chartExtra}{notes}</>
         : <>
           <header className="analysis-quote">
             <div className="stock-identity">
@@ -146,21 +146,17 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
           </header>
           <SubTabs label="종목 상세 보기" items={[
             { id: 'chart', label: '차트 · 시세', icon: CandlestickChart, content: <>
-          <LiveTossQuote symbol={symbol} reference={quote ? { price: quote.price, change: quote.change, tradingDate: quote.tradingDate } : null} />
-          {toss.result && <p className="heatmap-meta provider-basis" data-provider={selection.provider}>
-            분석 기준 자료: {viaToss ? `토스증권 수정주가 일봉 ${history!.bars.length}개 · 기준일 ${history!.bars.at(-1)?.tradingDate}` : `KRX 일봉 ${data.history.bars.length}개 · 토스 일봉은 ${selection.reason === 'toss-shorter-than-krx' ? '표본이 더 짧아' : selection.reason === 'toss-older-than-krx' ? '기준일이 더 오래되어' : '사용할 수 없어'} 대체하지 않음`}
-            {selection.excludedUnconfirmed && ` · 미확정 일봉(${selection.excludedUnconfirmed}) 제외`} · 두 공급자의 가격 계열은 섞지 않습니다.
-          </p>}
-          <KrxAfterHoursStatus details={data.afterHours} />
           <TechnicalSummary analysis={analysis!} history={history ?? data.history} tick={tick}
             chart={<Suspense fallback={<LoadingSkeleton message="가격 차트를 준비하는 중입니다." shape="chart" />}>
-              <StockHistoryChart history={history ?? data.history} symbol={symbol} />
-            </Suspense>} />
+              <StockHistoryChart history={history ?? data.history} symbol={symbol} minute={owner} />
+            </Suspense>}
+            live={<LiveTossQuote symbol={symbol} reference={quote ? { price: quote.price, change: quote.change, tradingDate: quote.tradingDate } : null} />}
+            more={<>
           <section className="technical-detail-group technical-tabs" aria-label="기술적 지표 상세">
             <h3>기술적 지표 상세</h3>
             <SegmentTabs label="기술적 지표" items={[
               { label: '추세 · 이동평균', content: <>
-              <p className="heatmap-meta">EMA는 첫 전체 구간의 SMA에서 시작합니다.</p>
+              <p className="heatmap-meta">SMA · EMA <InfoTip label="이동평균 설명"><p>SMA는 최근 종가의 단순 평균, EMA는 최근 값에 더 큰 비중을 두는 평균입니다. EMA는 첫 전체 구간의 SMA에서 시작합니다.</p></InfoTip></p>
               <dl className="stock-detail-fields">
                 {(['sma', 'ema'] as const).flatMap(kind => (kind === 'sma' ? smaWindows : emaWindows)
                   .filter(period => period !== 365 || indicator?.sma[365] != null).map(period => {
@@ -170,10 +166,9 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
                 }))}
               </dl>
               </> },
-              { label: '모멘텀 · RSI와 MACD', content: <>
-              <p className="heatmap-meta">RSI는 최근 상승과 하락의 상대적 강도입니다. 70 이상과 30 이하는 과매수·과매도의 참고 구간입니다. MACD선은 단기·장기 이동평균의 차이이며, 히스토그램은 MACD선과 시그널선의 차이입니다. 추세와 거래량을 함께 확인하세요.</p>
+              { label: '모멘텀 · MACD', content: <>
+              <p className="heatmap-meta">MACD <InfoTip label="MACD 설명"><p>단기(12)·장기(26) 이동평균의 차이입니다. 히스토그램은 MACD선과 시그널선의 차이이며, 추세·거래량과 함께 봅니다.</p></InfoTip></p>
               <dl className="stock-detail-fields">
-                <div><dt>RSI 14</dt><dd>{format(rsi, 1)}</dd></div>
                 <div><dt>MACD 12·26</dt><dd>{format(macd?.line)}</dd></div>
                 <div><dt>시그널 9</dt><dd>{format(macd?.signal)}</dd></div>
                 <div><dt>히스토그램</dt><dd>{format(histogram)}</dd></div>
@@ -189,6 +184,13 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
               </> },
             ]} />
           </section>
+          {chartExtra}
+            </>}
+            footer={<>
+          {toss.result && <p className="heatmap-meta provider-basis" data-provider={selection.provider}>
+            분석 기준 자료: {viaToss ? `토스증권 수정주가 일봉 ${history!.bars.length}개 · 기준일 ${history!.bars.at(-1)?.tradingDate}` : `KRX 일봉 ${data.history.bars.length}개 · 토스 일봉은 ${selection.reason === 'toss-shorter-than-krx' ? '표본이 더 짧아' : selection.reason === 'toss-older-than-krx' ? '기준일이 더 오래되어' : '사용할 수 없어'} 대체하지 않음`}
+            {selection.excludedUnconfirmed && ` · 미확정 일봉(${selection.excludedUnconfirmed}) 제외`} · 두 공급자의 가격 계열은 섞지 않습니다.
+          </p>}
           {viaToss ? <p className="heatmap-meta">일봉 {bars.length}거래일 · 토스증권 수정주가 · 기준일 {bars.at(-1)?.tradingDate}</p>
           : data.coverage ? <p className="heatmap-meta">
             KRX 일봉 {data.coverage.availableSessions} / {data.coverage.requestedSessions}거래일
@@ -197,7 +199,8 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
             {!data.coverage.isLatest && ' · ' + historyFreshness[data.coverage.latestStatus]}
           </p> : data.stoppedAt && data.stoppedReason &&
             <small>{data.stoppedAt} 및 이전 제외 · {historyStop[data.stoppedReason]}</small>}
-            {chartExtra}
+          <KrxAfterHoursStatus details={data.afterHours} />
+            </>} />
             </> },
             data.market === 'ETF' || data.market === 'ETN'
               ? { id: 'product', label: '상품 정보', icon: Landmark, content: <EtpProductInfo data={data} /> }

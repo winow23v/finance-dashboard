@@ -44,6 +44,7 @@ import { MacroThermometer } from './components/economy/MacroThermometer'
 import { FxConverter } from './components/economy/FxConverter'
 import type { FinanceSnapshot, FredIndicator, KrxOverview, MarketIndex } from './types/finance'
 import { TickerStrip } from './components/shell/TickerStrip'
+import { ScrollTop } from './components/ScrollTop'
 import { WatchContext } from './components/watch/WatchStar'
 import { StatusDot, type DataTone } from './components/shell/StatusDot'
 import { SubTabs } from './components/SubTabs'
@@ -548,10 +549,11 @@ export function App({ member, signOut, accountBusy, accountError }: {
 
   return <WatchContext.Provider value={{ selected: watchlist, onToggle: toggleWatch, blocked, pending: pendingFavorites }}><Tooltip.Provider delayDuration={250}>
     {/* Outside .app: the toaster renders an empty <section>, which would take a row of the app grid. */}
-    <Toaster position="bottom-center" theme={resolvedTheme} closeButton duration={2000} offset={{ bottom: 24 }} mobileOffset={{ bottom: 88 }}
+    <Toaster position="bottom-center" theme={resolvedTheme} closeButton duration={2000} offset={{ bottom: 24 }} mobileOffset={{ bottom: 120 }}
       toastOptions={{ className: 'fd-toast' }} containerAriaLabel="알림" />
     <div className={collapsed ? 'app rail-collapsed' : 'app'}>
     {notice && <ActivityNotice key={notice.message} {...notice} onClose={clearNotice} />}
+    <ScrollTop />
     <a className="skip-link" href="#main-content" onClick={event => {
       event.preventDefault()
       document.getElementById('main-content')?.focus()

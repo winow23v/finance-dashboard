@@ -1,4 +1,7 @@
-import type { ReactNode } from 'react'
+import { useContext, useMemo, useState, type ReactNode } from 'react'
+import { LevelsContext, type CalculatorField, type Levels } from './detail/levels'
+import type { ChartMark } from './charts/PriceChart'
+import { InfoTip } from './InfoTip'
 import { ChevronDown, Info } from 'lucide-react'
 import type { PriceZone } from '../services/technicalAssessment'
 import type { TechnicalAnalysis } from '../services/technicalAnalysis'
@@ -8,7 +11,7 @@ import { PriceGauges } from './PriceGauges'
 import { indicatorCoverage } from '../services/indicatorCoverage'
 import { technicalRisk } from '../services/technicalRisk'
 import { technicalQualityMessage } from '../services/technicalIndicators'
-import { formatAnalysisPrice, formatMetric as format, formatPercent, formatThreshold, formatVolume, formatZone, pricePolicy, type PriceDisplay } from '../services/analysisPrices'
+import { displayScenarioPrices, formatAnalysisPrice, formatMetric as format, formatPercent, formatThreshold, formatVolume, formatZone, pricePolicy, type PriceDisplay } from '../services/analysisPrices'
 
 const trendLabel = {
   up: '상승 추세', down: '하락 추세', sideways: '횡보 · 방향 미확인',
@@ -16,23 +19,45 @@ const trendLabel = {
 }
 const strengthLabel = { single: '단일 또는 보조 근거', repeated: '반복 반응', 'recent-repeated': '최근 반복 반응' }
 
-function ZoneList({ zones, label, display, condition }: {
-  zones: PriceZone[]; label: string; display: PriceDisplay; condition: string
+function ZoneList({ zones, label, display, condition, side, calculator }: {
+  zones: PriceZone[]; label: string; display: PriceDisplay; condition: string; side?: 'support' | 'resistance'; calculator?: boolean
 }) {
+  const levels = useContext(LevelsContext)
+  const [pinned, setPinned] = useState<number>()
+  const marksOf = (zone: PriceZone): ChartMark[] => zone.low === zone.high ? [{ price: zone.low, label }]
+    : [{ price: zone.low, label: label + ' 하단' }, { price: zone.high, label: label + ' 상단' }]
+  // The pinned level comes back when the pointer leaves another one.
+  const show = (zone?: PriceZone) => levels?.setMarks(zone ? marksOf(zone) : pinned === undefined ? undefined : marksOf(zones.find(item => item.low === pinned) ?? zones[0]))
+  const outside = (zone: PriceZone) => !!levels?.range && (zone.low > levels.range.max || zone.high < levels.range.min)
   return <div>
     <h4>{label}</h4>
     {!zones.length ? <p className="heatmap-meta">확인할 구간 부족</p> : <ol className="technical-zones">
-      {zones.map((zone, i) => <li key={zone.low}>
-        <details>
-          <summary><span>{i + 1}차 {label}</span><strong>{formatZone(zone, display)}</strong></summary>
-          <small>{strengthLabel[zone.strength]}, 확정 피벗 {zone.reactions}회{zone.volumeReactions > 0 && `, 거래량 급증 ${zone.volumeReactions}회`}</small>
-          <small>{zone.evidence.join(', ')}, 근거일 <time dateTime={zone.date}>{zone.date}</time></small>
-          {zone.pivots.map(pivot => <small key={pivot.date + pivot.confirmedDate}>
-            피벗 {pivot.date}, 확인 {pivot.confirmedDate}
-          </small>)}
-          <small>{condition}</small>
-        </details>
-      </li>)}
+      {zones.map((zone, i) => {
+        // The calculator receives the same tick-rounded prices the screen shows (entry up, stop and target down).
+        const { entry, stop } = displayScenarioPrices({ entry: zone.high, stop: zone.low, target: null }, display)
+        const { target } = displayScenarioPrices({ entry: null, stop: null, target: zone.low }, display)
+        const put = (field: CalculatorField, value: number, text: string) => <button type="button" className="button button-sm" onClick={() => levels?.apply(field, value)}>{text}</button>
+        return <li key={zone.low} onPointerEnter={event => { if (event.pointerType === 'mouse') show(zone) }} onPointerLeave={event => { if (event.pointerType === 'mouse') show() }}>
+          <details>
+            <summary><span>{i + 1}차 {label}</span><strong>{formatZone(zone, display)}</strong></summary>
+            <small>{strengthLabel[zone.strength]}, 확정 피벗 {zone.reactions}회{zone.volumeReactions > 0 && `, 거래량 급증 ${zone.volumeReactions}회`}</small>
+            <small>{zone.evidence.join(', ')}, 근거일 <time dateTime={zone.date}>{zone.date}</time></small>
+            {zone.pivots.map(pivot => <small key={pivot.date + pivot.confirmedDate}>
+              피벗 {pivot.date}, 확인 {pivot.confirmedDate}
+            </small>)}
+            <small>{condition}</small>
+          </details>
+          {levels && <div className="zone-actions">
+            <button type="button" className="button button-sm" aria-pressed={pinned === zone.low} onClick={() => {
+              const next = pinned === zone.low ? undefined : zone.low
+              setPinned(next); levels.setMarks(next === undefined ? undefined : marksOf(zone))
+            }}>차트에 표시</button>
+            {calculator && side === 'support' && <>{entry !== null && put('entry', entry, '진입가에 적용')}{stop !== null && put('stop', stop, '손절가에 적용')}</>}
+            {calculator && side === 'resistance' && target !== null && put('target', target, '목표가에 적용')}
+            {pinned === zone.low && outside(zone) && <small className="detail-attention" role="status">차트 범위 밖</small>}
+          </div>}
+        </li>
+      })}
     </ol>}
   </div>
 }
@@ -54,22 +79,44 @@ const kstFormat = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', yea
 // Server timestamps are UTC instants; show them converted to KST instead of labelling the UTC text with a zone name.
 const kstText = (value: string) => Number.isFinite(Date.parse(value)) ? kstFormat.format(new Date(value)) + ' KST' : '시각 확인 불가'
 
-export function TechnicalSummary({ analysis, history, index, tick, chart }: {
-  analysis: TechnicalAnalysis; history: MarketDailyHistory; index?: boolean; tick?: PriceDisplay['tick']; chart?: ReactNode
+/**
+ * One order for every stock and index: price chart, position gauges, three badges, then everything else in one closed
+ * section, and the data basis last. `more` and `footer` are the caller's extra panels for those two places.
+ */
+export function TechnicalSummary({ analysis, history, index, tick, chart, live, more, footer }: {
+  analysis: TechnicalAnalysis; history: MarketDailyHistory; index?: boolean; tick?: PriceDisplay['tick']
+  chart?: ReactNode; live?: ReactNode; more?: ReactNode; footer?: ReactNode
 }) {
+  const [marks, setMarks] = useState<ChartMark[]>()
+  const [range, setRange] = useState<Levels['range']>(null)
+  const [pick, setPick] = useState<Levels['pick']>(null)
+  const levels = useMemo<Levels>(() => ({ marks, setMarks, range, setRange, pick,
+    apply: (field, value) => setPick(previous => ({ field, value, seq: (previous?.seq ?? 0) + 1 })) }), [marks, range, pick])
   const { assessment, indicators, plan, quality, source, divergence } = analysis
   const { stale, collectedAt } = source
   const risk = technicalRisk(assessment, indicators, stale, source.volumeAvailable)
-  if (!assessment || !indicators || !plan) return <><section className="technical-summary" aria-label="기술적 분석">
-    <h2>기술적 분석</h2>
-    <p className="detail-attention" role="status">{!source.aligned ? '확정 시세와 일봉 기준일 불일치 · 분석 N/A' : technicalQualityMessage(quality)}</p>
-    <p className="heatmap-meta" role="status">분석 불가 · {risk.status} · {quality.issues.includes('missing-sessions') ? '거래일 데이터 누락'
-      : quality.issues.includes('duplicate-session') ? '거래일 중복'
-      : quality.issues.includes('missing-volume') ? '거래량 자료 누락'
-      : quality.issues.length ? 'OHLCV 품질 검사 실패' : quality.priceBreaks.length ? '불연속 경계 이후 분석 자료 부족'
-        : '기준일에 맞는 유효한 연속 확정 일봉이 필요합니다.'}</p>
-    <IndicatorCoverage analysis={analysis} />
-  </section>{chart}</>
+  if (!assessment || !indicators || !plan) return <LevelsContext.Provider value={levels}>
+    {chart}
+    <PriceGauges bars={history.bars} rsi={indicators?.rsi14 ?? null} display={{ unit: index ? 'pt' : history.currency, tick }} stale={stale} />
+    {live}
+    <section className="technical-summary" aria-label="기술적 분석">
+      <h2>기술적 분석</h2>
+      <dl className="technical-status">
+        <div><dt>추세</dt><dd>산출 불가</dd></div><div><dt>진입 관점</dt><dd>산출 불가</dd></div><div><dt>위험</dt><dd>{risk.status}</dd></div>
+      </dl>
+      <p className="detail-attention" role="status">{!source.aligned ? '확정 시세와 일봉 기준일 불일치 · 분석 N/A' : technicalQualityMessage(quality)}</p>
+    </section>
+    <details className="technical-advanced"><summary>상세 기술 지표 · 산출 현황 <ChevronDown size={16} aria-hidden="true" /></summary>
+      <p className="heatmap-meta" role="status">분석 불가 · {risk.status} · {quality.issues.includes('missing-sessions') ? '거래일 데이터 누락'
+        : quality.issues.includes('duplicate-session') ? '거래일 중복'
+        : quality.issues.includes('missing-volume') ? '거래량 자료 누락'
+        : quality.issues.length ? 'OHLCV 품질 검사 실패' : quality.priceBreaks.length ? '불연속 경계 이후 분석 자료 부족'
+          : '기준일에 맞는 유효한 연속 확정 일봉이 필요합니다.'}</p>
+      <IndicatorCoverage analysis={analysis} />
+      {more}
+    </details>
+    {footer && <details className="basis-guide"><summary><Info size={15} strokeWidth={1.75} aria-hidden="true" />데이터 기준 및 출처</summary>{footer}</details>}
+  </LevelsContext.Provider>
   const { trend, reasons, zones, invalidation, breakVolumeConfirmed, tradingDate, priceStructure } = assessment
   const { dmi, bands, volume, atr14, cross, sma, sma20Slope, rsi14, rsiDirection, priceDirection, macd, macdCross } = indicators
   const display: PriceDisplay = { unit: index ? 'pt' : history.currency, tick }
@@ -77,31 +124,34 @@ export function TechnicalSummary({ analysis, history, index, tick, chart }: {
     : history.adjustment === 'split-adjusted' ? '분할 조정 가격' : '미수정 가격'
   const upward = trend === 'up' || trend === 'turn-up'
   const entryLabel = scenarioEntryLabel(plan.entry)
-  return <>
+  const rsiNote = rsiDirection !== null && priceDirection !== null ? `직전 봉 대비 RSI ${direction(rsiDirection)} · 종가 ${direction(priceDirection)}` : undefined
+  const warning = quality.discontinuities.length ? '가격 연속성 확인 필요' : quality.signalStatus !== 'normal' ? technicalQualityMessage(quality).split('.')[0] : null
+  return <LevelsContext.Provider value={levels}>
+    {chart}
+    <PriceGauges bars={history.bars} rsi={rsi14} rsiNote={rsiNote} display={display} stale={stale} />
     <section className="technical-summary" aria-label="종합 기술적 판단">
       <div className="analysis-heading">
-        <h2>기술적 분석 요약</h2>
-        <small><time dateTime={tradingDate}>{tradingDate}</time> 확정 일봉 · {basis}{history.adjustment !== 'unadjusted' && history.adjustmentVerification !== 'verified' && ' (공급자 표기·검증 미완료)'}{source.simulated && ' · 테스트 자료'}{stale && ' · 갱신 지연'}</small>
+        <h2>기술적 분석 요약 <InfoTip label="분석 기준">
+          <p><time dateTime={tradingDate}>{tradingDate}</time> 확정 일봉 · {basis}{history.adjustment !== 'unadjusted' && history.adjustmentVerification !== 'verified' && ' (공급자 표기·검증 미완료)'}</p>
+          <p>{index ? '지수 시계열 기준입니다.' : '기술 지표는 과거 확정 일봉을 해석하는 참고 자료이며 매매 신호가 아닙니다.'}</p>
+        </InfoTip></h2>
+        <small><time dateTime={tradingDate}>{tradingDate}</time> 기준{source.simulated && ' · 테스트 자료'}{stale && ' · 갱신 지연'}</small>
       </div>
-      {/* One ⓘ toggle holds the basis text; a real data warning keeps its first sentence visible on the closed row. */}
-      <details className="basis-guide">
-        <summary><Info size={15} strokeWidth={1.75} aria-hidden="true" />기준 안내
-          {(quality.signalStatus !== 'normal' || !!quality.discontinuities.length) && <span className="detail-attention" role="status">{quality.discontinuities.length ? '가격 연속성 확인 필요' : technicalQualityMessage(quality).split('.')[0]}</span>}</summary>
-        <p>{technicalQualityMessage(quality)}</p>
-        {!!quality.discontinuities.length && <p>가격 연속성 확인 필요 · {quality.discontinuities.join(', ')} · 이동평균, 모멘텀, 변동성 및 가격 구간에 영향을 줄 수 있습니다.</p>}
-        {analysis.period.from && <p>지표 입력 구간 <time dateTime={analysis.period.from}>{analysis.period.from}</time>부터 연속 {analysis.period.observations}봉 · 각 지표의 필요 기간을 충족해야 표시됩니다.</p>}
-        {collectedAt && <p>수집 시각 <time dateTime={collectedAt} title={'UTC ' + collectedAt}>{kstText(collectedAt)}</time></p>}
-      </details>
-      <IndicatorCoverage analysis={analysis} />
       <dl className="technical-status">
         <div><dt>추세</dt><dd>{trendLabel[trend]}</dd></div>
         <div><dt>진입 관점</dt><dd>{entryLabel}</dd></div>
         <div><dt>위험</dt><dd><span className={stale || risk.signals.length ? "technical-risk-attention" : undefined}>{risk.status}</span></dd></div>
       </dl>
+      {warning && <p className="detail-attention" role="status">{warning}</p>}
+    </section>
+    {live}
+    {/* Always mounted, so opening or closing it requests nothing. */}
+    <details className="technical-advanced">
+      <summary>상세 기술 지표 · 시나리오 보기 <ChevronDown size={16} aria-hidden="true" /></summary>
+      <section className="technical-summary" aria-label="기술적 지표 수치">
+        <IndicatorCoverage analysis={analysis} />
       <dl className="technical-key-metrics">
         {!index && <div><dt>SMA 20</dt><dd>{formatAnalysisPrice(sma[20], display.unit)}</dd></div>}
-        <div><dt>RSI 14</dt><dd>{format(rsi14, 1)}{rsi14 !== null && <small>{rsi14 >= 70 ? '과매수 구간' : rsi14 <= 30 ? '과매도 구간' : '중립 구간'}</small>}
-          {rsiDirection !== null && priceDirection !== null && <small>직전 봉 대비 RSI {direction(rsiDirection)} · 종가 {direction(priceDirection)}</small>}</dd></div>
         <div><dt>MACD 12·26</dt><dd>{format(macd.line)}
           {macd.line !== null && <small>{macd.histogram === null ? '시그널 자료 부족'
             : macd.histogram > 0 ? '시그널 위' : macd.histogram < 0 ? '시그널 아래' : '시그널과 같음'}</small>}
@@ -127,15 +177,13 @@ export function TechnicalSummary({ analysis, history, index, tick, chart }: {
       {invalidation !== undefined && <p className="heatmap-meta">
         추세 가설 재검토 · 확정 종가가 {formatThreshold(invalidation, display, upward ? 'down' : 'up')} {upward ? '아래' : '위'}로 이동할 때
       </p>}
-      {!index && <p className="heatmap-meta">기술 지표는 과거 확정 일봉을 해석하는 참고 자료입니다.</p>}
       {trend === 'unavailable' && <p className="heatmap-meta">장기 추세 분류에는 유효한 일봉 200개가 필요합니다.</p>}
-    </section>
-    {chart}
+      </section>
     <section className="technical-price-zones" aria-label="지지 · 저항 구간">
       <div className="analysis-heading"><h3>지지 · 저항 구간</h3><small>{pricePolicy(display)}</small></div>
       <div className="technical-zone-grid">
-        <ZoneList zones={zones.support} label="지지" display={display} condition="도달 시 종가 회복을 확인하고, 하단 이탈 시 지지 가설을 재검토합니다." />
-        <ZoneList zones={zones.resistance} label="저항" display={display} condition="상단 돌파 시 확정 종가와 거래량 동반 여부를 확인합니다." />
+        <ZoneList zones={zones.support} label="지지" side="support" calculator={!index} display={display} condition="도달 시 종가 회복을 확인하고, 하단 이탈 시 지지 가설을 재검토합니다." />
+        <ZoneList zones={zones.resistance} label="저항" side="resistance" calculator={!index} display={display} condition="상단 돌파 시 확정 종가와 거래량 동반 여부를 확인합니다." />
         {!!zones.testing.length && <ZoneList zones={zones.testing} label="종가 위치" display={display} condition="종가가 구간 어느 쪽으로 벗어나는지 확인합니다." />}
       </div>
       {zones.structureAvailable && (zones.breakUp || zones.breakDown) && <p className="heatmap-meta">
@@ -151,7 +199,6 @@ export function TechnicalSummary({ analysis, history, index, tick, chart }: {
       </details>
     </section>
     {!index && <TechnicalScenarios plan={plan} tradingDate={tradingDate} display={display} stale={stale} />}
-    <PriceGauges bars={history.bars} rsi={rsi14} display={display} stale={stale} />
     <details className="technical-risk-checks">
       <summary>RSI·MACD 다이버전스 <ChevronDown size={16} aria-hidden="true" /></summary>
       {divergence.value?.length ? <ul>{divergence.value.slice(-5).reverse().map(event =>
@@ -194,5 +241,15 @@ export function TechnicalSummary({ analysis, history, index, tick, chart }: {
       </details>
     </div>
     </details>
-  </>
+      {more}
+    </details>
+    <details className="basis-guide">
+      <summary><Info size={15} strokeWidth={1.75} aria-hidden="true" />데이터 기준 및 출처</summary>
+      <p>{technicalQualityMessage(quality)}</p>
+      {!!quality.discontinuities.length && <p>가격 연속성 확인 필요 · {quality.discontinuities.join(', ')} · 이동평균, 모멘텀, 변동성 및 가격 구간에 영향을 줄 수 있습니다.</p>}
+      {analysis.period.from && <p>지표 입력 구간 <time dateTime={analysis.period.from}>{analysis.period.from}</time>부터 연속 {analysis.period.observations}봉 · 각 지표의 필요 기간을 충족해야 표시됩니다.</p>}
+      {collectedAt && <p>수집 시각 <time dateTime={collectedAt} title={'UTC ' + collectedAt}>{kstText(collectedAt)}</time></p>}
+      {footer}
+    </details>
+  </LevelsContext.Provider>
 }

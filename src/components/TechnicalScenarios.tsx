@@ -1,5 +1,6 @@
 import { X } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
+import { useContext, useEffect, useId, useRef, useState } from 'react'
+import { LevelsContext } from './detail/levels'
 import { calculateRewardRisk, referenceRewardRisk, stopAtrBuffer, type buildTechnicalScenarios, type ScenarioPrices } from '../services/technicalScenarios'
 import { displayScenarioPrices, formatAnalysisPrice, formatMetric as format, formatThreshold, formatZone, pricePolicy, type PriceDisplay } from '../services/analysisPrices'
 
@@ -30,6 +31,19 @@ function RewardRiskForm({ prices, unit }: {
   const [checked, setChecked] = useState(false)
   const [source, setSource] = useState<'manual' | 'analysis'>('manual')
   const [confirmImport, setConfirmImport] = useState(false)
+  const pick = useContext(LevelsContext)?.pick
+  const [replace, setReplace] = useState<{ field: 'entry' | 'stop' | 'target'; value: number }>()
+  useEffect(() => {
+    if (!pick) return
+    setChecked(false)
+    setConfirmImport(false)
+    // An empty field takes the level; a filled one asks first.
+    if (values[pick.field] === '') { setValues(previous => ({ ...previous, [pick.field]: String(pick.value) })); setSource('analysis'); setReplace(undefined) }
+    else setReplace(Number(values[pick.field]) === pick.value ? undefined : { field: pick.field, value: pick.value })
+    if (!drawer.current?.open) drawer.current?.showModal()
+    // Only a new pick acts; typing must not re-run it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pick?.seq])
   function loadPrices() {
     if (!prices) return
     setValues({ entry: String(prices.entry), stop: String(prices.stop), target: String(prices.target) })
@@ -57,6 +71,11 @@ function RewardRiskForm({ prices, unit }: {
                 onChange={event => { setValues(previous => ({ ...previous, [name]: event.target.value })); setChecked(false); setSource('manual'); setConfirmImport(false) }} />
             </label>)}
           </div>
+          {replace && <div className="scenario-actions" role="alert">
+            <p>{priceFields.find(([name]) => name === replace.field)![1]}의 입력값 {values[replace.field]}을(를) {replace.value} {unit}(으)로 바꿀까요?</p>
+            <button type="button" className="button" onClick={() => { setValues(previous => ({ ...previous, [replace.field]: String(replace.value) })); setSource('analysis'); setReplace(undefined) }}>바꾸기</button>
+            <button type="button" className="button" onClick={() => setReplace(undefined)}>유지</button>
+          </div>}
           <div className="scenario-actions">
             {prices && !confirmImport && <button type="button" className="button"
               onClick={() => Object.values(values).some(value => value !== '') ? setConfirmImport(true) : loadPrices()}>

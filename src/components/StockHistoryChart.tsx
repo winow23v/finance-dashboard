@@ -3,7 +3,9 @@ import { FinancialTooltip } from './FinancialTooltip'
 import { PriceChart, type ChartLine } from './charts/PriceChart'
 import { financialAxis, financialNumber } from '../services/financialNumbers'
 import { ChartNoAxesCombined } from 'lucide-react'
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useContext, useEffect, useId, useMemo, useState } from 'react'
+import { LevelsContext } from './detail/levels'
+import { InfoTip } from './InfoTip'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { isNumber, isRecord } from '../services/apiFinanceService'
 import { usePublicData } from '../services/usePublicData'
@@ -31,7 +33,10 @@ const grid = { stroke: 'var(--line)', strokeDasharray: '4 5', vertical: false }
 // Room for the top tick label and for the first date, which is centred on the left edge.
 const momentumMargin = { top: 10, right: 4, left: 18, bottom: 0 }
 
-export default function StockHistoryChart({ history, symbol }: { history: MarketDailyHistory; symbol?: string }) {
+// `minute`: minute bars come from the owner-only Toss feed; other accounts see the choice disabled with the reason.
+export default function StockHistoryChart({ history, symbol, minute }: { history: MarketDailyHistory; symbol?: string; minute?: boolean }) {
+  const minuteAvailable = !!minute || import.meta.env.VITE_DATA_MODE === 'sample'
+  const levels = useContext(LevelsContext)
   const [frame, setFrame] = useState<'day' | 'week' | 'month' | 'minute'>('day')
   const [includeOpen, setIncludeOpen] = useState(false)
   const weekly = frame === 'week' || frame === 'month' // aggregated frames share the weekly layout
@@ -65,45 +70,45 @@ export default function StockHistoryChart({ history, symbol }: { history: Market
     return values.length ? [{ id: key, label: name, color, points: values, scale: 'volume' as const }] : []
   }) : []), [points, selected, weekly, hasVolume])
   const formatPrice = useMemo(() => (value: number) => financialNumber(value, currency === 'KRW' ? 0 : 2), [currency])
+  const setRange = levels?.setRange
+  useEffect(() => {
+    if (!setRange) return
+    setRange(points.length ? priceView === 'candle' ? { min: Math.min(...points.map(point => point.low)), max: Math.max(...points.map(point => point.high)) }
+      : { min: Math.min(...points.map(point => point.close)), max: Math.max(...points.map(point => point.close)) } : null)
+  }, [points, priceView, setRange])
   const momentumAvailable = points.some(point => momentum === 'rsi' ? point.rsi !== null : point.histogram !== null)
   const dateAxis = <XAxis dataKey="tradingDate" tickFormatter={value => String(value).slice(5)} minTickGap={24}
     interval="preserveStartEnd" tick={axisTick} tickMargin={7} tickLine={false} axisLine={false} />
   const axis = { orientation: 'right' as const, width: 52, tickFormatter: (value: number) => financialAxis(value, currency === 'KRW' ? 0 : 2),
     tick: axisTick, tickLine: false, axisLine: false }
 
+  const frames = [['day', '일', '일봉', '1D'], ['week', '주', '주봉', '1W'], ['month', '월', '월봉', '1M'], ['minute', '분', '분봉', 'minute']] as const
   return <section className="stock-history" aria-labelledby={id}>
     <div className="analysis-heading">
-      <div><h2 id={id}><ChartNoAxesCombined size={17} aria-hidden="true" /> 가격 추이</h2>
-        <small>{basis}{history.adjustment !== 'unadjusted' && history.adjustmentVerification !== 'verified' && ' (공급자 표기·검증 미완료)'} · {currency}</small></div>
-      {bars.length > 0 && <div className="periods" role="group" aria-label="봉 단위">
-        <button type="button" aria-pressed={frame === 'day'} onClick={() => { setFrame('day'); track('chart_interaction', { feature_name: 'price_chart', chart_period: '1D' }) }}>일봉</button>
-        <button type="button" aria-pressed={frame === 'week'} onClick={() => { setFrame('week'); track('chart_interaction', { feature_name: 'price_chart', chart_period: '1W' }) }}>주봉</button>
-        <button type="button" aria-pressed={frame === 'month'} onClick={() => { setFrame('month'); track('chart_interaction', { feature_name: 'price_chart', chart_period: '1M' }) }}>월봉</button>
-        <button type="button" aria-pressed={frame === 'minute'} onClick={() => { setFrame('minute'); track('chart_interaction', { feature_name: 'price_chart', chart_period: 'minute' }) }}>분봉</button>
-      </div>}
-      {bars.length > 0 && <div className="periods" role="group" aria-label="차트 기간">
-        {periods.map(days => <button type="button" key={days} aria-pressed={period === days}
-          onClick={() => { setPeriod(days); track('chart_interaction', { feature_name: 'price_chart' }) }}>{weekly ? unitCount(days) + (frame === 'month' ? '개월' : '주') : days + '일'}</button>)}
-      </div>}
+      <h2 id={id}><ChartNoAxesCombined size={17} aria-hidden="true" /> 가격 추이 <InfoTip label="차트 기준">
+        <p>{basis}{history.adjustment !== 'unadjusted' && history.adjustmentVerification !== 'verified' && ' (공급자 표기·검증 미완료)'} · {currency}</p>
+        {!minuteAvailable && <p>분봉은 토스증권 자료라 소유자 계정에서만 제공합니다.</p>}
+        <p>길게 누른 채 움직이면 그 시점의 값을 위에 표시합니다. 두 손가락으로 확대·축소합니다.</p>
+      </InfoTip></h2>
+      <small>{currency}</small>
     </div>
-    {frame === 'minute' ? <MinuteChartPanel currency={currency} symbol={symbol} timeZone={history.timeZone} /> : <>
-    {excludedWeeks > 0 && <p className="detail-attention" role="status">가격 기준이 섞인 {unit}봉 {excludedWeeks}개는 집계에서 제외했습니다.</p>}
-    <p className="stock-history-range">{points.length ? <>
-      {weekly ? `일봉에서 집계한 ${unit}봉 ${points.length}개 ·` : `확보한 일봉 ${bars.length}개 중 ${points.length}거래일 ·`} <time dateTime={points[0].tradingDate}>{points[0].tradingDate}</time>
-      {' ~ '}<time dateTime={points.at(-1)?.tradingDate}>{points.at(-1)?.tradingDate}</time>
-    </> : weekly ? `집계할 수 있는 ${unit}봉이 없습니다.` : '유효한 일봉 데이터가 없습니다.'}</p>
-    {points.length > 0 && history.completeness === 'missing-observations' && <p className="stock-history-range">
-      수집된 일봉만 표시합니다. 일부 거래일의 관측값이 없습니다.
-    </p>}
-    {weekly && <label className="stock-history-range"><input type="checkbox" checked={includeOpen} onChange={event => setIncludeOpen(event.target.checked)} /> 진행 중인 최신 {unit}봉 포함 (미확정)</label>}
-    {weekly && includeOpen && points.length > 0 && <p className="detail-attention" role="status">마지막 {unit}봉({points.at(-1)?.tradingDate} 기준)은 아직 마감되지 않은 미확정 봉입니다. 이후 거래일에 값이 바뀔 수 있습니다.</p>}
-    {weekly && points.length > 0 && <p className="stock-history-range">자료의 첫 {unit}{includeOpen ? '은' : '과 마지막 ' + unit + '을'} 제외했습니다. 일봉 지표는 일봉에서 확인할 수 있습니다.</p>}
-    {!weekly && points.length === 1 && <p className="state" role="status">일봉이 1개뿐이어서 가격 추이를 비교할 수 없습니다.</p>}
-    {points.length > 0 && <>
-      <div className="periods" role="group" aria-label="가격 차트 표시">
-        <button type="button" aria-pressed={priceView === 'close'} onClick={() => setPriceView('close')}>종가</button>
-        <button type="button" aria-pressed={priceView === 'candle'} onClick={() => setPriceView('candle')}>캔들</button>
+    {bars.length > 0 && <div className="chart-controls">
+      <div className="periods" role="group" aria-label="봉 단위">
+        {frames.map(([value, short, name, tracked]) => <button key={value} type="button" aria-pressed={frame === value} aria-label={name}
+          disabled={value === 'minute' && !minuteAvailable} title={value === 'minute' && !minuteAvailable ? '분봉은 소유자 계정에서만 제공합니다' : name}
+          onClick={() => { setFrame(value); track('chart_interaction', { feature_name: 'price_chart', chart_period: tracked }) }}>{short}</button>)}
       </div>
+      {frame !== 'minute' && <>
+        <select aria-label="차트 기간" value={period} onChange={event => { setPeriod(Number(event.target.value) as typeof period); track('chart_interaction', { feature_name: 'price_chart' }) }}>
+          {periods.map(days => <option key={days} value={days}>{weekly ? unitCount(days) + (frame === 'month' ? '개월' : '주') : days + '일'}</option>)}
+        </select>
+        <div className="periods" role="group" aria-label="가격 차트 표시">
+          <button type="button" aria-pressed={priceView === 'close'} onClick={() => setPriceView('close')}>종가</button>
+          <button type="button" aria-pressed={priceView === 'candle'} onClick={() => setPriceView('candle')}>캔들</button>
+        </div>
+        <details className="chart-settings">
+          <summary>설정</summary>
+          <div className="chart-settings-body">
       {!weekly && <div className="periods" role="group" aria-label="이동평균선">
         {averages.map(({ key, name }) => {
           const available = points.some(point => point[key] !== null)
@@ -116,30 +121,18 @@ export default function StockHistoryChart({ history, symbol }: { history: Market
             })}>{name}{!available && ' · 자료 부족'}</button>
         })}
       </div>}
-      <PriceChart label={basis + ' 차트 · 거래량 포함'} height={380} mode={priceView === 'candle' ? 'candle' : 'line'} volume={hasVolume}
-        bars={chartBars} lines={chartLines} formatPrice={formatPrice} />
-      {!hasVolume && <p className="stock-history-range" data-state="insufficient">표시 구간에 양수 거래량이 없습니다.</p>}
-      <details className="chart-data">
-        <summary>종가·거래량 데이터 표</summary>
-        <div className="chart-data-scroll" tabIndex={0} role="region" aria-label="종가·거래량 데이터 표">
-          <table>
-            <caption className="sr-only">{basis} ({currency}), 이동평균, 거래량 (주) · {points.length}{weekly ? unit : '거래일'}</caption>
-            <thead><tr><th scope="col">거래일</th><th scope="col">종가 ({currency})</th>
-              {!weekly && <><th scope="col">SMA 20</th><th scope="col">SMA 50</th></>}<th scope="col">거래량 (주)</th></tr></thead>
-            <tbody>{points.slice().reverse().map(point => <tr key={point.tradingDate}>
-              <th scope="row"><time dateTime={point.tradingDate}>{point.tradingDate}</time></th>
-              <td>{formatAnalysisPrice(point.close, currency)}</td>
-              {!weekly && <><td>{point.sma20 === null ? '자료 부족' : formatAnalysisPrice(point.sma20, currency)}</td>
-              <td>{point.sma50 === null ? '자료 부족' : formatAnalysisPrice(point.sma50, currency)}</td></>}
-              <td>{formatVolume(point.volume)}</td>
-            </tr>)}</tbody>
-          </table>
-        </div>
-      </details>
+    {weekly && <label className="stock-history-range"><input type="checkbox" checked={includeOpen} onChange={event => setIncludeOpen(event.target.checked)} /> 진행 중인 최신 {unit}봉 포함 (미확정)</label>}
       {!weekly && <div className="periods" role="group" aria-label="모멘텀 차트">
         {(['off', 'rsi', 'macd'] as const).map(key => <button type="button" key={key} aria-pressed={momentum === key}
-          onClick={() => setMomentum(key)}>{{ off: '닫기', rsi: 'RSI 14', macd: 'MACD' }[key]}</button>)}
+          onClick={() => setMomentum(key)}>{{ off: '보조 차트 없음', rsi: 'RSI 14', macd: 'MACD' }[key]}</button>)}
       </div>}
+          </div>
+        </details>
+      </>}
+    </div>}
+    {frame === 'minute' ? <MinuteChartPanel currency={currency} symbol={symbol} timeZone={history.timeZone} /> : <>
+    {points.length > 0 && <PriceChart label={basis + ' 차트 · 거래량 포함'} height={340} mode={priceView === 'candle' ? 'candle' : 'line'} volume={hasVolume}
+      bars={chartBars} lines={chartLines} formatPrice={formatPrice} marks={levels?.marks} />}
       {!weekly && momentum !== 'off' && (momentumAvailable ? <div className="stock-volume-plot momentum-plot">
         <ResponsiveContainer width="100%" height="100%" minWidth={0}>
           <ComposedChart data={points} margin={momentumMargin} title={momentum === 'rsi' ? 'RSI 14' : 'MACD'} accessibilityLayer>
@@ -160,6 +153,36 @@ export default function StockHistoryChart({ history, symbol }: { history: Market
           </ComposedChart>
         </ResponsiveContainer>
       </div> : <p role="status" className="state">지표 산출 자료 부족</p>)}
+    {excludedWeeks > 0 && <p className="detail-attention" role="status">가격 기준이 섞인 {unit}봉 {excludedWeeks}개는 집계에서 제외했습니다.</p>}
+    <p className="stock-history-range">{points.length ? <>
+      {weekly ? `일봉에서 집계한 ${unit}봉 ${points.length}개 ·` : `확보한 일봉 ${bars.length}개 중 ${points.length}거래일 ·`} <time dateTime={points[0].tradingDate}>{points[0].tradingDate}</time>
+      {' ~ '}<time dateTime={points.at(-1)?.tradingDate}>{points.at(-1)?.tradingDate}</time>
+    </> : weekly ? `집계할 수 있는 ${unit}봉이 없습니다.` : '유효한 일봉 데이터가 없습니다.'}</p>
+    {points.length > 0 && history.completeness === 'missing-observations' && <p className="stock-history-range">
+      수집된 일봉만 표시합니다. 일부 거래일의 관측값이 없습니다.
+    </p>}
+    {weekly && includeOpen && points.length > 0 && <p className="detail-attention" role="status">마지막 {unit}봉({points.at(-1)?.tradingDate} 기준)은 아직 마감되지 않은 미확정 봉입니다. 이후 거래일에 값이 바뀔 수 있습니다.</p>}
+    {weekly && points.length > 0 && <p className="stock-history-range">자료의 첫 {unit}{includeOpen ? '은' : '과 마지막 ' + unit + '을'} 제외했습니다. 일봉 지표는 일봉에서 확인할 수 있습니다.</p>}
+    {points.length > 0 && !hasVolume && <p className="stock-history-range" data-state="insufficient">표시 구간에 양수 거래량이 없습니다.</p>}
+    {!weekly && points.length === 1 && <p className="state" role="status">일봉이 1개뿐이어서 가격 추이를 비교할 수 없습니다.</p>}
+    {points.length > 0 && <>
+      <details className="chart-data">
+        <summary>종가·거래량 데이터 표</summary>
+        <div className="chart-data-scroll" tabIndex={0} role="region" aria-label="종가·거래량 데이터 표">
+          <table>
+            <caption className="sr-only">{basis} ({currency}), 이동평균, 거래량 (주) · {points.length}{weekly ? unit : '거래일'}</caption>
+            <thead><tr><th scope="col">거래일</th><th scope="col">종가 ({currency})</th>
+              {!weekly && <><th scope="col">SMA 20</th><th scope="col">SMA 50</th></>}<th scope="col">거래량 (주)</th></tr></thead>
+            <tbody>{points.slice().reverse().map(point => <tr key={point.tradingDate}>
+              <th scope="row"><time dateTime={point.tradingDate}>{point.tradingDate}</time></th>
+              <td>{formatAnalysisPrice(point.close, currency)}</td>
+              {!weekly && <><td>{point.sma20 === null ? '자료 부족' : formatAnalysisPrice(point.sma20, currency)}</td>
+              <td>{point.sma50 === null ? '자료 부족' : formatAnalysisPrice(point.sma50, currency)}</td></>}
+              <td>{formatVolume(point.volume)}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </details>
     </>}
     </>}
   </section>

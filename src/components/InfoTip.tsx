@@ -1,6 +1,6 @@
 import * as Popover from '@radix-ui/react-popover'
 import { Info } from 'lucide-react'
-import { useState, useSyncExternalStore, type ReactNode, type SyntheticEvent } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type SyntheticEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Dialog } from './Dialog'
 
@@ -21,6 +21,13 @@ const stop = (event: SyntheticEvent) => event.stopPropagation()
 export function InfoTip({ label, children, icon, className }: { label: string; children: ReactNode; icon?: ReactNode; className?: string }) {
   const phone = useSyncExternalStore(subscribe, isPhone, () => false)
   const [open, setOpen] = useState(false)
+  // Desktop: a mouse or keyboard focus previews it; a click keeps it open until a second click, Escape or a click outside.
+  const pinned = useRef(false)
+  const leaving = useRef<number>(undefined)
+  const stay = () => window.clearTimeout(leaving.current)
+  const close = () => { pinned.current = false; stay(); setOpen(false) }
+  const leave = () => { stay(); if (!pinned.current) leaving.current = window.setTimeout(() => setOpen(false), 150) }
+  useEffect(() => () => window.clearTimeout(leaving.current), [])
   const triggerClass = 'info-tip' + (className ? ' ' + className : '')
   const glyph = icon ?? <Info size={15} strokeWidth={1.75} aria-hidden="true" />
   if (phone) return <>
@@ -30,10 +37,16 @@ export function InfoTip({ label, children, icon, className }: { label: string; c
       <Dialog title={label} onClose={() => setOpen(false)}><div className="info-tip-body">{children}</div></Dialog>
     </div>, document.body)}
   </>
-  return <Popover.Root>
-    <Popover.Trigger className={triggerClass} aria-label={label} title={label}>{glyph}</Popover.Trigger>
+  return <Popover.Root open={open} onOpenChange={next => { if (!next) close() }}>
+    <Popover.Trigger className={triggerClass} aria-label={label} title={label}
+      onClick={event => { event.preventDefault(); if (open && pinned.current) close(); else { stay(); pinned.current = true; setOpen(true) } }}
+      onPointerEnter={event => { if (event.pointerType === 'mouse') { stay(); setOpen(true) } }}
+      onPointerLeave={event => { if (event.pointerType === 'mouse') leave() }}
+      onFocus={event => { if (event.currentTarget.matches(':focus-visible')) setOpen(true) }} onBlur={leave}>{glyph}</Popover.Trigger>
     <Popover.Portal>
-      <Popover.Content className="info-tip-content" side="bottom" align="end" sideOffset={6} collisionPadding={12}>
+      <Popover.Content className="info-tip-content" side="bottom" align="end" sideOffset={6} collisionPadding={12}
+        onPointerEnter={stay} onPointerLeave={event => { if (event.pointerType === 'mouse') leave() }}
+        onOpenAutoFocus={event => event.preventDefault()} onCloseAutoFocus={event => event.preventDefault()}>
         <strong className="info-tip-title">{label}</strong>
         <div className="info-tip-body">{children}</div>
       </Popover.Content>
