@@ -109,7 +109,8 @@ export function sampleResponse(path: string, method: string): Response | undefin
   const q = url.searchParams
 
   if (route === '/api/v1/market/snapshot') return json({ source: { label: 'SAMPLE', simulated: false }, quotes: indices.map(index => {
-    const bars = makeBars('ix' + index.id, index.price, 60, index.vola, 1, false)
+    // US indices share the series their history route draws, as in production.
+    const bars = index.market === 'US' ? makeBars('us' + index.id, index.price, 520, index.vola, 1, false) : makeBars('ix' + index.id, index.price, 60, index.vola, 1, false)
     const { last, change, percent } = withChange(bars)
     return { id: index.id, symbol: index.symbol, name: index.name, market: index.market, status: 'available', price: last.close, change, changePercent: percent,
       observedAt: now(), tradingDate: last.tradingDate, collectedAt: now(), source: 'SAMPLE' }

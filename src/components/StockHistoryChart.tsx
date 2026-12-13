@@ -34,8 +34,9 @@ const grid = { stroke: 'var(--line)', strokeDasharray: '4 5', vertical: false }
 const momentumMargin = { top: 10, right: 4, left: 18, bottom: 0 }
 
 // `minute`: minute bars come from the owner-only Toss feed; other accounts see the choice disabled with the reason.
-export default function StockHistoryChart({ history, symbol, minute }: { history: MarketDailyHistory; symbol?: string; minute?: boolean }) {
-  const minuteAvailable = !!minute || import.meta.env.VITE_DATA_MODE === 'sample'
+export default function StockHistoryChart({ history, symbol, minute, index }: { history: MarketDailyHistory; symbol?: string; minute?: boolean; index?: boolean }) {
+  const minuteAvailable = !index && (!!minute || import.meta.env.VITE_DATA_MODE === 'sample')
+  const minuteReason = index ? '지수 분봉은 제공하지 않습니다.' : '분봉은 토스증권 자료라 소유자 계정에서만 제공합니다.'
   const levels = useContext(LevelsContext)
   const [frame, setFrame] = useState<'day' | 'week' | 'month' | 'minute'>('day')
   const [includeOpen, setIncludeOpen] = useState(false)
@@ -87,7 +88,7 @@ export default function StockHistoryChart({ history, symbol, minute }: { history
     <div className="analysis-heading">
       <h2 id={id}><ChartNoAxesCombined size={17} aria-hidden="true" /> 가격 추이 <InfoTip label="차트 기준">
         <p>{basis}{history.adjustment !== 'unadjusted' && history.adjustmentVerification !== 'verified' && ' (공급자 표기·검증 미완료)'} · {currency}</p>
-        {!minuteAvailable && <p>분봉은 토스증권 자료라 소유자 계정에서만 제공합니다.</p>}
+        {!minuteAvailable && <p>{minuteReason}</p>}
         <p>길게 누른 채 움직이면 그 시점의 값을 위에 표시합니다. 두 손가락으로 확대·축소합니다.</p>
       </InfoTip></h2>
       <small>{currency}</small>
@@ -95,7 +96,7 @@ export default function StockHistoryChart({ history, symbol, minute }: { history
     {bars.length > 0 && <div className="chart-controls">
       <div className="periods" role="group" aria-label="봉 단위">
         {frames.map(([value, short, name, tracked]) => <button key={value} type="button" aria-pressed={frame === value} aria-label={name}
-          disabled={value === 'minute' && !minuteAvailable} title={value === 'minute' && !minuteAvailable ? '분봉은 소유자 계정에서만 제공합니다' : name}
+          disabled={value === 'minute' && !minuteAvailable} title={value === 'minute' && !minuteAvailable ? minuteReason : name}
           onClick={() => { setFrame(value); track('chart_interaction', { feature_name: 'price_chart', chart_period: tracked }) }}>{short}</button>)}
       </div>
       {frame !== 'minute' && <>

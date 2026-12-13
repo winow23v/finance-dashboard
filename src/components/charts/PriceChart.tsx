@@ -148,7 +148,9 @@ export function PriceChart({ bars = [], lines = [], mode = 'area', volume = fals
       const onVolume = line.scale === 'volume'
       const item = api.addSeries(LineSeries, onVolume
         ? { color: resolveColor(line.color), lineWidth: 1, priceScaleId: 'volume', priceFormat: { type: 'volume' }, lineStyle: LineStyle.Dashed, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false }
-        : { color: resolveColor(line.color), lineWidth: 1, priceLineVisible: false, lastValueVisible: false, autoscaleInfoProvider: () => null })
+        : { color: resolveColor(line.color), lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
+          // Overlays leave the price axis alone; a chart made only of lines is scaled by them.
+          ...(bars.length && { autoscaleInfoProvider: () => null }) })
       item.setData(line.points.map(point => ({ time: toTime(point.time, intraday), value: point.value })))
       series.lines.set(line.id, item)
     }

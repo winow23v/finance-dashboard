@@ -7,8 +7,11 @@ test('the daily change needs a previous close', () => {
   for (const previous of [null, undefined, 0, NaN]) assert.equal(dailyChange(105, previous), null)
   assert.equal(dailyChange(undefined, 100), null)
 })
-test('the range follows the data and only a flat series is widened', () => {
+test('the range follows the data and only identical prices are widened', () => {
   assert.deepEqual(paddedRange(2500, 2600), { minValue: 2500, maxValue: 2600 })
+  // A calm day (0.35%) or a quiet exchange-rate week keeps its own range.
+  assert.deepEqual(paddedRange(2591, 2600), { minValue: 2591, maxValue: 2600 })
+  assert.deepEqual(paddedRange(1382.5, 1383), { minValue: 1382.5, maxValue: 1383 })
   const flat = paddedRange(100, 100)
   assert.ok(flat.minValue < 100 && flat.maxValue > 100 && Math.abs(flat.maxValue - flat.minValue - 1) < 1e-9)
   assert.deepEqual(paddedRange(0, 0), { minValue: -0.5, maxValue: 0.5 })

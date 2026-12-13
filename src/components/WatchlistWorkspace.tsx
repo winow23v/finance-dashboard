@@ -52,11 +52,13 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
   const [profileState, setProfileState] = useState<'idle' | 'loading' | 'error'>('idle')
   const [comments, setComments] = useState(new Map<string, CompanyComment>())
   const [commentState, setCommentState] = useState<'idle' | 'loading' | 'error'>('idle')
+  const [commentsFor, setCommentsFor] = useState<string>()
   // Search and filters start folded so the list is the first thing on screen.
   const [panel, setPanel] = useState({ search: false, filters: false })
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
   const [savedView, setSavedView] = useState<unknown>(() => guestPreferences.load(viewKey))
   const [industries, setIndustries] = useState(new Map<string, Industry>())
+  const [industriesFor, setIndustriesFor] = useState<string>()
 
   // Official industry codes, for every member. A failed read leaves those names unclassified.
   const industryKeys = watchedKeys.slice().sort().join(',')
@@ -64,7 +66,8 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
     if (!live || !industryKeys) return
     let active = true
     void loadIndustries(industryKeys.split(',').map(key => listingOf.get(key)).filter((item): item is MarketSymbol => !!item))
-      .then(map => { if (active) setIndustries(map) }, () => {})
+      .then(map => { if (active) { setIndustries(map); setIndustriesFor(industryKeys) } },
+        () => { if (active) setIndustriesFor(industryKeys) })
     return () => { active = false }
     // listingOf follows industryKeys
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -83,7 +86,8 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
       if (!active) return
       setComments(new Map(maps.flatMap(map => [...map])))
       setCommentState('idle')
-    }, () => { if (active) setCommentState('error') })
+      setCommentsFor(commentKeys)
+    }, () => { if (active) { setCommentState('error'); setCommentsFor(commentKeys) } })
     return () => { active = false }
     // listingOf follows commentKeys
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -157,7 +161,9 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
   }
   const counts = { theme: 0, category: 0, official: 0 }
   for (const key of watchedKeys) for (const name of ['theme', 'category', 'official'] as const) if (namesFor[name](key).length) counts[name]++
-  const view = defaultView(counts, savedView)
+  // Until the classification data has answered (or failed), keep the saved choice instead of jumping between views.
+  const settled = !live || industriesFor !== undefined && (!owner || commentsFor !== undefined)
+  const view = settled ? defaultView(counts, savedView) : watchViews.find(name => name === savedView) ?? 'all'
   const chooseView = (next: WatchView) => { setSavedView(next); guestPreferences.save(viewKey, next); setFocus('all'); track('filter_change', { feature_name: 'watchlist_group' }) }
   const grouped = view === 'all' ? { groups: [{ name: '전체 관심종목', keys: watchedKeys }], unclassified: 0 } : groupByNames(watchedKeys, namesFor[view])
   const rank = (name: string) => view === 'category' ? (categoryNames as readonly string[]).indexOf(name) : 0

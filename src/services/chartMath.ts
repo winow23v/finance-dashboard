@@ -6,12 +6,11 @@ export function dailyChange(current: number | null | undefined, previousClose: n
   return { amount: current - previousClose, percent: (current - previousClose) / previousClose * 100 }
 }
 
-/** The visible price range is the data's own; only a (near) flat series is widened so it does not fill the pane with noise. */
+/** The visible price range is the data's own, however narrow; only identical prices get a span so there is an axis at all. */
 export function paddedRange(minValue: number, maxValue: number) {
-  const span = Math.abs(maxValue) * 0.01 || 1
-  if (maxValue - minValue >= span) return { minValue, maxValue }
-  const middle = (minValue + maxValue) / 2
-  return { minValue: middle - span / 2, maxValue: middle + span / 2 }
+  if (maxValue - minValue > Math.abs(maxValue) * 1e-9) return { minValue, maxValue }
+  const half = Math.abs(maxValue) * 0.005 || 0.5
+  return { minValue: minValue - half, maxValue: maxValue + half }
 }
 
 export type OhlcBar = { time: string; open?: number; high?: number; low?: number; close: number }

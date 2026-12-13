@@ -66,7 +66,7 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
   const indicators = analysis?.indicators ?? null
   const returns = useMemo(() => history && indicators ? calculatePriceReturns(history) : {}, [history, indicators])
   const priceChart = history ? <Suspense fallback={<LoadingSkeleton message="가격 차트를 준비하는 중입니다." shape="chart" />}>
-    <StockHistoryChart history={history} symbol={symbol} minute={owner && !indexId} />
+    <StockHistoryChart history={history} symbol={symbol} minute={owner} index={!!indexId} />
   </Suspense> : null
   const recentTable = data && data.status !== 'unavailable' ? <details className="chart-data">
     <summary>최근 20거래일 시세 표</summary>
