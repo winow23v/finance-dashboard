@@ -40,9 +40,9 @@ export default function SectorBubbles() {
           })}
         </svg>
         <p className="heatmap-meta" aria-live="polite">{selected
-          ? `${selected.name} · ${financialPercent(selected.changePercent, true)} · 시가총액 ${formatWon(selected.marketCapitalization)} · 거래대금 ${formatWon(selected.tradingAmount)}`
+          ? `${selected.name} · ${financialPercent(selected.changePercent, true)} · 시가총액 ${formatWon(selected.marketCapitalization)}`
           : '원을 누르면 업종 값을 보여 줍니다.'}</p>
-        <p className="heatmap-meta">토스증권 업종 분류(공식 산업지수 아님) · 1일 · 조회 {time.format(new Date(data!.collectedAt))} KST{data!.excluded > 0 && ` · 자료가 없는 업종 ${data!.excluded}개 제외`}</p>
+        <p className="heatmap-meta">거래대금 상위 {circles.length}업종 · 토스증권 업종 분류(공식 산업지수 아님) · 1일 · 조회 {time.format(new Date(data!.collectedAt))} KST{data!.excluded > 0 && ` · 자료가 없는 업종 ${data!.excluded}개 제외`}</p>
       </>}
   </section>
 }

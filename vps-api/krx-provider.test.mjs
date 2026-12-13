@@ -322,6 +322,8 @@ test('overview, search, detail and watchlist use the same KRX master name for ea
     { symbol: '004540', name: '깨끗한나라', fullName: '깨끗한나라보통주', shareClass: '보통주', market: 'KOSPI' },
     { symbol: '263860', name: '지니언스', fullName: '지니언스보통주', shareClass: '보통주', market: 'KOSDAQ' },
   ]
+  // One saved prior session, so the list sparkline series is exercised for stock markets too.
+  await writeFile(join(root, 'ohlcv-KOSPI-2026-11-19.json'), JSON.stringify({ date: '2026-11-19', rows: [['004545', 100, 110, 99, 101, 10]] }))
   const krx = createKrxProvider({
     root, key: 'fixture', log: () => {}, clock: () => Date.parse('2026-11-21T08:00:00Z'),
     fetchImpl(url) {
@@ -372,6 +374,7 @@ test('overview, search, detail and watchlist use the same KRX master name for ea
       for (const key of ['price', 'changePercent', 'volume']) assert.equal(quote[key], history.quote[key])
     }
     assert.equal(history.history.bars.at(-1).close, history.quote.price)
+    if (symbol === '004545') assert.deepEqual(saved.recent, { closes: [101, history.quote.price], from: '2026-11-19', to: history.quote.tradingDate })
   }
 })
 
