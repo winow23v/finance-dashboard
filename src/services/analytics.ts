@@ -41,6 +41,7 @@ export function pageKind(page: string) {
   if (page.startsWith('index/')) return { tab_name: 'index_detail', path: '/index/detail' }
   if (page === 'domestic') return { tab_name: 'market', path: '/market/kr' }
   if (page === 'global') return { tab_name: 'market', path: '/market/us' }
+  if (page === 'market') return { tab_name: 'market', path: '/market' }
   const first = page.split('/')[0]
   return ['overview', 'watchlist', 'portfolio', 'economy', 'compare', 'settings'].includes(first)
     ? { tab_name: first, path: '/' + first } : { tab_name: 'other', path: '/other' }

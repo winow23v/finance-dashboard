@@ -6,7 +6,7 @@ import { financialPercent } from '../services/financialNumbers'
 const width = 600, height = 180, edge = 4
 const holdText: Record<HoldReason, string> = {
   'no-benchmark': 'KOSPI 종가 미확인', loading: '조회 중', 'no-price': '가격 없음·조회 실패', behind: '가격이 기준일보다 이전(공급 지연·거래 없음)',
-  ahead: '가격이 기준일보다 이후(국내 휴장 등)', 'no-fx': '원달러 환율 없음', 'trade-rate': '거래일 환율 확인 중',
+  ahead: '가격이 기준일보다 이후(국내 휴장 등)', 'no-fx': '원달러 환율 없음', 'trade-rate': '거래일 환율 확인 중', 'trade-rate-failed': '거래일 환율 조회 실패(화면을 다시 열면 재시도)',
 }
 
 /**

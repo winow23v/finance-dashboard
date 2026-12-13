@@ -1,6 +1,6 @@
 import { track } from '../services/analytics'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { historyPath, parseHistory } from '../services/fxRates'
+import { historyCache, historyPath, parseHistory } from '../services/fxRates'
 import { usePublicData } from '../services/usePublicData'
 import { Calculator, Plus, Trash2, Wallet } from 'lucide-react'
 import { guestPreferences } from '../storage/guestStorage'
@@ -83,7 +83,7 @@ function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, preview, s
   const usdLedger = transactions.some(tx => tx.currency === 'USD')
   const usdTrades = paper && usdLedger
   // Both accounts need trade-date rates: the practice cash, and the money flows of the real account's benchmark.
-  const history = usePublicData(usdLedger && live && !preview || usdTrades && live ? historyPath('USD/KRW', '1Y') : undefined, 0, parseHistory)
+  const history = usePublicData(usdLedger && live && !preview || usdTrades && live ? historyPath('USD/KRW', '1Y') : undefined, 0, parseHistory, undefined, false, historyCache)
   const rates = history?.data?.points ?? (!live && usdKrw ? transactions.map(tx => ({ observationDate: tx.date, rate: usdKrw })) : [])
   const practice = paperSummary(transactions, seed, valued, rates, usdKrw)
   // Today's row for the benchmark chart: only a complete valuation of that trading day is recorded.
@@ -99,7 +99,9 @@ function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, preview, s
   const day = {
     kospi, value: accountValue, invested, usdKrw, usdKrwDate, usdLedger,
     usdAtTrade: !paper && usdLedger ? usdAtTradeRates(transactions, excluded, book) : undefined,
-    ratesLoading: !paper && !historyPoints && transactions.some(tx => tx.currency === 'USD' && !book[tx.date]),
+    // A day is not recorded without the trade-date rates it needs: still being read, or the read failed.
+    ratesLoading: !paper && !history && transactions.some(tx => tx.currency === 'USD' && !book[tx.date]),
+    ratesFailed: !paper && !!history && !history.data && transactions.some(tx => tx.currency === 'USD' && !book[tx.date]),
     holdings: open.map(row => ({ name: row.name ?? row.symbol, market: row.market, priceDate: quoted[row.key]?.date, loading: !(row.key in quoted) })),
   }
   const snapshot = preview ? null : dailySnapshot(day)

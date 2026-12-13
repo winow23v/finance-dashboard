@@ -88,3 +88,8 @@ test('the reason for holding a day is named per holding', () => {
   assert.deepEqual(reasons.map(hold => hold.reason), ['behind', 'ahead', 'no-price', 'trade-rate'])
   assert.deepEqual(holdReasons(input('2026-12-11', [['KR', '2026-12-11']])), [])
 })
+
+test('a failed trade-rate read is named instead of waiting silently', () => {
+  assert.deepEqual(holdReasons(input('2026-12-11', [], { ratesFailed: true })).map(hold => hold.reason), ['trade-rate-failed'])
+  assert.equal(dailySnapshot(input('2026-12-11', [], { ratesFailed: true })), null)
+})

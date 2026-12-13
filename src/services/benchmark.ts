@@ -96,23 +96,24 @@ export function priceFitsDay(market: 'KR' | 'US', priceDate: string | null | und
   return !!priceDate && priceDate <= day && !priceBehind(market, priceDate, day)
 }
 
-export type HoldReason = 'no-benchmark' | 'loading' | 'no-price' | 'behind' | 'ahead' | 'no-fx' | 'trade-rate'
+export type HoldReason = 'no-benchmark' | 'loading' | 'no-price' | 'behind' | 'ahead' | 'no-fx' | 'trade-rate' | 'trade-rate-failed'
 export type Hold = { reason: HoldReason; name?: string }
 
 type DayInput = {
   kospi: { date: string; close: number } | undefined; value: number | null; invested: Snapshot['invested']
-  usdKrw: number | null; usdKrwDate?: string; usdLedger: boolean; usdAtTrade?: Snapshot['usdAtTrade']; ratesLoading?: boolean
+  usdKrw: number | null; usdKrwDate?: string; usdLedger: boolean; usdAtTrade?: Snapshot['usdAtTrade']; ratesLoading?: boolean; ratesFailed?: boolean
   holdings: readonly { name?: string; market: 'KR' | 'US'; priceDate: string | null | undefined; loading?: boolean }[]
 }
 
 /** Why today cannot be recorded yet; empty when it can. */
-export function holdReasons({ kospi, value, usdKrw, usdLedger, ratesLoading, holdings }: DayInput): Hold[] {
+export function holdReasons({ kospi, value, usdKrw, usdLedger, ratesLoading, ratesFailed, holdings }: DayInput): Hold[] {
   if (!kospi) return [{ reason: 'no-benchmark' }]
   const holds = holdings.flatMap(({ name, market, priceDate, loading }): Hold[] => loading ? [{ reason: 'loading', name }]
     : !priceDate ? [{ reason: 'no-price', name }]
       : priceFitsDay(market, priceDate, kospi.date) ? [] : [{ reason: priceDate > kospi.date ? 'ahead' : 'behind', name }])
   if (usdLedger && !usdKrw) holds.push({ reason: 'no-fx' })
   if (ratesLoading) holds.push({ reason: 'trade-rate' })
+  if (ratesFailed) holds.push({ reason: 'trade-rate-failed' })
   if (!holds.length && (value === null || !(value > 0))) holds.push({ reason: 'no-price' })
   return holds
 }
