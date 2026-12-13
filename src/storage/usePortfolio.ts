@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { guestPreferences } from './guestStorage'
 import { buildHoldings, dayChangeByCurrency, parseTransactions, totalsByCurrency, valueHoldings, type Transaction } from '../services/portfolio'
-import { readKrxStockHistory, readUsStockHistory } from '../services/stockHistoryCache'
+import { invalidateStockHistory, readKrxStockHistory, readUsStockHistory } from '../services/stockHistoryCache'
+import { priceBehind } from '../services/benchmark'
 
 /** 'real' is the actual ledger; 'paper' is a separate practice account that is never added to real totals. */
 export type PortfolioAccount = 'real' | 'paper'
@@ -10,10 +11,11 @@ export type PortfolioAccount = 'real' | 'paper'
 export const portfolioStorageKey = (account: PortfolioAccount, userId?: string) =>
   (account === 'paper' ? 'finance.portfolio.paper' : 'finance.portfolio') + (userId ? '.' + userId : '')
 
-type Quote = { price: number | null; change: number | null }
+type Quote = { price: number | null; change: number | null; date: string | null }
+const noQuote: Quote = { price: null, change: null, date: null }
 
 // `preview` = fixed sample trades shown read-only: never loaded from or written to storage.
-export function usePortfolio({ account = 'real', userId, live, preview }: { account?: PortfolioAccount; userId?: string; live: boolean; preview?: Transaction[] }) {
+export function usePortfolio({ account = 'real', userId, live, preview, asOf }: { account?: PortfolioAccount; userId?: string; live: boolean; preview?: Transaction[]; asOf?: string }) {
   const storageKey = portfolioStorageKey(account, userId)
   const [state, setState] = useState(() => ({ key: storageKey, transactions: parseTransactions(guestPreferences.load(storageKey)) }))
   // Switching account or user reloads that ledger instead of writing the previous one under the new key.
@@ -36,17 +38,24 @@ export function usePortfolio({ account = 'real', userId, live, preview }: { acco
     if (!live) return
     let active = true
     for (const holding of holdings.filter(item => item.quantity > 0)) {
+      // A price already held is read again only once the benchmark day has moved past it.
+      const known = quotes[holding.key]?.date
+      if (known) {
+        if (!asOf || !priceBehind(holding.market, known, asOf)) continue
+        invalidateStockHistory(holding.market, holding.symbol)
+      }
       const load: Promise<Quote> = holding.market === 'KR'
-        ? readKrxStockHistory(holding.symbol).then(data => ({ price: data.quote?.price ?? null, change: data.quote?.change ?? null }))
-        : readUsStockHistory(holding.symbol).then(data => data.status === 'unavailable' ? { price: null, change: null }
-          : { price: data.quote.close, change: data.quote.change })
-      void load.then(quote => { if (active) setQuotes(previous => ({ ...previous, [holding.key]: quote })) },
-        () => { if (active) setQuotes(previous => ({ ...previous, [holding.key]: { price: null, change: null } })) })
+        ? readKrxStockHistory(holding.symbol).then(data => ({ price: data.quote?.price ?? null, change: data.quote?.change ?? null, date: data.quote?.tradingDate ?? null }))
+        : readUsStockHistory(holding.symbol).then(data => data.status === 'unavailable' ? noQuote
+          : { price: data.quote.close, change: data.quote.change, date: data.quote.tradingDate })
+      // A failed re-read keeps the older price and its date on screen.
+      const keep = () => { if (active) setQuotes(previous => ({ ...previous, [holding.key]: previous[holding.key]?.date ? previous[holding.key] : noQuote })) }
+      void load.then(quote => { if (!active) return; if (quote.date) setQuotes(previous => ({ ...previous, [holding.key]: quote })); else keep() }, keep)
     }
     return () => { active = false }
-    // Re-price only when the set of open positions changes.
+    // Price again only when the set of open positions or the benchmark day changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openKeys, live])
+  }, [openKeys, live, asOf])
 
   const prices = useMemo(() => Object.fromEntries(Object.entries(quotes).map(([key, quote]) => [key, quote.price])), [quotes])
   const valued = useMemo(() => valueHoldings(holdings, prices), [holdings, prices])

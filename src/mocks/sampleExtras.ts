@@ -116,6 +116,9 @@ export function sampleExtras(route: string, q: URLSearchParams, _method: string,
       rank: index + 1, symbol: stock.symbol, name: stock.name, listedMarket: stock.market, price: stock.price,
       changePercent: sign * (8 - index), tradingVolume: stock.vol, tradingAmount: stock.vol * stock.price })) })
   }
+  if (route === '/api/v1/toss/sectors/rankings') return json({ collectedAt: new Date().toISOString(), sectors: ['반도체', '2차전지', '자동차', '바이오', '금융', '조선', '인터넷', '방산', '화장품', '철강']
+    .map((name, index) => ({ sectorId: String(index + 1), name, changePercent: [2.1, -1.4, 0.6, 3.2, -0.3, 1.1, -2.6, 0, 0.9, -0.8][index],
+      tradingAmount: (10 - index) * 4e11, marketCapitalization: [520, 190, 130, 210, 260, 90, 110, 70, 40, 60][index] * 1e12 })) })
   if (route === '/api/v1/market/kr/sectors') {
     const random = seeded(hashSeed('krsec' + iso(lastSession())))
     const names = [['반도체', 'KOSPI'], ['자동차', 'KOSPI'], ['금융', 'KOSPI'], ['화학', 'KOSPI'], ['바이오', 'KOSDAQ'], ['2차전지', 'KOSDAQ'], ['IT 서비스', 'KOSDAQ']] as const

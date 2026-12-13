@@ -756,6 +756,50 @@ export function createKrxProvider({
       afterHours: afterHours(target), listingDate: trades.data?.date ?? null, items: wanted ? items : items.slice(0, 20) }
   }
 
+  // Watchlist sparklines: the last `count` confirmed closes from the saved daily files, read once for all symbols of a
+  // market. A symbol's series stops at its first gap; this never fetches history upstream and interpolates nothing.
+  const recentMemo = new Map()
+  async function recentCloses(market, symbols, count = 20) {
+    const trades = await load(etpEndpoint[market] ?? endpoint[market].trades, targetFor())
+    const latest = trades.data
+    const result = new Map()
+    if (!latest) return result
+    const open = new Map()
+    for (const symbol of new Set(symbols)) {
+      const memo = recentMemo.get(market + '|' + symbol + '|' + latest.date)
+      if (memo) result.set(symbol, memo)
+      else open.set(symbol, [])
+    }
+    const finish = symbol => {
+      const series = open.get(symbol).reverse()
+      open.delete(symbol)
+      if (series.length < 2) return
+      const value = { closes: series.map(entry => entry[1]), from: series[0][0], to: series.at(-1)[0] }
+      result.set(symbol, value)
+      if (series.length === count) {
+        if (recentMemo.size >= 400) recentMemo.delete(recentMemo.keys().next().value)
+        recentMemo.set(market + '|' + symbol + '|' + latest.date, value)
+      }
+    }
+    if (!open.size) return result
+    for (const date of tradingCandidates(latest.date, historyClosed)) {
+      const cached = date === latest.date ? null : await readHistory(market, date)
+      if (cached?.rows.length === 0 && !cached.noTrades?.length && (!scheduledOnly || !calendar.known(date))) continue
+      if (date !== latest.date && !cached) break
+      const closes = new Map(date === latest.date
+        ? latest.rows.flatMap(row => toBar(row) ? [[row.symbol, row.price]] : [])
+        : cached.rows.map(row => [row[0], row[4]]))
+      for (const [symbol, series] of [...open]) {
+        if (!closes.has(symbol)) { finish(symbol); continue }
+        series.push([date, closes.get(symbol)])
+        if (series.length === count) finish(symbol)
+      }
+      if (!open.size) break
+    }
+    for (const symbol of [...open.keys()]) finish(symbol)
+    return result
+  }
+
   // ETF/ETN chart history: the latest collected snapshot plus saved daily files, walking back until the first trading
   // day that was not collected. Reading a chart never triggers a history backfill.
   async function etpHistory(symbol) {
@@ -1274,6 +1318,7 @@ export function createKrxProvider({
   }
 
   return {
+    recentCloses,
     stockHistory(symbol) {
       // Stocks first; a code absent from the KOSPI/KOSDAQ catalogs is looked up among ETF/ETN trades.
       if (!historyPending.has(symbol)) historyPending.set(symbol, stockHistory(symbol)

@@ -41,7 +41,7 @@ const isTradingDay = (day: string) => {
   return weekday !== 0 && weekday !== 6 && !holidays[day]
 }
 const shiftDay = (day: string, days: number) => new Date(Date.parse(day + 'T12:00:00Z') + days * 86_400_000).toISOString().slice(0, 10)
-const previousTradingDay = (day: string) => {
+export const previousUsTradingDay = (day: string) => {
   let current = shiftDay(day, -1)
   while (!isTradingDay(current)) current = shiftDay(current, -1)
   return current
@@ -56,6 +56,6 @@ export function usDailyCloseLabel(tradingDate: string, date = new Date()): { lab
   const today = `${ny.year}-${ny.month}-${ny.day}`
   let expected = shiftDay(today, Number(ny.hour) >= 9 ? -1 : -2)
   while (!isTradingDay(expected)) expected = shiftDay(expected, -1)
-  const label = tradingDate === today ? '당일 종가' : isTradingDay(today) && tradingDate === previousTradingDay(today) ? '전일 종가' : '최근 거래일 종가'
+  const label = tradingDate === today ? '당일 종가' : isTradingDay(today) && tradingDate === previousUsTradingDay(today) ? '전일 종가' : '최근 거래일 종가'
   return { label, stale: tradingDate < expected }
 }

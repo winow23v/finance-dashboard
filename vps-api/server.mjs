@@ -519,6 +519,12 @@ export async function buildApp({
     const domestic = krx && symbols.length ? await Promise.allSettled(['KOSPI', 'KOSDAQ', 'ETF', 'ETN'].map(market =>
       krx.stocks({ market, symbols }))) : []
     const stocks = domestic.flatMap(result => result.status === 'fulfilled' ? result.value.items : [])
+    // Last 20 confirmed closes for the list sparklines, in the same request (no per-symbol history calls).
+    const recent = new Map()
+    if (typeof krx?.recentCloses === 'function') await Promise.all([...new Set(stocks.map(stock => stock.market))].map(async market => {
+      const codes = stocks.filter(stock => stock.market === market).map(stock => stock.symbol)
+      for (const [symbol, series] of await krx.recentCloses(market, codes).catch(() => [])) recent.set(symbol, series)
+    }))
     // The owner's watchlist feeds the existing collection queue (deduplicated there). Other members never spend the budget.
     // ETF/ETN codes are funds without DART company financials and are not queued.
     if (dart.collectionQueue && membership.isAdmin(request.memberUser?.id)) {
@@ -545,11 +551,14 @@ export async function buildApp({
         const { name, market, quote, product, details } = matches[0]
         const catalog = domestic.find(result => result.status === 'fulfilled' && result.value.market === market)?.value
         return { listing: item, name, segment: market, currency: 'KRW', quote,
-          regular: catalog?.trades, afterHours: catalog?.afterHours, ...(product && { product, details }) }
+          regular: catalog?.trades, afterHours: catalog?.afterHours, ...(product && { product, details }),
+          ...(recent.has(item.symbol) && { recent: recent.get(item.symbol) }) }
       }
       const [daily, live] = await Promise.all([memberUs?.stock(item.symbol).catch(() => null), usIntraday?.quote(item.symbol).catch(() => null)])
       const quote = daily?.quote
-      return { listing: item, ...(quote && {
+      const bars = daily?.history?.bars?.slice(-20) ?? []
+      return { listing: item, ...(bars.length > 1 && { recent: { closes: bars.map(bar => bar.close), from: bars[0].tradingDate, to: bars.at(-1).tradingDate } }),
+        ...(quote && {
         currency: 'USD',
         quote: { price: quote.close, changePercent: quote.changePercent, tradingDate: quote.tradingDate },
       }), ...(live && memberUs && { currency: 'USD', live: { price: live.price, changePercent: live.changePercent, observedAt: live.observedAt, session: live.session, source: live.source } }) }

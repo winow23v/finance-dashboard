@@ -12,8 +12,11 @@ export type Observation = {
   regular?: { source: string; collectedAt: string | null; reason: string | null
     lastAttemptAt?: string; usingPreviousClose?: boolean }
   afterHours?: KrxAfterHours[]
-  // US only: near-real-time quote during the ET extended day (pre/regular/after); `quote` then carries the live price.
-  live?: { session: 'premarket' | 'regular' | 'afterhours'; observedAt: string; source: string }
+  // US only: near-real-time quote during the ET extended day, shown beside the confirmed close and never instead of it
+  // (the same policy as the Toss trade on KR rows), so sorting, filters, group figures and movers use one price type.
+  live?: { session: 'premarket' | 'regular' | 'afterhours'; observedAt: string; source: string; price: number; changePercent: number }
+  // Last confirmed daily closes (oldest first) for the list sparkline; absent from an older API.
+  recent?: { closes: number[]; from: string; to: string }
   // change, volume and turnover come from the KRX confirmed close (KR only); US rows leave them out.
   quote?: { price: number; changePercent: number | null; tradingDate: string; change?: number | null; volume?: number | null; turnover?: number | null }
 }
@@ -57,6 +60,11 @@ async function fetchWatchlistObservations(items: MarketSymbol[]) {
     if (!requested.has(key)) continue
     const quote = row.quote
     const observation: Observation = {}
+    const recent = row.recent
+    if (isRecord(recent) && Array.isArray(recent.closes) && recent.closes.length > 1 && recent.closes.length <= 20
+      && recent.closes.every(value => isNumber(value) && value > 0) && typeof recent.from === 'string' && typeof recent.to === 'string') {
+      observation.recent = { closes: recent.closes as number[], from: recent.from, to: recent.to }
+    }
     if (isRecord(quote) && isNumber(quote.price) && quote.price > 0
       && (quote.changePercent === null || isNumber(quote.changePercent))
       && typeof quote.tradingDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(quote.tradingDate)) {
@@ -88,9 +96,7 @@ async function fetchWatchlistObservations(items: MarketSymbol[]) {
       if (isRecord(live) && isNumber(live.price) && live.price > 0 && isNumber(live.changePercent)
         && typeof live.observedAt === 'string' && Number.isFinite(Date.parse(live.observedAt)) && typeof live.source === 'string'
         && (live.session === 'premarket' || live.session === 'regular' || live.session === 'afterhours')) {
-        const tradingDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(live.observedAt))
-        observation.quote = { price: live.price, changePercent: live.changePercent, tradingDate }
-        observation.live = { session: live.session, observedAt: live.observedAt, source: live.source }
+        observation.live = { session: live.session, observedAt: live.observedAt, source: live.source, price: live.price, changePercent: live.changePercent }
       }
       entries.set(key, { ...observation, currency: 'USD' })
     }

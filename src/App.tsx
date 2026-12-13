@@ -39,6 +39,7 @@ import { type EquityMarket } from './types/marketSymbol'
 import { financialNumber, financialPercent } from './services/financialNumbers'
 import { latestRate, useFxLatest } from './services/fxRates'
 import { EconomyCompare, type KoreaRow } from './components/economy/EconomyCompare'
+import { MacroThermometer } from './components/economy/MacroThermometer'
 import { FxConverter } from './components/economy/FxConverter'
 import type { FinanceSnapshot, FredIndicator, KrxOverview, MarketIndex } from './types/finance'
 import { TickerStrip } from './components/shell/TickerStrip'
@@ -328,6 +329,9 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const usdKrw = isApi ? latestRate(fxLatest?.data, 'USD', 'KRW') : undefined
   const marketQuotes = indices.entry?.display
   const krxOverview = krx.entry
+  const kospiQuote = isApi ? marketQuotes?.find(quote => quote.id === 'kospi') : undefined
+  const kospiClose = kospiQuote && kospiQuote.status !== 'unavailable' && kospiQuote.tradingDate && kospiQuote.price
+    ? { date: kospiQuote.tradingDate, close: kospiQuote.price } : undefined
   const quoteProps = (index: typeof marketIndices[number]) => ({
     index, message: marketQuotes === null ? '지수 응답 없음' : undefined, quote: marketQuotes?.find(quote => quote.id === index.id),
     missing: !!marketQuotes && !marketQuotes.some(quote => quote.id === index.id),
@@ -636,7 +640,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
               : <KrxMovers data={isApi ? krxOverview?.display : null} message={isApi ? krxOverview?.lastCheck.message : 'KRX 공급자 미연결'} /> },
             ...(isApi ? [{ id: 'table', label: '시총 테이블', icon: Table2, content:
               <KrxTable data={krxOverview?.display} selected={watchlist} onToggle={watchlistProps.onToggle} blocked={watchlistProps.blocked} /> }] : []),
-            { id: 'heatmap', label: '히트맵', icon: LayoutGrid, content: isApi ? <KrxHeatmap data={krxOverview?.display} message={krxOverview?.lastCheck.message} />
+            { id: 'heatmap', label: '히트맵', icon: LayoutGrid, content: isApi ? <KrxHeatmap data={krxOverview?.display} message={krxOverview?.lastCheck.message} sectorBubbles={tossBoard} />
               : <MarketHeatmap market="KR" favorites={watchlist} /> },
             ...(tossBoard ? [{ id: 'sectors', label: '업종·수급', icon: Compass, content: <KrSectorsFlows /> }] : []),
           ]} />
@@ -647,7 +651,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           {isApi ? <UsMarketPanel owner={tossBoard} vixEnabled={!sampleMode && !!member?.admin} /> : <MarketHeatmap market="US" favorites={watchlist} />}
         </>}
         {tab === 'compare' && <Compare live={isApi} access={member?.admin ? 'admin' : member ? 'member' : 'guest'} />}
-        {tab === 'portfolio' && <Portfolio live={isApi} storage={member ? 'account' : 'browser'} userId={member?.userId} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />}
+        {tab === 'portfolio' && <Portfolio kospi={kospiClose} live={isApi} storage={member ? 'account' : 'browser'} userId={member?.userId} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />}
         {tab === 'watchlist' && <Watchlist {...watchlistProps} standalone storage={member ? 'account' : 'browser'} owner={!!member?.admin} userId={member?.userId} />}
         {tab === 'trends' && isApi && <HistoryChart simulated={false} items={trendKeywords.map(name => ({ id: name, name }))} revision={revision} />}
         {snapshot && tab === 'trends' && <HistoryChart simulated items={snapshot.trendTopics.map(name => ({ id: name, name }))} revision={revision} />}
@@ -657,6 +661,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         </>}
         {(economyPage || visitedEconomy) && (isApi || snapshot) &&
           <div className="economy-stack" hidden={!economyPage}>
+          {isApi && economyPage && <MacroThermometer usdKrw={usdKrw} tenYear={usRows?.find(row => row.seriesId === 'DGS10')} admin={!sampleMode && !!member?.admin} />}
           {isApi && <EconomyCompare koreaRows={koreaRows} usRows={usRows} usState={usState} />}
           {isApi && <KoreaEconomy revision={economyRevision} visible={economyPage} onRefreshReady={setEcosReady} onRefreshResult={onRefreshResult} onData={setKoreaRows} />}
           <Economics api={isApi && economyPage} demo={snapshot?.indicators} detailed={economyPage} revision={economyRevision} onRefreshReady={setFredReady} onRefreshResult={onRefreshResult} onData={setUsRows} onState={setUsState} />

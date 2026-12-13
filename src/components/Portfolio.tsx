@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { historyPath, parseHistory } from '../services/fxRates'
 import { usePublicData } from '../services/usePublicData'
 import { Calculator, Plus, Trash2, Wallet } from 'lucide-react'
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 import { guestPreferences } from '../storage/guestStorage'
 import { takeQueuedTrade, usePortfolio, type PortfolioAccount } from '../storage/usePortfolio'
 import { averageAfterBuy, buildHoldings, combinedKrw, paperSummary, parseTags, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
+import BenchmarkChart from './BenchmarkChart'
+import { dailySnapshot, netInvested } from '../services/benchmark'
 import { stockHref } from '../services/marketListings'
 import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { formatMoney } from '../services/money'
@@ -19,7 +20,6 @@ const tone = (value: number | null | undefined) => !value ? 'flat' : value > 0 ?
 const quantityText = (value: number) => financialNumber(value, value % 1 ? 4 : 0)
 const defaultSeed = 10_000_000
 const seedKey = (userId?: string) => 'finance.portfolio.paper.seed' + (userId ? '.' + userId : '')
-const sliceColors = ['var(--accent)', 'var(--flow-foreign)', 'var(--net-buy)', 'var(--favorite)', 'var(--flow-institution)', 'var(--status-ok)', 'var(--muted)']
 let sequence = 0
 
 type Draft = { side: Side; date: string; quantity: string; price: string; fee: string; memo: string; tags: string }
@@ -33,7 +33,7 @@ const sampleTrades: Transaction[] = [
   { id: 'sample-3', market: 'US', exchange: 'XNAS', symbol: 'AAPL', name: 'Apple', side: 'buy', date: '2026-05-04', quantity: 10, price: 200, fee: 0, currency: 'USD', memo: '샘플 거래' },
 ]
 
-export function Portfolio({ live, storage, userId, usdKrw }: { live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null }) {
+export function Portfolio({ live, storage, userId, usdKrw, kospi }: { live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null; kospi?: { date: string; close: number } }) {
   const [account, setAccount] = useState<PortfolioAccount>('real')
   const [preview, setPreview] = useState(false)
   const [startAdd, setStartAdd] = useState(0)
@@ -50,15 +50,15 @@ export function Portfolio({ live, storage, userId, usdKrw }: { live: boolean; st
       </div>
     </div>}
     <Ledger key={account + (preview ? ':preview' : '')} account={account} live={live} storage={storage} userId={userId} usdKrw={usdKrw}
-      preview={preview ? sampleTrades : undefined} startAdd={startAdd} onStarted={() => setStartAdd(0)} onPreview={() => setPreview(true)} />
+      preview={preview ? sampleTrades : undefined} kospi={kospi} startAdd={startAdd} onStarted={() => setStartAdd(0)} onPreview={() => setPreview(true)} />
   </section>
 }
 
-function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onStarted, onPreview }: {
-  account: PortfolioAccount; live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null
+function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onStarted, onPreview, kospi }: {
+  kospi?: { date: string; close: number }; account: PortfolioAccount; live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null
   preview?: Transaction[]; startAdd: number; onStarted: () => void; onPreview: () => void
 }) {
-  const { transactions, setTransactions, saveError, errors, valued, totals, prices } = usePortfolio({ account, userId, live, preview })
+  const { transactions, setTransactions, saveError, errors, valued, totals, prices, quoted } = usePortfolio({ account, userId, live, preview, asOf: preview ? undefined : kospi?.date })
   // Arriving from a stock page's "거래 기록" opens the sheet with that stock (real account only).
   const [sheet, setSheet] = useState<{ stock: PickedStock | null; side: Side } | null>(null)
   useEffect(() => {
@@ -82,6 +82,11 @@ function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onS
   const history = usePublicData(usdTrades && live ? historyPath('USD/KRW', '1Y') : undefined, 0, parseHistory)
   const rates = history?.data?.points ?? (!live && usdKrw ? transactions.map(tx => ({ observationDate: tx.date, rate: usdKrw })) : [])
   const practice = paperSummary(transactions, seed, valued, rates, usdKrw)
+  // Today's row for the benchmark chart: only a complete valuation of that trading day is recorded.
+  const accountValue = paper ? practice.total : open.length && open.every(row => row.marketValue !== null) ? combined?.marketValue ?? null : null
+  const invested = paper ? { KRW: seed, USD: 0 } : netInvested(transactions, new Set(errors.map(error => error.id)))
+  const snapshot = preview ? null : dailySnapshot({ kospi, value: accountValue, invested, usdKrw, usdLedger: transactions.some(tx => tx.currency === 'USD'),
+    holdings: open.map(row => ({ market: row.market, priceDate: quoted[row.key]?.date })) })
   const saveSeed = (value: number) => { setSeed(value); guestPreferences.save(seedKey(userId), value) }
   const weights = useMemo(() => {
     const rows = open.flatMap(row => row.marketValue === null ? [] : row.currency === 'KRW' ? [{ name: row.name ?? row.symbol, value: row.marketValue }]
@@ -134,21 +139,17 @@ function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onS
       <section className="panel hero-card" aria-labelledby={account + '-weights'}>
         <header className="side-card-head"><h2 id={account + '-weights'}>종목 비중</h2>
           <InfoTip label="비중 계산 기준">원화 환산 평가금액 기준입니다. 시세를 확인하지 못한 종목{usdKrw ? '' : '과 달러 자산'}은 제외됩니다.</InfoTip></header>
-        {weights.slices.length ? <div className="donut">
-          <div className="donut-chart" role="img" aria-label={'종목 비중: ' + weights.slices.map(slice => `${slice.name} ${financialPercent(slice.value / weights.total * 100)}`).join(', ')}>
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={weights.slices} dataKey="value" nameKey="name" innerRadius="62%" outerRadius="92%" paddingAngle={1.5} stroke="none" isAnimationActive={false}>
-                  {weights.slices.map((slice, index) => <Cell key={slice.name} fill={sliceColors[index % sliceColors.length]} />)}
-                </Pie>
-                <Tooltip formatter={value => formatMoney(Number(value), 'KRW')} contentStyle={{ background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', borderRadius: 10 }} />
-              </PieChart>
-            </ResponsiveContainer>
+        {weights.slices.length ? <div className="weights">
+          {/* One 100% bar; the list below carries every name and value, so colour is never the only cue. */}
+          <div className="weight-bar" role="img" aria-label={'종목 비중: ' + weights.slices.map(slice => `${slice.name} ${financialPercent(slice.value / weights.total * 100)}`).join(', ')}>
+            {weights.slices.map((slice, index) => <span key={slice.name} data-slice={slice.name === '기타' ? 'rest' : index} style={{ flexGrow: slice.value }}
+              title={`${slice.name} ${financialPercent(slice.value / weights.total * 100)} · ${formatMoney(slice.value, 'KRW')}`} />)}
           </div>
-          <ul className="donut-legend">{weights.slices.map((slice, index) => <li key={slice.name}>
-            <i data-slice={index % sliceColors.length} aria-hidden="true" /><span>{slice.name}</span>
+          <ul className="weight-legend">{weights.slices.map((slice, index) => <li key={slice.name}>
+            <i data-slice={slice.name === '기타' ? 'rest' : index} aria-hidden="true" /><span>{slice.name}</span>
+            <small className="num">{formatMoney(slice.value, 'KRW')}</small>
             <b className="num">{financialPercent(slice.value / weights.total * 100)}</b></li>)}</ul>
-        </div> : <p className="side-empty">시세가 확인된 보유 종목이 없습니다.</p>}
+        </div>: <p className="side-empty">시세가 확인된 보유 종목이 없습니다.</p>}
       </section>
     </div>
 
@@ -178,6 +179,8 @@ function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onS
         </table>}
       {errors.length > 0 && <p className="data-message" data-state="error" role="status">계산에서 제외된 거래 {errors.length}건 (보유 수량 초과 매도 또는 잘못된 값)</p>}
     </section>
+
+    {!preview && live && transactions.length > 0 && <BenchmarkChart key={account + (userId ?? '')} storageKey={'finance.portfolio.snapshots.' + account + (userId ? '.' + userId : '')} current={snapshot} day={kospi?.date} />}
 
     {transactions.length > 0 && <section className="panel" aria-labelledby={account + '-history'}>
       <div className="panel-heading"><h2 id={account + '-history'}>거래 내역 · 복기</h2><p>{transactions.length}건</p></div>
