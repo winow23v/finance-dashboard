@@ -41,10 +41,11 @@ function forget() {
   }
 }
 
-/** `excluded` is the owner: their visits are never measured, so nothing is loaded for them. */
-export function useAnalytics(page: string, excluded: boolean) {
+/** Off until the account turns it on in Settings, the owner included. The app mounts only for approved accounts,
+ *  so the sign-in screen and unapproved users are never measured. */
+export function useAnalytics(page: string) {
   const [consent, setConsent] = useState(readConsent)
-  const available = Boolean(id) && !excluded
+  const available = Boolean(id)
   const running = available && consent
   useEffect(() => {
     const sync = (event: StorageEvent) => { if (event.key === null || event.key === consentKey) setConsent(readConsent()) }
@@ -54,7 +55,7 @@ export function useAnalytics(page: string, excluded: boolean) {
   useEffect(() => { setRunning(running) }, [running])
   useEffect(() => () => setRunning(false), [])
   useEffect(() => { if (running) client?.page(page) }, [running, page])
-  return { available, excluded: Boolean(id) && excluded, enabled: running, setConsent(granted: boolean) {
+  return { available, enabled: running, setConsent(granted: boolean) {
     saveConsent(granted)
     if (!granted) { setRunning(false); forget() }
     setConsent(granted)

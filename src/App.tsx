@@ -108,6 +108,12 @@ const marketIndices: readonly { id: IndexId; name: string; short: string; market
   { id: 'spx', name: 'S&P 500', short: 'S&P 500', market: 'US' }, { id: 'nasdaq', name: 'NASDAQ Composite', short: 'NASDAQ', market: 'US' },
 ]
 const tickerIndices = ['kospi', 'kosdaq', 'spx', 'nasdaq'] as const
+const kstMinute = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+function tossNote(toss: { live: boolean; tradingDate: string; observedAt: string | null }) {
+  const time = toss.observedAt ? kstMinute.format(new Date(toss.observedAt)) : ''
+  return { note: ['토스', toss.live ? '장중' : toss.tradingDate.slice(5), toss.live && time].filter(Boolean).join(' '),
+    basis: `토스증권 ${toss.tradingDate}${time && ' ' + time} 기준 · 전일 종가 대비` }
+}
 // KRX index closes arrive after the evening collection, so during the day the strip shows the previous session:
 // that day is labelled ('전일' for the previous weekday, otherwise MM-DD) so it is not read as a live value.
 function closeNote(tradingDate: string, now = Date.now()) {
@@ -232,7 +238,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const [settings, setSettings] = useState(guestStorage.loadSettings)
   const [tab, setTab] = useState<Page>(() => routePage(settings.market) ?? settings.market)
   const [information, setInformation] = useState(informationHash)
-  const analytics = useAnalytics(tab, !!member?.admin)
+  const analytics = useAnalytics(tab)
   const { selected: watchlist, toggle, localError, blocked, pending: pendingFavorites, sync } = useWatchlist(member?.userId)
   const [settingsFailure, setSettingsFailure] = useState(false)
   const [snapshot, setSnapshot] = useState<FinanceSnapshot>()
@@ -576,9 +582,13 @@ export function App({ member, signOut, accountBusy, accountError }: {
           const quote = isApi ? marketQuotes?.find(quote => quote.id === id) ?? (marketQuotes === null ? null : undefined) : demoIndex(id)
           // KR indices: the owner's Toss value replaces an older KRX close; otherwise the KRX close is marked with its day.
           const toss = isApi && (id === 'kospi' || id === 'kosdaq') ? tossIndexFor(tossIndices?.data, id, quote?.status === 'unavailable' ? null : quote?.tradingDate) : null
+          // The two KR indices can come from either provider, so they always name it and the time the figure stands for.
+          const korean = id === 'kospi' || id === 'kosdaq'
+          const close = isApi && quote && quote.status !== 'unavailable' ? closeNote(quote.tradingDate) : null
           return { id, label: item.short, href: href('index/' + id), quote,
-            ...(toss ? { live: toss, note: toss.live ? '장중' : undefined }
-              : isApi && quote && quote.status !== 'unavailable' && closeNote(quote.tradingDate) !== '당일' ? { note: closeNote(quote.tradingDate) } : {}) }
+            ...(toss ? { live: toss, ...tossNote(toss) }
+              : close && korean && quote && quote.status !== 'unavailable' ? { note: 'KRX ' + (close === '당일' ? '종가' : close), basis: `KRX ${quote.tradingDate} 확정 종가 · 전일 종가 대비` }
+              : close && close !== '당일' ? { note: close } : {}) }
         })} />
       <div className="top-actions">
         <CommandPalette entries={paletteEntries} searchListings={isApi ? searchKrxListings : undefined} />
@@ -742,13 +752,11 @@ export function App({ member, signOut, accountBusy, accountError }: {
             <div className="panel-heading"><h2 id="fx-settings-title">환율 표시</h2></div>
             <Suspense fallback={<LoadingSkeleton message="환율 설정을 불러오는 중입니다." shape="rows" />}><FxSettings /></Suspense>
           </section>}
-          {(analytics.available || analytics.excluded) && <section className="panel settings-panel" aria-labelledby="analytics-title">
+          {analytics.available && <section className="panel settings-panel" aria-labelledby="analytics-title">
             <div className="panel-heading"><h2 id="analytics-title">이용 통계</h2></div>
-            {analytics.excluded ? <p className="heatmap-meta">운영자 계정의 방문은 통계에 수집하지 않습니다.</p> : <>
-              <label className="setting"><strong>선택적 이용 통계 허용</strong>
-                <input type="checkbox" checked={analytics.enabled} onChange={event => analytics.setConsent(event.target.checked)} /></label>
-              <p className="heatmap-meta">동의한 동안에만 Google Analytics에 화면 종류와 사용한 기능을 보냅니다. 종목코드·검색어·포트폴리오 내용은 보내지 않습니다. <a href="#privacy">개인정보처리방침</a></p>
-            </>}
+            <label className="setting"><strong>선택적 이용 통계 허용</strong>
+              <input type="checkbox" checked={analytics.enabled} onChange={event => analytics.setConsent(event.target.checked)} /></label>
+            <p className="heatmap-meta">동의한 동안에만 Google Analytics에 화면 종류와 사용한 기능을 보냅니다. 종목코드·검색어·포트폴리오 내용은 보내지 않습니다. <a href="#privacy">개인정보처리방침</a></p>
           </section>}
           <WorkspaceBackup userId={member?.userId} />
         </>}

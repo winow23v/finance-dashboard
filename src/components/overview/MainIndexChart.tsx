@@ -69,7 +69,9 @@ export function MainIndexChart({ indices, mode, revision, selected, onSelect }: 
       {series.status === 'ready' && <small className="index-basis">{(() => {
         // Basis of the latest bar, shown directly: intraday minute bars carry a time, daily bars are closes.
         const last = series.bars.at(-1)?.time
-        return last && <><time dateTime={last}>{series.intraday ? clock.format(new Date(last)) : last}</time>{series.intraday ? ' 분봉 기준' : ' 종가 기준'} · </>
+        // Today's Toss daily bar is still moving during the session, so it is not called a close.
+        const today = !series.intraday && (id === 'kospi' || id === 'kosdaq') && last === new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10)
+        return last && <><time dateTime={last}>{series.intraday ? clock.format(new Date(last)) + ' KST' : last}</time>{series.intraday ? ' 분봉 기준' : today ? ' 일봉 · 장중에는 현재값' : ' 종가 기준'} · </>
       })()}{series.source}{series.simulated ? ' · 실제 시세 아님' : ''}</small>}
     </footer>
   </section>
