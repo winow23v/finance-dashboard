@@ -49,9 +49,9 @@ export default function FxDashboard({ revision, requestedPair, onRefreshReady, o
           <dl className="info-list">
           <div><dt>단위</dt><dd>{basisLabel(base, chartMultiplier)} {quote === 'KRW' ? '원' : quote}</dd></div>
           <div><dt>산출 방식</dt><dd>{!lastChartDate || history?.calculated === undefined ? '미확인'
-            : history.calculated ? '같은 관측일의 교차환율' : '공표 기준환율'}</dd></div>
+            : history.calculated ? '같은 ECB 기준일의 교차환율' : '공표 기준환율'}</dd></div>
           {lastChartDate && history?.source && <div><dt>출처</dt><dd>{history.source}</dd></div>}
-          {lastChartDate && <div><dt>이력 마지막 관측일</dt><dd><time dateTime={lastChartDate}>{lastChartDate}</time></dd></div>}
+          {lastChartDate && <div><dt>이력 마지막 ECB 기준일</dt><dd><time dateTime={lastChartDate}>{lastChartDate}</time></dd></div>}
         </dl>
         </InfoTip><select aria-label="통화쌍 선택" value={pair} onChange={event => {
           if (directPair) navigate(href('economy/fx/' + event.target.value))

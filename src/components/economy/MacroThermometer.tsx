@@ -1,5 +1,6 @@
+import { FxBasis, type FxBasisInfo } from '../FxBasis'
 import { useVix } from '../../services/useVix'
-import { financialNumber, financialPercent } from '../../services/financialNumbers'
+import { financialNumber, financialRate, financialPercent } from '../../services/financialNumbers'
 import type { FredIndicator } from '../../types/finance'
 
 const point = (value: number, radius: number) => {
@@ -15,7 +16,7 @@ const vixZone = (value: number) => value >= 30 ? '변동성 높음' : value >= 2
  * server offers to the owner only (and only while it is switched on); everyone else sees why it is missing.
  */
 export function MacroThermometer({ usdKrw, tenYear, admin }: {
-  usdKrw?: { rate: number | null; observationDate?: string | null }; tenYear?: FredIndicator; admin: boolean
+  usdKrw?: FxBasisInfo & { rate: number | null }; tenYear?: FredIndicator; admin: boolean
 }) {
   const vix = useVix(admin)
   const value = vix && vix !== 'error' ? Math.min(50, Math.max(0, vix.value)) : null
@@ -35,8 +36,8 @@ export function MacroThermometer({ usdKrw, tenYear, admin }: {
       </div>
       <div className="gauge-card">
         <h3>원/달러 환율</h3>
-        {usdKrw?.rate ? <><strong className="num">{financialNumber(usdKrw.rate)}원</strong>
-          <small>ECB 기준환율{usdKrw.observationDate && ` · ${usdKrw.observationDate} 공표`}</small></>
+        {usdKrw?.rate ? <><strong className="num">{financialRate(usdKrw.rate, 'KRW')}원</strong>
+          <small><FxBasis basis={usdKrw} /></small></>
           : <><strong>미제공</strong><small>환율을 확인하지 못했습니다.</small></>}
       </div>
       <div className="gauge-card">

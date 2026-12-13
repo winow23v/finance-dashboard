@@ -18,7 +18,7 @@ export type Observation = {
   // Last confirmed daily closes (oldest first) for the list sparkline; absent from an older API.
   recent?: { closes: number[]; from: string; to: string }
   // change, volume and turnover come from the KRX confirmed close (KR only); US rows leave them out.
-  quote?: { price: number; changePercent: number | null; tradingDate: string; change?: number | null; volume?: number | null; turnover?: number | null }
+  quote?: { price: number; changePercent: number | null; tradingDate: string; change?: number | null; volume?: number | null; turnover?: number | null; delayed?: boolean }
 }
 
 export function registeredObservation(listing: MarketSymbol): Observation {
@@ -70,7 +70,8 @@ async function fetchWatchlistObservations(items: MarketSymbol[]) {
       && typeof quote.tradingDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(quote.tradingDate)) {
       const optional = (value: unknown) => isNumber(value) ? value : null
       observation.quote = { price: quote.price, changePercent: quote.changePercent, tradingDate: quote.tradingDate,
-        ...(row.listing.market === 'KR' && { change: optional(quote.change), volume: optional(quote.volume), turnover: optional(quote.turnover) }) }
+        ...(row.listing.market === 'KR' && { change: optional(quote.change), volume: optional(quote.volume), turnover: optional(quote.turnover) }),
+        ...(quote.delayed === true && { delayed: true }) }
     }
     // KOSPI/KOSDAQ come from KRX trades; other KR listings (REITs, SPACs, …) may carry a catalog name with segment 'KRX'.
     if (row.listing.market === 'KR' && typeof row.name === 'string' && row.name.trim()

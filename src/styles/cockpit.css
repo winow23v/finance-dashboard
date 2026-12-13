@@ -508,15 +508,7 @@ main { gap: 16px; padding-block: 20px 40px; }
 /* v3.1 cleanup: sector view toggle, watchlist quick group/backup, FX recent rates and converter presets */
 .us-market-panel .panel-heading.compact { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 0 8px; border: 0; }
 .us-market-panel .panel-heading.compact h3 { margin: 0; }
-.ws-chips .ws-chip-add { color: var(--accent); }
 .ws-sync[data-state="error"] strong { color: var(--danger, var(--down)); }
-.ws-quick-group { max-width: 7.5rem; min-height: 44px; font-size: .75rem; }
-.ws-templates { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 0; border: 0; padding: 0; background: none; }
-.ws-templates legend { width: 100%; margin-bottom: 4px; color: var(--muted); font-size: .75rem; }
-.ws-templates button { min-height: 44px; border: 1px solid var(--line); }
-.ws-empty-manage { margin-top: 8px; font-size: .8125rem; }
-.ws-empty-manage ul { display: grid; gap: 2px; margin: 6px 0 0; padding: 0; list-style: none; }
-.ws-empty-manage li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .fx-recent { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 0; padding: 0; list-style: none; font-size: .8125rem; color: var(--muted); }
 .fx-recent li { display: inline-flex; gap: 6px; align-items: baseline; }
 .fx-recent b { color: var(--text); font-weight: 500; }
@@ -677,11 +669,17 @@ input[type="email"] { border: 1px solid var(--line); background: var(--surface-e
 dialog.sheet-wide .heatmap-map { height: calc(92dvh - 150px); min-height: 360px; aspect-ratio: auto; }
 .macro-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .rsi-gauge path.high { stroke: var(--status-bad); }
-.sector-bubbles svg { display: block; width: 100%; max-width: 420px; margin: 0 auto; }
+.sector-bubbles-host { min-width: 0; overflow: hidden; }
+.sector-bubbles svg { display: block; margin: 0 auto; max-width: 100%; height: auto; touch-action: manipulation; }
+.sector-rank, .sector-stocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); gap: 4px; margin: 10px 0; padding: 0; list-style: none; }
+.sector-rank button, .sector-stocks a { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 4px 8px; border: 1px solid var(--line); border-radius: var(--radius-control); font-size: .8125rem; text-align: left; overflow-wrap: anywhere; }
+.sector-rank button[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); }
+.sector-stocks small { white-space: nowrap; color: var(--muted); }
+.sector-detail p { margin: 6px 0; }
 .sector-bubbles g { cursor: pointer; }
 .sector-bubbles text { font-size: 11px; font-weight: 600; pointer-events: none; }
 .sector-bubbles g[aria-pressed="true"] circle, .sector-bubbles g:focus-visible circle { stroke: var(--text); stroke-width: 2; }
-.sector-bubbles g:focus-visible { outline: none; }
+.sector-bubbles g:focus, .sector-bubbles g:focus-visible { outline: none; }
 .benchmark svg { display: block; width: 100%; height: 180px; }
 .benchmark polyline { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
 .benchmark .zero { stroke: var(--border-subtle); vector-effect: non-scaling-stroke; }
@@ -704,3 +702,20 @@ details[open] > summary > .lucide-chevron-down { transform: rotate(180deg); }
 .benchmark h2 small { font-size: .75rem; font-weight: 500; color: var(--muted); }
 .benchmark svg { touch-action: pan-y; }
 .benchmark .cursor { stroke: var(--muted); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+
+/* v3.8.1: the practice account states seed, cash and holdings separately from its total. */
+.paper-money { display: grid; gap: 2px; margin: 8px 0 0; font-size: .8125rem; }
+.paper-money > div { display: flex; justify-content: space-between; gap: 8px; }
+.paper-money dt { color: var(--muted); }
+.paper-money dd { margin: 0; }
+
+/* v3.8.1: the RSI/MACD panel needs height for its labels, and long price ranges get their own line on narrow screens. */
+.stock-volume-plot.momentum-plot { height: clamp(180px, 30cqw, 220px); }
+@media (max-width: 640px) {
+  .technical-zones summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; row-gap: 2px; padding-block: 6px; }
+  .technical-zones summary > span { grid-column: 1; grid-row: 1; color: var(--muted); font-size: .8125rem; }
+  .technical-zones summary > strong { grid-column: 1; grid-row: 2; }
+  .technical-zones summary > svg, .technical-zones summary::after { grid-column: 2; grid-row: 1 / span 2; }
+}
+
+.krx-view-switch { margin-bottom: 12px; }

@@ -90,7 +90,7 @@ function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteSt
             </span>
             {/* Basis shown in the row itself: trading date of the confirmed close, plus any degraded state. */}
             <small className="basis-line" data-tone={status ? 'delayed' : undefined}>
-              <time dateTime={quote.tradingDate} title={quote.tradingDate + ' 확정 종가'}>{shortDate(quote.tradingDate)}</time> 종가{status && ' · ' + status}
+              <time dateTime={quote.tradingDate} title={quote.tradingDate + ' 확정 종가'}>{shortDate(quote.tradingDate)}</time> 종가{quote.delayed && ' · 공급 지연'}{status && ' · ' + status}
               {live && <> · <time dateTime={live.observedAt} title={live.source + ' 준실시간 가격'}>{usLiveLabel(live)}</time> ${financialNumber(live.price, 2)} ({financialPercent(live.changePercent, true)})</>}
             </small>
           </> : <small>확인된 종가 없음</small>}
@@ -303,8 +303,6 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
       </div>
   }
 
-  const searchClosed = useRef<() => void>(undefined)
-  const registerSearchClose = useCallback((callback: () => void) => { searchClosed.current = callback }, [])
   function openSearch() {
     resetSearch()
     editor.current?.showModal()
@@ -328,13 +326,13 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
       <button type="button" className="button" onClick={openSearch}><Plus size={16} aria-hidden="true" /> {standalone ? '종목 추가' : '종목 검색'}</button>
     </div>
     {standalone && <WatchlistWorkspace selected={selected} onToggle={onToggle} blocked={blocked} observations={observations} live={live} toss={toss} technical={live ? technical : undefined}
-      owner={owner} userId={userId} ready={!loading && !blocked} openSearch={openSearch} registerSearchClose={registerSearchClose} />}
+      owner={owner} userId={userId} ready={!loading && !blocked} />}
     {standalone && quoteStatus === 'error' && <p className="data-message watch-quote-message" data-state="error" role="status">일부 종가를 조회하지 못했습니다. 기존 조회값은 계속 표시합니다.</p>}
     {!standalone && (rows.length ? renderRows(rows, title)
       : !loading && <div className="state watch-empty" data-state="empty"><strong>등록된 관심종목이 없습니다.</strong>
         <QuickAdd market={market} onToggle={onToggle} blocked={blocked} /></div>)}
     {summary && marketRows.length > 0 && <a className="text-link overview-watch-link" href={href('watchlist')}>전체 보기<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a>}
-    <dialog className="stock-search-dialog" ref={editor} aria-labelledby={titleId} onClose={() => { resetSearch(); searchClosed.current?.() }} onClick={event => {
+    <dialog className="stock-search-dialog" ref={editor} aria-labelledby={titleId} onClose={() => { resetSearch() }} onClick={event => {
       if (event.target instanceof Element && event.target.closest('a')) editor.current?.close()
     }}>
       <div className="panel-heading"><h2 id={titleId}>종목 검색</h2><button type="button" className="icon-button" aria-label="닫기"

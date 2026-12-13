@@ -13,7 +13,7 @@ export type PortfolioAccount = 'real' | 'paper'
 export const portfolioStorageKey = (account: PortfolioAccount, userId?: string) =>
   (account === 'paper' ? 'finance.portfolio.paper' : 'finance.portfolio') + (userId ? '.' + userId : '')
 
-type Quote = { price: number | null; change: number | null; date: string | null }
+type Quote = { price: number | null; change: number | null; date: string | null; delayed?: boolean }
 const noQuote: Quote = { price: null, change: null, date: null }
 
 // `preview` = fixed sample trades shown read-only: never loaded from or written to storage.
@@ -33,8 +33,8 @@ export function usePortfolio({ account = 'real', userId, live, preview, asOf }: 
   const { holdings, errors } = useMemo(() => buildHoldings(transactions), [transactions])
 
   useEffect(() => {
-    if (state.key === storageKey) setSaveError(!guestPreferences.save(storageKey, state.transactions))
-  }, [state, storageKey])
+    if (!preview && state.key === storageKey) setSaveError(!guestPreferences.save(storageKey, state.transactions))
+  }, [state, storageKey, preview])
   const openKeys = holdings.filter(item => item.quantity > 0).map(item => item.key).join('|')
   useEffect(() => {
     if (!live) return
@@ -50,7 +50,7 @@ export function usePortfolio({ account = 'real', userId, live, preview, asOf }: 
       const load = (): Promise<Quote> => holding.market === 'KR'
         ? readKrxStockHistory(holding.symbol).then(data => ({ price: data.quote?.price ?? null, change: data.quote?.change ?? null, date: data.quote?.tradingDate ?? null }))
         : readUsStockHistory(holding.symbol).then(data => data.status === 'unavailable' ? noQuote
-          : { price: data.quote.close, change: data.quote.change, date: data.quote.tradingDate })
+          : { price: data.quote.close, change: data.quote.change, date: data.quote.tradingDate, delayed: data.status === 'stale' })
       // A failed re-read keeps the older price and its date on screen.
       const keep = () => { if (active) setQuotes(previous => ({ ...previous, [holding.key]: previous[holding.key]?.date ? previous[holding.key] : noQuote })) }
       const read = (attempt: number) => void load().then(

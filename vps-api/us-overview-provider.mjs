@@ -23,13 +23,15 @@ export function createUsOverview({ memberUs, intraday, clock = Date.now }) {
       const now = sectorLive[index]
       if (now) return [{ id, name, etf, changePercent: now.changePercent, live: true }]
       return usable(sectorResults[index]) && sectorResults[index].quote.changePercent !== null
-        ? [{ id, name, etf, changePercent: sectorResults[index].quote.changePercent }] : []
+        ? [{ id, name, etf, changePercent: sectorResults[index].quote.changePercent,
+          tradingDate: sectorResults[index].tradingDate, ...(sectorResults[index].status === 'stale' && { delayed: true }) }] : []
     })
     const movers = leaders.flatMap(([symbol, name], index) => {
       const now = moverLive[index]
       if (now) return [{ symbol, name, price: now.price, changePercent: now.changePercent, live: true }]
       return usable(moverResults[index]) && moverResults[index].quote.changePercent !== null
-        ? [{ symbol, name, price: moverResults[index].quote.close, changePercent: moverResults[index].quote.changePercent, volume: moverResults[index].quote.volume }] : []
+        ? [{ symbol, name, price: moverResults[index].quote.close, changePercent: moverResults[index].quote.changePercent, volume: moverResults[index].quote.volume,
+          tradingDate: moverResults[index].tradingDate, ...(moverResults[index].status === 'stale' && { delayed: true }) }] : []
     })
     const anyDaily = rows.length > 0 || movers.length > 0
     const liveQuotes = [...sectorLive, ...moverLive].filter(Boolean)

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import type { MarketIndex } from '../../types/finance'
-import { financialNumber, financialPercent } from '../../services/financialNumbers'
+import { financialPercent, financialRate } from '../../services/financialNumbers'
 
 export type Mover = { name: string; href: string; percent: number }
 
@@ -21,7 +21,7 @@ export function OneMinuteSummary({ indices, domestic = [], usdKrw, usdKrwDate, u
     spx !== null || nasdaq !== null ? <>미국 증시 {spx !== null && <>S&amp;P 500 <b className={'num ' + tone(spx)}>{financialPercent(spx, true)}</b></>}
       {spx !== null && nasdaq !== null && ' · '}{nasdaq !== null && <>NASDAQ <b className={'num ' + tone(nasdaq)}>{financialPercent(nasdaq, true)}</b></>}
       {usBasis && <span className="muted"> · {usBasis}</span>}</> : null,
-    usdKrw ? <>원/달러 기준환율 <b className="num">{financialNumber(usdKrw)}원</b>{usdKrwDate && <span className="muted"> · {usdKrwDate.slice(5)} 공표</span>}</> : null,
+    usdKrw ? <>원/달러 기준환율 <b className="num">{financialRate(usdKrw, 'KRW')}원</b>{usdKrwDate && <span className="muted"> · ECB 기준일 {usdKrwDate.slice(5)}</span>}</> : null,
   ].filter(Boolean)
   if (!lines.length && !movers.length) return null
   return <section className="one-minute" aria-label="1분 요약">

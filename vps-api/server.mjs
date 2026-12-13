@@ -1,5 +1,6 @@
 import { accessSnapshot } from './data-access-provider.mjs'
 import { createCompanyProfiles } from './company-profile-provider.mjs'
+import { createIndustries } from './industry-provider.mjs'
 import { createCompanyComments } from './company-comments-provider.mjs'
 import { join } from 'node:path'
 import { buildIssuerCandidates } from './issuer-candidates-provider.mjs'
@@ -132,7 +133,8 @@ export async function buildApp({
   if (sec) {
     const provider = sec
     sec = { ...provider, filings: symbol => providerHealth.observe('sec', () => provider.filings(symbol)),
-      companyFacts: symbol => providerHealth.observe('sec', () => provider.companyFacts(symbol)) }
+      companyFacts: symbol => providerHealth.observe('sec', () => provider.companyFacts(symbol)),
+      ...(provider.industry && { industry: symbol => providerHealth.observe('sec', () => provider.industry(symbol)) }) }
   }
   const memberSnapshot = (memberKrx || memberUs) && createIndexSnapshot(undefined, memberKrx,
     memberUs ? 'Market indices' : 'KRX OPEN API', memberUs)
@@ -506,6 +508,14 @@ export async function buildApp({
     return sendMarket(reply, 'snapshot', policies.snapshot, provider?.snapshot ?? unavailableSnapshot)
   })
 
+  const industries = createIndustries({ profiles: readFinancials && createCompanyProfiles({ readFinancials }), sec })
+  if (membership) app.post('/api/v1/market/watchlist/industries', {
+    schema: { querystring: noQuery, body: {
+      type: 'object', additionalProperties: false, required: ['items'],
+      properties: { items: { type: 'array', minItems: 1, maxItems: 100, items: favoriteSchema } },
+    } },
+  }, request => industries(request.body.items))
+
   if (membership) app.post('/api/v1/market/watchlist/observations', {
     schema: { querystring: noQuery, body: {
       type: 'object', additionalProperties: false, required: ['items'],
@@ -560,7 +570,8 @@ export async function buildApp({
       return { listing: item, ...(bars.length > 1 && { recent: { closes: bars.map(bar => bar.close), from: bars[0].tradingDate, to: bars.at(-1).tradingDate } }),
         ...(quote && {
         currency: 'USD',
-        quote: { price: quote.close, changePercent: quote.changePercent, tradingDate: quote.tradingDate },
+        // 'stale': the collector failed or is late for this symbol, so the close must not read as the latest one.
+        quote: { price: quote.close, changePercent: quote.changePercent, tradingDate: quote.tradingDate, ...(daily.status === 'stale' && { delayed: true }) },
       }), ...(live && memberUs && { currency: 'USD', live: { price: live.price, changePercent: live.changePercent, observedAt: live.observedAt, session: live.session, source: live.source } }) }
     })) }
   })
@@ -719,6 +730,10 @@ export async function buildApp({
       type: { enum: ['TOP_GAINERS', 'MARKET_TRADING_AMOUNT'], default: 'TOP_GAINERS' } } } } },
     request => guard(async () => ({ source: 'Toss Securities sector classification (not an official industry index)', collectedAt: new Date().toISOString(),
       sectors: await toss.sectorRankings(request.query) })))
+    app.get('/api/v1/toss/sectors/:sectorId/stocks', { config: owner, schema: {
+      params: { type: 'object', required: ['sectorId'], properties: { sectorId: { type: 'string', pattern: '^[0-9]{1,10}$' } } },
+      querystring: noQuery } },
+    request => guard(async () => ({ collectedAt: new Date().toISOString(), stocks: await toss.sectorStocks(request.params.sectorId) })))
     app.get('/api/v1/toss/rankings', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false, properties: {
       market: { enum: ['KR', 'US'], default: 'KR' }, duration: { enum: ['realtime', '1d', '1w', '1mo'], default: 'realtime' },
       type: { enum: ['MARKET_TRADING_AMOUNT', 'MARKET_TRADING_VOLUME', 'TOP_GAINERS', 'TOP_LOSERS'], default: 'MARKET_TRADING_AMOUNT' },

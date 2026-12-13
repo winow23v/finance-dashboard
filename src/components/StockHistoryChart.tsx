@@ -28,7 +28,8 @@ const averages = [
 
 const axisTick = { fill: 'var(--muted)', fontSize: 12 }
 const grid = { stroke: 'var(--line)', strokeDasharray: '4 5', vertical: false }
-const margin = { top: 6, right: 10, left: 4, bottom: 0 }
+// Room for the top tick label and for the first date, which is centred on the left edge.
+const momentumMargin = { top: 10, right: 4, left: 18, bottom: 0 }
 
 export default function StockHistoryChart({ history, symbol }: { history: MarketDailyHistory; symbol?: string }) {
   const [frame, setFrame] = useState<'day' | 'week' | 'month' | 'minute'>('day')
@@ -139,10 +140,12 @@ export default function StockHistoryChart({ history, symbol }: { history: Market
         {(['off', 'rsi', 'macd'] as const).map(key => <button type="button" key={key} aria-pressed={momentum === key}
           onClick={() => setMomentum(key)}>{{ off: '닫기', rsi: 'RSI 14', macd: 'MACD' }[key]}</button>)}
       </div>}
-      {!weekly && momentum !== 'off' && (momentumAvailable ? <div className="stock-volume-plot">
+      {!weekly && momentum !== 'off' && (momentumAvailable ? <div className="stock-volume-plot momentum-plot">
         <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-          <ComposedChart data={points} margin={margin} title={momentum === 'rsi' ? 'RSI 14' : 'MACD'} accessibilityLayer>
-            <CartesianGrid {...grid} />{dateAxis}<YAxis {...axis} tickFormatter={value => financialAxis(value, momentum === 'rsi' ? 1 : 2)} domain={momentum === 'rsi' ? [0, 100] : ['auto', 'auto']} />
+          <ComposedChart data={points} margin={momentumMargin} title={momentum === 'rsi' ? 'RSI 14' : 'MACD'} accessibilityLayer>
+            <CartesianGrid {...grid} />{dateAxis}{/* 'auto' widens the axis to its longest label (large-price MACD values were cut at a fixed 52px). */}
+            <YAxis {...axis} width="auto" tickFormatter={value => financialAxis(value, momentum === 'rsi' || Math.abs(value) >= 100 ? 0 : 2)}
+              {...(momentum === 'rsi' ? { domain: [0, 100], ticks: [0, 30, 50, 70, 100], interval: 'preserveStartEnd' as const } : { domain: ['auto', 'auto'] })} />
             <Tooltip trigger={tooltipTrigger} isAnimationActive={false} wrapperClassName="terminal-chart-tooltip" allowEscapeViewBox={{ x: false, y: false }}
               content={props => <FinancialTooltip {...props} formatValue={value => financialNumber(typeof value === 'number' ? value : null, momentum === 'rsi' ? 1 : 2)} />} />
             {momentum === 'rsi' ? <>

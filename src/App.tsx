@@ -1,3 +1,4 @@
+import { FxBasis } from './components/FxBasis'
 import { resolveIndexSnapshot } from './services/indexSnapshot'
 import { useMarketEntry, type MarketAssessment } from './services/useMarketEntry'
 import { CompactMarketQuote } from './components/CompactMarketQuote'
@@ -36,7 +37,7 @@ import { Change, marketNames } from './components/QuoteDisplay'
 import { guestPreferences, guestStorage, type SettingsState } from './storage/guestStorage'
 import { applyDocumentPreferences, themeCycle, themeLabels, useResolvedTheme } from './services/theme'
 import { type EquityMarket } from './types/marketSymbol'
-import { financialNumber, financialPercent } from './services/financialNumbers'
+import { financialNumber, financialRate, financialPercent } from './services/financialNumbers'
 import { latestRate, useFxLatest } from './services/fxRates'
 import { EconomyCompare, type KoreaRow } from './components/economy/EconomyCompare'
 import { MacroThermometer } from './components/economy/MacroThermometer'
@@ -331,6 +332,8 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const [usRows, setUsRows] = useState<FredIndicator[]>()
   const [usState, setUsState] = useState<'loading' | 'error' | 'off' | 'ready'>('loading')
   const usdKrw = isApi ? latestRate(fxLatest?.data, 'USD', 'KRW') : undefined
+  const usdKrwBasis = usdKrw && { observationDate: usdKrw.observationDate, collectedAt: usdKrw.collectedAt,
+    delayed: !!fxLatest?.data?.refreshError || !!fxLatest?.refreshFailed }
   const marketQuotes = indices.entry?.display
   const krxOverview = krx.entry
   const kospiQuote = isApi ? marketQuotes?.find(quote => quote.id === 'kospi') : undefined
@@ -571,7 +574,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
               <span>{quote.name}</span>{quote.status === 'unavailable' ? <span>{indexUnavailable[quote.reason]}</span>
                 : <span><time dateTime={quote.tradingDate}>{quote.tradingDate}</time> 종가 · {quote.source}{quote.status === 'stale' ? ' · 이전 값' : ''}</span>}
             </li>)}</ul>}
-            {usdKrw?.observationDate && <p>USD/KRW 기준환율 관측일 <time dateTime={usdKrw.observationDate}>{usdKrw.observationDate}</time></p>}
+            {usdKrwBasis?.observationDate && <p>USD/KRW <FxBasis basis={usdKrwBasis} /></p>}
             {member?.admin && <p><a className="text-link" href={href('providers')}>공급자 운영 상태 보기</a></p>}
           </>}
         </StatusDot>
@@ -645,7 +648,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
               <PortfolioSnapshot userId={member?.userId} live={isApi} />
               {isApi ? <FxMini revision={request} /> : <section className="panel side-card" aria-label="환율">
                 <header className="side-card-head"><h2>환율 · DEMO</h2></header>
-                <ul className="side-rows"><li><a href={href('economy')}><span>USD/KRW</span><strong className="num">{fx ? financialNumber(fx.price) : '—'}</strong></a></li></ul>
+                <ul className="side-rows"><li><a href={href('economy')}><span>USD/KRW</span><strong className="num">{fx ? financialRate(fx.price, 'KRW') : '—'}</strong></a></li></ul>
               </section>}
             </aside>
           </div>
@@ -671,7 +674,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           {isApi ? <UsMarketPanel owner={tossBoard} vixEnabled={!sampleMode && !!member?.admin} /> : <MarketHeatmap market="US" favorites={watchlist} />}
         </>}
         {tab === 'compare' && <Compare live={isApi} access={member?.admin ? 'admin' : member ? 'member' : 'guest'} />}
-        {tab === 'portfolio' && <Portfolio kospi={kospiClose} live={isApi} storage={member ? 'account' : 'browser'} userId={member?.userId} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} usdKrwDate={isApi ? usdKrw?.observationDate ?? undefined : undefined} />}
+        {tab === 'portfolio' && <Portfolio kospi={kospiClose} live={isApi} storage={member ? 'account' : 'browser'} userId={member?.userId} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} usdKrwDate={isApi ? usdKrw?.observationDate ?? undefined : undefined} fxBasis={usdKrwBasis} />}
         {tab === 'watchlist' && <Watchlist {...watchlistProps} standalone storage={member ? 'account' : 'browser'} owner={!!member?.admin} userId={member?.userId} />}
         {tab === 'trends' && isApi && <HistoryChart simulated={false} items={trendKeywords.map(name => ({ id: name, name }))} revision={revision} />}
         {snapshot && tab === 'trends' && <HistoryChart simulated items={snapshot.trendTopics.map(name => ({ id: name, name }))} revision={revision} />}
@@ -681,7 +684,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         </>}
         {(economyPage || visitedEconomy) && (isApi || snapshot) &&
           <div className="economy-stack" hidden={!economyPage}>
-          {isApi && economyPage && <MacroThermometer usdKrw={usdKrw} tenYear={usRows?.find(row => row.seriesId === 'DGS10')} admin={!sampleMode && !!member?.admin} />}
+          {isApi && economyPage && <MacroThermometer usdKrw={usdKrwBasis && { rate: usdKrw?.rate ?? null, ...usdKrwBasis }} tenYear={usRows?.find(row => row.seriesId === 'DGS10')} admin={!sampleMode && !!member?.admin} />}
           {isApi && <EconomyCompare koreaRows={koreaRows} usRows={usRows} usState={usState} />}
           {isApi && <KoreaEconomy revision={economyRevision} visible={economyPage} onRefreshReady={setEcosReady} onRefreshResult={onRefreshResult} onData={setKoreaRows} />}
           <Economics api={isApi && economyPage} demo={snapshot?.indicators} detailed={economyPage} revision={economyRevision} onRefreshReady={setFredReady} onRefreshResult={onRefreshResult} onData={setUsRows} onState={setUsState} />

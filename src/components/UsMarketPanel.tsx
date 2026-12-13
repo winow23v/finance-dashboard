@@ -14,12 +14,14 @@ import { useVix } from '../services/useVix'
 import { heatmapColor, heatmapTextColor, layoutHeatmap } from '../services/marketHeatmap'
 import { usHeatmapBasis, usHeatmapWeight } from '../services/usHeatmap'
 
-type Row = { symbol: string; name: string; price: number; changePercent: number; volume?: number; live?: boolean }
+type Row = { symbol: string; name: string; price: number; changePercent: number; volume?: number; live?: boolean; tradingDate?: string; delayed?: boolean }
 type Overview = {
   source: string; collectedAt: string; tradingDate?: string | null; sessionData: Record<'premarket' | 'regular' | 'afterhours', { status: 'available' | 'unavailable'; reason?: string }>
   live?: { session: 'premarket' | 'regular' | 'afterhours'; source: string; observedAt: string } | null
-  sectors: { id: string; name: string; etf: string; changePercent: number }[]; movers: Row[]
+  sectors: { id: string; name: string; etf: string; changePercent: number; tradingDate?: string; delayed?: boolean; live?: boolean }[]; movers: Row[]
 }
+// Each sector states its own session: one late ETF must not borrow the others' date.
+const sectorBasis = (sector: Overview['sectors'][number]) => sector.live ? '장중' : (sector.tradingDate ?? '기준일 미확인') + (sector.delayed ? ' · 공급 지연' : '')
 const cache = createRequestCache<Overview>(2, 60_000)
 function parseOverview(value: unknown): Overview {
   if (!isRecord(value) || typeof value.source !== 'string' || !Array.isArray(value.sectors) || !Array.isArray(value.movers) || !isRecord(value.sessionData)
@@ -106,7 +108,7 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
         {toss.size > 0 && <th scope="col" className="num-col">토스 최근 체결가 <small>(참고)</small></th>}</tr></thead>
       <tbody>{data.movers.map(row => <tr key={row.symbol}>
         <th scope="row"><a className="table-stock" href={stockHref({ market: 'US', exchange: 'XNAS', symbol: row.symbol })}><b>{row.name}</b><small>{row.symbol}</small></a></th>
-        <td className="num-col">{financialNumber(row.price, 2)}{data.live && !row.live && <small className="muted"> 일 종가</small>}</td>
+        <td className="num-col">{financialNumber(row.price, 2)}{data.live && !row.live && <small className="muted"> 일 종가</small>}{row.delayed && <small className="muted"> {row.tradingDate} · 공급 지연</small>}</td>
         <td className="num-col"><span className="change-text" data-tone={row.changePercent > 0 ? 'up' : row.changePercent < 0 ? 'down' : 'flat'}>{financialPercent(row.changePercent, true)}</span></td>
         {toss.size > 0 && <td className="num-col">{(() => {
           const last = toss.get(row.symbol)
@@ -130,9 +132,10 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
         const strength = Math.min(1, Math.abs(sector.changePercent) / 3)
         return <div role="listitem" key={sector.id} className="us-heat-tile"
           style={{ background: `color-mix(in srgb, var(${sector.changePercent >= 0 ? '--up' : '--down'}) ${Math.round(15 + strength * 60)}%, var(--panel, transparent))` }}>
-          <strong>{sector.name}</strong><small>{sector.etf}</small><b>{financialPercent(sector.changePercent, true)}</b></div>
+          <strong>{sector.name}</strong><small>{sector.etf}</small><b>{financialPercent(sector.changePercent, true)}</b><small>{sectorBasis(sector)}</small></div>
       })}</div>
-        : <SectorBars label="미국 업종 ETF 등락률" rows={data.sectors.map(sector => ({ id: sector.id, name: sector.name, note: sector.etf, changePercent: sector.changePercent }))} />}
+        : <SectorBars label="미국 업종 ETF 등락률" rows={data.sectors.map(sector => ({ id: sector.id, name: sector.name, note: sector.etf + ' · ' + sectorBasis(sector), changePercent: sector.changePercent }))} />}
+    {data.sectors.length > 0 && <p className="heatmap-meta">섹터 ETF 11종 중 {data.sectors.length}종 · 업종 ETF의 가격 등락률이며 업종 순매수 금액이 아닙니다. 날짜는 ETF별 최신 확정 거래일입니다(장중 값은 '장중').</p>}
     {basisNote}
   </section>
   return <div className="us-market-panel">

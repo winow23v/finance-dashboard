@@ -390,7 +390,7 @@ def test_automatic_repairs_old_interior_gap_without_refetching_healthy_assets(tm
     import collect_us as us
 
     us_seed(tmp_path, end=VISA, gap="2026-11-20")
-    healthy = [symbol for symbol in (*us.INDICES, *us.STOCKS) if symbol != "V"]
+    healthy = [symbol for symbol in (*us.INDICES, *us.STOCKS, *us.SECTOR_ETFS) if symbol != "V"]
     for symbol in healthy:
         us_seed(tmp_path, symbol, VISA)
     before = {symbol: us.path_for(tmp_path, symbol).read_bytes() for symbol in healthy}
@@ -400,7 +400,7 @@ def test_automatic_repairs_old_interior_gap_without_refetching_healthy_assets(tm
     assert all(us.path_for(tmp_path, symbol).read_bytes() == value for symbol, value in before.items())
     assert us.check_cache(tmp_path, [*healthy, "V"], CALENDAR, US_NOW) == 0
     summary = json.loads(capsys.readouterr().out.splitlines()[-1].split(" ", 1)[1])
-    assert summary["success"] == 13 and summary["recovered"] == 1
+    assert summary["success"] == 24 and summary["recovered"] == 1
 
 
 def test_cli_readonly_modes_and_shared_lock(tmp_path, monkeypatch):

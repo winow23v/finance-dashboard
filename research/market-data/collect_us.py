@@ -20,6 +20,8 @@ from collect import DataError, Downloader, PRICE_COLUMNS, RateLimited, completed
 
 INDICES = ("^GSPC", "^IXIC", "^DJI")
 STOCKS = ("AAPL", "MSFT", "NVDA", "GOOGL", "AMZN", "DELL", "V", "BRK-B", "VOO", "SCHD")
+# Select Sector SPDR funds: the price change of each is the US overview's sector row (not a money-flow figure).
+SECTOR_ETFS = ("XLK", "XLC", "XLY", "XLP", "XLE", "XLF", "XLV", "XLI", "XLB", "XLU", "XLRE")
 TICKER = re.compile(r"[A-Z][A-Z0-9]{0,9}(?:-[A-Z0-9]{1,5})?")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 SOURCE = "Yahoo Finance via yfinance"
@@ -642,7 +644,7 @@ def main():
                         path.unlink(missing_ok=True)
                 else:
                     queued.append(path.name)
-        return list(dict.fromkeys(symbols or (*INDICES, *STOCKS, *queued[:32])))
+        return list(dict.fromkeys(symbols or (*INDICES, *STOCKS, *SECTOR_ETFS, *queued[:32])))
 
     if args.check:
         return check_cache(args.cache, selected_symbols(), calendar, now)

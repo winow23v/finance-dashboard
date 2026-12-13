@@ -370,6 +370,13 @@ export function createTossProvider({
         // Official docs: amounts are KRW-converted values even for US sectors.
         tradingAmount: number(row.tradingAmount), marketCapitalization: number(row.marketCapitalization), currency: row.currency ?? null, convertedToKrw: market === 'US' }))
     },
+    // Stocks Toss files under one sector, largest turnover first. `sectorId` is digits only (also enforced by the path allowlist).
+    async sectorStocks(sectorId, { market = 'KR', limit = 12 } = {}) {
+      const result = await cached(`ss:${market}:${sectorId}`, 60_000, () => request(`/api/v1/sectors/${sectorId}/stocks`, { marketCountry: market }))
+      return (result.stocks ?? []).map(row => ({ symbol: String(row.symbol), name: row.name,
+        tradingAmount: number(row.tradingAmount), marketCapitalization: number(row.marketCapitalization) }))
+        .sort((a, b) => (b.tradingAmount ?? -1) - (a.tradingAmount ?? -1)).slice(0, limit)
+    },
     async rankings({ market = 'KR', duration = 'realtime', type = 'MARKET_TRADING_AMOUNT', count = 20 } = {}) {
       const result = await cached(`rk:${market}:${duration}:${type}:${count}`, 15_000, () => request('/api/v1/rankings', { type, marketCountry: market, duration, count: Math.min(count, 100) }))
       return { rankedAt: iso(result.rankedAt), rankings: (result.rankings ?? []).map(row => ({ rank: row.rank, symbol: row.symbol, currency: row.currency ?? null,
