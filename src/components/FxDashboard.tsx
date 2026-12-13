@@ -4,7 +4,7 @@ import { PriceChart } from './charts/PriceChart'
 import { InfoTip } from './InfoTip'
 import { financialRate } from '../services/financialNumbers'
 import { LoadingSkeleton } from "./LoadingSkeleton"
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Settings2 } from 'lucide-react'
 import { guestPreferences } from '../storage/guestStorage'
 import { usePublicData } from '../services/usePublicData'
@@ -39,6 +39,9 @@ export default function FxDashboard({ revision, requestedPair, onRefreshReady, o
     || !chart || !!chartResult?.refreshFailed || !!chartResult?.data?.refreshError
   useEffect(() => { if (ready) onRefreshResult?.('fx', refreshFailed) }, [ready, refreshFailed, revision, onRefreshResult])
   const chartMultiplier = base === 'JPY' && yen100 ? 100 : 1
+  // Same references between renders, so an unrelated update does not rebuild the chart.
+  const chartBars = useMemo(() => (chart ?? []).map(point => ({ time: point.observationDate, close: point.rate * chartMultiplier })), [chart, chartMultiplier])
+  const formatRate = useMemo(() => (value: number) => financialRate(value, quote), [quote])
 
   return <section className="market-sections" aria-label="환율">
     <p className="fx-settings-link"><a className="text-link" href={href('settings/fx')}><Settings2 size={14} strokeWidth={1.75} aria-hidden="true" />환율 표시 설정</a></p>
@@ -70,8 +73,7 @@ export default function FxDashboard({ revision, requestedPair, onRefreshReady, o
       <div className="chart-body">
         {chart === undefined ? <LoadingSkeleton message="환율 추이를 불러오는 중입니다." shape="chart" contained />
           : !chart?.length ? <p className="state data-message" data-state={chart === null ? 'error' : 'empty'} role="status">{chart === null ? refreshError(chartResult?.errorCode) ?? '조회 불가' : '표시할 관측값 없음'}</p>
-          : <PriceChart readout="value" label="공표 기준환율 추이" height={320} bars={chart.map(point => ({ time: point.observationDate, close: point.rate * chartMultiplier }))}
-              formatPrice={value => financialRate(value, quote)} />}
+          : <PriceChart readout="value" label="공표 기준환율 추이" height={320} bars={chartBars} formatPrice={formatRate} />}
       </div>
       {/* Daily values are read from the chart crosshair; only the last five observations are listed. */}
       {!!chart?.length && <ul className="fx-recent" aria-label={pair + ' 최근 5거래일 기준환율'}>

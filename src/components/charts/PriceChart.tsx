@@ -30,6 +30,11 @@ type Props = {
   readout?: 'price' | 'value'
 }
 
+// Defaults must keep one identity: the chart effect depends on them and sets state, so a new [] each render
+// would destroy and rebuild the chart for ever.
+const EMPTY_BARS: ChartBar[] = []
+const EMPTY_LINES: ChartLine[] = []
+
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 /** Line colours may be given as `var(--token)`; the canvas needs the resolved value. */
 const resolveColor = (color: string) => color.startsWith('var(') ? css(color.slice(4, -1)) || color : color
@@ -65,7 +70,8 @@ function CrosshairHeader({ bars, intraday, timeZone, formatPrice, readout, publi
   if (!summary) return null
   const { bar, change } = summary
   const price = (value: number | undefined) => value === undefined ? '—' : formatPrice ? formatPrice(value) : financialNumber(value)
-  const when = intraday ? new Intl.DateTimeFormat('ko-KR', { timeZone, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  // A time that cannot be parsed is shown as given: throwing here would take the whole screen down.
+  const when = intraday && !Number.isNaN(Date.parse(bar.time)) ? new Intl.DateTimeFormat('ko-KR', { timeZone, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
     .format(new Date(bar.time)) : bar.time
   return <dl className="chart-readout num" data-active={time !== undefined || undefined}>
     <div className="chart-readout-date"><dt className="sr-only">일시</dt><dd><time dateTime={bar.time}>{when}</time></dd></div>
@@ -80,7 +86,7 @@ function CrosshairHeader({ bars, intraday, timeZone, formatPrice, readout, publi
  * TradingView Lightweight Charts wrapper. The attribution logo is disabled because it injects a <style>
  * element the CSP blocks; the visible caption below every chart keeps the required TradingView attribution.
  */
-export function PriceChart({ bars = [], lines = [], mode = 'area', volume = false, height = 300, intraday, timeZone = 'Asia/Seoul', baseline, label, formatPrice, marks, readout }: Props) {
+export function PriceChart({ bars = EMPTY_BARS, lines = EMPTY_LINES, mode = 'area', volume = false, height = 300, intraday, timeZone = 'Asia/Seoul', baseline, label, formatPrice, marks, readout }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const publish = useRef<(time?: string) => void>(() => {})
   const main = useRef<ISeriesApi<SeriesType>>(null)

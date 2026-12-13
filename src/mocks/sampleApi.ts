@@ -271,7 +271,9 @@ export function makeIntraday(currency: 'KRW' | 'USD', interval: number) {
   return Array.from({ length: Math.floor(length / interval) }, (_, index) => {
     price *= 1 + (random() - 0.5) * 0.002 * Math.sqrt(interval)
     const minute = start + index * interval
-    return { time: String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0'),
+    // ISO instants like the Toss candles; the sample session is written in the market's standard offset.
+    const clockTime = String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0')
+    return { time: `${iso(lastSession())}T${clockTime}:00${currency === 'KRW' ? '+09:00' : '-05:00'}`,
       close: currency === 'KRW' ? Math.round(price / 100) * 100 : Math.round(price * 100) / 100, volume: Math.round(random() * 1e5) }
   })
 }
