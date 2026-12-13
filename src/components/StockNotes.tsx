@@ -4,6 +4,7 @@ import type { MarketSymbol } from '../types/marketSymbol'
 import { useWorkspace } from '../storage/useWorkspace'
 import { groupsOf, setNote } from '../storage/workspaceModel'
 import { useConfirm } from './ui/ConfirmDialog'
+import { href } from '../services/routes'
 
 // The private note and personal groups on the stock detail page. Same browser store as the watchlist workspace;
 // kept apart from company data, so no company refresh can change it.
@@ -16,7 +17,7 @@ export function StockNotes({ listing, userId }: { listing: MarketSymbol; userId?
   const groups = groupsOf(workspace, key).map(id => workspace.groups.find(group => group.id === id)?.name).filter(Boolean)
   return <details className="technical-detail-group stock-notes" open={!!note}>
     <summary>개인 메모 · 관심 그룹 {note && <small>메모 있음</small>}</summary>
-    <p className="heatmap-meta">관심 그룹(개인 분류): {groups.length ? groups.join(', ') : '없음'} · <a href="#watchlist">관심종목에서 편집</a></p>
+    <p className="heatmap-meta">관심 그룹(개인 분류): {groups.length ? groups.join(', ') : '없음'} · <a href={href('watchlist')}>관심종목에서 편집</a></p>
     <textarea rows={3} maxLength={2000} aria-label="개인 메모" value={draft ?? note?.text ?? ''} onChange={event => setDraft(event.target.value)} />
     <div className="ws-note-actions">
       <button type="button" className="button" disabled={draft === undefined || draft === (note?.text ?? '')}

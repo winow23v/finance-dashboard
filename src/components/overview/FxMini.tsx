@@ -2,6 +2,7 @@ import { ArrowLeftRight, ArrowUpRight } from 'lucide-react'
 import { latestRate, useFxLatest } from '../../services/fxRates'
 import { financialNumber } from '../../services/financialNumbers'
 import { InfoTip } from '../InfoTip'
+import { href } from '../../services/routes'
 
 const pairs = [
   { base: 'USD', quote: 'KRW', label: 'USD/KRW', scale: 1 },
@@ -22,12 +23,12 @@ export function FxMini({ revision }: { revision: number }) {
     <p className="basis-line">{date ? <><time dateTime={date}>{date}</time> 기준환율 · 실시간 아님</> : latest === undefined ? '기준일 확인 중' : '기준일 미확인'}</p>
     <ul className="side-rows">
       {rows.map(row => <li key={row.label}>
-        <a href={`#economy/fx/${row.base}/${row.quote}`}>
+        <a href={href(`economy/fx/${row.base}/${row.quote}`)}>
           <span>{row.label}{'note' in row && <small>{row.note}</small>}</span>
           <strong className="num">{row.rate?.rate != null ? financialNumber(row.rate.rate * row.scale) : latest ? '—' : '…'}</strong>
         </a>
       </li>)}
     </ul>
-    <a className="text-link side-card-more" href="#economy">환율 전체<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a>
+    <a className="text-link side-card-more" href={href('economy')}>환율 전체<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a>
   </section>
 }

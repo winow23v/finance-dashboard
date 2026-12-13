@@ -1,4 +1,5 @@
 import { marketSymbolKey, type MarketSymbol } from '../types/marketSymbol'
+import { href } from './routes.ts'
 
 export const marketListings: readonly { listing: MarketSymbol; name: string; currency: 'KRW' | 'USD' }[] = [
   { listing: { market: 'KR', exchange: 'XKRX', symbol: '005930' }, currency: 'KRW', name: '삼성전자' },
@@ -22,7 +23,7 @@ export function findMarketListing(listing: MarketSymbol) {
 }
 
 export function stockHref({ market, exchange, symbol }: MarketSymbol) {
-  return '#stock/' + [market, exchange, symbol].map(encodeURIComponent).join('/')
+  return href('stock/' + [market, exchange, symbol].map(encodeURIComponent).join('/'))
 }
 
 export function parseStockPage(path: string): MarketSymbol | undefined {

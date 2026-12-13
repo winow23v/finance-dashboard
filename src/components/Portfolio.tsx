@@ -1,3 +1,4 @@
+import { track } from '../services/analytics'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { historyPath, parseHistory } from '../services/fxRates'
 import { usePublicData } from '../services/usePublicData'
@@ -37,6 +38,7 @@ export function Portfolio({ live, storage, userId, usdKrw, kospi }: { live: bool
   const [account, setAccount] = useState<PortfolioAccount>('real')
   const [preview, setPreview] = useState(false)
   const [startAdd, setStartAdd] = useState(0)
+  useEffect(() => { track('portfolio_view', { account_type: account }) }, [account])
   return <section className="portfolio" aria-label="포트폴리오">
     <div className="segmented account-switch" role="group" aria-label="계좌">
       <button type="button" aria-pressed={account === 'real' && !preview} onClick={() => { setPreview(false); setAccount('real') }}>실전</button>

@@ -10,6 +10,7 @@ import { KrxAnalysis } from './KrxAnalysis'
 import { StockFundamentals } from './StockFundamentals'
 import type { FundamentalAccess } from '../services/fundamentals'
 import { StockNotes } from './StockNotes'
+import { href } from '../services/routes'
 
 export function StockDetail({ listing, saved, onToggle, liveQuote, usQuote, favoriteDisabled, revision, onRefresh, refreshDisabled, refreshing, refreshLabel, onRefreshResult, fundamentalAccess = 'guest', userId }: {
   listing: MarketSymbol; saved: boolean; onToggle: () => void; liveQuote?: boolean; usQuote?: boolean; favoriteDisabled?: boolean
@@ -23,12 +24,12 @@ export function StockDetail({ listing, saved, onToggle, liveQuote, usQuote, favo
   const meta = [listing.symbol === label ? null : listing.symbol, listing.market === 'US' ? '미국시장' : '국내시장',
     segment ?? (listing.exchange === 'US' ? '개별 거래소 미확인' : listing.exchange), currency ?? (usQuote ? 'USD' : null)]
     .filter(Boolean).join(' · ')
-  const back = <a className="icon-button back-link" href={listing.market === 'KR' ? '#domestic' : '#global'} aria-label={market + '으로 돌아가기'} title={market + '으로 돌아가기'}><ArrowLeft size={18} aria-hidden="true" /></a>
+  const back = <a className="icon-button back-link" href={href(listing.market === 'KR' ? 'domestic' : 'global')} aria-label={market + '으로 돌아가기'} title={market + '으로 돌아가기'}><ArrowLeft size={18} aria-hidden="true" /></a>
   const actions = <div className="stock-toolbar" role="group" aria-label="종목 작업">
     <button type="button" className="button stock-favorite" aria-pressed={saved} disabled={favoriteDisabled} onClick={onToggle}>
       <Star size={16} aria-hidden="true" fill={saved ? 'currentColor' : 'none'} /> {saved ? '관심 해제' : '관심 추가'}
     </button>
-    <a className="button button-primary" href="#portfolio" onClick={() => queueTrade({ market: listing.market, exchange: listing.exchange, symbol: listing.symbol,
+    <a className="button button-primary" href={href('portfolio')} onClick={() => queueTrade({ market: listing.market, exchange: listing.exchange, symbol: listing.symbol,
       name: label, currency: listing.market === 'KR' ? 'KRW' : 'USD' })}><Plus size={16} aria-hidden="true" /> 거래 기록</a>
     {(liveQuote || usQuote) && <button type="button" className="button" onClick={onRefresh} disabled={refreshDisabled} aria-label={refreshLabel} title={refreshLabel}>
       <RefreshCw className={refreshing ? "refresh-spin" : undefined} size={16} aria-hidden="true" /> 새로고침

@@ -55,6 +55,9 @@ import { cachedName, pendingNameLabel, useSymbolNames } from './services/symbolN
 import { searchKrxListings } from './services/krxSearch'
 import { tossIndexFor, useTossIndices } from './services/tossIndicesShared'
 import type { MarketSymbol } from './types/marketSymbol'
+import { href, pageOfPath } from './services/routes'
+import { pageKind, track } from './services/analytics'
+import { useAnalytics } from './services/useAnalytics'
 
 const FxDashboard = lazy(() => import('./components/FxDashboard'))
 const FxSettings = lazy(() => import('./components/FxDashboard').then(module => ({ default: module.FxSettings })))
@@ -173,7 +176,7 @@ function MarketIndexValue({ quote, message, market }: { quote?: MarketIndex; mes
 function MarketQuote({ index, quote, message, missing }: {
   index: typeof marketIndices[number]; quote?: MarketIndex; message?: string; missing: boolean
 }) {
-  return <CompactMarketQuote market={index.market} title={<a className="stock-detail-link" href={'#index/' + index.id}>{index.name}</a>}>
+  return <CompactMarketQuote market={index.market} title={<a className="stock-detail-link" href={href('index/' + index.id)}>{index.name}</a>}>
     {missing ? <small>지수 응답 없음</small> : isApi ? <MarketIndexValue quote={quote} message={message} market={index.market} />
       : <small>지수 시세 공급자 미연결</small>}
   </CompactMarketQuote>
@@ -185,19 +188,19 @@ const informationHash = () => {
   return Object.hasOwn(informationPages, hash) ? hash as InformationPage : undefined
 }
 
-function hashPage(defaultMarket: SettingsState['market']): Page | undefined {
-  const hash = location.hash.slice(1)
+function routePage(defaultMarket: SettingsState['market']): Page | undefined {
+  const hash = pageOfPath(location.pathname) ?? ''
   if (hash === 'market') return defaultMarket === 'global' ? 'global' : 'domestic'
   if (hash === 'domestic' || hash === 'global') return hash
   if (hash === 'companies/us') return 'global'
   // The standalone DART search page was removed: old links land on the market overview.
   if (hash === 'companies') {
-    history.replaceState(null, '', '#overview')
+    history.replaceState(null, '', href('overview'))
     return 'overview'
   }
   // FX display settings moved to 설정; keep the old link working.
   if (hash === 'economy/fx-settings') {
-    history.replaceState(null, '', '#settings/fx')
+    history.replaceState(null, '', href('settings/fx'))
     return 'settings'
   }
   if (hash === 'settings/fx') return 'settings'
@@ -223,8 +226,9 @@ export function App({ member, signOut, accountBusy, accountError }: {
   member?: MemberSession; signOut?: () => void; accountBusy?: boolean; accountError?: string
 } = {}) {
   const [settings, setSettings] = useState(guestStorage.loadSettings)
-  const [tab, setTab] = useState<Page>(() => hashPage(settings.market) ?? settings.market)
+  const [tab, setTab] = useState<Page>(() => routePage(settings.market) ?? settings.market)
   const [information, setInformation] = useState(informationHash)
+  const analytics = useAnalytics(tab, !!member?.admin)
   const { selected: watchlist, toggle, localError, blocked, pending: pendingFavorites, sync } = useWatchlist(member?.userId)
   const [settingsFailure, setSettingsFailure] = useState(false)
   const [snapshot, setSnapshot] = useState<FinanceSnapshot>()
@@ -266,12 +270,12 @@ export function App({ member, signOut, accountBusy, accountError }: {
     setNotice({ message: current.failed ? '일부 데이터를 갱신하지 못했습니다.' : '데이터를 갱신했습니다.', failed: current.failed })
   }, [])
   const menuDialog = useRef<HTMLDialogElement>(null)
-  const menuScroll = useRef<{ top: number; hash: string }>(null)
+  const menuScroll = useRef<{ top: number; path: string }>(null)
   const backdropPress = useRef(false)
   const openMobileMenu = () => {
     const dialog = menuDialog.current
     if (!dialog || dialog.open) return
-    menuScroll.current = { top: window.scrollY, hash: location.hash }
+    menuScroll.current = { top: window.scrollY, path: location.pathname }
     document.body.style.setProperty('--mobile-menu-scroll', `-${window.scrollY}px`)
     dialog.showModal()
     setMenuOpen(true)
@@ -280,7 +284,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
     const saved = menuScroll.current
     menuScroll.current = null
     document.body.style.removeProperty('--mobile-menu-scroll')
-    if (saved) window.scrollTo({ top: location.hash === saved.hash ? saved.top : 0, behavior: 'instant' })
+    if (saved) window.scrollTo({ top: location.pathname === saved.path ? saved.top : 0, behavior: 'instant' })
     setMenuOpen(false)
   }
   const closeMobileMenuForNavigation = () => {
@@ -371,23 +375,36 @@ export function App({ member, signOut, accountBusy, accountError }: {
     if (economyPage) setVisitedEconomy(true)
   }, [economyPage])
   useEffect(() => {
+    let shown = location.pathname
     const change = () => {
       const page = informationHash()
       setInformation(page)
       if (page) return
       const { market: defaultMarket } = guestStorage.loadSettings()
-      setTab(hashPage(defaultMarket) ?? defaultMarket)
-      window.scrollTo(0, 0)
+      setTab(routePage(defaultMarket) ?? defaultMarket)
+      // Closing an information layer leaves the page, and its scroll position, where it was.
+      if (location.pathname !== shown) window.scrollTo(0, 0)
+      shown = location.pathname
     }
+    window.addEventListener('popstate', change)
     window.addEventListener('hashchange', change)
-    return () => window.removeEventListener('hashchange', change)
+    return () => {
+      window.removeEventListener('popstate', change)
+      window.removeEventListener('hashchange', change)
+    }
   }, [])
   // #settings/fx (and the old #economy/fx-settings) opens 설정 at the FX section.
   useEffect(() => {
-    if (tab !== 'settings' || location.hash !== '#settings/fx') return
+    if (tab !== 'settings' || pageOfPath(location.pathname) !== 'settings/fx') return
     const timer = window.setTimeout(() => document.getElementById('fx-settings')?.scrollIntoView({ block: 'start' }), 120)
     return () => window.clearTimeout(timer)
   }, [tab])
+  const previousTheme = useRef(settings.theme)
+  useEffect(() => {
+    if (previousTheme.current === settings.theme) return
+    previousTheme.current = settings.theme
+    track('theme_change', { theme: settings.theme })
+  }, [settings.theme])
   const previousSettings = useRef(settings)
   const resolvedTheme = useResolvedTheme(settings.theme)
   useEffect(() => { applyDocumentPreferences(settings, resolvedTheme) }, [settings, resolvedTheme])
@@ -453,23 +470,26 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const index = indexPage(tab)
   const detailMarket = stock?.market ?? index?.market
   const navSection = detailMarket ? 'market' : section
-  const previousHash = useRef<string>(undefined)
-  useEffect(() => { if (!informationHash()) previousHash.current = location.hash || undefined }, [tab])
   // Closing returns to the page underneath without a route change (no reload, no scroll jump).
   const closeInformation = () => {
-    if (informationHash()) history.replaceState(null, '', previousHash.current ?? '#' + tab)
+    if (informationHash()) history.replaceState(null, '', location.pathname + location.search)
     setInformation(undefined)
   }
   const pageLabel = tab === 'members' ? '회원 승인 관리' : tab === 'providers' ? '공급자 운영 상태' : index?.name ?? current?.label
   const fx = snapshot?.quotes.find(quote => quote.kind === 'fx')
-  const watchlistProps = { selected: watchlist, onToggle: toggle, blocked, pending: pendingFavorites, loading: sync?.status === 'loading' || sync?.failure === 'load', live: isApi }
+  const toggleWatch: typeof toggle = (listing) => {
+    if (!blocked) track(watchlist.some(item => favoriteKey(item) === favoriteKey(listing)) ? 'watchlist_remove' : 'watchlist_add', { market: listing.market })
+    return toggle(listing)
+  }
+  const watchlistProps = { selected: watchlist, onToggle: toggleWatch, blocked, pending: pendingFavorites, loading: sync?.status === 'loading' || sync?.failure === 'load', live: isApi }
   const navigationLinks = (items: readonly NavItem[], beforeNavigate?: () => void) =>
     items.map(({ id, label, icon: Icon }) => {
       const railOnly = collapsed && !beforeNavigate
-      const link = <a key={id} href={'#' + id} aria-label={railOnly ? label : undefined}
+      const link = <a key={id} href={href(id)} aria-label={railOnly ? label : undefined}
         aria-current={id === navSection ? (id === section ? 'page' : 'location') : undefined}
         onClick={event => {
           beforeNavigate?.()
+          track('navigation_click', { tab_name: pageKind(id).tab_name })
           if (id === 'market' && market && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
             event.preventDefault()
             window.scrollTo(0, 0)
@@ -493,10 +513,10 @@ export function App({ member, signOut, accountBusy, accountError }: {
   useSymbolNames()
   const paletteEntries: PaletteEntry[] = [
     ...[...tabs, ...(!isApi || tab === 'trends' ? [trends] : []), ...(member?.admin ? [memberAdminTab, providersTab] : [])]
-      .map(item => ({ label: item.label, href: '#' + item.id, detail: '메뉴', group: '메뉴' })),
-    ...marketTabs.map(({ id, label }) => ({ label, href: '#' + id, detail: '시장', group: '메뉴' })),
-    ...marketIndices.map(item => ({ label: item.name, href: '#index/' + item.id, detail: marketNames[item.market] + ' 지수', keywords: item.id + item.short, group: '지수·환율' })),
-    ...['USD/KRW', 'JPY/KRW', 'EUR/KRW', 'USD/JPY'].map(pair => ({ label: pair, href: '#economy/fx/' + pair, detail: '환율', keywords: pair.replace('/', ''), group: '지수·환율' })),
+      .map(item => ({ label: item.label, href: href(item.id), detail: '메뉴', group: '메뉴' })),
+    ...marketTabs.map(({ id, label }) => ({ label, href: href(id), detail: '시장', group: '메뉴' })),
+    ...marketIndices.map(item => ({ label: item.name, href: href('index/' + item.id), detail: marketNames[item.market] + ' 지수', keywords: item.id + item.short, group: '지수·환율' })),
+    ...['USD/KRW', 'JPY/KRW', 'EUR/KRW', 'USD/JPY'].map(pair => ({ label: pair, href: href('economy/fx/' + pair), detail: '환율', keywords: pair.replace('/', ''), group: '지수·환율' })),
     ...marketListings.map(({ listing, name }) => ({ label: name, href: stockHref(listing), detail: listing.symbol + ' · ' + marketNames[listing.market], keywords: listing.symbol, group: '종목' })),
     ...watchlist.filter(listing => !marketListings.some(entry => favoriteKey(entry.listing) === favoriteKey(listing)))
       .map(listing => {
@@ -523,7 +543,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
       document.getElementById('main-content')?.focus()
     }}>본문으로 이동</a>
     <header className="topbar">
-      <a className="brand" href="#overview" aria-label={isApi ? 'Finance Dashboard' : 'Finance Dashboard (DEMO 모드)'}>
+      <a className="brand" href={href('overview')} aria-label={isApi ? 'Finance Dashboard' : 'Finance Dashboard (DEMO 모드)'}>
         <img className="brand-icon" src={import.meta.env.BASE_URL + 'favicon.svg?v=19k'} alt="" width={28} height={28} />
         <span className="brand-copy">
           <span className="brand-name">Finance</span>
@@ -538,7 +558,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           const quote = isApi ? marketQuotes?.find(quote => quote.id === id) ?? (marketQuotes === null ? null : undefined) : demoIndex(id)
           // KR indices: the owner's Toss value replaces an older KRX close; otherwise the KRX close is marked with its day.
           const toss = isApi && (id === 'kospi' || id === 'kosdaq') ? tossIndexFor(tossIndices?.data, id, quote?.status === 'unavailable' ? null : quote?.tradingDate) : null
-          return { id, label: item.short, href: '#index/' + id, quote,
+          return { id, label: item.short, href: href('index/' + id), quote,
             ...(toss ? { live: toss, note: toss.live ? '장중' : undefined }
               : isApi && quote && quote.status !== 'unavailable' && closeNote(quote.tradingDate) !== '당일' ? { note: closeNote(quote.tradingDate) } : {}) }
         })} />
@@ -552,7 +572,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
                 : <span><time dateTime={quote.tradingDate}>{quote.tradingDate}</time> 종가 · {quote.source}{quote.status === 'stale' ? ' · 이전 값' : ''}</span>}
             </li>)}</ul>}
             {usdKrw?.observationDate && <p>USD/KRW 기준환율 관측일 <time dateTime={usdKrw.observationDate}>{usdKrw.observationDate}</time></p>}
-            {member?.admin && <p><a className="text-link" href="#providers">공급자 운영 상태 보기</a></p>}
+            {member?.admin && <p><a className="text-link" href={href('providers')}>공급자 운영 상태 보기</a></p>}
           </>}
         </StatusDot>
         {!stock && <button className="icon-button" onClick={refresh} disabled={refreshDisabled}
@@ -561,7 +581,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           onClick={() => setSettings(previous => ({ ...previous, theme: themeCycle[previous.theme] }))}>
           <ThemeIcon size={18} strokeWidth={1.75} aria-hidden="true" />
         </button>
-        <a className="icon-button account-button" href="#settings" aria-label={member ? '계정 및 설정' : '설정'}
+        <a className="icon-button account-button" href={href('settings')} aria-label={member ? '계정 및 설정' : '설정'}
           title={member ? '계정 및 설정' : '설정'}>
           {member ? <UserRound size={18} strokeWidth={1.75} aria-hidden="true" /> : <SlidersHorizontal size={18} strokeWidth={1.75} aria-hidden="true" />}
         </a>
@@ -582,16 +602,16 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {sampleMode && <p className="sample-banner" role="note">샘플 데이터 미리보기 — 화면 확인용 가상 데이터이며 실제 시세·공시·재무가 아닙니다.</p>}
         {!stock && <div className="page-heading"><h1>{pageLabel}</h1>
           {market && <nav className="segmented market-switch" aria-label="시장 구분">
-            {marketTabs.map(({ id, label }) => <a key={id} href={'#' + id}
+            {marketTabs.map(({ id, label }) => <a key={id} href={href(id)}
               aria-current={tab === id ? 'page' : undefined}>{label}</a>)}
           </nav>}
         </div>}
         {sync && <WatchlistStatus sync={sync} email={member?.email} compact={!!stock} />}
         {stock ?
           <Suspense fallback={<LoadingSkeleton message="종목 화면을 불러오는 중입니다." shape="detail" />}><StockDetail userId={member?.userId} revision={request} onRefreshResult={onRefreshResult} refreshing={refreshing} refreshLabel={refreshLabel} onRefresh={refresh} refreshDisabled={refreshDisabled} favoriteDisabled={blocked || !!member && !isWatchlistSymbol(stock)} listing={stock} saved={watchlist.some(item => favoriteKey(item) === favoriteKey(stock))}
-            onToggle={() => toggle(stock)} fundamentalAccess={member?.admin ? 'admin' : member ? 'member' : 'guest'} usQuote={isApi && stock.market === 'US'} liveQuote={isApi && stock.market === 'KR' && stock.exchange === 'XKRX'} /></Suspense>
+            onToggle={() => toggleWatch(stock)} fundamentalAccess={member?.admin ? 'admin' : member ? 'member' : 'guest'} usQuote={isApi && stock.market === 'US'} liveQuote={isApi && stock.market === 'KR' && stock.exchange === 'XKRX'} /></Suspense>
           : index ? <section className="panel stock-detail" aria-label="지수 상세">
-            <div className="section-heading"><a className="icon-button back-link" href={index.market === 'KR' ? '#domestic' : '#global'} aria-label="시장으로 돌아가기" title="시장으로 돌아가기"><ArrowLeft size={18} aria-hidden="true" /></a>
+            <div className="section-heading"><a className="icon-button back-link" href={href(index.market === 'KR' ? 'domestic' : 'global')} aria-label="시장으로 돌아가기" title="시장으로 돌아가기"><ArrowLeft size={18} aria-hidden="true" /></a>
               <h2>지수 추이</h2>
             </div>
             {isApi && index.market === 'US' ? <UsAnalysis key={index.id} symbol={index.name} indexId={index.id} />
@@ -625,7 +645,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
               <PortfolioSnapshot userId={member?.userId} live={isApi} />
               {isApi ? <FxMini revision={request} /> : <section className="panel side-card" aria-label="환율">
                 <header className="side-card-head"><h2>환율 · DEMO</h2></header>
-                <ul className="side-rows"><li><a href="#economy"><span>USD/KRW</span><strong className="num">{fx ? financialNumber(fx.price) : '—'}</strong></a></li></ul>
+                <ul className="side-rows"><li><a href={href('economy')}><span>USD/KRW</span><strong className="num">{fx ? financialNumber(fx.price) : '—'}</strong></a></li></ul>
               </section>}
             </aside>
           </div>
@@ -634,7 +654,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           {tossBoard && <TossIndexBoard revision={request} closes={marketQuotes ?? []} />}
           {krxOverview?.lastValid && krxOverview.lastCheck.message && <p className="heatmap-meta" role="status">{krxOverview.lastCheck.message}</p>}
           {/* One view at a time: ranking, cap table, heatmap, sectors/flows. Breadth and the 3-row movers duplicated these. */}
-          <SubTabs label="국내시장 보기" sticky items={[
+          <SubTabs label="국내시장 보기" market="KR" sticky items={[
             { id: 'live', label: '실시간 순위', icon: Zap, content: tossBoard
               ? <TossRankings revision={request} fallback={<KrxMovers data={krxOverview?.display} message={krxOverview?.lastCheck.message} />} />
               : <KrxMovers data={isApi ? krxOverview?.display : null} message={isApi ? krxOverview?.lastCheck.message : 'KRX 공급자 미연결'} /> },
@@ -675,7 +695,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
             <h2>계정</h2>
             <p>{member.email}</p>
             <div className="member-actions">
-              {member.admin && <a className="button" href="#members">회원 승인 관리</a>}
+              {member.admin && <a className="button" href={href('members')}>회원 승인 관리</a>}
               <button className="button" disabled={accountBusy} onClick={signOut}>로그아웃</button>
             </div>
             {accountError && <p className="notice" role="alert">{accountError}</p>}
@@ -701,6 +721,14 @@ export function App({ member, signOut, accountBusy, accountError }: {
           {isApi && <section className="panel settings-panel" id="fx-settings" aria-labelledby="fx-settings-title" tabIndex={-1}>
             <div className="panel-heading"><h2 id="fx-settings-title">환율 표시</h2></div>
             <Suspense fallback={<LoadingSkeleton message="환율 설정을 불러오는 중입니다." shape="rows" />}><FxSettings /></Suspense>
+          </section>}
+          {(analytics.available || analytics.excluded) && <section className="panel settings-panel" aria-labelledby="analytics-title">
+            <div className="panel-heading"><h2 id="analytics-title">이용 통계</h2></div>
+            {analytics.excluded ? <p className="heatmap-meta">운영자 계정의 방문은 통계에 수집하지 않습니다.</p> : <>
+              <label className="setting"><strong>선택적 이용 통계 허용</strong>
+                <input type="checkbox" checked={analytics.enabled} onChange={event => analytics.setConsent(event.target.checked)} /></label>
+              <p className="heatmap-meta">동의한 동안에만 Google Analytics에 화면 종류와 사용한 기능을 보냅니다. 종목코드·검색어·포트폴리오 내용은 보내지 않습니다. <a href="#privacy">개인정보처리방침</a></p>
+            </>}
           </section>}
           <WorkspaceBackup userId={member?.userId} />
         </>}

@@ -1,3 +1,5 @@
+import { track } from '../services/analytics'
+import { navigate } from '../services/routes'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { SparklineSvg } from './watch/Sparkline'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FolderPlus, Folders, NotebookPen, Pencil, Plus, Search, Shapes, SlidersHorizontal, Star, Trash2 } from 'lucide-react'
@@ -203,9 +205,9 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
     {(panel.search || panel.filters) && <div className="ws-filters terminal-filters">
       {panel.search && <label className="ws-search">검색 <input type="search" autoFocus value={filter} maxLength={40} placeholder="종목·코드·사업·메모" onChange={event => setFilter(event.target.value)} /></label>}
       {panel.filters && <>
-        <label>시장 <select value={region} onChange={event => setRegion(event.target.value as typeof region)}><option value="all">전체</option><option value="KR">국내</option><option value="US">해외</option></select></label>
-        <label>등락 <select value={move} onChange={event => setMove(event.target.value as typeof move)}><option value="all">전체</option><option value="up">상승</option><option value="down">하락</option></select></label>
-        <label>정렬 <select value={sort} onChange={event => setSort(event.target.value as Sort)}>
+        <label>시장 <select value={region} onChange={event => { setRegion(event.target.value as typeof region); track('filter_change', { feature_name: 'watchlist_filter' }) }}><option value="all">전체</option><option value="KR">국내</option><option value="US">해외</option></select></label>
+        <label>등락 <select value={move} onChange={event => { setMove(event.target.value as typeof move); track('filter_change', { feature_name: 'watchlist_filter' }) }}><option value="all">전체</option><option value="up">상승</option><option value="down">하락</option></select></label>
+        <label>정렬 <select value={sort} onChange={event => { setSort(event.target.value as Sort); track('filter_change', { feature_name: 'watchlist_sort' }) }}>
           <option value="custom">내 순서</option><option value="change-desc">등락률 높은 순</option><option value="change-asc">등락률 낮은 순</option>
           <option value="turnover">거래대금 순</option><option value="name">종목명</option></select></label>
       </>}
@@ -283,7 +285,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
             return <Fragment key={key}><tr data-open={expanded || undefined} className="ws-row" onClick={event => {
               // The whole card opens the stock; its own controls and links keep their action.
               if ((event.target as HTMLElement).closest('a,button,select,input,textarea,label') || window.getSelection()?.toString()) return
-              location.assign(stockHref(item))
+              navigate(stockHref(item))
             }}>
               <th scope="row"><a href={stockHref(item)} className="ws-name">{nameOf(key)}</a>
                 <small>{item.symbol} · {observations.get(marketSymbolKey(item))?.segment ?? (item.market === 'KR' ? '국내' : '미국')}</small>

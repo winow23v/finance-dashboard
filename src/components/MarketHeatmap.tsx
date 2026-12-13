@@ -5,6 +5,7 @@ import { stockHref } from '../services/marketListings'
 import { favoriteKey } from '../services/watchlist'
 import { heatmapColor, heatmapTextColor, layoutHeatmap, parseMarketHeatmap, type HeatmapListing, type HeatmapRect } from '../services/marketHeatmap'
 import { marketSymbolKey, type EquityMarket, type MarketSymbol } from '../types/marketSymbol'
+import { href } from '../services/routes'
 
 const timestamp = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' })
 const atKst = (at: string) => timestamp.format(new Date(at))
@@ -46,7 +47,7 @@ export function MarketHeatmap({ market, favorites, data, summary = false }: {
 
   return <section className="panel market-heatmap" aria-label={title}>
     <div className="section-heading"><h2>{title}</h2>
-      {summary && <a className="text-link" href={market === 'KR' ? '#domestic' : '#global'}>상세보기</a>}
+      {summary && <a className="text-link" href={href(market === 'KR' ? 'domestic' : 'global')}>상세보기</a>}
     </div>
     <div className="section-heading">
       <div className="heatmap-legend" aria-label="등락률 색상 범위">
