@@ -61,3 +61,11 @@ test('marking a level redraws price lines only, never the chart', () => {
   assert.ok(rebuild)
   assert.doesNotMatch(rebuild, /\bmarks\b/)
 })
+
+test('minute bars draw a level only when the daily prices are unadjusted too', () => {
+  const panel = read('../StockHistoryChart.tsx').match(/function MinuteChartPanel[\s\S]*$/)?.[0]
+  assert.ok(panel)
+  assert.match(panel, /sameBasis = adjustment === 'unadjusted'/)
+  assert.match(panel, /marks=\{sameBasis \? levels\?\.marks : undefined\}/)
+  assert.match(panel, /setRange\?\.\(sameBasis && bars\.length/)
+})
