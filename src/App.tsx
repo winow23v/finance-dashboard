@@ -637,7 +637,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
               : <KrxMovers data={isApi ? krxOverview?.display : null} message={isApi ? krxOverview?.lastCheck.message : 'KRX 공급자 미연결'} /> },
             ...(isApi ? [{ id: 'table', label: '시총 테이블', icon: Table2, content:
               <KrxTable data={krxOverview?.display} selected={watchlist} onToggle={watchlistProps.onToggle} blocked={watchlistProps.blocked} /> }] : []),
-            { id: 'heatmap', label: '히트맵', icon: LayoutGrid, content: isApi ? <KrxHeatmap data={krxOverview?.display} message={krxOverview?.lastCheck.message} />
+            { id: 'heatmap', label: '히트맵', icon: LayoutGrid, content: isApi ? <KrxHeatmap data={krxOverview?.display} message={krxOverview?.lastCheck.message} sectorBubbles={tossBoard} />
               : <MarketHeatmap market="KR" favorites={watchlist} /> },
             ...(tossBoard ? [{ id: 'sectors', label: '업종·수급', icon: Compass, content: <KrSectorsFlows /> }] : []),
           ]} />

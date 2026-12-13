@@ -4,12 +4,13 @@ import { formatWon } from '../services/formatWon'
 import { SegmentTabs } from "./SegmentTabs"
 import { Dialog } from './Dialog'
 import { Maximize2 } from 'lucide-react'
-import { useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { heatmapColor, heatmapTextColor, layoutHeatmap } from '../services/marketHeatmap'
 import { stockHref } from '../services/marketListings'
 import type { KrxMarket, KrxMarketRow, KrxOverview } from '../types/finance'
 import { krxStateLabels } from './KrxStocks'
 
+const SectorBubbles = lazy(() => import('./SectorBubbles'))
 const link = (row: KrxMarketRow) => stockHref({ market: 'KR', exchange: 'XKRX', symbol: row.symbol })
 const rate = (row: KrxMarketRow) => row.changePercent === null ? '등락률 미확인' : financialPercent(row.changePercent, true)
 export function krxOverviewReason(reason: KrxOverview['reason']) {
@@ -71,7 +72,7 @@ export function KrxMovers({ data, message, summary }: { data?: KrxOverview | nul
   </section>
 }
 
-export function KrxHeatmap({ data, message, summary }: { data?: KrxOverview | null; message?: string; summary?: boolean }) {
+export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: KrxOverview | null; message?: string; summary?: boolean; sectorBubbles?: boolean }) {
   const [filter, setFilter] = useState<KrxMarket | ''>('')
   const [order, setOrder] = useState<'cap' | 'price' | 'change'>('cap')
   const [active, setActive] = useState<{ key: string; pinned: boolean }>()
@@ -132,6 +133,7 @@ export function KrxHeatmap({ data, message, summary }: { data?: KrxOverview | nu
       {!mobile && groups.length > 0 && <button type="button" className="button button-sm" onClick={() => { setActive(undefined); setExpanded(true) }}><Maximize2 size={14} aria-hidden="true" /> 크게 보기</button>}
       {summary && <a className="text-link" href="#domestic">상세보기</a>}
     </div>
+    {sectorBubbles && mobile && <Suspense fallback={<p className="state" role="status">업종 자료를 불러오는 중입니다.</p>}><SectorBubbles /></Suspense>}
     {data?.tradingDate && (!summary || groups.length > 0) ? <>
       <div className={summary ? "heatmap-controls" : "heatmap-controls terminal-filters"}>
         {!summary && <label>시장 <select value={filter} onChange={event => {
