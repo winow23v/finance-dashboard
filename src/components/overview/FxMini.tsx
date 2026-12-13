@@ -1,6 +1,6 @@
 import { ArrowLeftRight, ArrowUpRight } from 'lucide-react'
 import { latestRate, useFxLatest } from '../../services/fxRates'
-import { financialNumber } from '../../services/financialNumbers'
+import { financialRate } from '../../services/financialNumbers'
 import { InfoTip } from '../InfoTip'
 import { href } from '../../services/routes'
 
@@ -25,7 +25,7 @@ export function FxMini({ revision }: { revision: number }) {
       {rows.map(row => <li key={row.label}>
         <a href={href(`economy/fx/${row.base}/${row.quote}`)}>
           <span>{row.label}{'note' in row && <small>{row.note}</small>}</span>
-          <strong className="num">{row.rate?.rate != null ? financialNumber(row.rate.rate * row.scale) : latest ? '—' : '…'}</strong>
+          <strong className="num">{row.rate?.rate != null ? financialRate(row.rate.rate * row.scale, row.quote) : latest ? '—' : '…'}</strong>
         </a>
       </li>)}
     </ul>

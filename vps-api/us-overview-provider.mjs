@@ -23,7 +23,8 @@ export function createUsOverview({ memberUs, intraday, clock = Date.now }) {
       const now = sectorLive[index]
       if (now) return [{ id, name, etf, changePercent: now.changePercent, live: true }]
       return usable(sectorResults[index]) && sectorResults[index].quote.changePercent !== null
-        ? [{ id, name, etf, changePercent: sectorResults[index].quote.changePercent }] : []
+        ? [{ id, name, etf, changePercent: sectorResults[index].quote.changePercent,
+          tradingDate: sectorResults[index].tradingDate, ...(sectorResults[index].status === 'stale' && { delayed: true }) }] : []
     })
     const movers = leaders.flatMap(([symbol, name], index) => {
       const now = moverLive[index]

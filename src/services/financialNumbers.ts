@@ -40,8 +40,12 @@ export function shareVolumeAxis(value: number) {
   return financialNumber(value, 0)
 }
 
+const krwRate = new Intl.NumberFormat('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+/** Exchange rates. Won rates are rounded to two places as the ECB cross rate is usually quoted (prices and amounts still truncate);
+ * conversions keep the unrounded rate. */
 export function financialRate(value: number, quote: string, signed = false) {
-  return financialNumber(value, quote === 'KRW' ? 2 : 4, signed)
+  if (quote !== 'KRW' || !Number.isFinite(value)) return financialNumber(value, quote === 'KRW' ? 2 : 4, signed)
+  return (signed && value > 0 ? '+' : '') + krwRate.format(value)
 }
 
 export function financialAxis(value: number, digits: Precision = 2) {

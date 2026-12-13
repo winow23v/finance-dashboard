@@ -37,7 +37,7 @@ import { Change, marketNames } from './components/QuoteDisplay'
 import { guestPreferences, guestStorage, type SettingsState } from './storage/guestStorage'
 import { applyDocumentPreferences, themeCycle, themeLabels, useResolvedTheme } from './services/theme'
 import { type EquityMarket } from './types/marketSymbol'
-import { financialNumber, financialPercent } from './services/financialNumbers'
+import { financialNumber, financialRate, financialPercent } from './services/financialNumbers'
 import { latestRate, useFxLatest } from './services/fxRates'
 import { EconomyCompare, type KoreaRow } from './components/economy/EconomyCompare'
 import { MacroThermometer } from './components/economy/MacroThermometer'
@@ -648,7 +648,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
               <PortfolioSnapshot userId={member?.userId} live={isApi} />
               {isApi ? <FxMini revision={request} /> : <section className="panel side-card" aria-label="환율">
                 <header className="side-card-head"><h2>환율 · DEMO</h2></header>
-                <ul className="side-rows"><li><a href={href('economy')}><span>USD/KRW</span><strong className="num">{fx ? financialNumber(fx.price) : '—'}</strong></a></li></ul>
+                <ul className="side-rows"><li><a href={href('economy')}><span>USD/KRW</span><strong className="num">{fx ? financialRate(fx.price, 'KRW') : '—'}</strong></a></li></ul>
               </section>}
             </aside>
           </div>

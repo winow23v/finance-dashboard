@@ -1,6 +1,6 @@
 import { FxBasis, type FxBasisInfo } from '../FxBasis'
 import { useVix } from '../../services/useVix'
-import { financialNumber, financialPercent } from '../../services/financialNumbers'
+import { financialNumber, financialRate, financialPercent } from '../../services/financialNumbers'
 import type { FredIndicator } from '../../types/finance'
 
 const point = (value: number, radius: number) => {
@@ -36,7 +36,7 @@ export function MacroThermometer({ usdKrw, tenYear, admin }: {
       </div>
       <div className="gauge-card">
         <h3>원/달러 환율</h3>
-        {usdKrw?.rate ? <><strong className="num">{financialNumber(usdKrw.rate)}원</strong>
+        {usdKrw?.rate ? <><strong className="num">{financialRate(usdKrw.rate, 'KRW')}원</strong>
           <small><FxBasis basis={usdKrw} /></small></>
           : <><strong>미제공</strong><small>환율을 확인하지 못했습니다.</small></>}
       </div>

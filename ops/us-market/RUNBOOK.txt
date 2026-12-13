@@ -77,7 +77,7 @@ Release sequence
        /opt/finance-us-market/current/collect_us.py --check --cache /var/lib/finance-us-market/data
 
    INFO shows successful ticker/date/count; WARNING shows sanitized failure
-   categories. Check all 13 initial symbols have the last completed session and
+   categories. Check all 24 initial symbols (3 indices, 10 stocks/ETFs, 11 sector ETFs) have the last completed session and
    sufficient consecutive bars before enabling the timer. A failed initial
    import or missing observations should be resolved with the timer disabled.
 

@@ -1,6 +1,6 @@
 import { ArrowLeftRight } from 'lucide-react'
 import type { MarketIndex } from '../../types/finance'
-import { financialNumber, financialPercent } from '../../services/financialNumbers'
+import { financialNumber, financialRate, financialPercent } from '../../services/financialNumbers'
 import { href } from '../../services/routes'
 
 // `live` (owner Toss value) replaces the KRX close when it is at least as recent; `note` marks the basis (장중, 전일, MM-DD).
@@ -27,7 +27,7 @@ export function TickerStrip({ items, fx, loading }: { items: TickerItem[]; fx: F
     })}
     <a className="ticker-item" href={href('economy/fx/USD/KRW')}>
       <span className="ticker-label"><ArrowLeftRight size={13} strokeWidth={1.75} aria-hidden="true" />USD/KRW{fx?.observationDate && <small className="ticker-note" title="기준환율 관측일">{fx.observationDate.slice(5)}</small>}</span>
-      <span className="ticker-price num">{fx?.rate != null ? financialNumber(fx.rate) : '—'}</span>
+      <span className="ticker-price num">{fx?.rate != null ? financialRate(fx.rate, 'KRW') : '—'}</span>
     </a>
   </nav>
 }

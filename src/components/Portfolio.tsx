@@ -10,7 +10,7 @@ import { averageAfterBuy, buildHoldings, combinedKrw, paperSummary, parseTags, t
 import BenchmarkChart from './BenchmarkChart'
 import { dailySnapshot, fixTradeRates, holdReasons, netInvested, parseTradeRates, usdAtTradeRates } from '../services/benchmark'
 import { stockHref } from '../services/marketListings'
-import { financialNumber, financialPercent } from '../services/financialNumbers'
+import { financialNumber, financialRate, financialPercent } from '../services/financialNumbers'
 import { formatMoney } from '../services/money'
 import { StockPicker, type PickedStock } from './StockPicker'
 import { Dialog } from './Dialog'
@@ -146,7 +146,7 @@ function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, fxBasis, p
           <strong className="hero-price num">{formatMoney((paper ? practice.total : combined?.marketValue) ?? 0, 'KRW')}</strong>
           {paper ? <p className={'num ' + tone(practice.pnl)}>총손익 {formatMoney(practice.pnl ?? 0, 'KRW', true)}{practice.returnPercent !== null && ` (${financialPercent(practice.returnPercent, true)})`}</p>
             : combined && <p className={'num ' + tone(combined.unrealizedPnl)}>평가손익(미실현) {formatMoney(combined.unrealizedPnl, 'KRW', true)}{combined.returnPercent !== null && ` (${financialPercent(combined.returnPercent, true)})`}</p>}
-          <small className="num">{combined?.rate ? `USD/KRW ${financialNumber(combined.rate)} 기준 환산` : '원화 자산만 포함'}</small>
+          <small className="num">{combined?.rate ? `USD/KRW ${financialRate(combined.rate, 'KRW')} 기준 환산` : '원화 자산만 포함'}</small>
           {paper && <dl className="paper-money">
             <div><dt>시드머니</dt><dd className="num">{formatMoney(seed, 'KRW')}</dd></div>
             <div><dt>잔여 현금</dt><dd className="num">{formatMoney(practice.cash ?? 0, 'KRW')}</dd></div>

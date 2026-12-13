@@ -6,7 +6,7 @@ export type FxBasisInfo = { observationDate?: string | null; collectedAt?: strin
  * The two times are separate on purpose: a weekend read keeps Friday's publication date. */
 export function FxBasis({ basis }: { basis: FxBasisInfo }) {
   if (!basis.observationDate) return null
-  return <>ECB 기준환율 <time dateTime={basis.observationDate}>{basis.observationDate}</time> 공표
-    {basis.collectedAt && <> · 조회 <time dateTime={basis.collectedAt}>{clock.format(new Date(basis.collectedAt))}</time> KST</>}
+  return <>ECB 기준일 <time dateTime={basis.observationDate}>{basis.observationDate}</time>
+    {basis.collectedAt && <> · 서버 조회 <time dateTime={basis.collectedAt}>{clock.format(new Date(basis.collectedAt))}</time> KST</>}
     {basis.delayed && <b className="fx-delayed"> · 갱신 지연(이전 정상값)</b>}</>
 }
