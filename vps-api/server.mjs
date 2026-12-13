@@ -720,6 +720,10 @@ export async function buildApp({
       type: { enum: ['TOP_GAINERS', 'MARKET_TRADING_AMOUNT'], default: 'TOP_GAINERS' } } } } },
     request => guard(async () => ({ source: 'Toss Securities sector classification (not an official industry index)', collectedAt: new Date().toISOString(),
       sectors: await toss.sectorRankings(request.query) })))
+    app.get('/api/v1/toss/sectors/:sectorId/stocks', { config: owner, schema: {
+      params: { type: 'object', required: ['sectorId'], properties: { sectorId: { type: 'string', pattern: '^[0-9]{1,10}$' } } },
+      querystring: noQuery } },
+    request => guard(async () => ({ collectedAt: new Date().toISOString(), stocks: await toss.sectorStocks(request.params.sectorId) })))
     app.get('/api/v1/toss/rankings', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false, properties: {
       market: { enum: ['KR', 'US'], default: 'KR' }, duration: { enum: ['realtime', '1d', '1w', '1mo'], default: 'realtime' },
       type: { enum: ['MARKET_TRADING_AMOUNT', 'MARKET_TRADING_VOLUME', 'TOP_GAINERS', 'TOP_LOSERS'], default: 'MARKET_TRADING_AMOUNT' },

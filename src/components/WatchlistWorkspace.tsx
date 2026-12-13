@@ -2,7 +2,7 @@ import { track } from '../services/analytics'
 import { navigate } from '../services/routes'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { SparklineSvg } from './watch/Sparkline'
-import { ChevronDown, ChevronRight, NotebookPen, Plus, Search, Shapes, SlidersHorizontal, Star } from 'lucide-react'
+import { ChevronDown, ChevronRight, NotebookPen, Search, Shapes, SlidersHorizontal, Star } from 'lucide-react'
 import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { favoriteKey } from '../services/watchlist'
 import { marketSymbolKey, type MarketSymbol } from '../types/marketSymbol'
@@ -23,7 +23,6 @@ type Sort = 'custom' | 'change-desc' | 'change-asc' | 'turnover' | 'name'
 type Props = {
   selected: MarketSymbol[]; onToggle: (item: MarketSymbol) => void; blocked?: boolean
   observations: Map<string, Observation>; live?: boolean; owner?: boolean; userId?: string; ready: boolean
-  openSearch: () => void
   toss?: TossLive | null; technical?: (item: MarketSymbol) => ReactNode
 }
 const dateTime = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
@@ -31,7 +30,7 @@ const liveSession = { premarket: '프리마켓', regular: '장중', afterhours: 
 const etTime = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value))
 const direction = (value: number | null | undefined) => value === null || value === undefined ? undefined : value > 0 ? 'up' : value < 0 ? 'down' : 'flat'
 
-export function WatchlistWorkspace({ selected, onToggle, blocked, observations, live, owner, userId, ready, openSearch, toss, technical }: Props) {
+export function WatchlistWorkspace({ selected, onToggle, blocked, observations, live, owner, userId, ready, toss, technical }: Props) {
   useSymbolNames()
   const [confirm, confirmDialog] = useConfirm()
   const watchedKeys = useMemo(() => selected.map(favoriteKey), [selected])
@@ -160,7 +159,6 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
       {toolButton('filters', '필터·정렬', SlidersHorizontal)}
       {owner && <button type="button" className="button button-sm" aria-pressed={byIndustry} onClick={() => { setByIndustry(value => !value); setFocus('all') }}>
         <Shapes size={15} aria-hidden="true" /> 공식 업종별</button>}
-      <button type="button" className="button button-sm" disabled={blocked} onClick={openSearch}><Plus size={15} aria-hidden="true" /> 종목 추가</button>
     </div>
     {sections.length > 1 && <nav className="ws-chips" aria-label="분류 선택">
       <button type="button" aria-pressed={focused === 'all'} onClick={() => setFocus('all')}>전체 <small>{watchedKeys.length}</small></button>

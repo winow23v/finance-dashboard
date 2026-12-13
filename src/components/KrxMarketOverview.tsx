@@ -82,6 +82,11 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
   const touch = useRef(false)
   const tooltip = useId()
   const mobile = useSyncExternalStore(subscribeMobileHeatmap, isMobileHeatmap, desktopHeatmap)
+  // The market tab offers the three views on every screen; until one is chosen a phone starts with the list and a PC with the map.
+  const [chosen, setChosen] = useState<'map' | 'bubbles' | 'list'>()
+  const view = chosen === 'bubbles' && !sectorBubbles ? 'map' : chosen ?? (mobile ? 'list' : 'map')
+  const showMap = summary ? !mobile : view === 'map'
+  const showList = summary ? mobile : view === 'list'
   const listRows = useMemo(() => {
     const rows = (filter ? data?.marketTiles[filter] : data?.tiles) ?? []
     if (order === 'cap') return rows
@@ -90,8 +95,8 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
   }, [data, filter, order])
   const selected = useMemo(() => {
     const rows = filter ? data?.marketTiles[filter] : data?.tiles
-    return rows?.slice(0, summary ? 12 : 60)
-  }, [data, filter, summary])
+    return rows?.slice(0, summary ? 12 : mobile ? 20 : 60)
+  }, [data, filter, summary, mobile])
   const key = (row: KrxMarketRow) => row.market + ':' + row.symbol
   const focused = selected?.find(row => key(row) === active?.key)
   const groups = useMemo(() => layoutHeatmap(['KOSPI', 'KOSDAQ'].flatMap(market => {
@@ -131,10 +136,13 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
           </div>)}
         </div>
   return <>
-  {sectorBubbles && mobile && <Suspense fallback={<p className="state" role="status">업종 자료를 불러오는 중입니다.</p>}><SectorBubbles /></Suspense>}
-  <section className={summary ? "panel market-heatmap overview-heatmap" : "panel market-heatmap"} aria-label="국내 시장 히트맵">
-    <div className="section-heading"><h2>{mobile ? '시가총액 상위 종목' : '국내 시장 히트맵'}</h2>
-      {!mobile && groups.length > 0 && <button type="button" className="button button-sm" onClick={() => { setActive(undefined); setExpanded(true); track('heatmap_view', { market: 'KR' }) }}><Maximize2 size={14} aria-hidden="true" /> 크게 보기</button>}
+  {!summary && <div className="segmented krx-view-switch" role="group" aria-label="표시 방식">
+    {([['map', '히트맵'], ['bubbles', '원형 버블'], ['list', '목록·표']] as const).filter(([id]) => id !== 'bubbles' || sectorBubbles).map(([id, label]) =>
+      <button type="button" key={id} aria-pressed={view === id} onClick={() => { setActive(undefined); setChosen(id) }}>{label}</button>)}
+  </div>}
+  {!summary && view === 'bubbles' ? <Suspense fallback={<p className="state" role="status">업종 자료를 불러오는 중입니다.</p>}><SectorBubbles /></Suspense> : <section className={summary ? "panel market-heatmap overview-heatmap" : "panel market-heatmap"} aria-label="국내 시장 히트맵">
+    <div className="section-heading"><h2>{showMap ? '국내 시장 히트맵' : '시가총액 상위 종목'}</h2>
+      {!mobile && showMap && groups.length > 0 && <button type="button" className="button button-sm" onClick={() => { setActive(undefined); setExpanded(true); track('heatmap_view', { market: 'KR' }) }}><Maximize2 size={14} aria-hidden="true" /> 크게 보기</button>}
       {summary && <a className="text-link" href={href('domestic')}>상세보기</a>}
     </div>
     {data?.tradingDate && (!summary || groups.length > 0) ? <>
@@ -144,18 +152,17 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
           track('filter_change', { feature_name: 'market_view' })
           setActive(undefined)
         }}><option value="">전체</option><option>KOSPI</option><option>KOSDAQ</option></select></label>}
-        {!mobile && <div className="heatmap-legend" aria-label="등락률 색상 범례">
+        {showMap && <div className="heatmap-legend" aria-label="등락률 색상 범례">
           {([[-3, '하락'], [0, '보합'], [3, '상승']] as const).map(([value, label]) => <span key={value}>
             <i aria-hidden="true" style={{ background: heatmapColor('KR', value) }} />{label} {financialPercent(value, true)}
           </span>)}
         </div>}
       </div>
       <MarketBasis data={data} />
-      <p className="heatmap-meta">시가총액 상위 {mobile ? (summary ? Math.min(selected?.length ?? 0, 5) : listRows.length) : selected?.length}종목</p>
+      <p className="heatmap-meta">시가총액 상위 {showMap ? selected?.length : summary ? Math.min(selected?.length ?? 0, 5) : listRows.length}종목</p>
       {groups.length ? <div className="krx-heatmap-layout">
-        {/* Phones get the list only: treemap tiles are too small to read or tap there. */}
-        {!mobile && treemap}
-        <details className="krx-heatmap-list" open={mobile || undefined}>
+        {showMap && treemap}
+        {showList && <details className="krx-heatmap-list" open>
           <summary>{summary ? '시가총액 상위 5종목' : '종가·등락률을 종목 목록으로 보기'}</summary>
           {!summary && <p className="heatmap-meta">{filter || 'KOSPI·KOSDAQ'} 시가총액 상위 {listRows.length}종목을 정렬합니다.</p>}
           {!summary && <label className="market-list-order">정렬 <select value={order}
@@ -169,8 +176,8 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
               <span>{!summary && <strong className="heatmap-list-price">{financialNumber(row.price, 0)}원</strong>}<span className={movementClass(row.changePercent)}>{rate(row)}</span></span>
             </li>)}
           </ul>}</ClientPages>
-        </details>
-        {!mobile && (!summary || focused) && <aside className="panel krx-heatmap-detail" aria-label="히트맵 종목 정보">
+        </details>}
+        {showMap && (!summary || focused) && <aside className="panel krx-heatmap-detail" aria-label="히트맵 종목 정보">
           {focused ? <>
             <div id={tooltip} role={active?.pinned ? undefined : 'tooltip'}><KrxTileInfo row={focused} /></div>
             {active?.pinned && <div className="krx-tile-selection">
@@ -185,7 +192,7 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
       {treemap}
       <p className="heatmap-meta" aria-live="polite">{focused ? `${focused.shortName} · ${rate(focused)} · 시가총액 ${formatWon(focused.marketCap)}` : `시가총액 상위 ${selected?.length}종목 · 면적 시가총액, 색 등락률 · Esc로 닫기`}</p>
     </Dialog>}
-  </section>
+  </section>}
   </>
 }
 

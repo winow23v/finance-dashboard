@@ -326,7 +326,7 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
       <button type="button" className="button" onClick={openSearch}><Plus size={16} aria-hidden="true" /> {standalone ? '종목 추가' : '종목 검색'}</button>
     </div>
     {standalone && <WatchlistWorkspace selected={selected} onToggle={onToggle} blocked={blocked} observations={observations} live={live} toss={toss} technical={live ? technical : undefined}
-      owner={owner} userId={userId} ready={!loading && !blocked} openSearch={openSearch} />}
+      owner={owner} userId={userId} ready={!loading && !blocked} />}
     {standalone && quoteStatus === 'error' && <p className="data-message watch-quote-message" data-state="error" role="status">일부 종가를 조회하지 못했습니다. 기존 조회값은 계속 표시합니다.</p>}
     {!standalone && (rows.length ? renderRows(rows, title)
       : !loading && <div className="state watch-empty" data-state="empty"><strong>등록된 관심종목이 없습니다.</strong>
