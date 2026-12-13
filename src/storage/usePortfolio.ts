@@ -33,8 +33,8 @@ export function usePortfolio({ account = 'real', userId, live, preview, asOf }: 
   const { holdings, errors } = useMemo(() => buildHoldings(transactions), [transactions])
 
   useEffect(() => {
-    if (state.key === storageKey) setSaveError(!guestPreferences.save(storageKey, state.transactions))
-  }, [state, storageKey])
+    if (!preview && state.key === storageKey) setSaveError(!guestPreferences.save(storageKey, state.transactions))
+  }, [state, storageKey, preview])
   const openKeys = holdings.filter(item => item.quantity > 0).map(item => item.key).join('|')
   useEffect(() => {
     if (!live) return
