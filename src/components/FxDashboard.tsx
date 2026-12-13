@@ -1,3 +1,5 @@
+import { track } from '../services/analytics'
+import { href, navigate } from '../services/routes'
 import { PriceChart } from './charts/PriceChart'
 import { InfoTip } from './InfoTip'
 import { financialRate } from '../services/financialNumbers'
@@ -39,7 +41,7 @@ export default function FxDashboard({ revision, requestedPair, onRefreshReady, o
   const chartMultiplier = base === 'JPY' && yen100 ? 100 : 1
 
   return <section className="market-sections" aria-label="환율">
-    <p className="fx-settings-link"><a className="text-link" href="#settings/fx"><Settings2 size={14} strokeWidth={1.75} aria-hidden="true" />환율 표시 설정</a></p>
+    <p className="fx-settings-link"><a className="text-link" href={href('settings/fx')}><Settings2 size={14} strokeWidth={1.75} aria-hidden="true" />환율 표시 설정</a></p>
     <div className="panel chart-panel">
       <div className="panel-heading">
         <div><h2>환율 추이</h2><p>{pair} · {basisLabel(base, chartMultiplier)} {quote === 'KRW' ? '원' : quote}</p></div>
@@ -52,7 +54,7 @@ export default function FxDashboard({ revision, requestedPair, onRefreshReady, o
           {lastChartDate && <div><dt>이력 마지막 관측일</dt><dd><time dateTime={lastChartDate}>{lastChartDate}</time></dd></div>}
         </dl>
         </InfoTip><select aria-label="통화쌍 선택" value={pair} onChange={event => {
-          if (directPair) location.hash = 'economy/fx/' + event.target.value
+          if (directPair) navigate(href('economy/fx/' + event.target.value))
           else setPair(event.target.value)
         }}>
           {availablePairs.map(name => <option key={name}>{name}</option>)}
@@ -60,7 +62,7 @@ export default function FxDashboard({ revision, requestedPair, onRefreshReady, o
       </div>
       <div className="chart-toolbar"><div className="periods" role="group" aria-label="환율 기간">
         {(Object.keys(periods) as (keyof typeof periods)[]).map(value =>
-          <button key={value} type="button" aria-pressed={value === period} onClick={() => setPeriod(value)}>{value}</button>)}
+          <button key={value} type="button" aria-pressed={value === period} onClick={() => { setPeriod(value); track('chart_interaction', { feature_name: 'fx_chart', chart_period: value }) }}>{value}</button>)}
       </div></div>
       {(chartResult?.data?.refreshError || chartResult?.refreshFailed) && <p className="chart-note data-message" data-state="stale" role="status">
         갱신 실패 · 이전 공표 이력{chartResult?.data?.refreshError && ` (${chartResult.data.refreshError})`}

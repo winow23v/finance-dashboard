@@ -701,3 +701,6 @@ details[open] > summary > .lucide-chevron-down { transform: rotate(180deg); }
 .provider-cards summary::after { content: none; }
 /* A loading block reads as a placeholder, not as content. */
 .loading-skeleton { padding: 12px; border: 1px dashed var(--border-subtle); border-radius: 8px; }
+.benchmark h2 small { font-size: .75rem; font-weight: 500; color: var(--muted); }
+.benchmark svg { touch-action: pan-y; }
+.benchmark .cursor { stroke: var(--muted); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }

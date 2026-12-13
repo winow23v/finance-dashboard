@@ -1,5 +1,8 @@
+import { copyFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { analyticsId } from './src/services/analytics.ts'
 import tailwindcss from '@tailwindcss/vite'
 
 const target = process.env.FINANCE_DEV_API_TARGET ?? 'http://192.168.0.68:8088'
@@ -21,9 +24,26 @@ function staticSonnerStyles(): Plugin {
   }
 }
 
+// GitHub Pages has no rewrite rules: a deep link is answered with 404.html, so it is a copy of the built app.
+function pagesFallback(): Plugin {
+  let outDir = 'dist'
+  return {
+    name: 'finance-pages-fallback',
+    apply: 'build',
+    configResolved(config) { outDir = resolve(config.root, config.build.outDir) },
+    closeBundle() { copyFileSync(resolve(outDir, 'index.html'), resolve(outDir, '404.html')) },
+  }
+}
+
 function browserPolicy(mode: string): Plugin {
   const env = loadEnv(mode, process.cwd(), 'VITE_')
   const origins = new Set<string>()
+  // GA4 hosts are allowed only in a build that has analytics on; exact hosts, no wildcards.
+  const analytics = env.VITE_DATA_MODE === 'api' && analyticsId(env.VITE_GA_ENABLED, env.VITE_GA_MEASUREMENT_ID)
+  if (analytics) {
+    origins.add('https://www.google-analytics.com')
+    origins.add('https://region1.google-analytics.com')
+  }
   const addOrigin = (name: string, value: string) => {
     let url: URL
     try {
@@ -54,7 +74,7 @@ function browserPolicy(mode: string): Plugin {
       handler(html) {
         const policy = [
           "default-src 'self'",
-          "script-src 'self'",
+          "script-src 'self'" + (analytics ? ' https://www.googletagmanager.com' : ''),
           "style-src 'self'",
           "style-src-attr 'unsafe-inline'",
           "img-src 'self'",
@@ -102,5 +122,5 @@ export default defineConfig(({ command, mode }) => ({
   preview: { proxy: {} },
   // The CSP allows fonts only from 'self': never inline small font subsets as data: URIs.
   build: { assetsInlineLimit: (file: string) => /\.(woff2?|ttf|otf)$/.test(file) ? false : undefined },
-  plugins: [staticSonnerStyles(), react(), tailwindcss(), command === 'build' && browserPolicy(mode)],
+  plugins: [staticSonnerStyles(), react(), tailwindcss(), command === 'build' && browserPolicy(mode), pagesFallback()],
 }))

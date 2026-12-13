@@ -1,3 +1,4 @@
+import { track } from '../services/analytics'
 import { financialNumber, financialPercent, shareVolume } from '../services/financialNumbers'
 import { ClientPages } from './ClientPages'
 import { formatWon } from '../services/formatWon'
@@ -9,6 +10,7 @@ import { heatmapColor, heatmapTextColor, layoutHeatmap } from '../services/marke
 import { stockHref } from '../services/marketListings'
 import type { KrxMarket, KrxMarketRow, KrxOverview } from '../types/finance'
 import { krxStateLabels } from './KrxStocks'
+import { href } from '../services/routes'
 
 const SectorBubbles = lazy(() => import('./SectorBubbles'))
 const link = (row: KrxMarketRow) => stockHref({ market: 'KR', exchange: 'XKRX', symbol: row.symbol })
@@ -50,7 +52,7 @@ const rankings = [
 export function KrxMovers({ data, message, summary }: { data?: KrxOverview | null; message?: string; summary?: boolean }) {
   const leaders = data?.leaders
   return <section className="panel movers-panel" aria-label="주요 등락 현황">
-    <div className="section-heading"><h2>주요 등락 현황 {data?.tradingDate && <small>한국거래소 통계정보 · {data.tradingDate} 종가</small>}</h2>{summary && <a href="#domestic" className="text-link">국내시장 보기</a>}</div>
+    <div className="section-heading"><h2>주요 등락 현황 {data?.tradingDate && <small>한국거래소 통계정보 · {data.tradingDate} 종가</small>}</h2>{summary && <a href={href('domestic')} className="text-link">국내시장 보기</a>}</div>
     {!data || !leaders ? <p className="state" role="status">{message ?? state(data)}</p> : <>
       {!summary && <MarketBasis data={data} />}
       <SegmentTabs label="시장 랭킹" items={(summary ? rankings.slice(0, 2) : rankings).flatMap(({ key, label, format }) => {
@@ -132,13 +134,14 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
   {sectorBubbles && mobile && <Suspense fallback={<p className="state" role="status">업종 자료를 불러오는 중입니다.</p>}><SectorBubbles /></Suspense>}
   <section className={summary ? "panel market-heatmap overview-heatmap" : "panel market-heatmap"} aria-label="국내 시장 히트맵">
     <div className="section-heading"><h2>{mobile ? '시가총액 상위 종목' : '국내 시장 히트맵'}</h2>
-      {!mobile && groups.length > 0 && <button type="button" className="button button-sm" onClick={() => { setActive(undefined); setExpanded(true) }}><Maximize2 size={14} aria-hidden="true" /> 크게 보기</button>}
-      {summary && <a className="text-link" href="#domestic">상세보기</a>}
+      {!mobile && groups.length > 0 && <button type="button" className="button button-sm" onClick={() => { setActive(undefined); setExpanded(true); track('heatmap_view', { market: 'KR' }) }}><Maximize2 size={14} aria-hidden="true" /> 크게 보기</button>}
+      {summary && <a className="text-link" href={href('domestic')}>상세보기</a>}
     </div>
     {data?.tradingDate && (!summary || groups.length > 0) ? <>
       <div className={summary ? "heatmap-controls" : "heatmap-controls terminal-filters"}>
         {!summary && <label>시장 <select value={filter} onChange={event => {
           setFilter(event.target.value as KrxMarket | '')
+          track('filter_change', { feature_name: 'market_view' })
           setActive(undefined)
         }}><option value="">전체</option><option>KOSPI</option><option>KOSDAQ</option></select></label>}
         {!mobile && <div className="heatmap-legend" aria-label="등락률 색상 범례">

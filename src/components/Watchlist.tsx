@@ -23,6 +23,7 @@ import { type WatchlistTrend } from '../services/watchlistView'
 import { technicalQualityMessage } from '../services/technicalIndicators'
 import { WatchlistWorkspace } from './WatchlistWorkspace'
 import { cachedName, pendingNameLabel, useSymbolNames } from '../services/symbolNames'
+import { href } from '../services/routes'
 
 const analysisCache = createRequestCache<AnalysisSummary | null>(64, 5 * 60_000)
 const trendLabels: Record<WatchlistTrend, string> = {
@@ -332,7 +333,7 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
     {!standalone && (rows.length ? renderRows(rows, title)
       : !loading && <div className="state watch-empty" data-state="empty"><strong>등록된 관심종목이 없습니다.</strong>
         <QuickAdd market={market} onToggle={onToggle} blocked={blocked} /></div>)}
-    {summary && marketRows.length > 0 && <a className="text-link overview-watch-link" href="#watchlist">전체 보기<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a>}
+    {summary && marketRows.length > 0 && <a className="text-link overview-watch-link" href={href('watchlist')}>전체 보기<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a>}
     <dialog className="stock-search-dialog" ref={editor} aria-labelledby={titleId} onClose={() => { resetSearch(); searchClosed.current?.() }} onClick={event => {
       if (event.target instanceof Element && event.target.closest('a')) editor.current?.close()
     }}>

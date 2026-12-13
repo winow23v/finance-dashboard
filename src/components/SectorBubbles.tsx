@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { track } from '../services/analytics'
+import { useEffect, useMemo, useState } from 'react'
 import { hierarchy, pack } from 'd3-hierarchy'
 import { parseSectorBubbles, type SectorRow } from '../services/sectorBubbles'
 import { usePublicData } from '../services/usePublicData'
@@ -14,6 +15,7 @@ const time = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: '
 
 /** Owner only (Toss data): static circle packing of the top turnover sectors. Area is market cap, colour is the day's change. */
 export default function SectorBubbles() {
+  useEffect(() => { track('sector_bubble_view', { market: 'KR' }) }, [])
   const result = usePublicData('/api/v1/toss/sectors/rankings?market=KR&duration=1d&type=MARKET_TRADING_AMOUNT', 0, parseSectorBubbles, 10_000, false, cache)
   const data = result?.data
   const [picked, setPicked] = useState<string>()

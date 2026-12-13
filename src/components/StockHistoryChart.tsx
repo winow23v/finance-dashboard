@@ -1,3 +1,4 @@
+import { track } from '../services/analytics'
 import { FinancialTooltip } from './FinancialTooltip'
 import { PriceChart, type ChartLine } from './charts/PriceChart'
 import { financialAxis, financialNumber } from '../services/financialNumbers'
@@ -74,14 +75,14 @@ export default function StockHistoryChart({ history, symbol }: { history: Market
       <div><h2 id={id}><ChartNoAxesCombined size={17} aria-hidden="true" /> 가격 추이</h2>
         <small>{basis}{history.adjustment !== 'unadjusted' && history.adjustmentVerification !== 'verified' && ' (공급자 표기·검증 미완료)'} · {currency}</small></div>
       {bars.length > 0 && <div className="periods" role="group" aria-label="봉 단위">
-        <button type="button" aria-pressed={frame === 'day'} onClick={() => setFrame('day')}>일봉</button>
-        <button type="button" aria-pressed={frame === 'week'} onClick={() => setFrame('week')}>주봉</button>
-        <button type="button" aria-pressed={frame === 'month'} onClick={() => setFrame('month')}>월봉</button>
-        <button type="button" aria-pressed={frame === 'minute'} onClick={() => setFrame('minute')}>분봉</button>
+        <button type="button" aria-pressed={frame === 'day'} onClick={() => { setFrame('day'); track('chart_interaction', { feature_name: 'price_chart', chart_period: '1D' }) }}>일봉</button>
+        <button type="button" aria-pressed={frame === 'week'} onClick={() => { setFrame('week'); track('chart_interaction', { feature_name: 'price_chart', chart_period: '1W' }) }}>주봉</button>
+        <button type="button" aria-pressed={frame === 'month'} onClick={() => { setFrame('month'); track('chart_interaction', { feature_name: 'price_chart', chart_period: '1M' }) }}>월봉</button>
+        <button type="button" aria-pressed={frame === 'minute'} onClick={() => { setFrame('minute'); track('chart_interaction', { feature_name: 'price_chart', chart_period: 'minute' }) }}>분봉</button>
       </div>}
       {bars.length > 0 && <div className="periods" role="group" aria-label="차트 기간">
         {periods.map(days => <button type="button" key={days} aria-pressed={period === days}
-          onClick={() => setPeriod(days)}>{weekly ? unitCount(days) + (frame === 'month' ? '개월' : '주') : days + '일'}</button>)}
+          onClick={() => { setPeriod(days); track('chart_interaction', { feature_name: 'price_chart' }) }}>{weekly ? unitCount(days) + (frame === 'month' ? '개월' : '주') : days + '일'}</button>)}
       </div>}
     </div>
     {frame === 'minute' ? <MinuteChartPanel currency={currency} symbol={symbol} timeZone={history.timeZone} /> : <>

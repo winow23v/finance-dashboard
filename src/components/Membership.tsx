@@ -11,6 +11,7 @@ import { providerStatuses } from '../services/providerStatus'
 import { applyDocumentPreferences } from '../services/theme'
 import { guestStorage } from '../storage/guestStorage'
 import { informationPages, SiteInformation, type InformationPage } from './SiteInformation'
+import { navigate, pageOfPath } from '../services/routes'
 
 const statusMessage = {
   pending: '운영자 승인 대기 중입니다.',
@@ -70,9 +71,10 @@ function MemberGate() {
     const { data: { subscription } } = authClient.auth.onAuthStateChange((event, session) => {
       if (session && (event === 'SIGNED_IN' || event === 'INITIAL_SESSION')) {
         try {
-          const returnHash = sessionStorage.getItem('finance.oauth-return')
+          const returnPath = sessionStorage.getItem('finance.oauth-return')
           sessionStorage.removeItem('finance.oauth-return')
-          if (returnHash?.startsWith('#') && !location.hash) location.hash = returnHash
+          // Back to the screen sign-in started from; only a known in-app path is followed.
+          if (returnPath && pageOfPath(returnPath) && !pageOfPath(location.pathname)) navigate(returnPath, { replace: true })
         } catch { /* The default dashboard route remains available. */ }
       }
       const id = session?.user.id
@@ -136,7 +138,7 @@ function MemberGate() {
     setError('')
     try {
       const target = new URL(import.meta.env.BASE_URL, location.origin)
-      try { sessionStorage.setItem('finance.oauth-return', location.hash) } catch { /* Optional return route. */ }
+      try { sessionStorage.setItem('finance.oauth-return', location.pathname) } catch { /* Optional return route. */ }
       const { error } = await authClient.auth.signInWithOAuth({
         provider: 'google', options: { redirectTo: target.href },
       })

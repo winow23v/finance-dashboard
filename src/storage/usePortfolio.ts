@@ -3,6 +3,8 @@ import { guestPreferences } from './guestStorage'
 import { buildHoldings, dayChangeByCurrency, parseTransactions, totalsByCurrency, valueHoldings, type Transaction } from '../services/portfolio'
 import { invalidateStockHistory, readKrxStockHistory, readUsStockHistory } from '../services/stockHistoryCache'
 import { priceBehind } from '../services/benchmark'
+import { retryDelayMs } from '../services/quoteRetry'
+import { rateLimitWaitMs } from '../services/memberTransport'
 
 /** 'real' is the actual ledger; 'paper' is a separate practice account that is never added to real totals. */
 export type PortfolioAccount = 'real' | 'paper'
@@ -37,6 +39,7 @@ export function usePortfolio({ account = 'real', userId, live, preview, asOf }: 
   useEffect(() => {
     if (!live) return
     let active = true
+    const timers: number[] = []
     for (const holding of holdings.filter(item => item.quantity > 0)) {
       // A price already held is read again only once the benchmark day has moved past it.
       const known = quotes[holding.key]?.date
@@ -44,15 +47,22 @@ export function usePortfolio({ account = 'real', userId, live, preview, asOf }: 
         if (!asOf || !priceBehind(holding.market, known, asOf)) continue
         invalidateStockHistory(holding.market, holding.symbol)
       }
-      const load: Promise<Quote> = holding.market === 'KR'
+      const load = (): Promise<Quote> => holding.market === 'KR'
         ? readKrxStockHistory(holding.symbol).then(data => ({ price: data.quote?.price ?? null, change: data.quote?.change ?? null, date: data.quote?.tradingDate ?? null }))
         : readUsStockHistory(holding.symbol).then(data => data.status === 'unavailable' ? noQuote
           : { price: data.quote.close, change: data.quote.change, date: data.quote.tradingDate })
       // A failed re-read keeps the older price and its date on screen.
       const keep = () => { if (active) setQuotes(previous => ({ ...previous, [holding.key]: previous[holding.key]?.date ? previous[holding.key] : noQuote })) }
-      void load.then(quote => { if (!active) return; if (quote.date) setQuotes(previous => ({ ...previous, [holding.key]: quote })); else keep() }, keep)
+      const read = (attempt: number) => void load().then(
+        quote => { if (!active) return; if (quote.date) setQuotes(previous => ({ ...previous, [holding.key]: quote })); else keep() },
+        error => {
+          const wait = active ? retryDelayMs(error, attempt, rateLimitWaitMs()) : null
+          if (wait === null) keep()
+          else timers.push(window.setTimeout(() => read(attempt + 1), wait))
+        })
+      read(0)
     }
-    return () => { active = false }
+    return () => { active = false; timers.forEach(timer => window.clearTimeout(timer)) }
     // Price again only when the set of open positions or the benchmark day changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openKeys, live, asOf])

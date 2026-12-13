@@ -1,3 +1,4 @@
+import { createRequestCache } from '../services/requestCache'
 import { usePublicData } from '../services/usePublicData'
 import { codeReason, compactShares } from '../services/insights'
 import { confirmedDailyBars } from '../services/tossHistory'
@@ -22,15 +23,23 @@ type ShortRecord = { tradingDate: string; volumeRate: number | null; volume: num
 type LendRecord = { tradingDate: string; balanceQuantity: number | null; executionQuantity: number | null; repaymentQuantity: number | null }
 type CreditRecord = { tradingDate: string; marginLoan: { balanceQuantity: number | null; balanceRate: number | null } | null }
 
+// Daily figures: reopening the tab within five minutes reuses them instead of asking again.
+const cacheMs = 5 * 60_000
+const flowRows = createRequestCache<Rows<FlowRecord>>(12, cacheMs)
+const shortRows = createRequestCache<Rows<ShortRecord>>(12, cacheMs)
+const lendRows = createRequestCache<Rows<LendRecord>>(12, cacheMs)
+const creditRows = createRequestCache<Rows<CreditRecord>>(12, cacheMs)
+const dailyCandles = createRequestCache<CandleResponse>(12, cacheMs)
+
 const stateText = { ok: '해당 없음', triggered: '해당', unknown: '판단 불가' } as const
 
 export function FlowShockPanel({ symbol }: { symbol: string }) {
   const base = `/api/v1/toss/kr/stocks/${encodeURIComponent(symbol)}`
-  const flows = usePublicData(`${base}/investor-trading?count=60`, 0, rowsOf<FlowRecord>, 20_000)
-  const shorts = usePublicData(`${base}/short-selling?count=60`, 0, rowsOf<ShortRecord>, 20_000)
-  const lending = usePublicData(`${base}/securities-lending?count=60`, 0, rowsOf<LendRecord>, 20_000)
-  const credit = usePublicData(`${base}/credit-trades?count=60`, 0, rowsOf<CreditRecord>, 20_000)
-  const candles = usePublicData(`/api/v1/toss/candles/${encodeURIComponent(symbol)}?interval=1d&count=120`, 0, parseCandles, 25_000)
+  const flows = usePublicData(`${base}/investor-trading?count=60`, 0, rowsOf<FlowRecord>, 20_000, false, flowRows)
+  const shorts = usePublicData(`${base}/short-selling?count=60`, 0, rowsOf<ShortRecord>, 20_000, false, shortRows)
+  const lending = usePublicData(`${base}/securities-lending?count=60`, 0, rowsOf<LendRecord>, 20_000, false, lendRows)
+  const credit = usePublicData(`${base}/credit-trades?count=60`, 0, rowsOf<CreditRecord>, 20_000, false, creditRows)
+  const candles = usePublicData(`/api/v1/toss/candles/${encodeURIComponent(symbol)}?interval=1d&count=120`, 0, parseCandles, 25_000, false, dailyCandles)
   const all = [flows, shorts, lending, credit, candles]
   if (all.some(item => item === undefined)) return <LoadingSkeleton message="공매도·대차·신용·수급 진단을 불러오는 중입니다." shape="chart" />
   const failed = all.find(item => !item?.data)

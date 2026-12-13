@@ -127,9 +127,12 @@ def audit_deployment(root, files, url, hsts_unavailable_hosts=()):
         try:
             response = urlopen(uri, timeout=20)
         except HTTPError as error:
-            print(f'{path}: deployed artifact returned HTTP {error.code}')
-            findings += 1
-            continue
+            # Pages may serve its fallback page with status 404 even by name: the body is still compared below.
+            if not (path == Path('404.html') and error.code == 404):
+                print(f'{path}: deployed artifact returned HTTP {error.code}')
+                findings += 1
+                continue
+            response = error
         with response:
             if response.url != uri:
                 print(f'{path}: unexpected deployed artifact redirect')

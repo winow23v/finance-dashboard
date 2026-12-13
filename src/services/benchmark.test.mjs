@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { addSnapshot, cumulativeReturns, dailySnapshot, netInvested, parseSnapshots, priceBehind } from './benchmark.ts'
+import { addSnapshot, cumulativeReturns, dailySnapshot, fixTradeRates, holdReasons, netInvested, parseSnapshots, priceBehind, usdAtTradeRates } from './benchmark.ts'
 
 const snap = (date, value, KRW, kospi = 100) => ({ date, value, invested: { KRW, USD: 0 }, kospi })
 
@@ -58,4 +58,38 @@ test('a price is read again only when the benchmark day has passed it', () => {
   assert.equal(priceBehind('KR', '2026-12-10', '2026-12-11'), true)
   assert.equal(priceBehind('KR', '2026-12-11', '2026-12-11'), false)
   assert.equal(priceBehind('US', '2026-12-10', '2026-12-11'), false)
+})
+
+const history = [{ observationDate: '2026-12-04', rate: 1000 }, { observationDate: '2026-12-07', rate: 1200 }]
+const trade = (id, date, price) => ({ id, side: 'buy', date, quantity: 1, price, fee: 0, currency: 'USD' })
+
+test('a trade-date rate is the last publication up to 10 days back and is never replaced', () => {
+  const book = fixTradeRates({}, [trade('a', '2026-12-06', 100), trade('b', '2025-01-02', 100)], history)
+  assert.deepEqual(book, { '2026-12-06': { rate: 1000, observationDate: '2026-12-04' } })
+  assert.equal(fixTradeRates(book, [trade('a', '2026-12-06', 100)], [{ observationDate: '2026-12-06', rate: 9999 }]), book)
+})
+
+test('flows use the trade-date rate, not the rate of the day they were observed', () => {
+  const book = fixTradeRates({}, [trade('a', '2026-12-04', 100), trade('b', '2026-12-07', 100)], history)
+  const row = (date, txs, value, usdKrw) => ({ date, value, kospi: 100, usdKrw, invested: netInvested(txs), usdAtTrade: usdAtTradeRates(txs, new Set(), book) })
+  const txs = [trade('a', '2026-12-04', 100), trade('b', '2026-12-07', 100)]
+  // Day 2 adds USD 100 bought at 1200 and is valued at 1300: 130,000 + 130,000 - 120,000 flow over 100,000 = +40%.
+  const { points, approximate } = cumulativeReturns([row('2026-12-04', txs.slice(0, 1), 100_000, 1000), row('2026-12-07', txs, 260_000, 1300)])
+  assert.equal(approximate, false)
+  assert.ok(Math.abs(points[1].account - 40) < 1e-9)
+  // A row without trade-date figures (saved by v3.7) falls back to the saved observation rate and says so.
+  const old = cumulativeReturns([usd('2026-12-04', 100_000, 100, 1000), row('2026-12-07', txs, 260_000, 1300)])
+  assert.equal(old.approximate, true)
+  assert.ok(Math.abs(old.points[1].account - 30) < 1e-9)
+})
+
+test('the reason for holding a day is named per holding', () => {
+  const reasons = holdReasons(input('2026-12-11', [['KR', '2026-12-10'], ['US', '2026-12-14'], ['KR', null]], { ratesLoading: true }))
+  assert.deepEqual(reasons.map(hold => hold.reason), ['behind', 'ahead', 'no-price', 'trade-rate'])
+  assert.deepEqual(holdReasons(input('2026-12-11', [['KR', '2026-12-11']])), [])
+})
+
+test('a failed trade-rate read is named instead of waiting silently', () => {
+  assert.deepEqual(holdReasons(input('2026-12-11', [], { ratesFailed: true })).map(hold => hold.reason), ['trade-rate-failed'])
+  assert.equal(dailySnapshot(input('2026-12-11', [], { ratesFailed: true })), null)
 })

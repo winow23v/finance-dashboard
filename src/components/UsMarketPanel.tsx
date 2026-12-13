@@ -149,7 +149,7 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
         <p>업종별 동향·주요 종목 데이터를 아직 불러오지 못합니다.</p>
         <small>{codeReason(result.errorCode, '미국 시장 요약 API 미배포')}. 지수·종목 일봉은 종목 상세에서 확인하세요.</small>
         {sessions}</div>
-      : <SubTabs label="해외시장 보기" sticky items={[
+      : <SubTabs market="US" label="해외시장 보기" sticky items={[
         { id: 'movers', label: '주요 종목', icon: Zap, content: movers },
         { id: 'heatmap', label: '히트맵', icon: LayoutGrid, content: heatmap },
         { id: 'sectors', label: '업종(ETF)', icon: Compass, content: sectors },

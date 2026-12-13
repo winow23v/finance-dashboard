@@ -1,3 +1,4 @@
+import { track } from '../../services/analytics'
 import { ArrowUpRight } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { PriceChart, type CrosshairValues } from '../charts/PriceChart'
@@ -7,6 +8,7 @@ import { dayBase, percentFrom } from '../../services/indexWindow'
 import { supportsPeriod, useIndexSeries, type IndexId } from '../../services/indexSeries'
 import { financialNumber, financialPercent } from '../../services/financialNumbers'
 import type { Period } from '../../types/finance'
+import { href } from '../../services/routes'
 
 const names: Record<IndexId, string> = { kospi: 'KOSPI', kosdaq: 'KOSDAQ', spx: 'S&P 500', nasdaq: 'NASDAQ', dow: 'Dow Jones' }
 const periods: Period[] = ['1D', '1W', '1M', '3M', '1Y']
@@ -43,7 +45,7 @@ export function MainIndexChart({ indices, mode, revision }: { indices: IndexId[]
       <div className="segmented" role="tablist" aria-label="지수 선택">
         {indices.map(item => <button key={item} type="button" role="tab" aria-selected={item === id} onClick={() => { setSelected(item); setHover(null) }}>{names[item]}</button>)}
       </div>
-      <a className="text-link" href={'#index/' + id}>상세<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a>
+      <a className="text-link" href={href('index/' + id)}>상세<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a>
     </header>
     <div className="cockpit-chart-quote">
       <h2 id="main-chart-title" className="sr-only">{names[id]} 차트</h2>
@@ -59,7 +61,7 @@ export function MainIndexChart({ indices, mode, revision }: { indices: IndexId[]
         {periods.map(item => {
           const available = supportsPeriod(id, item, mode === 'demo')
           return <button key={item} type="button" aria-pressed={item === period} disabled={!available}
-            title={available ? undefined : '미국 지수는 일봉만 제공합니다'} onClick={() => { setPeriod(item); setHover(null) }}>{item}</button>
+            title={available ? undefined : '미국 지수는 일봉만 제공합니다'} onClick={() => { setPeriod(item); setHover(null); track('chart_interaction', { feature_name: 'index_chart', chart_period: item }) }}>{item}</button>
         })}
       </div>
       {series.status === 'ready' && <small className="index-basis">{(() => {

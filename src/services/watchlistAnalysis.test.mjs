@@ -189,7 +189,7 @@ test('sample ETP search and history use the same product, without adding funds t
   for (const [market, symbol, count] of [['ETF', '0184E0', 400], ['ETN', '580074', 60]]) {
     const results = await searchKrxListings(symbol.toLowerCase(), 'ALL', signal)
     assert.equal(results.failed, false)
-    assert.deepEqual(results.entries.map(row => row.href), ['#stock/KR/XKRX/' + symbol])
+    assert.deepEqual(results.entries.map(row => row.href), ['/stock/kr/' + symbol])
     assert.equal((await searchKrxListings(symbol, 'STOCK', signal)).entries.length, 0)
     const detail = await getKrxAnalysis(symbol, signal)
     assert.equal(detail.market, market)

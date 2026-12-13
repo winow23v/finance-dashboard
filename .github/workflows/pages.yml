@@ -74,6 +74,9 @@ jobs:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
           VITE_API_BASE_URL: https://fin-api.winowlab.com
+          # GA4 stays off unless both repository variables are set; only a manual publish can turn it on.
+          VITE_GA_ENABLED: ${{ github.event_name == 'workflow_dispatch' && vars.VITE_GA_ENABLED || '' }}
+          VITE_GA_MEASUREMENT_ID: ${{ github.event_name == 'workflow_dispatch' && vars.VITE_GA_MEASUREMENT_ID || '' }}
           # Custom domain https://fin.winowlab.com serves the site from its root.
           PAGES_BASE_PATH: /
       - name: Audit static build

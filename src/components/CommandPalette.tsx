@@ -2,6 +2,8 @@ import { Command } from 'cmdk'
 import { ArrowUpRight, Search, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { krxSearchScopes, type KrxSearchEntry, type KrxSearchScope } from '../services/krxSearch'
+import { navigate, pageOfPath } from '../services/routes'
+import { track } from '../services/analytics'
 
 export type PaletteEntry = { label: string; detail: string; href: string; keywords?: string; group: string }
 const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
@@ -70,8 +72,9 @@ export function CommandPalette({ entries, searchListings }: { entries: PaletteEn
   }
   const choose = (href: string) => {
     dialog.current?.close()
-    if (location.hash === href) window.scrollTo(0, 0)
-    else location.hash = href
+    if (pageOfPath(href)?.startsWith('stock/')) track('stock_search', { feature_name: 'command_palette' })
+    if (location.pathname === href) window.scrollTo(0, 0)
+    else navigate(href)
   }
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {

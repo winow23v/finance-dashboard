@@ -2,6 +2,7 @@ import { ArrowUpRight, Briefcase } from 'lucide-react'
 import { usePortfolio } from '../../storage/usePortfolio'
 import { financialPercent } from '../../services/financialNumbers'
 import { formatMoney } from '../../services/money'
+import { href } from '../../services/routes'
 
 /** Today's P&L and value of the real account, per currency (never mixed without a rate). */
 export function PortfolioSnapshot({ userId, live }: { userId?: string; live: boolean }) {
@@ -10,7 +11,7 @@ export function PortfolioSnapshot({ userId, live }: { userId?: string; live: boo
     <header className="side-card-head">
       <h2 id="portfolio-snapshot-title"><Briefcase size={16} strokeWidth={1.75} aria-hidden="true" />오늘의 손익</h2>
     </header>
-    {!totals.length ? <p className="side-empty">기록한 거래가 없습니다. <a href="#portfolio">거래 추가</a></p>
+    {!totals.length ? <p className="side-empty">기록한 거래가 없습니다. <a href={href('portfolio')}>거래 추가</a></p>
       : <ul className="side-rows">{totals.map(total => {
         const day = dayChange.find(item => item.currency === total.currency)
         const tone = (value: number) => value > 0 ? 'up' : value < 0 ? 'down' : 'flat'
@@ -22,6 +23,6 @@ export function PortfolioSnapshot({ userId, live }: { userId?: string; live: boo
           </span>
         </li>
       })}</ul>}
-    <a className="text-link side-card-more" href="#portfolio">포트폴리오<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a>
+    <a className="text-link side-card-more" href={href('portfolio')}>포트폴리오<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a>
   </section>
 }

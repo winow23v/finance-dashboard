@@ -7,8 +7,10 @@ import 'sonner/dist/styles.css'
 import './styles/base.css'
 import './styles/motion.css'
 import './styles/cockpit.css'
+import { installRouter } from './services/routes'
 
 // Apply the saved theme before the first paint (the CSP forbids an inline <script> in index.html).
 applyDocumentPreferences(guestStorage.loadSettings())
+installRouter()
 
 createRoot(document.getElementById('root')!).render(<StrictMode><Membership /></StrictMode>)
