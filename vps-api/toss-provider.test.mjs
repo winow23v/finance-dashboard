@@ -405,3 +405,23 @@ test('KR rankings name ETF/ETN codes from the saved KRX ETP snapshot before aski
   // Only the code neither KRX cache knows is asked of Toss; an unknown name is never invented.
   assert.equal(calls.find(call => call.path === '/api/v1/stocks').query.symbols, '0091L0')
 })
+
+test('sector stocks are owner-only, ordered by turnover, and take only a numeric sector id', async t => {
+  const { toss, calls } = harness({ api: () => ok({ stocks: [{ symbol: '000660', name: 'SK하이닉스', tradingAmount: '10', marketCapitalization: null, currency: 'KRW' },
+    { symbol: '005930', name: '삼성전자', tradingAmount: '30', marketCapitalization: '5', currency: 'KRW' }] }) })
+  let owner = false
+  const membership = { verify: token => token === 'a.b.c' ? { id: 'u1' } : null, read: () => ({ status: 'approved' }), isAdmin: () => owner }
+  const app = await buildApp({ logger: false, membership, toss })
+  t.after(() => app.close())
+  const headers = { authorization: 'Bearer a.b.c' }, url = '/api/v1/toss/sectors/12/stocks'
+  assert.equal((await app.inject({ url })).statusCode, 401)
+  assert.equal((await app.inject({ url, headers })).statusCode, 403)
+  assert.equal(calls.length, 0)
+  owner = true
+  const response = await app.inject({ url, headers })
+  assert.equal(response.statusCode, 200)
+  assert.deepEqual(response.json().stocks.map(stock => [stock.symbol, stock.tradingAmount]), [['005930', 30], ['000660', 10]])
+  assert.equal(calls.at(-1).path, '/api/v1/sectors/12/stocks')
+  assert.equal(calls.at(-1).query.marketCountry, 'KR')
+  assert.equal((await app.inject({ url: '/api/v1/toss/sectors/..%2Forders/stocks', headers })).statusCode, 400)
+})
