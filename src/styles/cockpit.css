@@ -702,3 +702,12 @@ details[open] > summary > .lucide-chevron-down { transform: rotate(180deg); }
 .paper-money > div { display: flex; justify-content: space-between; gap: 8px; }
 .paper-money dt { color: var(--muted); }
 .paper-money dd { margin: 0; }
+
+/* v3.8.1: the RSI/MACD panel needs height for its labels, and long price ranges get their own line on narrow screens. */
+.stock-volume-plot.momentum-plot { height: clamp(180px, 30cqw, 220px); }
+@media (max-width: 640px) {
+  .technical-zones summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; row-gap: 2px; padding-block: 6px; }
+  .technical-zones summary > span { grid-column: 1; grid-row: 1; color: var(--muted); font-size: .8125rem; }
+  .technical-zones summary > strong { grid-column: 1; grid-row: 2; }
+  .technical-zones summary > svg, .technical-zones summary::after { grid-column: 2; grid-row: 1 / span 2; }
+}
