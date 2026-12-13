@@ -40,7 +40,7 @@ export function createUsOverview({ memberUs, intraday, clock = Date.now }) {
       ? { status: 'available', reason: `${liveSource} 준실시간 (최대 ${id === 'regular' ? 1 : 3}분 캐시${liveQuotes.some(quote => quote.delayed) ? ', 지연 가능' : ''})` }
       : { status: 'unavailable', reason: intraday ? (session === id ? '장중 시세 조회 실패' : `${sessionNames[id]} 시간 아님`) : `${sessionNames[id]} 시세 공급자 미연결` }
     return {
-      source: liveQuotes.length ? `${liveSource} (장중) · Yahoo Finance via yfinance (일 종가)` : 'Yahoo Finance via yfinance (cached daily collection)',
+      source: liveQuotes.length ? `${liveSource} (장중) · Yahoo Finance via yfinance (일 종가)` : 'Yahoo Finance via yfinance (일 종가 · 저장 수집분)',
       collectedAt: new Date(clock()).toISOString(),
       tradingDate: tradingDates.sort().at(-1) ?? null,
       live: liveQuotes.length ? { session, source: liveSource, observedAt: liveQuotes.map(quote => quote.observedAt).sort().at(-1) } : null,

@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { getJson } from './apiFinanceService'
 import { memberDataEpoch } from './memberTransport'
 import { createRequestCache } from './requestCache'
-import { parseTossIndices, type KrSessionPhase, type TossIndices } from './tossMarket'
+import { liveTossPhases, parseTossIndices, type TossIndices } from './tossMarket'
+
+export { liveTossPhases, tossIndexFor } from './tossMarket'
 
 // One shared read of the owner-only Toss KR indicators for every screen that shows them (market board, top strip,
 // 1-minute summary). Each consumer polls every 30 s, but a response is reused for 25 s and in-flight requests are
@@ -20,7 +22,6 @@ export function readTossShared(path: string, revision: number) {
 export const indexCandlesPath = (symbol: string, minute: boolean) =>
   `/api/v1/toss/kr/indicators/${symbol}/candles?interval=${minute ? '1m&count=400' : '1d&count=240'}`
 
-export const liveTossPhases: KrSessionPhase[] = ['pre', 'regular', 'after']
 
 // Consumers without the page's refresh counter (stock detail, index page) pass 0 and share the newest one, so a manual
 // refresh never leaves the indicators being polled under two keys.
@@ -49,13 +50,4 @@ export function useTossIndices(enabled: boolean, revision: number, everyMs = 30_
     return () => { active = false; clearTimeout(timer) }
   }, [enabled, revision, everyMs])
   return enabled ? state : undefined
-}
-
-/** Toss KOSPI/KOSDAQ value that is at least as recent as the KRX close it would replace; null otherwise. */
-export function tossIndexFor(data: TossIndices | null | undefined, id: 'kospi' | 'kosdaq', krxTradingDate?: string | null) {
-  const row = data?.indices.find(index => index.symbol === id.toUpperCase())
-  if (!row || row.value === null || !row.tradingDate) return null
-  if (krxTradingDate && row.tradingDate < krxTradingDate) return null
-  return { price: row.value, changePercent: row.changePercent, tradingDate: row.tradingDate,
-    live: !!data?.session && liveTossPhases.includes(data.session.phase) }
 }

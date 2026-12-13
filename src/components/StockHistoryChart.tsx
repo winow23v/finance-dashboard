@@ -9,7 +9,7 @@ import { usePublicData } from '../services/usePublicData'
 import { codeReason } from '../services/insights'
 import { Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { formatAnalysisPrice, formatVolume } from '../services/analysisPrices'
-import { monthlyBars, ohlcvQuality, periodBars, technicalChartSeries, technicalQualityMessage, weeklyBars } from '../services/technicalIndicators'
+import { monthlyBars, ohlcvQuality, periodBars, technicalChartSeries, weeklyBars } from '../services/technicalIndicators'
 import type { MarketDailyHistory } from '../types/marketDataProvider'
 
 const periods = [20, 60, 120] as const
@@ -85,7 +85,6 @@ export default function StockHistoryChart({ history, symbol }: { history: Market
       </div>}
     </div>
     {frame === 'minute' ? <MinuteChartPanel currency={currency} symbol={symbol} timeZone={history.timeZone} /> : <>
-    {(quality.signalStatus !== 'normal' || !quality.volumeComparable) && <p className="detail-attention" role="status">{technicalQualityMessage(quality)}</p>}
     {excludedWeeks > 0 && <p className="detail-attention" role="status">가격 기준이 섞인 {unit}봉 {excludedWeeks}개는 집계에서 제외했습니다.</p>}
     <p className="stock-history-range">{points.length ? <>
       {weekly ? `일봉에서 집계한 ${unit}봉 ${points.length}개 ·` : `확보한 일봉 ${bars.length}개 중 ${points.length}거래일 ·`} <time dateTime={points[0].tradingDate}>{points[0].tradingDate}</time>

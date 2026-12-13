@@ -58,3 +58,15 @@ export function parseTossRanking(value: unknown): TossRanking {
 
 const kst = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 export const kstStamp = (value: string | null) => value ? kst.format(new Date(value)) + ' KST' : '시각 미제공'
+
+export const liveTossPhases: KrSessionPhase[] = ['pre', 'regular', 'after']
+
+/** Toss KOSPI/KOSDAQ value for a session newer than the latest KRX close; null otherwise. A confirmed close of the same
+ *  day wins, so every screen shows one figure for that day. */
+export function tossIndexFor(data: TossIndices | null | undefined, id: 'kospi' | 'kosdaq', krxTradingDate?: string | null) {
+  const row = data?.indices.find(index => index.symbol === id.toUpperCase())
+  if (!row || row.value === null || !row.tradingDate) return null
+  if (krxTradingDate && row.tradingDate <= krxTradingDate) return null
+  return { price: row.value, changePercent: row.changePercent, tradingDate: row.tradingDate,
+    live: !!data?.session && liveTossPhases.includes(data.session.phase) }
+}

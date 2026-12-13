@@ -1071,6 +1071,9 @@ span.chart-body { display: block; }
 .ws { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; max-width: 100%; }
 .ws > *, .ws-toolbar > * { min-width: 0; }
 .ws-toolbar { display: grid; gap: var(--space-3); }
+.ws-tools { display: flex; gap: var(--space-1); justify-content: flex-end; align-items: center; flex-wrap: wrap; }
+.ws-tools .icon-button[aria-expanded="true"], .ws-tools .button[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); }
+.ws-row { cursor: pointer; }
 .ws-chips { display: flex; gap: var(--space-1); overflow-x: auto; padding: var(--space-1); background: var(--background); border-bottom: 1px solid var(--line); scrollbar-width: thin; }
 .ws-chips button { display: inline-flex; align-items: center; gap: var(--space-2); flex: none; min-height: 44px; padding: 0 var(--space-3); border-radius: 4px; color: var(--muted); font-size: .8125rem; }
 .ws-chips button[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
@@ -1137,7 +1140,7 @@ span.chart-body { display: block; }
   .ws-table td[data-label="거래량"], .ws-table td[data-label="거래대금"] { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: baseline; font-size: .75rem; }
   .ws-table td[data-label="거래량"]::before, .ws-table td[data-label="거래대금"]::before { content: attr(data-label); color: var(--muted); }
   .ws-table tbody tr:not(.ws-detail) > td.ws-summary, .ws-table tbody tr:not(.ws-detail) > td.ws-note { grid-column: 1 / -1; max-width: none; }
-  .ws-table td.ws-note:has(> small) { display: none; }
+  .ws-table td.ws-note:empty { display: none; }
   .ws-note:has(> span)::before { content: "내 메모"; color: var(--muted); font-size: .75rem; }
   .ws-table tbody tr:not(.ws-detail) > td.ws-row-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: var(--space-2); }
   .ws-row-actions .icon-button { width: 44px; height: 44px; border-color: var(--line); }
@@ -1167,12 +1170,6 @@ span.chart-body { display: block; }
 .ws-comment strong { font-size: .8125rem; line-height: 1.6; color: var(--text); font-weight: 600; }
 .ws-comment p { margin: 0; line-height: 1.65; font-size: .8125rem; word-break: keep-all; overflow-wrap: anywhere; }
 .ws-observations summary { cursor: pointer; color: var(--muted); min-height: 32px; align-content: center; font-size: .75rem; }
-.ws-watch { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); font-size: .8125rem; }
-.ws-watch li span { color: var(--muted); font-size: .75rem; }
-.ws-watch li span::after { content: ":"; }
-.ws-comment-label { color: var(--muted); font-size: .75rem; }
-.ws-comment-stale { color: var(--status-warn) !important; font-size: .75rem; }
-.ws-sources { margin: var(--space-1) 0; padding-left: 1rem; font-size: .8125rem; }
 .ws-detail h5 { margin: var(--space-2) 0 var(--space-1); font-size: .8125rem; }
 @media (max-width: 780px) {
   .ws-observations summary { min-height: 44px; }

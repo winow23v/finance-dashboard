@@ -38,3 +38,11 @@ test('intraday parser drops malformed bars', () => {
   assert.equal(day.bars.length, 1)
   assert.throws(() => parseTossIntraday({ symbol: 'KR_BOND_3Y', bars: [] }))
 })
+
+test('a confirmed KRX close of the same day wins over the Toss value; only a newer session replaces it', async () => {
+  const { tossIndexFor } = await import('./tossMarket.ts')
+  const data = { session: { phase: 'closed' }, indices: [{ symbol: 'KOSPI', value: 5064.9, changePercent: -5.35, tradingDate: '2026-12-11' }] }
+  assert.equal(tossIndexFor(data, 'kospi', '2026-12-11'), null)
+  assert.equal(tossIndexFor(data, 'kospi', '2026-12-10').price, 5064.9)
+  assert.equal(tossIndexFor(data, 'kosdaq', '2026-12-10'), null)
+})

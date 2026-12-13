@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getJson } from '../services/apiFinanceService'
+import { readTossShared } from '../services/tossIndicesShared'
 import { useTossDaily } from '../services/useTossOwner'
 import { intradayIndicators, type IntradayIndicators, type TossCandleResponse } from '../services/tossHistory'
 import { calculateTechnicalIndicators, completedMonthlyBars, completedWeeklyBars, ohlcvQuality, technicalQualityMessage } from '../services/technicalIndicators'
@@ -35,11 +35,12 @@ export function TossTechnical({ symbol }: { symbol: string }) {
   const [intraday, setIntraday] = useState<Intraday>(null)
   useEffect(() => {
     if (import.meta.env.VITE_DATA_MODE === 'sample') return
-    const controller = new AbortController()
+    let active = true
     setIntraday(null)
-    void getJson(`/api/v1/toss/candles/${encodeURIComponent(symbol)}?interval=15m&count=53&adjusted=true`, false, controller.signal, 25_000).then(
-      value => { if (!controller.signal.aborted) setIntraday({ result: intradayIndicators((value as TossCandleResponse).bars, 15), minutes: 15 }) }, () => undefined)
-    return () => controller.abort()
+    // Shared read: reopening the same stock within 25 s reuses the response instead of requesting it again.
+    void readTossShared(`/api/v1/toss/candles/${encodeURIComponent(symbol)}?interval=15m&count=53&adjusted=true`, 0).then(
+      value => { if (active) setIntraday({ result: intradayIndicators((value as TossCandleResponse).bars, 15), minutes: 15 }) }, () => undefined)
+    return () => { active = false }
   }, [symbol])
   if (!daily) return null
   const history = daily.history
@@ -59,7 +60,7 @@ export function TossTechnical({ symbol }: { symbol: string }) {
         {daily.basisChanges.length ? `가격 기준 변경: ${daily.basisChanges.map(item => `${item.tradingDate}(${item.kind}, ×${num(item.factor, 3)})`).join(', ')}.` : '수정/비수정 비교에서 가격 기준 변경이 관측되지 않았습니다(기업행위가 없다는 증명은 아님).'}</p>
     </details>
     {!history ? <p className="state">일봉이 부족하거나 검증에 실패해 지표를 계산하지 않았습니다 ({daily.notes.join(', ')}).</p> :
-      <SegmentTabs label="토스 기술적 분석 주기" items={[
+      <details><summary>주봉·월봉·15분봉 지표 (SMA · EMA · OBV)</summary><SegmentTabs label="토스 기술적 분석 주기" items={[
         { label: '주봉', content: <Table title="주봉(확정 주만)" history={asHistory(history, completedWeeklyBars(history))} note="진행 중인 주는 제외합니다." /> },
         { label: '월봉', content: <Table title="월봉(확정 월만)" history={asHistory(history, completedMonthlyBars(history))} note="진행 중인 달은 제외합니다." /> },
         { label: '15분봉', content: !intraday ? <p className="state">15분봉을 불러오지 못했습니다.</p> : <div>
@@ -72,6 +73,6 @@ export function TossTechnical({ symbol }: { symbol: string }) {
             <div><dt>MACD / Signal</dt><dd>{num(intraday.result.macd.line)} / {num(intraday.result.macd.signal)}</dd></div>
             <div><dt>OBV</dt><dd>{num(intraday.result.obv, 0)}</dd></div>
           </dl></div> },
-      ]} />}
+      ]} /></details>}
   </section>
 }

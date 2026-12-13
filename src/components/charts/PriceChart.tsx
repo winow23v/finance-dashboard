@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import {
-  AreaSeries, CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, TickMarkType, createChart,
+  AreaSeries, type AutoscaleInfo, CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, TickMarkType, createChart,
   type IChartApi, type ISeriesApi, type MouseEventParams, type SeriesType, type Time, type UTCTimestamp,
 } from 'lightweight-charts'
 
@@ -101,6 +101,11 @@ export function PriceChart({ bars = [], lines = [], mode = 'area', volume = fals
         area.setData(bars.map(bar => ({ time: toTime(bar.time, intraday), value: bar.close })))
         series.main = area
       }
+      // A price line is not part of autoscale: without this a gap away from the base leaves the line off the chart.
+      if (baseline !== undefined) series.main.applyOptions({ autoscaleInfoProvider: (original: () => AutoscaleInfo | null) => {
+        const info = original()
+        return info?.priceRange ? { ...info, priceRange: { minValue: Math.min(info.priceRange.minValue, baseline), maxValue: Math.max(info.priceRange.maxValue, baseline) } } : info
+      } })
       if (baseline !== undefined) series.main.createPriceLine({ price: baseline, color: colors.line, lineStyle: LineStyle.Dashed, lineWidth: 1, axisLabelVisible: false })
       if (volume && bars.some(bar => bar.volume !== undefined)) {
         const histogram = api.addSeries(HistogramSeries, { priceScaleId: 'volume', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false })
@@ -115,7 +120,7 @@ export function PriceChart({ bars = [], lines = [], mode = 'area', volume = fals
       const onVolume = line.scale === 'volume'
       const item = api.addSeries(LineSeries, onVolume
         ? { color: resolveColor(line.color), lineWidth: 1, priceScaleId: 'volume', priceFormat: { type: 'volume' }, lineStyle: LineStyle.Dashed, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false }
-        : { color: resolveColor(line.color), lineWidth: 1, priceLineVisible: false, title: line.label })
+        : { color: resolveColor(line.color), lineWidth: 1, priceLineVisible: false, lastValueVisible: false })
       item.setData(line.points.map(point => ({ time: toTime(point.time, intraday), value: point.value })))
       series.lines.set(line.id, item)
     }
