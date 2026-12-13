@@ -124,6 +124,17 @@ export function createSecProvider({ userAgent, fetchImpl = fetch, clock = Date.n
         return throttled(() => getJson(`https://data.sec.gov/api/xbrl/companyfacts/CIK${String(company.cik).padStart(10, '0')}.json`))
       }, (facts, info) => ({ ...facts, staleSince: new Date(info.at).toISOString(), staleReason: info.reason }))
     },
+    // The issuer's SIC code from the submissions index; null when SEC lists no such ticker or no code (funds).
+    async industry(symbol) {
+      if (!tickerPattern.test(symbol)) throw new ProviderError(400, 'INVALID_US_TICKER')
+      return remember('industry:' + symbol, 7 * 24 * 3_600_000, async () => {
+        const company = await cikFor(symbol)
+        if (!company) return null
+        const submissions = await throttled(() => getJson(`https://data.sec.gov/submissions/CIK${String(company.cik).padStart(10, '0')}.json`))
+        const code = String(submissions?.sic ?? '')
+        return /^\d{4}$/.test(code) ? { code, name: typeof submissions.sicDescription === 'string' ? submissions.sicDescription.slice(0, 80) : null } : null
+      })
+    },
     async filings(symbol) {
       if (!tickerPattern.test(symbol)) throw new ProviderError(400, 'INVALID_US_TICKER')
       return remember('filings:' + symbol, 10 * 60_000, async () => {

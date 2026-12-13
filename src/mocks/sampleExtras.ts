@@ -75,8 +75,8 @@ export function sampleExtras(route: string, q: URLSearchParams, _method: string,
   if (route === '/api/v1/market/us/overview') {
     const random = seeded(hashSeed('usov' + new Date().toISOString().slice(0, 10)))
     const sectors = [['xlk', '기술', 'XLK'], ['xlf', '금융', 'XLF'], ['xle', '에너지', 'XLE'], ['xlv', '헬스케어', 'XLV'], ['xly', '경기소비재', 'XLY'],
-      ['xlp', '필수소비재', 'XLP'], ['xli', '산업재', 'XLI'], ['xlu', '유틸리티', 'XLU'], ['xlc', '커뮤니케이션', 'XLC']]
-      .map(([id, name, etf]) => ({ id, name, etf, changePercent: Math.round((random() - 0.45) * 400) / 100 }))
+      ['xlp', '필수소비재', 'XLP'], ['xli', '산업재', 'XLI'], ['xlu', '유틸리티', 'XLU'], ['xlc', '커뮤니케이션', 'XLC'], ['xlb', '소재', 'XLB'], ['xlre', '부동산', 'XLRE']]
+      .map(([id, name, etf]) => ({ id, name, etf, changePercent: Math.round((random() - 0.45) * 400) / 100, tradingDate: iso(lastSession()) }))
     return json({ source: 'SAMPLE (가상 데이터)', collectedAt: now(),
       sessionData: { premarket: { status: 'unavailable', reason: '프리마켓 시세 공급자 미연동' }, regular: { status: 'available' }, afterhours: { status: 'unavailable', reason: '애프터마켓 시세 공급자 미연동' } },
       vix: { value: 14.6, change: -0.4, changePercent: -2.67, observedAt: now() }, sectors,
@@ -121,6 +121,9 @@ export function sampleExtras(route: string, q: URLSearchParams, _method: string,
       tradingAmount: (10 - index) * 4e11, marketCapitalization: [520, 190, 130, 210, 260, 90, 110, 70, 40, 60][index] * 1e12 })) })
   if (/^\/api\/v1\/toss\/sectors\/[0-9]+\/stocks$/.test(route)) return json({ collectedAt: new Date().toISOString(),
     stocks: krStocks.slice(0, 6).map(stock => ({ symbol: stock.symbol, name: stock.name, tradingAmount: stock.vol * stock.price, marketCapitalization: stock.price * 1e8 })) })
+  if (route === '/api/v1/market/watchlist/industries') return json({ items: [
+    { market: 'KR', symbol: '005930', system: 'KSIC', code: '264' }, { market: 'KR', symbol: '000660', system: 'KSIC', code: '2611' },
+    { market: 'US', symbol: 'AAPL', system: 'SIC', code: '3571', name: 'Electronic Computers' }, { market: 'US', symbol: 'DELL', system: 'SIC', code: '3571', name: 'Electronic Computers' }] })
   if (route === '/api/v1/market/kr/sectors') {
     const random = seeded(hashSeed('krsec' + iso(lastSession())))
     const names = [['반도체', 'KOSPI'], ['자동차', 'KOSPI'], ['금융', 'KOSPI'], ['화학', 'KOSPI'], ['바이오', 'KOSDAQ'], ['2차전지', 'KOSDAQ'], ['IT 서비스', 'KOSDAQ']] as const

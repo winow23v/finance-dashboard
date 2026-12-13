@@ -1,5 +1,6 @@
 import { accessSnapshot } from './data-access-provider.mjs'
 import { createCompanyProfiles } from './company-profile-provider.mjs'
+import { createIndustries } from './industry-provider.mjs'
 import { createCompanyComments } from './company-comments-provider.mjs'
 import { join } from 'node:path'
 import { buildIssuerCandidates } from './issuer-candidates-provider.mjs'
@@ -132,7 +133,8 @@ export async function buildApp({
   if (sec) {
     const provider = sec
     sec = { ...provider, filings: symbol => providerHealth.observe('sec', () => provider.filings(symbol)),
-      companyFacts: symbol => providerHealth.observe('sec', () => provider.companyFacts(symbol)) }
+      companyFacts: symbol => providerHealth.observe('sec', () => provider.companyFacts(symbol)),
+      ...(provider.industry && { industry: symbol => providerHealth.observe('sec', () => provider.industry(symbol)) }) }
   }
   const memberSnapshot = (memberKrx || memberUs) && createIndexSnapshot(undefined, memberKrx,
     memberUs ? 'Market indices' : 'KRX OPEN API', memberUs)
@@ -505,6 +507,14 @@ export async function buildApp({
     if (memberSnapshot) return sendMarket(reply, 'snapshot:member', policies.snapshot, memberSnapshot)
     return sendMarket(reply, 'snapshot', policies.snapshot, provider?.snapshot ?? unavailableSnapshot)
   })
+
+  const industries = createIndustries({ profiles: readFinancials && createCompanyProfiles({ readFinancials }), sec })
+  if (membership) app.post('/api/v1/market/watchlist/industries', {
+    schema: { querystring: noQuery, body: {
+      type: 'object', additionalProperties: false, required: ['items'],
+      properties: { items: { type: 'array', minItems: 1, maxItems: 100, items: favoriteSchema } },
+    } },
+  }, request => industries(request.body.items))
 
   if (membership) app.post('/api/v1/market/watchlist/observations', {
     schema: { querystring: noQuery, body: {

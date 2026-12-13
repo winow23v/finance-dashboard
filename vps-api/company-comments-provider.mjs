@@ -218,7 +218,7 @@ export const companyComments = [
     ['AMZN', 'Amazon', '이커머스·클라우드', ['플랫폼·소프트웨어', '미국 기술주'], '온라인 커머스, AWS 클라우드, 광고',
       '온라인 커머스가 매출의 다수를 차지하지만 영업이익은 AWS 클라우드의 비중이 커서, AWS 성장률과 광고 사업 확대가 기업가치의 핵심이다.',
       [d('AWS 클라우드', 'revenue'), d('광고', 'revenue')], [d('AI 데이터센터 투자 부담', 'unverified')]],
-    ['DELL', 'Dell Technologies', 'IT 하드웨어', ['미국 기술주', '반도체·AI'], '서버·스토리지(ISG), PC(CSG)',
+    ['DELL', 'Dell Technologies', 'IT 하드웨어', ['AI 서버', '데이터센터', '미국 기술주'], '서버·스토리지(ISG), PC(CSG)',
       '서버·스토리지와 PC를 판매하는 IT 하드웨어 업체로, AI 서버 수주가 매출 성장을 이끌지만 AI 서버는 이익률이 낮아 수익성 관리가 관찰 요소다.',
       [d('AI 서버 판매', 'revenue')], [d('PC 교체 수요', 'unverified'), d('AI 서버 마진', 'unverified')]],
     ['V', 'Visa', '결제 네트워크', ['금융·보험', '미국 기술주'], '카드 결제 네트워크 수수료',
