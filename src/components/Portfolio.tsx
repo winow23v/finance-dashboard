@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { historyPath, parseHistory } from '../services/fxRates'
 import { usePublicData } from '../services/usePublicData'
 import { Calculator, Plus, Trash2, Wallet } from 'lucide-react'
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 import { guestPreferences } from '../storage/guestStorage'
 import { takeQueuedTrade, usePortfolio, type PortfolioAccount } from '../storage/usePortfolio'
 import { averageAfterBuy, buildHoldings, combinedKrw, paperSummary, parseTags, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
@@ -19,7 +18,6 @@ const tone = (value: number | null | undefined) => !value ? 'flat' : value > 0 ?
 const quantityText = (value: number) => financialNumber(value, value % 1 ? 4 : 0)
 const defaultSeed = 10_000_000
 const seedKey = (userId?: string) => 'finance.portfolio.paper.seed' + (userId ? '.' + userId : '')
-const sliceColors = ['var(--accent)', 'var(--flow-foreign)', 'var(--net-buy)', 'var(--favorite)', 'var(--flow-institution)', 'var(--status-ok)', 'var(--muted)']
 let sequence = 0
 
 type Draft = { side: Side; date: string; quantity: string; price: string; fee: string; memo: string; tags: string }
@@ -134,21 +132,17 @@ function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onS
       <section className="panel hero-card" aria-labelledby={account + '-weights'}>
         <header className="side-card-head"><h2 id={account + '-weights'}>종목 비중</h2>
           <InfoTip label="비중 계산 기준">원화 환산 평가금액 기준입니다. 시세를 확인하지 못한 종목{usdKrw ? '' : '과 달러 자산'}은 제외됩니다.</InfoTip></header>
-        {weights.slices.length ? <div className="donut">
-          <div className="donut-chart" role="img" aria-label={'종목 비중: ' + weights.slices.map(slice => `${slice.name} ${financialPercent(slice.value / weights.total * 100)}`).join(', ')}>
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={weights.slices} dataKey="value" nameKey="name" innerRadius="62%" outerRadius="92%" paddingAngle={1.5} stroke="none" isAnimationActive={false}>
-                  {weights.slices.map((slice, index) => <Cell key={slice.name} fill={sliceColors[index % sliceColors.length]} />)}
-                </Pie>
-                <Tooltip formatter={value => formatMoney(Number(value), 'KRW')} contentStyle={{ background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', borderRadius: 10 }} />
-              </PieChart>
-            </ResponsiveContainer>
+        {weights.slices.length ? <div className="weights">
+          {/* One 100% bar; the list below carries every name and value, so colour is never the only cue. */}
+          <div className="weight-bar" role="img" aria-label={'종목 비중: ' + weights.slices.map(slice => `${slice.name} ${financialPercent(slice.value / weights.total * 100)}`).join(', ')}>
+            {weights.slices.map((slice, index) => <span key={slice.name} data-slice={slice.name === '기타' ? 'rest' : index} style={{ flexGrow: slice.value }}
+              title={`${slice.name} ${financialPercent(slice.value / weights.total * 100)} · ${formatMoney(slice.value, 'KRW')}`} />)}
           </div>
-          <ul className="donut-legend">{weights.slices.map((slice, index) => <li key={slice.name}>
-            <i data-slice={index % sliceColors.length} aria-hidden="true" /><span>{slice.name}</span>
+          <ul className="weight-legend">{weights.slices.map((slice, index) => <li key={slice.name}>
+            <i data-slice={slice.name === '기타' ? 'rest' : index} aria-hidden="true" /><span>{slice.name}</span>
+            <small className="num">{formatMoney(slice.value, 'KRW')}</small>
             <b className="num">{financialPercent(slice.value / weights.total * 100)}</b></li>)}</ul>
-        </div> : <p className="side-empty">시세가 확인된 보유 종목이 없습니다.</p>}
+        </div>: <p className="side-empty">시세가 확인된 보유 종목이 없습니다.</p>}
       </section>
     </div>
 

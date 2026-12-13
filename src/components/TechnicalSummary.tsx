@@ -4,6 +4,7 @@ import type { PriceZone } from '../services/technicalAssessment'
 import type { TechnicalAnalysis } from '../services/technicalAnalysis'
 import type { MarketDailyHistory } from '../types/marketDataProvider'
 import { TechnicalScenarios, scenarioEntryLabel } from './TechnicalScenarios'
+import { PriceGauges } from './PriceGauges'
 import { indicatorCoverage } from '../services/indicatorCoverage'
 import { technicalRisk } from '../services/technicalRisk'
 import { technicalQualityMessage } from '../services/technicalIndicators'
@@ -149,13 +150,14 @@ export function TechnicalSummary({ analysis, history, index, tick, chart }: {
         <p className="heatmap-meta">좌우 2봉으로 확정된 스윙, 직전 20·60·120거래일 극값과 이동평균을 직전 ATR로 묶습니다. 화면 범위는 하단을 내리고 상단을 올려 표시합니다. 돌파와 이탈 판정에는 이전 봉까지 확정된 원시 계산 구간을 사용합니다.</p>
       </details>
     </section>
+    {!index && <TechnicalScenarios plan={plan} tradingDate={tradingDate} display={display} stale={stale} />}
+    <PriceGauges bars={history.bars} rsi={rsi14} display={display} stale={stale} />
     <details className="technical-risk-checks">
       <summary>RSI·MACD 다이버전스 <ChevronDown size={16} aria-hidden="true" /></summary>
       {divergence.value?.length ? <ul>{divergence.value.slice(-5).reverse().map(event =>
         <li key={event.indicator + event.type + event.to}>{event.indicator} {event.type === 'bullish' ? '상승' : '하락'} 후보: {event.from} → {event.to}, 확인 {event.confirmedDate}</li>
       )}</ul> : <p>{divergence.value ? '확정된 후보 없음' : '확정 피벗을 비교할 자료 부족'}</p>}
     </details>
-    {!index && <TechnicalScenarios plan={plan} tradingDate={tradingDate} display={display} stale={stale} />}
     <details className="technical-detail-group"><summary>추세 강도·변동성·거래량 상세</summary>
     <div className="analysis-details">
       <details>
