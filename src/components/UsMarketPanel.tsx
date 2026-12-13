@@ -100,7 +100,7 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
   // Toss symbols use plain tickers; class shares such as BRK-B are left on the daily close.
   const extended = session.id === 'premarket' || session.id === 'regular' || session.id === 'afterhours'
   const toss = useTossLast(data?.movers.map(row => row.symbol).filter(symbol => /^[A-Z]{1,6}$/.test(symbol)) ?? [], owner && extended && !!data && !data.live)
-  const basisNote = data && <p className="heatmap-meta">{data.live ? <>{({ premarket: '프리마켓', regular: '정규장', afterhours: '애프터마켓' } as const)[data.live.session]} 준실시간 · {etFormat.format(new Date(data.live.observedAt))} ET 기준 · </> : '일 종가 기준 · '}출처 {data.source}</p>
+  const basisNote = data && <p className="heatmap-meta">{data.live ? <>{({ premarket: '프리마켓', regular: '정규장', afterhours: '애프터마켓' } as const)[data.live.session]} 준실시간 · {etFormat.format(new Date(data.live.observedAt))} ET 기준 · </> : '일 종가 기준 · '}출처 {data.source.replace('(cached daily collection)', '(일 종가 · 저장 수집분)')}</p>
   const sessions = <section className="panel" aria-label="미국 거래 세션">
     <div className="panel-heading"><div><h2><Clock size={17} aria-hidden="true" /> 미국 시장 세션</h2>
       <p>{session.nyTime} · {session.kstTime}{session.dst ? ' · 서머타임 적용(EDT)' : ' · 표준시(EST)'}</p></div></div>

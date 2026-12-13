@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { historyPath, parseHistory } from '../services/fxRates'
+import { usePublicData } from '../services/usePublicData'
 import { Calculator, Plus, Trash2, Wallet } from 'lucide-react'
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 import { guestPreferences } from '../storage/guestStorage'
 import { takeQueuedTrade, usePortfolio, type PortfolioAccount } from '../storage/usePortfolio'
-import { averageAfterBuy, buildHoldings, combinedKrw, parseTags, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
+import { averageAfterBuy, buildHoldings, combinedKrw, paperSummary, parseTags, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
 import { stockHref } from '../services/marketListings'
 import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { formatMoney } from '../services/money'
@@ -74,13 +76,13 @@ function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onS
   const open = valued.filter(row => row.quantity > 0)
   const combined = combinedKrw(totals, usdKrw)
   const paper = account === 'paper'
-  // Practice account: KRW cash is the seed minus KRW buys plus KRW sells (never merged with the real account).
-  const paperCash = useMemo(() => {
-    const excluded = new Set(buildHoldings(transactions).errors.map(error => error.id))
-    return transactions.filter(tx => tx.currency === 'KRW' && !excluded.has(tx.id))
-      .reduce((cash, tx) => cash + (tx.side === 'buy' ? -(tx.quantity * tx.price + tx.fee) : tx.quantity * tx.price - tx.fee), seed)
-  }, [transactions, seed])
-  const krwValue = totals.find(total => total.currency === 'KRW')?.marketValue ?? 0
+  // Practice account: one KRW seed pays for both markets (never merged with the real account). USD trades convert at
+  // the reference rate of the trade date, so the one-year rate history is read only when such a trade exists.
+  const usdTrades = paper && transactions.some(tx => tx.currency === 'USD')
+  const history = usePublicData(usdTrades && live ? historyPath('USD/KRW', '1Y') : undefined, 0, parseHistory)
+  const rates = history?.data?.points ?? (!live && usdKrw ? transactions.map(tx => ({ observationDate: tx.date, rate: usdKrw })) : [])
+  const practice = paperSummary(transactions, seed, valued, rates, usdKrw)
+  const saveSeed = (value: number) => { setSeed(value); guestPreferences.save(seedKey(userId), value) }
   const weights = useMemo(() => {
     const rows = open.flatMap(row => row.marketValue === null ? [] : row.currency === 'KRW' ? [{ name: row.name ?? row.symbol, value: row.marketValue }]
       : usdKrw ? [{ name: row.name ?? row.symbol, value: row.marketValue * usdKrw }] : [])
@@ -99,11 +101,7 @@ function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onS
       <button type="button" className="button button-primary" onClick={() => setSheet({ stock: null, side: 'buy' })}><Plus size={16} aria-hidden="true" /> 첫 거래 추가하기</button>
       <button type="button" className="button" onClick={onPreview}>샘플 포트폴리오로 둘러보기</button>
     </div>
-    {account === 'paper' && <label className="seed-field">시드머니(원)<input type="number" inputMode="decimal" min="1" step="any" defaultValue={seed}
-      onChange={event => {
-        const value = Number(event.target.value)
-        if (value > 0) { setSeed(value); guestPreferences.save(seedKey(userId), value) }
-      }} /></label>}
+    {account === 'paper' && <SeedField seed={seed} onChange={saveSeed} />}
   </section>
 
   return <>
@@ -117,23 +115,21 @@ function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onS
             <button type="button" aria-pressed={view === 'split'} onClick={() => setView('split')}>통화별</button>
           </div>
         </header>
-        {view === 'krw' ? (combined && open.length) || paper ? <>
-          <strong className="hero-price num">{formatMoney((combined?.marketValue ?? krwValue) + (paper ? paperCash : 0), 'KRW')}</strong>
-          {paper ? <p className={'num ' + tone(krwValue + paperCash - seed)}>시드 대비 {formatMoney(krwValue + paperCash - seed, 'KRW', true)} ({financialPercent((krwValue + paperCash - seed) / seed * 100, true)})</p>
+        {view === 'krw' ? (paper ? practice.total !== null : combined && open.length) ? <>
+          <strong className="hero-price num">{formatMoney((paper ? practice.total : combined?.marketValue) ?? 0, 'KRW')}</strong>
+          {paper ? <p className={'num ' + tone(practice.pnl)}>총손익 {formatMoney(practice.pnl ?? 0, 'KRW', true)}{practice.returnPercent !== null && ` (${financialPercent(practice.returnPercent, true)})`}</p>
             : combined && <p className={'num ' + tone(combined.unrealizedPnl)}>평가손익 {formatMoney(combined.unrealizedPnl, 'KRW', true)}{combined.returnPercent !== null && ` (${financialPercent(combined.returnPercent, true)})`}</p>}
-          <small className="num">{combined?.rate ? `USD/KRW ${financialNumber(combined.rate)} 기준 환산` : '원화 자산만 포함'}{paper && ` · 현금 ${formatMoney(paperCash, 'KRW')}`}</small>
-        </> : <p className="side-empty">{open.length ? '환율을 확인하지 못해 원화 환산을 표시할 수 없습니다. 통화별 보기를 이용하세요.' : '보유 종목이 없습니다.'}</p>
+          <small className="num">{combined?.rate ? `USD/KRW ${financialNumber(combined.rate)} 기준 환산` : '원화 자산만 포함'}{paper && ` · 현금 ${formatMoney(practice.cash ?? 0, 'KRW')}`}</small>
+          {usdTrades && <small>달러 거래는 거래일 ECB 기준환율로 현금에 반영합니다. 환율 변동 손익이 총손익에 포함됩니다.</small>}
+        </> : <p className="side-empty">{paper ? practice.missingRates ? (history ? `거래일 환율을 확인할 수 없는 달러 거래가 ${practice.missingRates}건 있어 총손익을 계산할 수 없습니다.` : '거래일 환율 조회 중') : practice.unpriced ? `시세 미확인 ${practice.unpriced}종목이 있어 총손익을 계산할 수 없습니다.` : '환율을 확인하지 못해 총손익을 계산할 수 없습니다.'
+          : open.length ? '환율을 확인하지 못해 원화 환산을 표시할 수 없습니다. 통화별 보기를 이용하세요.' : '보유 종목이 없습니다.'}</p>
           : <dl className="currency-totals">{totals.map(total => <div key={total.currency}>
             <dt>{total.currency === 'KRW' ? '원화' : '달러'}</dt>
             <dd><strong className="num">{formatMoney(total.marketValue, total.currency)}</strong>
               <small className={'num ' + tone(total.unrealizedPnl)}>{formatMoney(total.unrealizedPnl, total.currency, true)}{total.returnPercent !== null && ` (${financialPercent(total.returnPercent, true)})`}</small>
               <small className="num">실현 {formatMoney(total.realizedPnl, total.currency, true)}{total.priced < total.open && ` · 시세 미확인 ${total.open - total.priced}종목 제외`}</small></dd>
           </div>)}{!totals.length && <p className="side-empty">보유 종목이 없습니다.</p>}</dl>}
-        {paper && <label className="seed-field">시드머니(원)<input type="number" inputMode="decimal" min="1" step="any" defaultValue={seed}
-          onChange={event => {
-            const value = Number(event.target.value)
-            if (value > 0) { setSeed(value); guestPreferences.save(seedKey(userId), value) }
-          }} /></label>}
+        {paper && <SeedField seed={seed} onChange={saveSeed} />}
       </section>
       <section className="panel hero-card" aria-labelledby={account + '-weights'}>
         <header className="side-card-head"><h2 id={account + '-weights'}>종목 비중</h2>
@@ -194,7 +190,7 @@ function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onS
         </div>
         {!preview && <button type="button" className="icon-button" aria-label="거래 삭제" title="거래 삭제" onClick={() => setTransactions(previous => previous.filter(item => item.id !== tx.id))}><Trash2 size={15} aria-hidden="true" /></button>}
       </li>)}</ul>
-      <p className="heatmap-meta">세금·환전 손익은 반영하지 않는 기록용 계산입니다.</p>
+      <p className="heatmap-meta">{paper ? '세금·배당·추가 입출금은 반영하지 않는 연습용 계산입니다.' : '세금·배당·환전 손익은 반영하지 않는 기록용 계산입니다.'}</p>
     </section>}
 
     {sheet && <Dialog title={paper ? '모의 거래 추가' : '거래 추가'} onClose={() => setSheet(null)}>
@@ -204,6 +200,17 @@ function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onS
       <PositionCalculator holding={calculator} />
     </Dialog>}
   </>
+}
+
+/** Seed amount with thousands separators on screen and a plain number in storage. */
+function SeedField({ seed, onChange }: { seed: number; onChange: (value: number) => void }) {
+  const [text, setText] = useState(() => seed.toLocaleString('ko-KR'))
+  return <label className="seed-field">시드머니(원)<input type="text" inputMode="numeric" value={text}
+    onChange={event => {
+      const digits = event.target.value.replace(/\D/g, '').slice(0, 15)
+      setText(digits ? Number(digits).toLocaleString('ko-KR') : '')
+      if (Number(digits) > 0) onChange(Number(digits))
+    }} /></label>
 }
 
 function TradeForm({ initial, live, transactions, onSave }: { initial: { stock: PickedStock | null; side: Side }; live: boolean; transactions: Transaction[]; onSave: (tx: Transaction) => void }) {

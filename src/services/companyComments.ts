@@ -15,9 +15,7 @@ export type CompanyComment = {
   sourceReferences: { name: string; url: string; accessedAt: string; kind: string }[]
   sourceDate: string | null; generatedAt: string; updatedAt: string; author?: string
 }
-export const basisLabel: Record<CommentBasis, string> = { revenue: '매출 발생', plan: '계획·추진', theme: '테마(실적 아님)', unverified: '미확인' }
-
-const points = (value: unknown) => Array.isArray(value) && value.every(item => isRecord(item) && typeof item.text === 'string' && typeof item.basis === 'string' && item.basis in basisLabel)
+const points = (value: unknown) => Array.isArray(value) && value.every(item => isRecord(item) && typeof item.text === 'string' && typeof item.basis === 'string')
 function valid(item: Record<string, unknown>) {
   return item.status === 'available' && typeof item.key === 'string' && typeof item.aiComment === 'string' && typeof item.businessSummary === 'string'
     && typeof item.sector === 'string' && points(item.keyDrivers) && points(item.watchPoints) && Array.isArray(item.sourceReferences)
@@ -42,15 +40,4 @@ export function loadCompanyComments(listings: MarketSymbol[]) {
     if (!response.ok) throw new Error('comments ' + response.status)
     return parse(await response.json())
   })
-}
-
-export { commentOutdated as staleComment } from './commentFreshness'
-
-// Refresh requests are a local per-user list handed to the next writing batch.
-const requestKey = (userId?: string) => 'finance.commentRequests.' + (userId ?? 'guest')
-export function readCommentRequests(userId?: string): Record<string, string> {
-  try { const value = JSON.parse(localStorage.getItem(requestKey(userId)) ?? '{}'); return isRecord(value) ? value as Record<string, string> : {} } catch { return {} }
-}
-export function writeCommentRequests(userId: string | undefined, value: Record<string, string>) {
-  try { localStorage.setItem(requestKey(userId), JSON.stringify(value)); return true } catch { return false }
 }

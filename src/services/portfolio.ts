@@ -130,6 +130,42 @@ export function combinedKrw(totals: readonly Totals[], usdKrw: number | null | u
     returnPercent: costBasis > 0 ? round(unrealizedPnl / costBasis * 100) : null, rate }
 }
 
+/**
+ * Practice-account total from the KRW seed. USD trades are paid from and returned to the same KRW cash at the reference
+ * rate of the trade date (the last publication on or before it), so the total includes the FX gain or loss once.
+ * Any missing rate or price makes the result null instead of a wrong number.
+ */
+export function paperSummary(transactions: readonly Transaction[], seed: number, valued: readonly Valued[],
+  rates: readonly { observationDate: string; rate: number }[], currentRate: number | null | undefined) {
+  const excluded = new Set(buildHoldings(transactions).errors.map(error => error.id))
+  let cash = seed
+  let missingRates = 0
+  for (const tx of transactions) {
+    if (excluded.has(tx.id)) continue
+    const amount = tx.side === 'buy' ? -(tx.quantity * tx.price + tx.fee) : tx.quantity * tx.price - tx.fee
+    if (tx.currency === 'KRW') { cash += amount; continue }
+    const rate = rateOn(rates, tx.date)
+    if (rate === null) missingRates++
+    else cash += amount * rate
+  }
+  const open = valued.filter(row => row.quantity > 0)
+  const unpriced = open.filter(row => row.marketValue === null).length
+  const needsRate = open.some(row => row.currency === 'USD')
+  const complete = !missingRates && !unpriced && (!needsRate || !!currentRate)
+  if (!complete) return { cash: missingRates ? null : round(cash), total: null, pnl: null, returnPercent: null, missingRates, unpriced }
+  const total = round(open.reduce((sum, row) => sum + (row.marketValue as number) * (row.currency === 'USD' ? currentRate as number : 1), cash))
+  return { cash: round(cash), total, pnl: round(total - seed), returnPercent: seed > 0 ? round((total - seed) / seed * 100) : null, missingRates, unpriced }
+}
+
+/** Reference rate published on the date or up to 10 days before it (weekends and holidays); null outside the history. */
+export function rateOn(rates: readonly { observationDate: string; rate: number }[], date: string): number | null {
+  let found: { observationDate: string; rate: number } | undefined
+  for (const point of rates) {
+    if (point.observationDate <= date && (!found || point.observationDate > found.observationDate)) found = point
+  }
+  return found && Date.parse(date) - Date.parse(found.observationDate) <= 10 * 86_400_000 ? found.rate : null
+}
+
 /** Today's move of open positions from each holding's confirmed close-to-close change, per currency. */
 export function dayChangeByCurrency(valued: readonly Valued[], changes: Record<string, number | null | undefined>) {
   return (['KRW', 'USD'] as const).flatMap(currency => {

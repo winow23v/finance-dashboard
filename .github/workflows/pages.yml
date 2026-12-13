@@ -74,8 +74,6 @@ jobs:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
           VITE_API_BASE_URL: https://fin-api.winowlab.com
-          # Previous API host stays reachable under the CSP during the domain move.
-          CSP_EXTRA_CONNECT_ORIGINS: https://winow.duckdns.org
           # Custom domain https://fin.winowlab.com serves the site from its root.
           PAGES_BASE_PATH: /
       - name: Audit static build

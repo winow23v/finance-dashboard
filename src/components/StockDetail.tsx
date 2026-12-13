@@ -23,8 +23,8 @@ export function StockDetail({ listing, saved, onToggle, liveQuote, usQuote, favo
   const meta = [listing.symbol === label ? null : listing.symbol, listing.market === 'US' ? '미국시장' : '국내시장',
     segment ?? (listing.exchange === 'US' ? '개별 거래소 미확인' : listing.exchange), currency ?? (usQuote ? 'USD' : null)]
     .filter(Boolean).join(' · ')
+  const back = <a className="icon-button back-link" href={listing.market === 'KR' ? '#domestic' : '#global'} aria-label={market + '으로 돌아가기'} title={market + '으로 돌아가기'}><ArrowLeft size={18} aria-hidden="true" /></a>
   const actions = <div className="stock-toolbar" role="group" aria-label="종목 작업">
-    <a className="button" href={listing.market === 'KR' ? '#domestic' : '#global'}><ArrowLeft size={16} aria-hidden="true" /> {market}</a>
     <button type="button" className="button stock-favorite" aria-pressed={saved} disabled={favoriteDisabled} onClick={onToggle}>
       <Star size={16} aria-hidden="true" fill={saved ? 'currentColor' : 'none'} /> {saved ? '관심 해제' : '관심 추가'}
     </button>
@@ -38,12 +38,12 @@ export function StockDetail({ listing, saved, onToggle, liveQuote, usQuote, favo
   // Owner-only Toss panels are not rendered (and make no request) for other accounts; the server checks the role as well.
   const owner = fundamentalAccess === 'admin'
   const fundamentals = <StockFundamentals key={listing.market + listing.symbol} symbol={listing.symbol} market={listing.market} access={fundamentalAccess} revision={revision} />
-  if (liveQuote) return <KrxAnalysis key={listing.symbol} symbol={listing.symbol} actions={actions} refresh={revision} onRefreshResult={onRefreshResult} evidence={fundamentals}
-    notes={notes} owner={owner} chartExtra={owner ? <TossTechnical key={'tt' + listing.symbol} symbol={listing.symbol} /> : undefined} />
-  if (usQuote) return <UsAnalysis key={listing.symbol} symbol={listing.symbol} stock={{ name: label, meta, actions }} refresh={revision} onRefreshResult={onRefreshResult} evidence={fundamentals}
-    notes={notes} chartExtra={owner ? <LiveTossQuote symbol={listing.symbol} market="US" /> : undefined} />
-  return <section className="panel stock-detail terminal-detail" aria-label="종목 정보">
+  if (liveQuote) return <>{back}<KrxAnalysis key={listing.symbol} symbol={listing.symbol} actions={actions} refresh={revision} onRefreshResult={onRefreshResult} evidence={fundamentals}
+    notes={notes} owner={owner} chartExtra={owner ? <TossTechnical key={'tt' + listing.symbol} symbol={listing.symbol} /> : undefined} /></>
+  if (usQuote) return <>{back}<UsAnalysis key={listing.symbol} symbol={listing.symbol} stock={{ name: label, meta, actions }} refresh={revision} onRefreshResult={onRefreshResult} evidence={fundamentals}
+    notes={notes} chartExtra={owner ? <LiveTossQuote symbol={listing.symbol} market="US" /> : undefined} /></>
+  return <>{back}<section className="panel stock-detail terminal-detail" aria-label="종목 정보">
     <header className="stock-identity"><h1>{label}</h1><small>{meta}</small>{actions}</header>
     <p className="state" role="status">실제 일봉 데이터가 연결되면 기술적 분석을 표시합니다.</p>
-  </section>
+  </section></>
 }

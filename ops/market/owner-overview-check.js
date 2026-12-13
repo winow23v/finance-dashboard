@@ -1,7 +1,7 @@
 // 배포 후 확인용. 운영 사이트에 소유자(관리자) 계정으로 로그인한 탭의 개발자 도구 콘솔에 붙여 넣어 실행합니다.
 // GET 요청만 보내며 토큰은 출력하지 않습니다. 출력된 JSON(클립보드에 복사됨)만 전달해 주세요.
 (async () => {
-  const api = 'https://winow.duckdns.org/api/v1/'
+  const api = 'https://fin-api.winowlab.com/api/v1/'
   const key = Object.keys(localStorage).find(name => /^sb-.+-auth-token$/.test(name))
   const token = key && JSON.parse(localStorage.getItem(key))?.access_token
   if (!token) return console.log('로그인 세션을 찾지 못했습니다.')

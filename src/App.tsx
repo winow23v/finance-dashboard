@@ -5,7 +5,7 @@ import { LoadingSkeleton } from './components/LoadingSkeleton'
 import { CommandPalette, type PaletteEntry } from './components/CommandPalette'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import * as Tooltip from '@radix-ui/react-tooltip'
-import {
+import { ArrowLeft,
   Briefcase, CandlestickChart, ChevronDown, Compass, Flame, GitCompareArrows, Globe, LayoutDashboard, LayoutGrid, Menu, MonitorSmartphone, Moon, PanelLeftClose, PanelLeftOpen,
   RefreshCw, ServerCog, ShieldCheck, SlidersHorizontal, Star, Sun, Table2, UserRound, X, Zap, type LucideIcon,
 } from 'lucide-react'
@@ -13,18 +13,14 @@ import { apiBacked } from './services/financeService'
 import { getKrxOverview, getMarketIndices } from './services/apiFinanceService'
 import { mockFinanceService } from './mocks/mockFinance'
 import type { MemberSession } from './services/membership'
-import { MemberAdmin } from './components/MemberAdmin'
 import { Dialog } from './components/Dialog'
-import { ProviderHealth } from './components/ProviderHealth'
 import { KoreaEconomy } from './components/KoreaEconomy'
 import { DataStatus } from './components/DataStatus'
 import { Economics } from './components/Economics'
 import { informationPages, SiteInformation, type InformationPage } from './components/SiteInformation'
 import { UsAnalysis } from './components/UsAnalysis'
 import { marketListings, parseStockPage, stockHref } from './services/marketListings'
-import { StockDetail } from './components/StockDetail'
 import { KrxTable } from './components/market/KrxTable'
-import { Compare } from './components/Compare'
 import { KrxHeatmap, KrxMovers, krxOverviewReason } from './components/KrxMarketOverview'
 import { MarketHeatmap } from './components/MarketHeatmap'
 import { TossIndexBoard, TossRankings } from './components/TossMarketBoard'
@@ -33,7 +29,6 @@ import { Toaster } from 'sonner'
 import { UsMarketPanel } from './components/UsMarketPanel'
 import { KrSectorsFlows } from './components/MarketExtras'
 import { Watchlist } from './components/Watchlist'
-import { Portfolio } from './components/Portfolio'
 import { useWatchlist } from './storage/useWatchlist'
 import { favoriteKey, isWatchlistSymbol } from './services/watchlist'
 import { ActivityNotice, WatchlistStatus } from './components/WatchlistStatus'
@@ -62,6 +57,12 @@ import type { MarketSymbol } from './types/marketSymbol'
 
 const FxDashboard = lazy(() => import('./components/FxDashboard'))
 const FxSettings = lazy(() => import('./components/FxDashboard').then(module => ({ default: module.FxSettings })))
+// Screens reached by navigation load on first use, so the overview does not ship them. Access is still checked by role.
+const MemberAdmin = lazy(() => import('./components/MemberAdmin').then(module => ({ default: module.MemberAdmin })))
+const ProviderHealth = lazy(() => import('./components/ProviderHealth').then(module => ({ default: module.ProviderHealth })))
+const StockDetail = lazy(() => import('./components/StockDetail').then(module => ({ default: module.StockDetail })))
+const Compare = lazy(() => import('./components/Compare').then(module => ({ default: module.Compare })))
+const Portfolio = lazy(() => import('./components/Portfolio').then(module => ({ default: module.Portfolio })))
 const HistoryChart = lazy(() => import('./components/HistoryChart'))
 const KrIndexHistory = lazy(() => import('./components/KrIndexHistory'))
 const isApi = apiBacked
@@ -343,6 +344,8 @@ export function App({ member, signOut, accountBusy, accountError }: {
       ? [{ label: id.toUpperCase(), percent: close.changePercent, basis: closeNote(close.tradingDate) + ' 종가' }] : []
   })
   const section = market ? 'market' : economyPage ? 'economy' : tab
+  const usClose = marketQuotes?.find(quote => quote.id === 'spx')
+  const usBasis = usClose && usClose.status !== 'unavailable' ? closeNote(usClose.tradingDate) + ' 종가' : undefined
 
   useEffect(() => {
     if (!refreshUntil) return
@@ -533,7 +536,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           const toss = isApi && (id === 'kospi' || id === 'kosdaq') ? tossIndexFor(tossIndices?.data, id, quote?.status === 'unavailable' ? null : quote?.tradingDate) : null
           return { id, label: item.short, href: '#index/' + id, quote,
             ...(toss ? { live: toss, note: toss.live ? '장중' : undefined }
-              : isApi && quote && quote.status !== 'unavailable' && item.market === 'KR' && closeNote(quote.tradingDate) !== '당일' ? { note: closeNote(quote.tradingDate) } : {}) }
+              : isApi && quote && quote.status !== 'unavailable' && closeNote(quote.tradingDate) !== '당일' ? { note: closeNote(quote.tradingDate) } : {}) }
         })} />
       <div className="top-actions">
         <CommandPalette entries={paletteEntries} searchListings={isApi ? searchKrxListings : undefined} />
@@ -581,11 +584,11 @@ export function App({ member, signOut, accountBusy, accountError }: {
         </div>}
         {sync && <WatchlistStatus sync={sync} email={member?.email} compact={!!stock} />}
         {stock ?
-          <StockDetail userId={member?.userId} revision={request} onRefreshResult={onRefreshResult} refreshing={refreshing} refreshLabel={refreshLabel} onRefresh={refresh} refreshDisabled={refreshDisabled} favoriteDisabled={blocked || !!member && !isWatchlistSymbol(stock)} listing={stock} saved={watchlist.some(item => favoriteKey(item) === favoriteKey(stock))}
-            onToggle={() => toggle(stock)} fundamentalAccess={member?.admin ? 'admin' : member ? 'member' : 'guest'} usQuote={isApi && stock.market === 'US'} liveQuote={isApi && stock.market === 'KR' && stock.exchange === 'XKRX'} />
+          <Suspense fallback={<LoadingSkeleton message="종목 화면을 불러오는 중입니다." shape="detail" />}><StockDetail userId={member?.userId} revision={request} onRefreshResult={onRefreshResult} refreshing={refreshing} refreshLabel={refreshLabel} onRefresh={refresh} refreshDisabled={refreshDisabled} favoriteDisabled={blocked || !!member && !isWatchlistSymbol(stock)} listing={stock} saved={watchlist.some(item => favoriteKey(item) === favoriteKey(stock))}
+            onToggle={() => toggle(stock)} fundamentalAccess={member?.admin ? 'admin' : member ? 'member' : 'guest'} usQuote={isApi && stock.market === 'US'} liveQuote={isApi && stock.market === 'KR' && stock.exchange === 'XKRX'} /></Suspense>
           : index ? <section className="panel stock-detail" aria-label="지수 상세">
-            <div className="section-heading"><h2>지수 추이</h2>
-              <a href={index.market === 'KR' ? '#domestic' : '#global'}>시장으로 돌아가기</a>
+            <div className="section-heading"><a className="icon-button back-link" href={index.market === 'KR' ? '#domestic' : '#global'} aria-label="시장으로 돌아가기" title="시장으로 돌아가기"><ArrowLeft size={18} aria-hidden="true" /></a>
+              <h2>지수 추이</h2>
             </div>
             {isApi && index.market === 'US' ? <UsAnalysis key={index.id} symbol={index.name} indexId={index.id} />
               : tossBoard && (index.name === 'KOSPI' || index.name === 'KOSDAQ')
@@ -602,7 +605,8 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {error && (!isApi || !economyPage) && <div className="panel state"><p role="alert">{isApi ? 'API 데이터를 불러오지 못했습니다.' : '데이터 갱신에 실패했습니다.'}</p><button className="button" onClick={refresh} disabled={!!refreshUntil}>다시 시도</button></div>}
         <Suspense fallback={<LoadingSkeleton message="차트를 준비하는 중입니다." shape="chart" />}>
         {overview && <>
-          <OneMinuteSummary indices={isApi ? marketQuotes : undefined} domestic={isApi ? domesticSummary : undefined} usdKrw={isApi ? usdKrw?.rate : fx?.price} movers={movers} />
+          <OneMinuteSummary indices={isApi ? marketQuotes : undefined} domestic={isApi ? domesticSummary : undefined} usdKrw={isApi ? usdKrw?.rate : fx?.price}
+            usdKrwDate={usdKrw?.observationDate} usBasis={usBasis} movers={movers} />
           <div className="cockpit-grid">
             <div className="cockpit-main">
               <MainIndexChart indices={overviewIndices} mode={isApi ? 'api' : 'demo'} revision={request} />
@@ -657,9 +661,9 @@ export function App({ member, signOut, accountBusy, accountError }: {
           {isApi && <KoreaEconomy revision={economyRevision} visible={economyPage} onRefreshReady={setEcosReady} onRefreshResult={onRefreshResult} onData={setKoreaRows} />}
           <Economics api={isApi && economyPage} demo={snapshot?.indicators} detailed={economyPage} revision={economyRevision} onRefreshReady={setFredReady} onRefreshResult={onRefreshResult} onData={setUsRows} onState={setUsState} />
         </div>}
-        {tab === 'members' && (member?.admin ? <MemberAdmin userId={member.userId} />
+        {tab === 'members' && (member?.admin ? <Suspense fallback={<LoadingSkeleton message="화면을 불러오는 중입니다." shape="rows" />}><MemberAdmin userId={member.userId} /></Suspense>
           : <p className="panel state">접근할 수 없는 화면입니다.</p>)}
-        {tab === 'providers' && (member?.admin ? <ProviderHealth />
+        {tab === 'providers' && (member?.admin ? <Suspense fallback={<LoadingSkeleton message="화면을 불러오는 중입니다." shape="rows" />}><ProviderHealth /></Suspense>
           : <p className="panel state">접근할 수 없는 화면입니다.</p>)}
         {tab === 'settings' && <>
           {member && <section className="panel member-panel">
@@ -678,7 +682,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
             </div>
             <div className="setting"><strong>테마</strong>
               <div className="segmented" role="group" aria-label="테마">
-                <button aria-pressed={settings.theme === 'system'} onClick={() => setSettings({ ...settings, theme: 'system' })}><MonitorSmartphone size={15} aria-hidden="true" /> 시스템 설정 따르기</button>
+                <button aria-pressed={settings.theme === 'system'} onClick={() => setSettings({ ...settings, theme: 'system' })}><MonitorSmartphone size={15} aria-hidden="true" /> 시스템</button>
                 <button aria-pressed={settings.theme === 'dark'} onClick={() => setSettings({ ...settings, theme: 'dark' })}><Moon size={15} aria-hidden="true" /> 다크</button>
                 <button aria-pressed={settings.theme === 'light'} onClick={() => setSettings({ ...settings, theme: 'light' })}><Sun size={15} aria-hidden="true" /> 라이트</button>
               </div>

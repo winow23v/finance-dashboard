@@ -32,4 +32,4 @@ export function applyDocumentPreferences(settings: Pick<SettingsState, 'theme' |
 }
 
 export const themeCycle: Record<ThemePreference, ThemePreference> = { system: 'dark', dark: 'light', light: 'system' }
-export const themeLabels: Record<ThemePreference, string> = { system: '시스템 설정', dark: '다크', light: '라이트' }
+export const themeLabels: Record<ThemePreference, string> = { system: '시스템', dark: '다크', light: '라이트' }

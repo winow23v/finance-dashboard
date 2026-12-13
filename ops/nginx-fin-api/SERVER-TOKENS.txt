@@ -1,0 +1,11 @@
+server_tokens off — prepared 2026-12-13, NOT APPLIED (needs owner approval).
+Checked: nginx/1.20.1, nginx.conf includes /etc/nginx/conf.d/*.conf, no existing server_tokens directive.
+
+Apply (on the server):
+  sudo install -m 0644 00-server-tokens.conf /etc/nginx/conf.d/00-server-tokens.conf
+  sudo nginx -t && sudo systemctl reload nginx
+Verify (Server header shows "nginx" without a version, both hosts still 200):
+  curl -sI https://fin-api.winowlab.com/health
+  curl -sI https://winow.duckdns.org/health
+Roll back:
+  sudo rm /etc/nginx/conf.d/00-server-tokens.conf && sudo nginx -t && sudo systemctl reload nginx

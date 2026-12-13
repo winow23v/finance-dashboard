@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildHoldings, totalsByCurrency, valueHoldings } from './portfolio.ts'
+import { buildHoldings, paperSummary, rateOn, totalsByCurrency, valueHoldings } from './portfolio.ts'
 
 const tx = (id, side, date, quantity, price, fee = 0, symbol = '005930') =>
   ({ id, market: 'KR', exchange: 'XKRX', symbol, side, date, quantity, price, fee, currency: 'KRW' })
@@ -75,4 +75,41 @@ test('combined KRW view converts USD at the given rate and refuses to guess with
   assert.equal(combinedKrw([totals[0]], null).marketValue, 1100)
   const valued = [{ key: 'a', currency: 'KRW', quantity: 3 }, { key: 'b', currency: 'KRW', quantity: 2 }, { key: 'c', currency: 'USD', quantity: 0 }]
   assert.deepEqual(dayChangeByCurrency(valued, { a: 10, b: null }), [{ currency: 'KRW', amount: 30, known: 1, open: 2 }])
+})
+
+test('practice account pays for US trades from the KRW seed and counts the FX move once', () => {
+  const us = (id, side, date, quantity, price, fee = 0) =>
+    ({ id, market: 'US', exchange: 'XNAS', symbol: 'AAPL', side, date, quantity, price, fee, currency: 'USD' })
+  const rates = [{ observationDate: '2026-01-02', rate: 1000 }, { observationDate: '2026-02-02', rate: 1100 }]
+  const trades = [us('1', 'buy', '2026-01-03', 10, 100), us('2', 'sell', '2026-02-02', 5, 120)]
+  const { holdings } = buildHoldings(trades)
+  const valued = valueHoldings(holdings, { [holdings[0].key]: 130 })
+  const result = paperSummary(trades, 10_000_000, valued, rates, 1200)
+  // cash 10,000,000 - 1,000,000 + 660,000; 5 shares * 130 * 1200 = 780,000
+  assert.equal(result.cash, 9_660_000)
+  assert.equal(result.total, 10_440_000)
+  assert.equal(result.pnl, 440_000)
+  assert.equal(result.returnPercent, 4.4)
+})
+
+test('practice account reports no P&L when a price, a rate or a trade-date rate is missing', () => {
+  const trades = [{ id: '1', market: 'US', exchange: 'XNAS', symbol: 'AAPL', side: 'buy', date: '2026-03-01', quantity: 1, price: 100, fee: 0, currency: 'USD' }]
+  const { holdings } = buildHoldings(trades)
+  const priced = valueHoldings(holdings, { [holdings[0].key]: 100 })
+  const rates = [{ observationDate: '2026-02-27', rate: 1000 }]
+  assert.equal(paperSummary(trades, 1_000_000, valueHoldings(holdings, {}), rates, 1000).pnl, null)
+  assert.equal(paperSummary(trades, 1_000_000, priced, rates, null).pnl, null)
+  assert.equal(paperSummary(trades, 1_000_000, priced, [], 1000).cash, null)
+  assert.equal(rateOn(rates, '2026-03-01'), 1000)
+  assert.equal(rateOn(rates, '2026-02-26'), null)
+  assert.equal(rateOn(rates, '2026-04-01'), null)
+})
+
+test('practice account with KRW buy, partial sell and fees stays on the KRW ledger', () => {
+  const trades = [tx('1', 'buy', '2026-01-02', 10, 100, 10), tx('2', 'sell', '2026-02-02', 4, 150, 6)]
+  const { holdings } = buildHoldings(trades)
+  const result = paperSummary(trades, 10_000, valueHoldings(holdings, { [holdings[0].key]: 120 }), [], null)
+  assert.equal(result.cash, 9_584)
+  assert.equal(result.total, 10_304)
+  assert.equal(result.pnl, 304)
 })

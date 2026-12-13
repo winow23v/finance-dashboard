@@ -316,9 +316,9 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
 
   return <section className={summary ? 'panel watch-panel overview-watch' : standalone ? 'panel watch-panel watch-workspace' : 'panel watch-panel'}>
     <div className="panel-heading">
-      <div><h2><Star size={17} aria-hidden="true" /> {standalone ? '저장한 종목' : title}</h2>
+      <div><h2 className={standalone ? 'sr-only' : undefined}><Star size={17} aria-hidden="true" /> {title}</h2>
         {!loading && <p>{marketRows.length}개 종목{storage && (storage === 'account' ? ' · 회원 계정에 저장' : ' · 이 브라우저에 저장')}</p>}</div>
-      <button type="button" className="button" onClick={openSearch}><Plus size={16} aria-hidden="true" /> 종목 검색</button>
+      <button type="button" className="button" onClick={openSearch}><Plus size={16} aria-hidden="true" /> {standalone ? '종목 추가' : '종목 검색'}</button>
     </div>
     {standalone && <WatchlistWorkspace selected={selected} onToggle={onToggle} blocked={blocked} observations={observations} live={live} toss={toss} technical={live ? technical : undefined}
       owner={owner} userId={userId} ready={!loading && !blocked} openSearch={openSearch} registerSearchClose={registerSearchClose} />}

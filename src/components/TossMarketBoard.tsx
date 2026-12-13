@@ -16,18 +16,22 @@ function usePolled<T>(path: string, parse: (value: unknown) => T, revision: numb
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     let loaded = false
+    let failures = 0
     const tick = async () => {
       if (!loaded || document.visibilityState === 'visible') {
         try {
           const data = parse(await readTossShared(path, revision))
           loaded = true
+          failures = 0
           if (!controller.signal.aborted) setState({ path, data, failed: false })
         } catch {
+          failures++
           if (!controller.signal.aborted) setState(previous => ({ path, data: previous?.path === path ? previous.data : null, failed: true }))
         }
       }
       // everyMs 0 = load once (e.g. minute bars while the market is closed).
-      if (!controller.signal.aborted && everyMs > 0) timer = setTimeout(tick, everyMs)
+      // Five failures in a row end the retries; the refresh button (a new revision) starts them again.
+      if (!controller.signal.aborted && everyMs > 0 && failures < 5) timer = setTimeout(tick, everyMs)
     }
     void tick()
     return () => { controller.abort(); clearTimeout(timer) }
@@ -56,7 +60,7 @@ function Sparkline({ data, previousClose }: { data: TossIntraday; previousClose:
   </svg>
 }
 
-function IndexCard({ index, session, revision }: { index: TossIndex; session: KrSession | null; revision: number }) {
+function IndexCard({ index, session, revision, close }: { index: TossIndex; session: KrSession | null; revision: number; close?: MarketIndex }) {
   const live = session?.phase === 'regular' || session?.phase === 'pre' || session?.phase === 'after'
   // Minute bars refresh every 60 s only while a session is open; otherwise the last session is loaded once.
   const intraday = usePolled(indexCandlesPath(index.symbol, true), parseTossIntraday, revision, live ? 60_000 : 0)
@@ -67,6 +71,9 @@ function IndexCard({ index, session, revision }: { index: TossIndex; session: Kr
       {index.change === null ? <span className="krx-flat"> 전일 대비 미제공</span>
         : <span className={movement(index.change)}> {financialNumber(index.change, 2, true)} ({financialPercent(index.changePercent, true)})</span>}
       <small>{live ? '토스 장중 현재가' : '토스 최근 값'} · {kstStamp(index.observedAt)}</small>
+      {/* Toss gave no change: the KRX close is listed on its own line with its date, never merged into the Toss value. */}
+      {index.change === null && close && close.status !== 'unavailable' && close.changePercent !== null && close.tradingDate === index.tradingDate
+        && <small>KRX 확정 {close.tradingDate} 종가 {financialNumber(close.price)} <span className={movement(close.changePercent)}>{financialPercent(close.changePercent, true)}</span></small>}
       {index.previousClose !== null && <small>기준: {index.previousTradingDate} 종가 {financialNumber(index.previousClose)} (토스 일봉)</small>}
       {intraday?.data ? <Sparkline data={{ ...intraday.data, bars: latestSession(intraday.data.bars).bars }} previousClose={index.previousClose} />
         : intraday && <small className="index-spark-empty">장중 차트 사용 불가</small>}
@@ -96,7 +103,7 @@ function Indices({ revision, closes }: { revision: number; closes: MarketIndex[]
       {session?.regularStart && session.regularEnd && <small>정규장 {hm(session.regularStart)}–{hm(session.regularEnd)} KST (KRX+NXT 통합)</small>}
       {result.failed && <small> · 갱신에 실패해 이전 값을 표시합니다.</small>}
     </p>
-    <dl className="toss-index-grid">{main.map(index => <IndexCard key={index.symbol} index={index} session={session} revision={revision} />)}</dl>
+    <dl className="toss-index-grid">{main.map(index => <IndexCard key={index.symbol} index={index} session={session} revision={revision} close={closes.find(quote => quote.id === index.symbol.toLowerCase())} />)}</dl>
     {!!bonds.length && <dl className="bond-strip" aria-label="국고채 금리">{bonds.map(bond => <div key={bond.symbol}>
       <dt>{indexName[bond.symbol]}</dt>
       <dd><strong>{bond.value === null ? '—' : yieldFormat.format(bond.value)}%</strong>
@@ -131,7 +138,9 @@ export function TossIndexBoard({ revision, closes }: { revision: number; closes:
 export function TossRankings({ revision, fallback }: { revision: number; fallback?: ReactNode }) {
   const [key, setKey] = useState<typeof rankingViews[number]['key']>('gainers')
   const view = rankingViews.find(item => item.key === key)!
-  const result = usePolled(rankingPath(view, 20), parseTossRanking, revision)
+  const session = useTossIndices(true, revision)?.data?.session
+  const closed = session?.phase === 'closed' || session?.phase === 'holiday'
+  const result = usePolled(rankingPath(view, 20), parseTossRanking, revision, closed ? 0 : 30_000)
   useSymbolNames()
   const rows = result?.data?.rankings
   useEffect(() => { if (rows) rememberNames(rows.map(row => [{ market: 'KR', symbol: row.symbol }, row.name] as const)) }, [rows])
@@ -147,7 +156,7 @@ export function TossRankings({ revision, fallback }: { revision: number; fallbac
     {!result ? <p className="state" role="status">순위를 불러오는 중입니다.</p>
       : !result.data ? <p className="state" role="status">토스 순위를 사용할 수 없습니다.</p>
         : <>
-          <p className="heatmap-meta">{view.basis} · 토스 집계 {kstStamp(result.data.rankedAt)}{result.failed ? ' · 갱신 실패, 이전 값' : ''}</p>
+          <p className="heatmap-meta">{closed && `${session.phase === 'holiday' ? '휴장' : '장 마감'} · 마지막 집계 · `}{view.basis} · 토스 집계 {kstStamp(result.data.rankedAt)}{result.failed ? ' · 갱신 실패, 이전 값' : ''}</p>
           {result.data.rankings.length ? <ol className="stock-list ranking-list">{result.data.rankings.map(row => <Row key={row.symbol} row={row} view={key} />)}</ol>
             : <p className="state" role="status">집계된 순위가 없습니다.</p>}
         </>}

@@ -25,7 +25,7 @@ export function TickerStrip({ items, fx, loading }: { items: TickerItem[]; fx: F
       </a>
     })}
     <a className="ticker-item" href="#economy/fx/USD/KRW">
-      <span className="ticker-label"><ArrowLeftRight size={13} strokeWidth={1.75} aria-hidden="true" />USD/KRW</span>
+      <span className="ticker-label"><ArrowLeftRight size={13} strokeWidth={1.75} aria-hidden="true" />USD/KRW{fx?.observationDate && <small className="ticker-note" title="기준환율 관측일">{fx.observationDate.slice(5)}</small>}</span>
       <span className="ticker-price num">{fx?.rate != null ? financialNumber(fx.rate) : '—'}</span>
     </a>
   </nav>

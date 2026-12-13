@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Info } from 'lucide-react'
 import type { PriceZone } from '../services/technicalAssessment'
 import type { TechnicalAnalysis } from '../services/technicalAnalysis'
 import type { MarketDailyHistory } from '../types/marketDataProvider'
@@ -82,13 +82,16 @@ export function TechnicalSummary({ analysis, history, index, tick, chart }: {
         <h2>기술적 분석 요약</h2>
         <small><time dateTime={tradingDate}>{tradingDate}</time> 확정 일봉 · {basis}{history.adjustment !== 'unadjusted' && history.adjustmentVerification !== 'verified' && ' (공급자 표기·검증 미완료)'}{source.simulated && ' · 테스트 자료'}{stale && ' · 갱신 지연'}</small>
       </div>
-      {collectedAt && <p className="heatmap-meta">수집 시각 <time dateTime={collectedAt} title={'UTC ' + collectedAt}>{kstText(collectedAt)}</time></p>}
+      {/* One ⓘ toggle holds the basis text; a real data warning keeps its first sentence visible on the closed row. */}
+      <details className="basis-guide">
+        <summary><Info size={15} strokeWidth={1.75} aria-hidden="true" />기준 안내
+          {(quality.signalStatus !== 'normal' || !!quality.discontinuities.length) && <span className="detail-attention" role="status">{quality.discontinuities.length ? '가격 연속성 확인 필요' : technicalQualityMessage(quality).split('.')[0]}</span>}</summary>
+        <p>{technicalQualityMessage(quality)}</p>
+        {!!quality.discontinuities.length && <p>가격 연속성 확인 필요 · {quality.discontinuities.join(', ')} · 이동평균, 모멘텀, 변동성 및 가격 구간에 영향을 줄 수 있습니다.</p>}
+        {analysis.period.from && <p>지표 입력 구간 <time dateTime={analysis.period.from}>{analysis.period.from}</time>부터 연속 {analysis.period.observations}봉 · 각 지표의 필요 기간을 충족해야 표시됩니다.</p>}
+        {collectedAt && <p>수집 시각 <time dateTime={collectedAt} title={'UTC ' + collectedAt}>{kstText(collectedAt)}</time></p>}
+      </details>
       <IndicatorCoverage analysis={analysis} />
-      <p className={quality.signalStatus === 'normal' ? 'heatmap-meta' : 'detail-attention'} role="status">{technicalQualityMessage(quality)}</p>
-      {!!quality.discontinuities.length && <p className="detail-attention">
-        가격 연속성 확인 필요 · {quality.discontinuities.join(', ')} · 이동평균, 모멘텀, 변동성 및 가격 구간에 영향을 줄 수 있습니다.
-      </p>}
-      {analysis.period.from && <p className="heatmap-meta">지표 입력 구간 <time dateTime={analysis.period.from}>{analysis.period.from}</time>부터 연속 {analysis.period.observations}봉 · 각 지표의 필요 기간을 충족해야 표시됩니다.</p>}
       <dl className="technical-status">
         <div><dt>추세</dt><dd>{trendLabel[trend]}</dd></div>
         <div><dt>진입 관점</dt><dd>{entryLabel}</dd></div>
