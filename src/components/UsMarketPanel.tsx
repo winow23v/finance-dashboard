@@ -14,7 +14,7 @@ import { useVix } from '../services/useVix'
 import { heatmapColor, heatmapTextColor, layoutHeatmap } from '../services/marketHeatmap'
 import { usHeatmapBasis, usHeatmapWeight } from '../services/usHeatmap'
 
-type Row = { symbol: string; name: string; price: number; changePercent: number; volume?: number; live?: boolean }
+type Row = { symbol: string; name: string; price: number; changePercent: number; volume?: number; live?: boolean; tradingDate?: string; delayed?: boolean }
 type Overview = {
   source: string; collectedAt: string; tradingDate?: string | null; sessionData: Record<'premarket' | 'regular' | 'afterhours', { status: 'available' | 'unavailable'; reason?: string }>
   live?: { session: 'premarket' | 'regular' | 'afterhours'; source: string; observedAt: string } | null
@@ -106,7 +106,7 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
         {toss.size > 0 && <th scope="col" className="num-col">토스 최근 체결가 <small>(참고)</small></th>}</tr></thead>
       <tbody>{data.movers.map(row => <tr key={row.symbol}>
         <th scope="row"><a className="table-stock" href={stockHref({ market: 'US', exchange: 'XNAS', symbol: row.symbol })}><b>{row.name}</b><small>{row.symbol}</small></a></th>
-        <td className="num-col">{financialNumber(row.price, 2)}{data.live && !row.live && <small className="muted"> 일 종가</small>}</td>
+        <td className="num-col">{financialNumber(row.price, 2)}{data.live && !row.live && <small className="muted"> 일 종가</small>}{row.delayed && <small className="muted"> {row.tradingDate} · 공급 지연</small>}</td>
         <td className="num-col"><span className="change-text" data-tone={row.changePercent > 0 ? 'up' : row.changePercent < 0 ? 'down' : 'flat'}>{financialPercent(row.changePercent, true)}</span></td>
         {toss.size > 0 && <td className="num-col">{(() => {
           const last = toss.get(row.symbol)

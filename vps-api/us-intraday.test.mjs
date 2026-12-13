@@ -99,3 +99,20 @@ test('watchlist observations name non-KRX-trade KR listings from the DART catalo
   assert.deepEqual([reit.name, reit.segment, reit.currency], ['맥쿼리인프라', 'KRX', 'KRW'])
   assert.equal(etf.name, undefined)
 })
+
+// One symbol the collector could not refresh must not read as current because the others are.
+test('a late US close is marked delayed in watchlist observations and the overview, and only that symbol', async t => {
+  const { buildApp } = await import('./server.mjs')
+  const bar = (status, tradingDate) => ({ status, tradingDate, quote: { close: 10, changePercent: 1, tradingDate, volume: 5 } })
+  const memberUs = { stock: async symbol => symbol === 'DELL' ? bar('stale', '2026-12-09') : bar('available', '2026-12-11') }
+  const app = await buildApp({ logger: false, memberUs, membership: { verify: () => ({ id: 'u' }), read: () => ({ status: 'approved' }), isAdmin: () => false } })
+  t.after(() => app.close())
+  const response = await app.inject({ method: 'POST', url: '/api/v1/market/watchlist/observations', headers: { authorization: 'Bearer x.y.z' },
+    payload: { items: [{ market: 'US', exchange: 'XNYS', symbol: 'DELL' }, { market: 'US', exchange: 'XNAS', symbol: 'NVDA' }] } })
+  assert.equal(response.statusCode, 200)
+  const [dell, nvda] = response.json().items
+  assert.deepEqual([dell.quote.tradingDate, dell.quote.delayed], ['2026-12-09', true])
+  assert.deepEqual([nvda.quote.tradingDate, 'delayed' in nvda.quote], ['2026-12-11', false])
+  const { movers } = await createUsOverview({ memberUs })()
+  assert.deepEqual(movers.filter(row => row.delayed).map(row => [row.symbol, row.tradingDate]), [['DELL', '2026-12-09']])
+})

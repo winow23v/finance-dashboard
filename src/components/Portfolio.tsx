@@ -1,3 +1,4 @@
+import { FxBasis, type FxBasisInfo } from './FxBasis'
 import { track } from '../services/analytics'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { historyCache, historyPath, parseHistory } from '../services/fxRates'
@@ -34,7 +35,7 @@ const sampleTrades: Transaction[] = [
   { id: 'sample-3', market: 'US', exchange: 'XNAS', symbol: 'AAPL', name: 'Apple', side: 'buy', date: '2026-05-04', quantity: 10, price: 200, fee: 0, currency: 'USD', memo: '샘플 거래' },
 ]
 
-export function Portfolio({ live, storage, userId, usdKrw, usdKrwDate, kospi }: { live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null; usdKrwDate?: string; kospi?: { date: string; close: number } }) {
+export function Portfolio({ live, storage, userId, usdKrw, usdKrwDate, fxBasis, kospi }: { fxBasis?: FxBasisInfo; live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null; usdKrwDate?: string; kospi?: { date: string; close: number } }) {
   const [account, setAccount] = useState<PortfolioAccount>('real')
   const [preview, setPreview] = useState(false)
   const [startAdd, setStartAdd] = useState(0)
@@ -51,13 +52,13 @@ export function Portfolio({ live, storage, userId, usdKrw, usdKrwDate, kospi }: 
         <button type="button" className="button" onClick={() => setPreview(false)}>미리보기 닫기</button>
       </div>
     </div>}
-    <Ledger key={account + (preview ? ':preview' : '')} account={account} live={live} storage={storage} userId={userId} usdKrw={usdKrw} usdKrwDate={usdKrwDate}
+    <Ledger key={account + (preview ? ':preview' : '')} account={account} live={live} storage={storage} userId={userId} usdKrw={usdKrw} usdKrwDate={usdKrwDate} fxBasis={fxBasis}
       preview={preview ? sampleTrades : undefined} kospi={kospi} startAdd={startAdd} onStarted={() => setStartAdd(0)} onPreview={() => setPreview(true)} />
   </section>
 }
 
-function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, preview, startAdd, onStarted, onPreview, kospi }: {
-  kospi?: { date: string; close: number }; account: PortfolioAccount; live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null; usdKrwDate?: string
+function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, fxBasis, preview, startAdd, onStarted, onPreview, kospi }: {
+  fxBasis?: FxBasisInfo; kospi?: { date: string; close: number }; account: PortfolioAccount; live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null; usdKrwDate?: string
   preview?: Transaction[]; startAdd: number; onStarted: () => void; onPreview: () => void
 }) {
   const { transactions, setTransactions, saveError, errors, valued, totals, prices, quoted } = usePortfolio({ account, userId, live, preview, asOf: preview ? undefined : kospi?.date })
@@ -144,6 +145,7 @@ function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, preview, s
           {paper ? <p className={'num ' + tone(practice.pnl)}>총손익 {formatMoney(practice.pnl ?? 0, 'KRW', true)}{practice.returnPercent !== null && ` (${financialPercent(practice.returnPercent, true)})`}</p>
             : combined && <p className={'num ' + tone(combined.unrealizedPnl)}>평가손익(미실현) {formatMoney(combined.unrealizedPnl, 'KRW', true)}{combined.returnPercent !== null && ` (${financialPercent(combined.returnPercent, true)})`}</p>}
           <small className="num">{combined?.rate ? `USD/KRW ${financialNumber(combined.rate)} 기준 환산` : '원화 자산만 포함'}{paper && ` · 현금 ${formatMoney(practice.cash ?? 0, 'KRW')}`}</small>
+          {combined?.rate && fxBasis?.observationDate && <small><FxBasis basis={fxBasis} /> · 현재 평가용</small>}
           {usdTrades && <small>달러 거래는 거래일 ECB 기준환율로 현금에 반영합니다. 환율 변동 손익이 총손익에 포함됩니다.</small>}
         </> : <p className="side-empty">{paper ? practice.missingRates ? (history ? `거래일 환율을 확인할 수 없는 달러 거래가 ${practice.missingRates}건 있어 총손익을 계산할 수 없습니다.` : '거래일 환율 조회 중') : practice.unpriced ? `시세 미확인 ${practice.unpriced}종목이 있어 총손익을 계산할 수 없습니다.` : '환율을 확인하지 못해 총손익을 계산할 수 없습니다.'
           : open.length ? '환율을 확인하지 못해 원화 환산을 표시할 수 없습니다. 통화별 보기를 이용하세요.' : '보유 종목이 없습니다.'}</p>
@@ -185,7 +187,8 @@ function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, preview, s
             <th scope="row"><a href={stockHref(row)}>{row.name ?? row.symbol}</a><small>{row.market === 'KR' ? '국내' : '미국'} · {row.symbol}</small></th>
             <td data-label="수량">{quantityText(row.quantity)}주</td>
             <td data-label="평균단가">{formatMoney(row.averageCost, row.currency)}</td>
-            <td data-label="현재가">{row.price === null ? (live && !(row.key in prices) ? '조회 중' : '—') : formatMoney(row.price, row.currency)}</td>
+            <td data-label="현재가">{row.price === null ? (live && !(row.key in prices) ? '조회 중' : '—') : formatMoney(row.price, row.currency)}
+              {row.price !== null && quoted[row.key]?.date && <small><time dateTime={quoted[row.key].date!}>{quoted[row.key].date}</time> 종가{quoted[row.key].delayed && ' · 공급 지연'}</small>}</td>
             <td data-label="평가금액">{row.marketValue === null ? '—' : formatMoney(row.marketValue, row.currency)}</td>
             <td data-label="손익" className={tone(row.unrealizedPnl)}>{row.unrealizedPnl === null ? '—' : <>{formatMoney(row.unrealizedPnl, row.currency, true)}
               {row.returnPercent !== null && <small>{financialPercent(row.returnPercent, true)}</small>}</>}</td>

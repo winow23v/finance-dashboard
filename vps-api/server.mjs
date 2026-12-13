@@ -560,7 +560,8 @@ export async function buildApp({
       return { listing: item, ...(bars.length > 1 && { recent: { closes: bars.map(bar => bar.close), from: bars[0].tradingDate, to: bars.at(-1).tradingDate } }),
         ...(quote && {
         currency: 'USD',
-        quote: { price: quote.close, changePercent: quote.changePercent, tradingDate: quote.tradingDate },
+        // 'stale': the collector failed or is late for this symbol, so the close must not read as the latest one.
+        quote: { price: quote.close, changePercent: quote.changePercent, tradingDate: quote.tradingDate, ...(daily.status === 'stale' && { delayed: true }) },
       }), ...(live && memberUs && { currency: 'USD', live: { price: live.price, changePercent: live.changePercent, observedAt: live.observedAt, session: live.session, source: live.source } }) }
     })) }
   })

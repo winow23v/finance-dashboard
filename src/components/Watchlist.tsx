@@ -90,7 +90,7 @@ function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteSt
             </span>
             {/* Basis shown in the row itself: trading date of the confirmed close, plus any degraded state. */}
             <small className="basis-line" data-tone={status ? 'delayed' : undefined}>
-              <time dateTime={quote.tradingDate} title={quote.tradingDate + ' 확정 종가'}>{shortDate(quote.tradingDate)}</time> 종가{status && ' · ' + status}
+              <time dateTime={quote.tradingDate} title={quote.tradingDate + ' 확정 종가'}>{shortDate(quote.tradingDate)}</time> 종가{quote.delayed && ' · 공급 지연'}{status && ' · ' + status}
               {live && <> · <time dateTime={live.observedAt} title={live.source + ' 준실시간 가격'}>{usLiveLabel(live)}</time> ${financialNumber(live.price, 2)} ({financialPercent(live.changePercent, true)})</>}
             </small>
           </> : <small>확인된 종가 없음</small>}

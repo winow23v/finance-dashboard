@@ -293,7 +293,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
                   return recent && <SparklineSvg values={recent.closes} from={recent.from} to={recent.to} /> })()}</th>
               <td data-label="현재가" className="num-col">{price}{quote && (() => {
                 const live = observations.get(marketSymbolKey(item))?.live
-                return <><small><time dateTime={quote.tradingDate}>{quote.tradingDate}</time> 종가</small>
+                return <><small><time dateTime={quote.tradingDate}>{quote.tradingDate}</time> 종가{quote.delayed && <b> · 공급 지연</b>}</small>
                   {live && <small className="ws-live" data-live="true">{liveSession[live.session]} <time dateTime={live.observedAt}>{etTime(live.observedAt)}</time> ET ${financialNumber(live.price, 2)} ({financialPercent(live.changePercent, true)})</small>}</>
               })()}
                 {(() => {

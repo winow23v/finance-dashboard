@@ -29,7 +29,8 @@ export function createUsOverview({ memberUs, intraday, clock = Date.now }) {
       const now = moverLive[index]
       if (now) return [{ symbol, name, price: now.price, changePercent: now.changePercent, live: true }]
       return usable(moverResults[index]) && moverResults[index].quote.changePercent !== null
-        ? [{ symbol, name, price: moverResults[index].quote.close, changePercent: moverResults[index].quote.changePercent, volume: moverResults[index].quote.volume }] : []
+        ? [{ symbol, name, price: moverResults[index].quote.close, changePercent: moverResults[index].quote.changePercent, volume: moverResults[index].quote.volume,
+          tradingDate: moverResults[index].tradingDate, ...(moverResults[index].status === 'stale' && { delayed: true }) }] : []
     })
     const anyDaily = rows.length > 0 || movers.length > 0
     const liveQuotes = [...sectorLive, ...moverLive].filter(Boolean)
