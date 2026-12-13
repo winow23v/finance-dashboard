@@ -7,9 +7,9 @@ const width = 600, height = 180
 
 /**
  * The account beside KOSPI since the first day this device recorded it. No past value is reconstructed: a row is saved
- * only when every holding is priced, so the chart starts empty and fills one trading day at a time.
+ * only when every holding is priced for that trading day, so the chart starts empty and fills one trading day at a time.
  */
-export default function BenchmarkChart({ storageKey, current, usdKrw }: { storageKey: string; current: Snapshot | null; usdKrw: number | null }) {
+export default function BenchmarkChart({ storageKey, current, day }: { storageKey: string; current: Snapshot | null; day?: string }) {
   const [rows, setRows] = useState(() => parseSnapshots(guestPreferences.load(storageKey)))
   const signature = current && JSON.stringify(current)
   useEffect(() => {
@@ -19,7 +19,7 @@ export default function BenchmarkChart({ storageKey, current, usdKrw }: { storag
     guestPreferences.save(storageKey, next)
     setRows(next)
   }, [storageKey, signature])
-  const points = cumulativeReturns(rows, usdKrw)
+  const { points, gap } = cumulativeReturns(rows)
   const values = points.flatMap(point => [point.account, point.kospi, 0])
   const min = Math.min(...values), max = Math.max(...values), span = max - min || 1
   const x = (index: number) => (index / Math.max(1, points.length - 1)) * width
@@ -42,6 +42,8 @@ export default function BenchmarkChart({ storageKey, current, usdKrw }: { storag
       <details><summary>날짜별 값</summary><table className="data-table"><thead><tr><th scope="col">기준일</th><th scope="col">내 계좌</th><th scope="col">KOSPI</th></tr></thead>
         <tbody>{points.slice(-30).reverse().map(point => <tr key={point.date}><th scope="row">{point.date}</th><td>{financialPercent(point.account, true)}</td><td>{financialPercent(point.kospi, true)}</td></tr>)}</tbody></table></details>
     </>}
-    <p className="heatmap-meta">이 기기에서 계좌를 열어 본 거래일만 저장합니다. 추가 매수·매도 금액은 수익에서 제외하며, 거래를 삭제·수정하면 오차가 생길 수 있습니다. 달러 자산에는 환율 변동이 포함됩니다.</p>
+    {gap && <p className="data-message" data-state="info" role="status">{gap.from} ~ {gap.to} 구간은 당시 환율 기록이 없어 수익률을 계산할 수 없습니다. {gap.to}부터 다시 비교합니다.</p>}
+    {!current && day && rows.at(-1)?.date !== day && <p className="heatmap-meta" role="status">{day} 기록 보류: 보유 종목의 가격 기준일이 맞지 않거나 가격·환율이 없습니다.</p>}
+    <p className="heatmap-meta">이 기기에서 계좌를 열어 본 거래일만 저장합니다. 추가 매수·매도 금액은 수익에서 제외하며, 거래를 삭제·수정하면 오차가 생길 수 있습니다. 달러 자산에는 환율 변동이 포함되며, 달러 매수·매도 금액은 해당 기록일에 저장한 환율로 환산합니다.</p>
   </section>
 }

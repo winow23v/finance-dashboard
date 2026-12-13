@@ -6,7 +6,7 @@ import { guestPreferences } from '../storage/guestStorage'
 import { takeQueuedTrade, usePortfolio, type PortfolioAccount } from '../storage/usePortfolio'
 import { averageAfterBuy, buildHoldings, combinedKrw, paperSummary, parseTags, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
 import BenchmarkChart from './BenchmarkChart'
-import { netInvested } from '../services/benchmark'
+import { dailySnapshot, netInvested } from '../services/benchmark'
 import { stockHref } from '../services/marketListings'
 import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { formatMoney } from '../services/money'
@@ -58,7 +58,7 @@ function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onS
   kospi?: { date: string; close: number }; account: PortfolioAccount; live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null
   preview?: Transaction[]; startAdd: number; onStarted: () => void; onPreview: () => void
 }) {
-  const { transactions, setTransactions, saveError, errors, valued, totals, prices } = usePortfolio({ account, userId, live, preview })
+  const { transactions, setTransactions, saveError, errors, valued, totals, prices, quoted } = usePortfolio({ account, userId, live, preview, asOf: preview ? undefined : kospi?.date })
   // Arriving from a stock page's "거래 기록" opens the sheet with that stock (real account only).
   const [sheet, setSheet] = useState<{ stock: PickedStock | null; side: Side } | null>(null)
   useEffect(() => {
@@ -82,10 +82,11 @@ function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onS
   const history = usePublicData(usdTrades && live ? historyPath('USD/KRW', '1Y') : undefined, 0, parseHistory)
   const rates = history?.data?.points ?? (!live && usdKrw ? transactions.map(tx => ({ observationDate: tx.date, rate: usdKrw })) : [])
   const practice = paperSummary(transactions, seed, valued, rates, usdKrw)
-  // Today's row for the benchmark chart: only a complete valuation is recorded.
+  // Today's row for the benchmark chart: only a complete valuation of that trading day is recorded.
   const accountValue = paper ? practice.total : open.length && open.every(row => row.marketValue !== null) ? combined?.marketValue ?? null : null
   const invested = paper ? { KRW: seed, USD: 0 } : netInvested(transactions, new Set(errors.map(error => error.id)))
-  const snapshot = !preview && kospi && accountValue !== null && accountValue > 0 ? { date: kospi.date, value: accountValue, invested, kospi: kospi.close } : null
+  const snapshot = preview ? null : dailySnapshot({ kospi, value: accountValue, invested, usdKrw, usdLedger: transactions.some(tx => tx.currency === 'USD'),
+    holdings: open.map(row => ({ market: row.market, priceDate: quoted[row.key]?.date })) })
   const saveSeed = (value: number) => { setSeed(value); guestPreferences.save(seedKey(userId), value) }
   const weights = useMemo(() => {
     const rows = open.flatMap(row => row.marketValue === null ? [] : row.currency === 'KRW' ? [{ name: row.name ?? row.symbol, value: row.marketValue }]
@@ -179,7 +180,7 @@ function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onS
       {errors.length > 0 && <p className="data-message" data-state="error" role="status">계산에서 제외된 거래 {errors.length}건 (보유 수량 초과 매도 또는 잘못된 값)</p>}
     </section>
 
-    {!preview && live && transactions.length > 0 && <BenchmarkChart key={account + (userId ?? '')} storageKey={'finance.portfolio.snapshots.' + account + (userId ? '.' + userId : '')} current={snapshot} usdKrw={usdKrw} />}
+    {!preview && live && transactions.length > 0 && <BenchmarkChart key={account + (userId ?? '')} storageKey={'finance.portfolio.snapshots.' + account + (userId ? '.' + userId : '')} current={snapshot} day={kospi?.date} />}
 
     {transactions.length > 0 && <section className="panel" aria-labelledby={account + '-history'}>
       <div className="panel-heading"><h2 id={account + '-history'}>거래 내역 · 복기</h2><p>{transactions.length}건</p></div>
