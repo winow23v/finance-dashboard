@@ -47,6 +47,10 @@ type Props = {
 type Row = { listing: MarketSymbol; observation?: Observation }
 
 /** "12-11" within the current year, the full date otherwise. */
+const etClock = new Intl.DateTimeFormat('ko-KR', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+function usLiveLabel(live: NonNullable<Observation['live']>) {
+  return ({ premarket: '프리마켓', regular: '장중', afterhours: '애프터마켓' } as const)[live.session] + ' ' + etClock.format(new Date(live.observedAt)) + ' ET'
+}
 function shortDate(date: string) {
   return date.startsWith(String(new Date().getFullYear()) + '-') ? date.slice(5) : date
 }
@@ -58,7 +62,7 @@ function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteSt
   return <ul className="stock-list" aria-label={label}>
     {rows.map(({ listing, observation }) => {
       const merged = { ...registeredObservation(listing), ...observation }
-      const { segment, currency, quote, regular, afterHours } = merged
+      const { segment, currency, quote, regular, afterHours, live } = merged
       const name = merged.name ?? cachedName(listing)
       const active = saved.has(favoriteKey(listing))
       const venue = segment ?? (listing.exchange === 'US' ? '거래소 미확인' : listing.exchange)
@@ -84,7 +88,8 @@ function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteSt
             </span>
             {/* Basis shown in the row itself: trading date of the confirmed close, plus any degraded state. */}
             <small className="basis-line" data-tone={status ? 'delayed' : undefined}>
-              <time dateTime={quote.tradingDate} title={quote.tradingDate + ' 확정 종가'}>{shortDate(quote.tradingDate)}</time> 종가{status && ' · ' + status}
+              {live ? <time dateTime={live.observedAt} title={live.source + ' 준실시간 가격'}>{usLiveLabel(live)}</time>
+                : <><time dateTime={quote.tradingDate} title={quote.tradingDate + ' 확정 종가'}>{shortDate(quote.tradingDate)}</time> 종가</>}{status && ' · ' + status}
             </small>
           </> : <small>확인된 종가 없음</small>}
         </div>}
