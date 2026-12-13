@@ -57,9 +57,11 @@ export function createAnalytics({ measurementId, origin, command }: { measuremen
     command('event', name, { ...cleanParams(name, params), page_location: location, page_title: title, page_referrer: '' })
   return {
     configure() {
-      command('js', new Date())
       command('consent', 'default', { analytics_storage: 'granted', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' })
-      command('set', { page_location: location, page_referrer: '', page_title: title })
+      // Order matters: the Google tag sends its own page_view while 'js' is processed. Anything not set by then is
+      // taken from the browser (real address and title, no consent state), and send_page_view in 'config' is too late.
+      command('set', { send_page_view: false, page_location: location, page_referrer: '', page_title: title })
+      command('js', new Date())
       command('config', measurementId, { send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false,
         page_location: location, page_referrer: '', page_title: title })
     },
