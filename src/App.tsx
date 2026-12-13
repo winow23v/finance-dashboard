@@ -671,7 +671,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           {isApi ? <UsMarketPanel owner={tossBoard} vixEnabled={!sampleMode && !!member?.admin} /> : <MarketHeatmap market="US" favorites={watchlist} />}
         </>}
         {tab === 'compare' && <Compare live={isApi} access={member?.admin ? 'admin' : member ? 'member' : 'guest'} />}
-        {tab === 'portfolio' && <Portfolio kospi={kospiClose} live={isApi} storage={member ? 'account' : 'browser'} userId={member?.userId} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />}
+        {tab === 'portfolio' && <Portfolio kospi={kospiClose} live={isApi} storage={member ? 'account' : 'browser'} userId={member?.userId} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} usdKrwDate={isApi ? usdKrw?.observationDate ?? undefined : undefined} />}
         {tab === 'watchlist' && <Watchlist {...watchlistProps} standalone storage={member ? 'account' : 'browser'} owner={!!member?.admin} userId={member?.userId} />}
         {tab === 'trends' && isApi && <HistoryChart simulated={false} items={trendKeywords.map(name => ({ id: name, name }))} revision={revision} />}
         {snapshot && tab === 'trends' && <HistoryChart simulated items={snapshot.trendTopics.map(name => ({ id: name, name }))} revision={revision} />}

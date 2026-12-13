@@ -7,7 +7,7 @@ import { guestPreferences } from '../storage/guestStorage'
 import { takeQueuedTrade, usePortfolio, type PortfolioAccount } from '../storage/usePortfolio'
 import { averageAfterBuy, buildHoldings, combinedKrw, paperSummary, parseTags, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
 import BenchmarkChart from './BenchmarkChart'
-import { dailySnapshot, netInvested } from '../services/benchmark'
+import { dailySnapshot, fixTradeRates, holdReasons, netInvested, parseTradeRates, usdAtTradeRates } from '../services/benchmark'
 import { stockHref } from '../services/marketListings'
 import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { formatMoney } from '../services/money'
@@ -34,7 +34,7 @@ const sampleTrades: Transaction[] = [
   { id: 'sample-3', market: 'US', exchange: 'XNAS', symbol: 'AAPL', name: 'Apple', side: 'buy', date: '2026-05-04', quantity: 10, price: 200, fee: 0, currency: 'USD', memo: '샘플 거래' },
 ]
 
-export function Portfolio({ live, storage, userId, usdKrw, kospi }: { live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null; kospi?: { date: string; close: number } }) {
+export function Portfolio({ live, storage, userId, usdKrw, usdKrwDate, kospi }: { live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null; usdKrwDate?: string; kospi?: { date: string; close: number } }) {
   const [account, setAccount] = useState<PortfolioAccount>('real')
   const [preview, setPreview] = useState(false)
   const [startAdd, setStartAdd] = useState(0)
@@ -51,13 +51,13 @@ export function Portfolio({ live, storage, userId, usdKrw, kospi }: { live: bool
         <button type="button" className="button" onClick={() => setPreview(false)}>미리보기 닫기</button>
       </div>
     </div>}
-    <Ledger key={account + (preview ? ':preview' : '')} account={account} live={live} storage={storage} userId={userId} usdKrw={usdKrw}
+    <Ledger key={account + (preview ? ':preview' : '')} account={account} live={live} storage={storage} userId={userId} usdKrw={usdKrw} usdKrwDate={usdKrwDate}
       preview={preview ? sampleTrades : undefined} kospi={kospi} startAdd={startAdd} onStarted={() => setStartAdd(0)} onPreview={() => setPreview(true)} />
   </section>
 }
 
-function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onStarted, onPreview, kospi }: {
-  kospi?: { date: string; close: number }; account: PortfolioAccount; live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null
+function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, preview, startAdd, onStarted, onPreview, kospi }: {
+  kospi?: { date: string; close: number }; account: PortfolioAccount; live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null; usdKrwDate?: string
   preview?: Transaction[]; startAdd: number; onStarted: () => void; onPreview: () => void
 }) {
   const { transactions, setTransactions, saveError, errors, valued, totals, prices, quoted } = usePortfolio({ account, userId, live, preview, asOf: preview ? undefined : kospi?.date })
@@ -80,15 +80,30 @@ function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onS
   const paper = account === 'paper'
   // Practice account: one KRW seed pays for both markets (never merged with the real account). USD trades convert at
   // the reference rate of the trade date, so the one-year rate history is read only when such a trade exists.
-  const usdTrades = paper && transactions.some(tx => tx.currency === 'USD')
-  const history = usePublicData(usdTrades && live ? historyPath('USD/KRW', '1Y') : undefined, 0, parseHistory)
+  const usdLedger = transactions.some(tx => tx.currency === 'USD')
+  const usdTrades = paper && usdLedger
+  // Both accounts need trade-date rates: the practice cash, and the money flows of the real account's benchmark.
+  const history = usePublicData(usdLedger && live && !preview || usdTrades && live ? historyPath('USD/KRW', '1Y') : undefined, 0, parseHistory)
   const rates = history?.data?.points ?? (!live && usdKrw ? transactions.map(tx => ({ observationDate: tx.date, rate: usdKrw })) : [])
   const practice = paperSummary(transactions, seed, valued, rates, usdKrw)
   // Today's row for the benchmark chart: only a complete valuation of that trading day is recorded.
   const accountValue = paper ? practice.total : open.length && open.every(row => row.marketValue !== null) ? combined?.marketValue ?? null : null
   const invested = paper ? { KRW: seed, USD: 0 } : netInvested(transactions, new Set(errors.map(error => error.id)))
-  const snapshot = preview ? null : dailySnapshot({ kospi, value: accountValue, invested, usdKrw, usdLedger: transactions.some(tx => tx.currency === 'USD'),
-    holdings: open.map(row => ({ market: row.market, priceDate: quoted[row.key]?.date })) })
+  // Trade-date rates are kept once fixed, so a moving one-year window cannot change an old flow.
+  const bookKey = 'finance.portfolio.tradefx.' + account + (userId ? '.' + userId : '')
+  const [storedBook] = useState(() => parseTradeRates(guestPreferences.load(bookKey)))
+  const historyPoints = history?.data?.points
+  const book = useMemo(() => historyPoints ? fixTradeRates(storedBook, transactions, historyPoints) : storedBook, [storedBook, transactions, historyPoints])
+  useEffect(() => { if (!preview && book !== storedBook) guestPreferences.save(bookKey, book) }, [preview, book, storedBook, bookKey])
+  const excluded = new Set(errors.map(error => error.id))
+  const day = {
+    kospi, value: accountValue, invested, usdKrw, usdKrwDate, usdLedger,
+    usdAtTrade: !paper && usdLedger ? usdAtTradeRates(transactions, excluded, book) : undefined,
+    ratesLoading: !paper && !historyPoints && transactions.some(tx => tx.currency === 'USD' && !book[tx.date]),
+    holdings: open.map(row => ({ name: row.name ?? row.symbol, market: row.market, priceDate: quoted[row.key]?.date, loading: !(row.key in quoted) })),
+  }
+  const snapshot = preview ? null : dailySnapshot(day)
+  const holds = preview || !kospi ? [] : holdReasons(day)
   const saveSeed = (value: number) => { setSeed(value); guestPreferences.save(seedKey(userId), value) }
   const weights = useMemo(() => {
     const rows = open.flatMap(row => row.marketValue === null ? [] : row.currency === 'KRW' ? [{ name: row.name ?? row.symbol, value: row.marketValue }]
@@ -125,7 +140,7 @@ function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onS
         {view === 'krw' ? (paper ? practice.total !== null : combined && open.length) ? <>
           <strong className="hero-price num">{formatMoney((paper ? practice.total : combined?.marketValue) ?? 0, 'KRW')}</strong>
           {paper ? <p className={'num ' + tone(practice.pnl)}>총손익 {formatMoney(practice.pnl ?? 0, 'KRW', true)}{practice.returnPercent !== null && ` (${financialPercent(practice.returnPercent, true)})`}</p>
-            : combined && <p className={'num ' + tone(combined.unrealizedPnl)}>평가손익 {formatMoney(combined.unrealizedPnl, 'KRW', true)}{combined.returnPercent !== null && ` (${financialPercent(combined.returnPercent, true)})`}</p>}
+            : combined && <p className={'num ' + tone(combined.unrealizedPnl)}>평가손익(미실현) {formatMoney(combined.unrealizedPnl, 'KRW', true)}{combined.returnPercent !== null && ` (${financialPercent(combined.returnPercent, true)})`}</p>}
           <small className="num">{combined?.rate ? `USD/KRW ${financialNumber(combined.rate)} 기준 환산` : '원화 자산만 포함'}{paper && ` · 현금 ${formatMoney(practice.cash ?? 0, 'KRW')}`}</small>
           {usdTrades && <small>달러 거래는 거래일 ECB 기준환율로 현금에 반영합니다. 환율 변동 손익이 총손익에 포함됩니다.</small>}
         </> : <p className="side-empty">{paper ? practice.missingRates ? (history ? `거래일 환율을 확인할 수 없는 달러 거래가 ${practice.missingRates}건 있어 총손익을 계산할 수 없습니다.` : '거래일 환율 조회 중') : practice.unpriced ? `시세 미확인 ${practice.unpriced}종목이 있어 총손익을 계산할 수 없습니다.` : '환율을 확인하지 못해 총손익을 계산할 수 없습니다.'
@@ -182,7 +197,7 @@ function Ledger({ account, live, storage, userId, usdKrw, preview, startAdd, onS
       {errors.length > 0 && <p className="data-message" data-state="error" role="status">계산에서 제외된 거래 {errors.length}건 (보유 수량 초과 매도 또는 잘못된 값)</p>}
     </section>
 
-    {!preview && live && transactions.length > 0 && <BenchmarkChart key={account + (userId ?? '')} storageKey={'finance.portfolio.snapshots.' + account + (userId ? '.' + userId : '')} current={snapshot} day={kospi?.date} />}
+    {!preview && live && transactions.length > 0 && <BenchmarkChart key={account + (userId ?? '')} storageKey={'finance.portfolio.snapshots.' + account + (userId ? '.' + userId : '')} current={snapshot} day={kospi?.date} holds={holds} />}
 
     {transactions.length > 0 && <section className="panel" aria-labelledby={account + '-history'}>
       <div className="panel-heading"><h2 id={account + '-history'}>거래 내역 · 복기</h2><p>{transactions.length}건</p></div>
