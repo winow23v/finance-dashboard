@@ -10,7 +10,7 @@ const kstToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul'
 function basisBadge(observationDate: string | null | undefined) {
   if (!observationDate) return 'ECB 고시 기준환율'
   const yesterday = new Date(Date.parse(kstToday() + 'T00:00:00Z') - 86_400_000).toISOString().slice(0, 10)
-  return `${observationDate === yesterday ? '전일 기준' : observationDate >= kstToday() ? '당일 고시' : '최근 고시일 기준'} · ECB 고시 (${observationDate.slice(5)})`
+  return `${observationDate === yesterday ? '전일' : observationDate >= kstToday() ? '당일' : '최근'} · ECB 기준일 ${observationDate.slice(5)}`
 }
 
 const parseAmount = (text: string) => {

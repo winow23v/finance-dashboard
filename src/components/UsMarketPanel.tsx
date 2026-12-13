@@ -135,7 +135,7 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
           <strong>{sector.name}</strong><small>{sector.etf}</small><b>{financialPercent(sector.changePercent, true)}</b><small>{sectorBasis(sector)}</small></div>
       })}</div>
         : <SectorBars label="미국 업종 ETF 등락률" rows={data.sectors.map(sector => ({ id: sector.id, name: sector.name, note: sector.etf + ' · ' + sectorBasis(sector), changePercent: sector.changePercent }))} />}
-    {data.sectors.length > 0 && <p className="heatmap-meta">섹터 ETF 11종 중 {data.sectors.length}종 · 업종 ETF의 가격 등락률이며 업종 순매수 금액이 아닙니다. 공급자 Yahoo Finance(yfinance){data.live ? ' · 장중 값은 준실시간' : ' 일 종가'}, 날짜는 ETF별 최신 확정 거래일입니다.</p>}
+    {data.sectors.length > 0 && <p className="heatmap-meta">섹터 ETF 11종 중 {data.sectors.length}종 · 업종 ETF의 가격 등락률이며 업종 순매수 금액이 아닙니다. 날짜는 ETF별 최신 확정 거래일입니다(장중 값은 '장중').</p>}
     {basisNote}
   </section>
   return <div className="us-market-panel">

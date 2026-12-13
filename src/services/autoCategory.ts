@@ -19,7 +19,7 @@ export type Classification = { primary: Category; basis: 'fund' | 'official' | '
 
 // US funds the service itself lists or collects: they have no SIC code.
 const usFunds = new Set(['VOO', 'SCHD', 'XLK', 'XLC', 'XLY', 'XLP', 'XLE', 'XLF', 'XLV', 'XLI', 'XLB', 'XLU', 'XLRE'].map(symbol => 'US:' + symbol))
-// Themes every member may see, each backed by the company's own filing (Dell 10-K: AI-optimized servers, data center).
+// Themes every member may see. Written from general knowledge of the company's business, not checked against a filing.
 const publicThemes: Record<string, readonly string[]> = { 'US:DELL': ['AI 서버', '데이터센터'] }
 
 // Code prefixes narrow enough to name a category; anything wider or unlisted stays 기타.
