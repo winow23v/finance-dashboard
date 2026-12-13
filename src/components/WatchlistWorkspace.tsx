@@ -158,7 +158,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
   const counts = { theme: 0, category: 0, official: 0 }
   for (const key of watchedKeys) for (const name of ['theme', 'category', 'official'] as const) if (namesFor[name](key).length) counts[name]++
   const view = defaultView(counts, savedView)
-  const chooseView = (next: WatchView) => { setSavedView(next); guestPreferences.save(viewKey, next); setFocus('all'); track('filter_change', { feature_name: 'watchlist_view' }) }
+  const chooseView = (next: WatchView) => { setSavedView(next); guestPreferences.save(viewKey, next); setFocus('all'); track('filter_change', { feature_name: 'watchlist_group' }) }
   const grouped = view === 'all' ? { groups: [{ name: '전체 관심종목', keys: watchedKeys }], unclassified: 0 } : groupByNames(watchedKeys, namesFor[view])
   const rank = (name: string) => view === 'category' ? (categoryNames as readonly string[]).indexOf(name) : 0
   const sections = [...grouped.groups].sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name, 'ko-KR'))

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Sparkles } from 'lucide-react'
+import { Pause, Play, Sparkles } from 'lucide-react'
 import type { MarketIndex } from '../../types/finance'
 import { financialPercent, financialRate } from '../../services/financialNumbers'
 
@@ -40,6 +40,10 @@ function MoverTicker({ movers }: { movers: Mover[] }) {
   return <div className={'mover-ticker' + (paused ? ' paused' : '') + (movers.length < 3 ? ' still' : '')} aria-label="관심종목 큰 변동 (±3% 이상)"
     onPointerUp={event => { if (event.pointerType === 'touch' && !(event.target as HTMLElement).closest('a')) setPaused(value => !value) }}>
     <span className="mover-ticker-label">관심종목 큰 변동</span>
+    {movers.length >= 3 && <button type="button" className="icon-button mover-ticker-toggle" aria-pressed={paused}
+      aria-label={paused ? '자막 재생' : '자막 일시정지'} title={paused ? '재생' : '일시정지'}
+      onPointerUp={event => event.stopPropagation()} onClick={() => setPaused(value => !value)}>
+      {paused ? <Play size={14} aria-hidden="true" /> : <Pause size={14} aria-hidden="true" />}</button>}
     <div className="mover-ticker-window">
       <ul className="mover-ticker-track" style={{ animationDuration: Math.max(12, movers.length * 5) + 's' }}>{items(0)}{movers.length >= 3 && items(1)}</ul>
     </div>

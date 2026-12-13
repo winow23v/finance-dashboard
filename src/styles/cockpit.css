@@ -791,3 +791,11 @@ details[open] > summary > .lucide-chevron-down { transform: rotate(180deg); }
 .technical-status > div { flex: 1 1 88px; }
 .technical-advanced .technical-summary { border: 0; padding-inline: 0; background: transparent; box-shadow: none; }
 @media (pointer: coarse) { .periods button, .segment-tabs .periods button { min-height: 44px; min-width: 44px; } }
+.heatmap-fold > summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 0 14px; border: 1px solid var(--border-subtle); border-radius: 12px; cursor: pointer; font-weight: 700; }
+.heatmap-fold[open] > summary { margin-bottom: 12px; }
+.mover-ticker-toggle { width: 32px; height: 32px; border-color: transparent; }
+/* A focused button must not itself hold the ticker still after "play". */
+.mover-ticker:has(.mover-ticker-toggle[aria-pressed="false"]:focus):not(:hover):not(.paused) .mover-ticker-track { animation-play-state: running; }
+@media (pointer: coarse) { .mover-ticker-toggle { width: 44px; height: 44px; margin: -8px 0; } }
+@media (prefers-reduced-motion: reduce) { .mover-ticker-toggle { display: none; } }
+.technical-advanced > .technical-summary:first-of-type { margin-top: 0; padding-top: 0; }

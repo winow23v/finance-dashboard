@@ -45,6 +45,7 @@ import { FxConverter } from './components/economy/FxConverter'
 import type { FinanceSnapshot, FredIndicator, KrxOverview, MarketIndex } from './types/finance'
 import { TickerStrip } from './components/shell/TickerStrip'
 import { ScrollTop } from './components/ScrollTop'
+import { HeatmapFold } from './components/HeatmapFold'
 import { WatchContext } from './components/watch/WatchStar'
 import { StatusDot, type DataTone } from './components/shell/StatusDot'
 import { SubTabs } from './components/SubTabs'
@@ -651,11 +652,13 @@ export function App({ member, signOut, accountBusy, accountError }: {
           <div className="cockpit-grid">
             <div className="cockpit-main">
               <MainIndexChart indices={overviewIndices} mode={isApi ? 'api' : 'demo'} revision={request} selected={chartIndex} onSelect={setChartIndex} />
-              {isApi ? <KrxHeatmap data={krxOverview?.display} message={krxOverview?.lastCheck.message} summary />
-                : <SubTabs label="히트맵 시장" items={[
-                  { id: 'kr', label: '국내', content: <MarketHeatmap market="KR" favorites={watchlist} summary /> },
-                  { id: 'us', label: '해외', content: <MarketHeatmap market="US" favorites={watchlist} summary /> },
-                ]} />}
+              <HeatmapFold>
+                {isApi ? <KrxHeatmap data={krxOverview?.display} message={krxOverview?.lastCheck.message} summary />
+                  : <SubTabs label="히트맵 시장" items={[
+                    { id: 'kr', label: '국내', content: <MarketHeatmap market="KR" favorites={watchlist} summary /> },
+                    { id: 'us', label: '해외', content: <MarketHeatmap market="US" favorites={watchlist} summary /> },
+                  ]} />}
+              </HeatmapFold>
             </div>
             <aside className="cockpit-side" aria-label="내 요약">
               <Watchlist {...watchlistProps} summary onObservations={onWatchObservations} />
