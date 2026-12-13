@@ -155,7 +155,7 @@ main { gap: 16px; padding-block: 20px 40px; }
 .price-chart { margin: 0; min-width: 0; }
 .price-chart-canvas { width: 100%; min-width: 0; }
 .chart-credit { margin-top: 4px; text-align: right; font-size: .6875rem; }
-.chart-credit a { color: var(--disabled); text-decoration: none; }
+.chart-credit a { color: var(--muted); text-decoration: underline; }
 .chart-credit a:hover { color: var(--muted); text-decoration: underline; }
 
 .side-card { display: grid; gap: 8px; padding: 16px; }
@@ -691,3 +691,13 @@ dialog.sheet-wide .heatmap-map { height: calc(92dvh - 150px); min-height: 360px;
 .benchmark-legend li { display: flex; align-items: center; gap: 6px; }
 .benchmark-legend i { width: 14px; height: 3px; border-radius: 2px; background: var(--accent); }
 .benchmark-legend [data-series="kospi"] i { background: var(--muted); }
+
+/* One disclosure mark everywhere: a chevron after the label that turns over when open. */
+details > summary { list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+details:not(.provider-card) > summary:not(:has(> .lucide-chevron-down))::after { content: ""; display: inline-block; flex: none; width: 6px; height: 6px; margin-inline-start: 8px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
+details[open]:not(.provider-card) > summary:not(:has(> .lucide-chevron-down))::after { transform: translateY(1px) rotate(-135deg); }
+details[open] > summary > .lucide-chevron-down { transform: rotate(180deg); }
+.provider-cards summary::after { content: none; }
+/* A loading block reads as a placeholder, not as content. */
+.loading-skeleton { padding: 12px; border: 1px dashed var(--border-subtle); border-radius: 8px; }

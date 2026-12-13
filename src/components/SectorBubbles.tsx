@@ -20,8 +20,8 @@ export default function SectorBubbles() {
   const circles = useMemo(() => data?.sectors.length ? pack<Node>().size([size, size]).padding(3)(
     hierarchy<Node>({ children: data.sectors }).sum(node => node.marketCapitalization ?? 0)).leaves() : [], [data])
   const selected = data?.sectors.find(row => row.sectorId === picked)
-  return <section className="sector-bubbles" aria-label="업종 버블 차트">
-    <h3>거래대금 상위 업종</h3>
+  return <section className="panel sector-bubbles" aria-label="업종 버블 차트">
+    <div className="panel-heading compact"><h2>거래대금 상위 업종</h2></div>
     {!result ? <p className="state" role="status">업종 자료를 불러오는 중입니다.</p>
       : !circles.length ? <p className="state" role="status">업종 시가총액·등락률 자료가 제공되지 않아 표시하지 않습니다.</p> : <>
         <svg viewBox={`0 0 ${size} ${size}`} role="group" aria-label={`업종 ${circles.length}개, 면적은 시가총액, 색은 등락률`}>

@@ -128,12 +128,13 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
             })}
           </div>)}
         </div>
-  return <section className={summary ? "panel market-heatmap overview-heatmap" : "panel market-heatmap"} aria-label="국내 시장 히트맵">
+  return <>
+  {sectorBubbles && mobile && <Suspense fallback={<p className="state" role="status">업종 자료를 불러오는 중입니다.</p>}><SectorBubbles /></Suspense>}
+  <section className={summary ? "panel market-heatmap overview-heatmap" : "panel market-heatmap"} aria-label="국내 시장 히트맵">
     <div className="section-heading"><h2>{mobile ? '시가총액 상위 종목' : '국내 시장 히트맵'}</h2>
       {!mobile && groups.length > 0 && <button type="button" className="button button-sm" onClick={() => { setActive(undefined); setExpanded(true) }}><Maximize2 size={14} aria-hidden="true" /> 크게 보기</button>}
       {summary && <a className="text-link" href="#domestic">상세보기</a>}
     </div>
-    {sectorBubbles && mobile && <Suspense fallback={<p className="state" role="status">업종 자료를 불러오는 중입니다.</p>}><SectorBubbles /></Suspense>}
     {data?.tradingDate && (!summary || groups.length > 0) ? <>
       <div className={summary ? "heatmap-controls" : "heatmap-controls terminal-filters"}>
         {!summary && <label>시장 <select value={filter} onChange={event => {
@@ -182,6 +183,7 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
       <p className="heatmap-meta" aria-live="polite">{focused ? `${focused.shortName} · ${rate(focused)} · 시가총액 ${formatWon(focused.marketCap)}` : `시가총액 상위 ${selected?.length}종목 · 면적 시가총액, 색 등락률 · Esc로 닫기`}</p>
     </Dialog>}
   </section>
+  </>
 }
 
 function KrxTileInfo({ row }: { row: KrxMarketRow }) {
