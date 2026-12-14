@@ -57,7 +57,8 @@ export function createScreener({ krx, memberUs, toss, clock = Date.now, log = ()
       for (const key of Object.keys(counts)) total[key] += counts[key]
     }
     return { meta: { ...total, undetermined, index: index ? 'KOSPI' : null, flows: false }, hits,
-      retry: !index && Boolean(toss?.enabled && toss.configured) }
+      // A series that has not reached the judged day yet is asked for again as well.
+      retry: !index?.has(total.tradingDate) && Boolean(toss?.enabled && toss.configured) }
   }
 
   async function america() {

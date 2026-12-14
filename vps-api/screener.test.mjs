@@ -359,3 +359,19 @@ test('a calculation with a gap the data version cannot show is repeated later', 
   await settle()
   assert.equal(reads, 2)
 })
+
+test('a KOSPI series short of the judged day is asked for again', async () => {
+  let reads = 0, now = 1_000, last = day(29)
+  const series = bars([...flat(30), 108])
+  const krx = { screenerVersion: async () => 'a', screenerStale: async () => false,
+    async screenerSeries() { return { date: day(30), suspended: 0, basisBreak: 0, stocks: [{ symbol: '000001', name: 'A', bars: series }] } } }
+  const toss = { enabled: true, configured: true, async indicatorCandles() { reads++; return { bars: [{ tradingDate: last, close: 1 }] } } }
+  const current = createScreener({ krx, toss, clock: () => now })
+  const settle = async () => { await current(); await new Promise(resolve => setTimeout(resolve, 30)); return current() }
+  await current()
+  now += 4_000_000; last = day(30)
+  await settle()
+  now += 4_000_000
+  await settle()
+  assert.equal(reads, 2)
+})
