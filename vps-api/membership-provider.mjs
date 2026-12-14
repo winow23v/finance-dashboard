@@ -6,6 +6,13 @@ const uuid = new RegExp(uuidPattern)
 const columns = 'user_id,email,status,created_at,reviewed_at,reviewed_by'
 const pageSize = 25
 
+// null (no row) means the member has not answered.
+function consentAnswer(row) {
+  if (row === null) return { granted: null }
+  if (typeof row?.granted !== 'boolean') throw new ProviderError(503, 'CONSENT_UNAVAILABLE')
+  return { granted: row.granted, policyVersion: row.policyVersion, consentAt: row.consentAt, updatedAt: row.updatedAt }
+}
+
 export function createMembership({
   url = process.env.SUPABASE_URL,
   publicKey = process.env.SUPABASE_PUBLISHABLE_KEY,
@@ -125,6 +132,20 @@ export function createMembership({
       await rest('finance_member_watchlist', {
         user_id: 'eq.' + id, market: 'eq.' + market, exchange: 'eq.' + exchange, symbol: 'eq.' + symbol,
       }, { method: 'DELETE', prefer: 'return=minimal' })
+    },
+    // Usage-statistics consent. The id is always the verified requester's; a missing table or function reads as
+    // "unavailable", never as "not answered", so nothing is collected and nobody is asked again by mistake.
+    async analyticsConsent(id) {
+      return consentAnswer(await rest('rpc/finance_read_analytics_consent', {}, {
+        method: 'POST', body: { member_id: id }, failureCode: 'CONSENT_UNAVAILABLE',
+      }))
+    },
+    async saveAnalyticsConsent(id, granted, policyVersion) {
+      const saved = consentAnswer(await rest('rpc/finance_write_analytics_consent', {}, {
+        method: 'POST', body: { member_id: id, granted, version: policyVersion }, failureCode: 'CONSENT_UNAVAILABLE',
+      }))
+      if (saved.granted !== granted) throw new ProviderError(503, 'CONSENT_UNAVAILABLE')
+      return saved
     },
     read,
     isAdmin: id => id === adminId,

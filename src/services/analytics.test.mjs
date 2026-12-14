@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { analyticsId, cleanParams, createAnalytics, setActiveClient, track } from './analytics.ts'
+import { analyticsId, cleanParams, consentState, createAnalytics, setActiveClient, track } from './analytics.ts'
 
 test('stays off without both the flag and a well-formed ID', () => {
   for (const [flag, id] of [[undefined, 'G-ABC123'], ['0', 'G-ABC123'], ['1', ''], ['1', 'UA-1'], ['1', undefined]]) assert.equal(analyticsId(flag, id), undefined)
@@ -33,4 +33,22 @@ test('one page_view per screen, without symbols, exchanges or queries', () => {
   assert.ok(at('consent') < at('js') && at('set') < at('js') && at('js') < at('config'))
   assert.equal(sent[at('set')][1].send_page_view, false)
   assert.equal(sent[at('set')][1].page_location.endsWith('/other'), true)
+})
+
+test('storage is denied by default and only a granted client updates it; withdrawal denies again', () => {
+  const sent = []
+  const client = createAnalytics({ measurementId: 'G-TEST1', origin: 'https://fin.example', command: (...args) => sent.push(args) })
+  client.configure()
+  client.consent(false)
+  const consent = sent.filter(args => args[0] === 'consent').map(args => [args[1], args[2].analytics_storage])
+  assert.deepEqual(consent, [['default', 'denied'], ['update', 'granted'], ['update', 'denied']])
+})
+
+test('only a stored answer counts: errors and unexpected bodies are unavailable, never unanswered', () => {
+  assert.equal(consentState(200, { granted: true }), 'granted')
+  assert.equal(consentState(200, { granted: false }), 'denied')
+  assert.equal(consentState(200, { granted: null }), 'unanswered')
+  for (const [status, body] of [[200, null], [200, {}], [200, { granted: 'true' }], [403, { code: 'OWNER_ONLY_MODE' }], [404, { granted: null }], [503, { code: 'CONSENT_UNAVAILABLE' }]]) {
+    assert.equal(consentState(status, body), 'unavailable', status + ' ' + JSON.stringify(body))
+  }
 })

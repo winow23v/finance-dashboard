@@ -268,6 +268,13 @@ export async function buildApp({
       await membership.deleteFavorite(request.memberUser.id, request.params)
       return reply.code(204).send()
     })
+    app.get('/api/v1/consent/analytics', { schema: { querystring: noQuery } }, async request =>
+      membership.analyticsConsent(request.memberUser.id))
+    app.post('/api/v1/consent/analytics', { schema: { querystring: noQuery, body: {
+      type: 'object', additionalProperties: false, required: ['granted', 'policyVersion'],
+      properties: { granted: { type: 'boolean' }, policyVersion: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } },
+    } } }, async request =>
+      membership.saveAnalyticsConsent(request.memberUser.id, request.body.granted, request.body.policyVersion))
     app.get('/api/v1/session', {
       config: { access: 'session' }, schema: { querystring: noQuery },
     }, async request => {

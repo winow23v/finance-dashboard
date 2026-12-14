@@ -16,6 +16,7 @@ import { Dialog } from './components/Dialog'
 import { KoreaEconomy } from './components/KoreaEconomy'
 import { DataStatus } from './components/DataStatus'
 import { Economics } from './components/Economics'
+import { AnalyticsConsent } from './components/AnalyticsConsent'
 import { informationPages, SiteInformation, type InformationPage } from './components/SiteInformation'
 import { UsAnalysis } from './components/UsAnalysis'
 import { marketListings, parseStockPage, stockHref } from './services/marketListings'
@@ -218,7 +219,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const [settings, setSettings] = useState(guestStorage.loadSettings)
   const [tab, setTab] = useState<Page>(() => routePage(settings.market) ?? settings.market)
   const [information, setInformation] = useState(informationHash)
-  const analytics = useAnalytics(tab)
+  const analytics = useAnalytics(tab, member?.userId)
   const { selected: watchlist, toggle, localError, blocked, pending: pendingFavorites, sync } = useWatchlist(member?.userId)
   const [settingsFailure, setSettingsFailure] = useState(false)
   const [snapshot, setSnapshot] = useState<FinanceSnapshot>()
@@ -720,14 +721,20 @@ export function App({ member, signOut, accountBusy, accountError }: {
             <Suspense fallback={<LoadingSkeleton message="환율 설정을 불러오는 중입니다." shape="rows" />}><FxSettings /></Suspense>
           </section>}
           {analytics.available && <section className="panel settings-panel" aria-labelledby="analytics-title">
-            <div className="panel-heading"><h2 id="analytics-title">이용 통계</h2></div>
-            <label className="setting"><strong>선택적 이용 통계 허용</strong>
-              <input type="checkbox" checked={analytics.enabled} onChange={event => analytics.setConsent(event.target.checked)} /></label>
+            <div className="panel-heading"><h2 id="analytics-title">개인정보 및 데이터 수집</h2></div>
+            <label className="setting"><strong>서비스 이용 통계 수집</strong>
+              <span className="consent-setting"><span role="status">{analytics.state === 'granted' ? '동의함' : analytics.state === 'denied' ? '동의하지 않음'
+                : analytics.state === 'unanswered' ? '선택 전' : analytics.state === 'unknown' ? '확인 중' : '확인 불가 · 수집 안 함'}</span>
+                <input type="checkbox" checked={analytics.enabled} disabled={analytics.saving || analytics.state === 'unknown'}
+                  onChange={event => void analytics.setConsent(event.target.checked)} /></span></label>
+            {analytics.error && <p className="data-message" data-state="error" role="alert">{analytics.error}</p>}
             <p className="heatmap-meta">동의한 동안에만 Google Analytics에 화면 종류와 사용한 기능을 보냅니다. 종목코드·검색어·포트폴리오 내용은 보내지 않습니다. <a href="#privacy">개인정보처리방침</a></p>
           </section>}
           <WorkspaceBackup userId={member?.userId} />
         </>}
       </main>
+      {/* Hidden while the privacy page it links to is being read. */}
+      {analytics.state === 'unanswered' && information !== 'privacy' && <AnalyticsConsent saving={analytics.saving} onAnswer={granted => void analytics.setConsent(granted)} />}
       <footer className="app-footer">
         <nav className="footer-links" aria-label="안내">
           {Object.entries(informationPages).map(([id, label]) =>

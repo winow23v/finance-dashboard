@@ -920,3 +920,8 @@ main > .panel:not(.state, .member-panel), main .portfolio > .panel, .portfolio-h
 /* v3.16 P3: one input height and aligned figures everywhere. */
 input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), select { min-height: 44px; }
 .data-table td, .data-grid td, .stock-list, .screen-list, .key-figures { font-variant-numeric: tabular-nums; }
+.consent-body dl { display: grid; gap: 8px; margin: 12px 0; }
+.consent-body dt { color: var(--muted); font-size: .75rem; }
+.consent-body dd { margin: 2px 0 0; }
+.consent-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+.consent-setting { display: inline-flex; align-items: center; gap: 10px; }
