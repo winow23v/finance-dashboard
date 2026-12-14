@@ -29,6 +29,7 @@ import { WorkspaceBackup } from './components/WorkspaceBackup'
 import { Toaster, toast } from 'sonner'
 import { listingLabel } from './services/listingLabel'
 import { UsMarketPanel } from './components/UsMarketPanel'
+import { UsSessionBadge } from './components/UsSessionBadge'
 import { KrSectorsFlows } from './components/MarketExtras'
 import { Watchlist } from './components/Watchlist'
 import { useWatchlist } from './storage/useWatchlist'
@@ -559,7 +560,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
     {/* Outside .app: the toaster renders an empty <section>, which would take a row of the app grid. */}
     <Toaster position="bottom-center" theme={resolvedTheme} closeButton duration={2000} offset={{ bottom: 24 }} mobileOffset={{ bottom: 120 }}
       toastOptions={{ className: 'fd-toast' }} containerAriaLabel="알림" />
-    <div className={collapsed ? 'app rail-collapsed' : 'app'}>
+    <div className={['app', collapsed && 'rail-collapsed', !(overview && !stock) && 'ticker-slim'].filter(Boolean).join(' ')}>
     {notice && <ActivityNotice key={notice.message} {...notice} onClose={clearNotice} />}
     <ScrollTop />
     <a className="skip-link" href="#main-content" onClick={event => {
@@ -575,7 +576,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           {sampleMode && <small className="brand-demo">SAMPLE</small>}
         </span>
       </a>
-      <TickerStrip loading={isApi ? indices.loading : pending}
+      <TickerStrip loading={isApi ? indices.loading : pending} slim={!(overview && !stock)}
         onPick={overview && !stock ? id => { const known = overviewIndices.find(item => item === id); if (known) pickIndex(known); return !!known } : undefined}
         fx={isApi ? usdKrw : fx ? { rate: fx.price, observationDate: null } : undefined}
         items={tickerIndices.map(id => {
@@ -629,7 +630,8 @@ export function App({ member, signOut, accountBusy, accountError }: {
       <main id="main-content" ref={mainContent} className={overview ? 'market-overview' : market ? 'market-explorer'
         : economyPage ? 'economy-workspace' : tab === 'settings' ? 'settings-workspace' : undefined} tabIndex={-1}>
         {sampleMode && <p className="sample-banner" role="note">샘플 데이터 미리보기 — 화면 확인용 가상 데이터이며 실제 시세·공시·재무가 아닙니다.</p>}
-        {!stock && <div className="page-heading"><h1>{market ? (market === 'KR' ? '국내 시장' : '해외 시장') : pageLabel}</h1>
+        {!stock && <div className="page-heading"><div className="page-title"><h1>{market ? (market === 'KR' ? '국내 시장' : '해외 시장') : pageLabel}</h1>
+          {market === 'US' && <UsSessionBadge />}</div>
           {market && <nav className="segmented market-switch" aria-label="시장 구분">
             {marketTabs.map(({ id, label }) => <a key={id} href={href(id)}
               aria-current={tab === id ? 'page' : undefined}>{label}</a>)}
