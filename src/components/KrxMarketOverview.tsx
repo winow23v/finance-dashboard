@@ -212,6 +212,8 @@ export function KrxHeatmap({ data, message, sectorBubbles }: { data?: KrxOvervie
     {expanded && <Dialog title="국내 시장 히트맵" variant="wide" onClose={() => { setExpanded(false); setActive(undefined) }}>
       {treemap}
       <p className="heatmap-meta" aria-live="polite">{focused ? `${focused.shortName} · ${rate(focused)} · 시가총액 ${formatWon(focused.marketCap)}` : `시가총액 상위 ${selected?.length}종목 · 면적 시가총액, 색 등락률 · Esc로 닫기`}</p>
+      {/* A touch only selects a tile, and the page behind the dialog is inert, so the way to the stock is here. */}
+      {focused && active?.pinned && <a className="button" href={link(focused)}>종목 상세 보기</a>}
     </Dialog>}
   </section>}
   </>
