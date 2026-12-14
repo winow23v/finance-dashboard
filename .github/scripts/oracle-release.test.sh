@@ -42,7 +42,7 @@ diff -u <(printf '%s\n' "${required[@]}" "${ship_tests[@]}" | sort) <(tar -tf "$
 tar -xf "$fixture/api.tar" -C "$work"
 
 # Run the workflow's sender with a fake ssh: the server address comes only from
-# the repository variable, and a missing or unsafe value stops before ssh.
+# a repository secret (so run logs mask it), and a missing or unsafe value stops before ssh.
 sender=$(awk '
   /^      - name: Send tracked API release to Oracle$/ { found=1 }
   found && /^        run: \|$/ { body=1; next }
@@ -67,6 +67,11 @@ done
 send release.example.test
 grep -Fxq 'finance-deploy@release.example.test' "$fixture/ssh-args"
 grep -Fxq 'StrictHostKeyChecking=yes' "$fixture/ssh-args"
+grep -Fq 'ORACLE_SSH_HOST: ${{ secrets.ORACLE_SSH_HOST }}' "$workflow"
+if grep -q 'vars\.ORACLE_SSH' "$workflow"; then
+  echo 'The server address must not come from a variable: run logs would show it' >&2
+  exit 1
+fi
 if grep -Eq 'finance-deploy@[0-9]' "$workflow"; then
   echo 'The workflow hardcodes the server address' >&2
   exit 1
