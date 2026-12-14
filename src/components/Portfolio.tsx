@@ -7,7 +7,8 @@ import { Calculator, Plus, Trash2, Wallet } from 'lucide-react'
 import { guestPreferences } from '../storage/guestStorage'
 import { takeQueuedTrade, usePortfolio, type PortfolioAccount } from '../storage/usePortfolio'
 import { toast } from 'sonner'
-import { removeRecord, allocation, averageAfterBuy, buildHoldings, combinedKrw, paperSummary, parseTags, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
+import { removeRecord, totalsByCurrency, allocation, averageAfterBuy, buildHoldings, combinedKrw, paperSummary, parseTags, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
+import { liveLabel } from '../services/liveQuotes'
 import BenchmarkChart from './BenchmarkChart'
 import { dailySnapshot, fixTradeRates, holdReasons, netInvested, parseTradeRates, usdAtTradeRates } from '../services/benchmark'
 import { stockHref } from '../services/marketListings'
@@ -64,7 +65,7 @@ function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, fxBasis, p
   fxBasis?: FxBasisInfo; kospi?: { date: string; close: number }; account: PortfolioAccount; live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null; usdKrwDate?: string
   preview?: Transaction[]; startAdd: number; onStarted: () => void; onPreview: () => void
 }) {
-  const { transactions, setTransactions, saveError, unreadable, errors, valued, totals, prices, quoted } = usePortfolio({ account, userId, live, preview, asOf: preview ? undefined : kospi?.date })
+  const { transactions, setTransactions, saveError, unreadable, errors, valued, totals, prices, quoted, closes, closeValued } = usePortfolio({ account, userId, live, preview, asOf: preview ? undefined : kospi?.date })
   // Arriving from a stock page's "거래 기록" opens the sheet with that stock (real account only).
   const [sheet, setSheet] = useState<{ stock: PickedStock | null; side: Side } | null>(null)
   useEffect(() => {
@@ -91,7 +92,10 @@ function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, fxBasis, p
   const rates = history?.data?.points ?? (!live && usdKrw ? transactions.map(tx => ({ observationDate: tx.date, rate: usdKrw })) : [])
   const practice = paperSummary(transactions, seed, valued, rates, usdKrw)
   // Today's row for the benchmark chart: only a complete valuation of that trading day is recorded.
-  const accountValue = paper ? practice.total : open.length && open.every(row => row.marketValue !== null) ? combined?.marketValue ?? null : null
+  // The daily record uses confirmed closes, so an intraday price is never saved as a day's value.
+  const closeOpen = closeValued.filter(row => row.quantity > 0)
+  const accountValue = paper ? paperSummary(transactions, seed, closeValued, rates, usdKrw).total
+    : closeOpen.length && closeOpen.every(row => row.marketValue !== null) ? combinedKrw(totalsByCurrency(closeValued), usdKrw)?.marketValue ?? null : null
   const invested = paper ? { KRW: seed, USD: 0 } : netInvested(buildHoldings(transactions).applied, new Set())
   // Trade-date rates are kept once fixed, so a moving one-year window cannot change an old flow.
   const bookKey = 'finance.portfolio.tradefx.' + account + (userId ? '.' + userId : '')
@@ -105,14 +109,15 @@ function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, fxBasis, p
     // A day is not recorded without the trade-date rates it needs: still being read, or the read failed.
     ratesLoading: !paper && !history && transactions.some(tx => tx.currency === 'USD' && !book[tx.date]),
     ratesFailed: !paper && !!history && !history.data && transactions.some(tx => tx.currency === 'USD' && !book[tx.date]),
-    holdings: open.map(row => ({ name: row.name ?? row.symbol, market: row.market, priceDate: quoted[row.key]?.date, loading: !(row.key in quoted) })),
+    holdings: open.map(row => ({ name: row.name ?? row.symbol, market: row.market, priceDate: closes[row.key]?.date, loading: !(row.key in closes) })),
   }
   const snapshot = preview ? null : dailySnapshot(day)
   const holds = preview || !kospi ? [] : holdReasons(day)
   const saveSeed = (value: number) => { setSeed(value); guestPreferences.save(seedKey(userId), value) }
   const weights = useMemo(() => allocation(valued, usdKrw), [valued, usdKrw])
   // The dates the shown values are based on, and what is left out of them.
-  const priceDates = [...new Set(open.flatMap(row => quoted[row.key]?.date ?? []))].sort()
+  const priceDates = [...new Set(open.flatMap(row => quoted[row.key]?.live ? [] : quoted[row.key]?.date ?? []))].sort()
+  const liveTimes = open.flatMap(row => quoted[row.key]?.live ?? []).sort()
   const unpriced = open.filter(row => row.marketValue === null).length
 
   // First visit (no trades at all): two clear actions instead of three empty cards.
@@ -159,7 +164,7 @@ function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, fxBasis, p
               <small className="num">실현 {formatMoney(total.realizedPnl, total.currency, true)}{total.priced < total.open && ` · 시세 미확인 ${total.open - total.priced}종목 제외`}</small></dd>
           </div>)}{!totals.length && <p className="side-empty">보유 종목이 없습니다.</p>}</dl>}
         {live && open.length > 0 && <p className="heatmap-meta" role="status">
-          {priceDates.length ? `시세 기준 ${priceDates[0]}${priceDates.length > 1 ? ` ~ ${priceDates.at(-1)}` : ''} 종가` : '시세 확인 전'}
+          {liveTimes.length ? `${liveLabel(liveTimes.at(-1)!)} 기준 ${liveTimes.length}종목${priceDates.length ? ' · ' : ''}` : ''}{priceDates.length ? `시세 기준 ${priceDates[0]}${priceDates.length > 1 ? ` ~ ${priceDates.at(-1)}` : ''} 종가` : liveTimes.length ? '' : '시세 확인 전'}
           {unpriced > 0 && ` · 평가 불완전: ${unpriced}종목 시세 미확인(합계에서 제외)`}</p>}
         {paper && <SeedField seed={seed} onChange={saveSeed} />}
       </section>
@@ -194,7 +199,8 @@ function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, fxBasis, p
             <td data-label="수량">{quantityText(row.quantity)}주</td>
             <td data-label="평균단가">{formatMoney(row.averageCost, row.currency)}</td>
             <td data-label="현재가">{row.price === null ? (live && !(row.key in prices) ? '조회 중' : '—') : formatMoney(row.price, row.currency)}
-              {row.price !== null && quoted[row.key]?.date && <small><time dateTime={quoted[row.key].date!}>{quoted[row.key].date}</time> 종가{quoted[row.key].delayed && ' · 공급 지연'}</small>}</td>
+              {row.price !== null && quoted[row.key]?.date && (quoted[row.key].live ? <small><time dateTime={quoted[row.key].live}>{liveLabel(quoted[row.key].live!)}</time></small>
+                : <small><time dateTime={quoted[row.key].date!}>{quoted[row.key].date}</time> 종가{quoted[row.key].delayed && ' · 공급 지연'}</small>)}</td>
             <td data-label="평가금액">{row.marketValue === null ? '—' : formatMoney(row.marketValue, row.currency)}</td>
             <td data-label="손익" className={tone(row.unrealizedPnl)}>{row.unrealizedPnl === null ? '—' : <>{formatMoney(row.unrealizedPnl, row.currency, true)}
               {row.returnPercent !== null && <small>{financialPercent(row.returnPercent, true)}</small>}</>}</td>

@@ -12,6 +12,8 @@ import { stockHref } from '../services/marketListings'
 import type { KrxMarket, KrxMarketRow, KrxOverview } from '../types/finance'
 import { krxStateLabels } from './KrxStocks'
 import { href } from '../services/routes'
+import { useLiveTrades } from '../services/liveQuotes'
+import { selectQuote } from '../services/priceBasis'
 
 const SectorBubbles = lazy(() => import('./SectorBubbles'))
 const link = (row: KrxMarketRow) => stockHref({ market: 'KR', exchange: 'XKRX', symbol: row.symbol })
@@ -95,16 +97,29 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
   const view = chosen === 'bubbles' && !sectorBubbles ? 'map' : chosen ?? (mobile ? 'list' : 'map')
   const showMap = summary ? !mobile : view === 'map'
   const showList = summary ? mobile : view === 'list'
+  // Owner-only Toss trades replace price and rate of the shown rows; tile areas stay on the confirmed market cap.
+  const shownRows = ((filter ? data?.marketTiles[filter] : data?.tiles) ?? []).slice(0, summary ? 12 : 60)
+  const trades = useLiveTrades(shownRows.map(row => row.symbol))
+  const priced = useMemo(() => {
+    let count = 0
+    const apply = (rows: KrxMarketRow[]) => rows.map(row => {
+      const quote = data?.tradingDate && row.price !== null ? selectQuote('KR', { price: row.price, changePercent: row.changePercent, tradingDate: data.tradingDate },
+        trades.trades.get(row.symbol), trades.krPrevious) : undefined
+      // Without a verified reference the confirmed row stays: a tile is never blanked or shown as 0%.
+      if (!quote?.live || quote.changePercent === null) return row
+      count++
+      return { ...row, price: quote.price, changePercent: quote.changePercent }
+    })
+    const rows = apply((filter ? data?.marketTiles[filter] : data?.tiles) ?? [])
+    return { rows, live: count }
+  }, [data, filter, trades])
   const listRows = useMemo(() => {
-    const rows = (filter ? data?.marketTiles[filter] : data?.tiles) ?? []
+    const rows = priced.rows
     if (order === 'cap') return rows
     const value = (row: KrxMarketRow) => (order === 'price' ? row.price : row.changePercent) ?? -Infinity
     return [...rows].sort((a, b) => value(b) - value(a) || a.symbol.localeCompare(b.symbol))
-  }, [data, filter, order])
-  const selected = useMemo(() => {
-    const rows = filter ? data?.marketTiles[filter] : data?.tiles
-    return rows?.slice(0, summary ? 12 : mobile ? 20 : 60)
-  }, [data, filter, summary, mobile])
+  }, [priced, order])
+  const selected = useMemo(() => priced.rows.slice(0, summary ? 12 : mobile ? 20 : 60), [priced, summary, mobile])
   const key = (row: KrxMarketRow) => row.market + ':' + row.symbol
   const focused = selected?.find(row => key(row) === active?.key)
   const groups = useMemo(() => layoutHeatmap(['KOSPI', 'KOSDAQ'].flatMap(market => {
@@ -153,6 +168,7 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
       {!mobile && showMap && groups.length > 0 && <button type="button" className="button button-sm" onClick={() => { setActive(undefined); setExpanded(true); track('heatmap_view', { market: 'KR' }) }}><Maximize2 size={14} aria-hidden="true" /> 크게 보기</button>}
       {summary && <a className="text-link" href={href('domestic')}>상세보기</a>}
     </div>
+    {priced.live > 0 && <p className="heatmap-meta">{priced.live}종목의 가격·등락률은 토스 최신 체결가 기준 · 그 외와 면적(시가총액)은 {data?.tradingDate} KRX 종가</p>}
     {data?.tradingDate && (!summary || groups.length > 0) ? <>
       <div className={summary ? "heatmap-controls" : "heatmap-controls terminal-filters"}>
         {!summary && <label>시장 <select value={filter} onChange={event => {

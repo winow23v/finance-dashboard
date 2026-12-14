@@ -1,4 +1,5 @@
 import type { MarketDailyHistory } from '../types/marketDataProvider'
+import { previousUsTradingDay } from './usSession.ts'
 
 // Price-basis policy. Every price shown in the UI keeps its own basis; a basis is never silently replaced by another one.
 //  - integrated-trade : latest Toss WebSocket trade (KRX+NXT, venue/session not identifiable from the frame)
@@ -78,4 +79,41 @@ export function newerTrade<T extends { observedAt: string | null }>(stream: T | 
   const time = (value: T | null | undefined) => value?.observedAt ? Date.parse(value.observedAt) : -Infinity
   if (rest && (!stream || time(rest) > time(stream))) return { trade: rest, via: 'rest' }
   return stream ? { trade: stream, via: 'stream' } : null
+}
+
+// ---- One price per symbol for every screen ----
+// A Toss last trade replaces the confirmed daily close only when it belongs to a later trading day. A close of the same
+// day wins, so a late trade never moves that day's change rate. The rate is shown only when the confirmed close is the
+// trading day right before the trade; otherwise the price is shown without a rate, never as 0%.
+export type ConfirmedQuote = { price: number; change?: number | null; changePercent: number | null; tradingDate: string
+  volume?: number | null; turnover?: number | null; delayed?: boolean }
+// `confirmed` keeps the daily close the live price is shown against; the two never overwrite each other.
+export type SelectedQuote = ConfirmedQuote & { live?: { observedAt: string }; confirmed?: ConfirmedQuote }
+export type LastTrade = { price: number; observedAt: string }
+export type KrPreviousDay = { date: string; previous: string } | null | undefined
+
+const nyDate = (at: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at))
+const weekday = (day: string) => new Date(day + 'T12:00:00Z').getUTCDay()
+const previousWeekday = (day: string) => {
+  let time = Date.parse(day + 'T12:00:00Z')
+  do time -= 86_400_000
+  while ([0, 6].includes(new Date(time).getUTCDay()))
+  return new Date(time).toISOString().slice(0, 10)
+}
+
+export function selectQuote(market: 'KR' | 'US', confirmed: ConfirmedQuote | undefined, trade: LastTrade | null | undefined,
+  krPrevious?: KrPreviousDay): SelectedQuote | undefined {
+  if (!trade || !(trade.price > 0) || !Number.isFinite(Date.parse(trade.observedAt))) return confirmed
+  const date = market === 'KR' ? kstDate(trade.observedAt) : nyDate(trade.observedAt)
+  if ([0, 6].includes(weekday(date)) || confirmed && date <= confirmed.tradingDate) return confirmed
+  // Without the exchange calendar the previous weekday is used: after a holiday that shows no rate rather than a wrong one.
+  const expected = market === 'US' ? previousUsTradingDay(date) : krPrevious?.date === date ? krPrevious.previous : previousWeekday(date)
+  const reference = confirmed && confirmed.tradingDate === expected && confirmed.price > 0 ? confirmed.price : null
+  // A move past the Korean ±30% daily limit means the price basis changed (split, rights), not that the stock moved.
+  const usable = reference !== null && !(market === 'KR' && Math.abs(trade.price / reference - 1) > 0.305)
+  return { price: trade.price, tradingDate: date, live: { observedAt: trade.observedAt }, ...(confirmed && { confirmed }),
+    change: usable ? Math.round((trade.price - reference) * 10000) / 10000 : null,
+    changePercent: usable ? (trade.price / reference - 1) * 100 : null,
+    // Today's volume is not the confirmed day's volume.
+    volume: null, turnover: null }
 }

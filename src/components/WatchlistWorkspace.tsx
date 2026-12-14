@@ -18,7 +18,7 @@ import { loadIndustries, type Industry } from '../services/industries'
 import { defaultView, groupByNames, viewAvailable, watchViews, type WatchView } from '../services/watchlistViews'
 import { guestPreferences } from '../storage/guestStorage'
 import { useWorkspace } from '../storage/useWorkspace'
-import type { TossLive } from '../services/useTossOwner'
+import { liveLabel } from '../services/liveQuotes'
 import { useConfirm } from './ui/ConfirmDialog'
 import { groupStats, setNote, type GroupStats } from '../storage/workspaceModel'
 
@@ -26,7 +26,7 @@ type Sort = 'custom' | 'change-desc' | 'change-asc' | 'turnover' | 'name'
 type Props = {
   selected: MarketSymbol[]; onToggle: (item: MarketSymbol) => void; blocked?: boolean
   observations: Map<string, Observation>; live?: boolean; owner?: boolean; userId?: string; ready: boolean
-  toss?: TossLive | null; technical?: (item: MarketSymbol) => ReactNode
+  technical?: (item: MarketSymbol) => ReactNode
 }
 const dateTime = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 const liveSession = { premarket: '프리마켓', regular: '장중', afterhours: '애프터마켓' } as const
@@ -35,7 +35,7 @@ const viewNames: Record<WatchView, string> = { all: '전체', theme: '테마별'
 const etTime = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value))
 const direction = (value: number | null | undefined) => value === null || value === undefined ? undefined : value > 0 ? 'up' : value < 0 ? 'down' : 'flat'
 
-export function WatchlistWorkspace({ selected, onToggle, blocked, observations, live, owner, userId, ready, toss, technical }: Props) {
+export function WatchlistWorkspace({ selected, onToggle, blocked, observations, live, owner, userId, ready, technical }: Props) {
   useSymbolNames()
   const [confirm, confirmDialog] = useConfirm()
   const watchedKeys = useMemo(() => selected.map(favoriteKey), [selected])
@@ -137,7 +137,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
     })
     if (sort === 'change-desc') by(key => value(key)?.changePercent, 1)
     if (sort === 'change-asc') by(key => value(key)?.changePercent, -1)
-    if (sort === 'turnover') by(key => value(key)?.turnover, 1)
+    if (sort === 'turnover') by(key => value(key)?.turnover ?? value(key)?.confirmed?.turnover, 1)
     return sorted
   }
   // Automatic categories; nothing is saved, and manual groups kept from earlier versions are left untouched in storage.
@@ -264,20 +264,18 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
                   return recent && <SparklineSvg values={recent.closes} from={recent.from} to={recent.to} /> })()}</th>
               <td data-label="현재가" className="num-col">{price}{quote && (() => {
                 const live = observations.get(marketSymbolKey(item))?.live
-                return <><small><time dateTime={quote.tradingDate}>{quote.tradingDate}</time> 종가{quote.delayed && <b> · 공급 지연</b>}</small>
-                  {live && <small className="ws-live" data-live="true">{liveSession[live.session]} <time dateTime={live.observedAt}>{etTime(live.observedAt)}</time> ET ${financialNumber(live.price, 2)} ({financialPercent(live.changePercent, true)})</small>}</>
+                return <><small>{quote.live ? <><time dateTime={quote.live.observedAt}>{liveLabel(quote.live.observedAt)}</time>{quote.changePercent === null && ' · 등락 기준 미확인'}</>
+                  : <><time dateTime={quote.tradingDate}>{quote.tradingDate}</time> 종가{quote.delayed && <b> · 공급 지연</b>}</>}</small>
+                  {live && !quote.live && <small className="ws-live" data-live="true">{liveSession[live.session]} <time dateTime={live.observedAt}>{etTime(live.observedAt)}</time> ET ${financialNumber(live.price, 2)} ({financialPercent(live.changePercent, true)})</small>}</>
               })()}
-                {(() => {
-                  // Owner-only integrated trade (KRX+NXT), shown beside the confirmed close and never used in group statistics.
-                  const live = toss?.quotes.get(item.symbol)
-                  return live?.trade && <small className="ws-live" data-live={live.live ? 'true' : 'false'}>
-                    {item.market === 'KR' ? `통합 체결 ${financialNumber(live.trade.price, 0)}원` : `토스 체결 $${financialNumber(live.trade.price, 2)}`}{live.live ? '' : ' · 실시간 아님'}</small>
-                })()}</td>
+</td>
               <td data-label="등락" className={'num-col ' + (direction(quote?.changePercent) ?? '')} data-market={item.market}>
                 {quote?.changePercent != null ? <><span className="sr-only">{quote.changePercent > 0 ? '상승 ' : quote.changePercent < 0 ? '하락 ' : '보합 '}</span>{financialPercent(quote.changePercent, true)}</> : '—'}
                 {quote?.change != null && <small>{financialNumber(quote.change, item.market === 'US' ? 2 : 0, true)}</small>}</td>
-              <td data-label="거래량" data-empty={quote?.volume == null || undefined} className="num-col">{quote?.volume != null ? financialNumber(quote.volume, 0) : <span className="muted" aria-label="자료 없음">—</span>}</td>
-              <td data-label="거래대금" data-empty={quote?.turnover == null || undefined} className="num-col">{quote?.turnover != null ? financialNumber(Math.round(quote.turnover / 1e8), 0) + '억원' : <span className="muted" aria-label="자료 없음">—</span>}</td>
+              <td data-label="거래량" data-empty={(quote?.volume ?? quote?.confirmed?.volume) == null || undefined} className="num-col">{(quote?.volume ?? quote?.confirmed?.volume) != null
+                ? <>{financialNumber((quote!.volume ?? quote!.confirmed!.volume)!, 0)}{quote!.live && <small>{quote!.confirmed!.tradingDate.slice(5)}</small>}</> : <span className="muted" aria-label="자료 없음">—</span>}</td>
+              <td data-label="거래대금" data-empty={(quote?.turnover ?? quote?.confirmed?.turnover) == null || undefined} className="num-col">{(quote?.turnover ?? quote?.confirmed?.turnover) != null
+                ? <>{financialNumber(Math.round((quote!.turnover ?? quote!.confirmed!.turnover)! / 1e8), 0)}억원{quote!.live && <small>{quote!.confirmed!.tradingDate.slice(5)}</small>}</> : <span className="muted" aria-label="자료 없음">—</span>}</td>
               <td data-label="핵심 사업" data-empty={!owner || undefined} className="ws-summary">{!owner ? <small>—</small>
                 : <BusinessLine comment={comments.get(key)} profile={profile} loading={commentState === 'loading'} />}</td>
               <td data-label="메모" className="ws-note">{note ? <span title={note.text}>{note.text}</span> : null}</td>
