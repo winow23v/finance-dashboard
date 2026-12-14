@@ -32,7 +32,7 @@ WORKSPACE_TABLE = 'finance_member_workspace'
 WORKSPACE_FUNCTIONS = ['finance_read_workspace(uuid)', 'finance_write_workspace(uuid,integer,jsonb)', 'finance_read_watchlist_dates(uuid)']
 CONSENT = MIGRATIONS / '202612150001_finance_member_analytics_consent.sql'
 CONSENT_TABLES = ['finance_member_analytics_consent', 'finance_member_analytics_consent_history']
-CONSENT_FUNCTIONS = ['finance_read_analytics_consent(uuid)', 'finance_write_analytics_consent(uuid,boolean,text)']
+CONSENT_FUNCTIONS = ['finance_read_analytics_consent(uuid)', 'finance_write_analytics_consent(uuid,boolean,text,integer)']
 AFTER_DENY = [WORKSPACE, CONSENT]
 
 
@@ -236,15 +236,18 @@ def consent_runtime_sql():
     sql += f"insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data,is_anonymous) values ('{uid}','consent@example.test',now(),'{{\"provider\":\"google\"}}',false);\n"
     sql += 'set local role service_role;\n'
     sql += f"insert into public.finance_members(user_id,email,status) values ('{uid}','consent@example.test','approved');\n"
-    write = f"public.finance_write_analytics_consent('{uid}',%s,'2026-12-15')"
+    write = f"public.finance_write_analytics_consent('{uid}',%s,'2026-12-15',%d)"
     rows = f"(select count(*) from public.{history} where user_id='{uid}')"
     sql += check(f"public.finance_read_analytics_consent('{uid}') is null", 'unanswered reads null')
-    sql += check('(' + write % 'true' + "->>'granted')='true'", 'agreement stored')
-    sql += check('(' + write % 'true' + "->>'granted')='true'", 'repeat accepted')
+    sql += check('(' + write % ('true', 0) + "->>'granted')='true'", 'agreement stored')
+    sql += check(write % ('true', 0) + ' is null', 'second first answer refused')
+    sql += check('(' + write % ('true', 1) + "->>'revision')='2'", 'repeat accepted at current revision')
     sql += check(rows + '=1', 'repeat adds no history')
-    sql += check('(' + write % 'false' + "->>'granted')='false'", 'withdrawal stored')
+    sql += check('(' + write % ('false', 0) + "->>'granted')='false'", 'withdrawal needs no revision')
+    sql += check(write % ('true', 2) + ' is null', 'late agreement refused after withdrawal')
+    sql += check(f"(public.finance_read_analytics_consent('{uid}')->>'granted')='false'", 'withdrawal stands')
     sql += check(rows + '=2', 'change recorded')
-    sql += f"do $c$ begin begin perform public.finance_write_analytics_consent('{uid}',true,'v1'); raise exception 'bad version accepted'; exception when check_violation then null; end; end $c$;\n"
+    sql += f"do $c$ begin begin perform public.finance_write_analytics_consent('{uid}',false,'v1',0); raise exception 'bad version accepted'; exception when check_violation then null; end; end $c$;\n"
     sql += denied(f'delete from public.{table}')
     sql += denied(f'update public.{history} set analytics_consent=true')
     sql += denied(f'delete from public.{history}')
@@ -257,7 +260,7 @@ def consent_runtime_sql():
         sql += denied(f'select * from public.{history}')
         sql += denied(f'update public.{table} set analytics_consent=true')
         sql += denied(f"select public.finance_read_analytics_consent('{uid}')")
-        sql += denied('select ' + write % 'true')
+        sql += denied('select ' + write % ('true', 3))
         sql += 'reset role; set local role postgres;\n'
     sql += check(f"(select not analytics_consent from public.{table} where user_id='{uid}')", 'client attempts changed nothing')
     return sql + 'rollback;\n'

@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createConsentSession, recheckMs } from './analyticsSession.ts'
+
+const tick = () => new Promise(done => setImmediate(done))
+
+// A server holding one record, and answers that can be held back to force an order.
+function setup(stored = { granted: null, revision: 0 }, { flag = false } = {}) {
+  const server = { ...stored }
+  const answer = () => ({ state: server.granted === null ? 'unanswered' : server.granted ? 'granted' : 'denied', revision: server.revision })
+  const log = []
+  let time = 1_000_000, held = null, offline = false, withdrawn = flag, view
+  let collecting = false
+  const apply = choice => {
+    if (choice && (!choice.granted || choice.revision === server.revision)) Object.assign(server, { granted: choice.granted, revision: server.revision + 1 })
+    else if (choice) return { state: 'unavailable', revision: 0 }
+    return answer()
+  }
+  const session = createConsentSession({
+    ask: choice => {
+      if (offline) return Promise.resolve({ state: 'unavailable', revision: 0 })
+      if (held) return new Promise(done => held.push(() => done(apply(choice))))
+      return Promise.resolve(apply(choice))
+    },
+    ga: {
+      start: () => { collecting = true },
+      pause: () => { collecting = false },
+      stop: () => { collecting = false },
+      page: page => { if (collecting) log.push(page) },
+      forget: () => log.push('forget'),
+    },
+    withdrawn: { get: () => withdrawn, set: value => { withdrawn = value } },
+    now: () => time,
+    change: next => { view = next },
+  })
+  return { session, server, log, hold: () => (held = []), release: async () => { const run = held; held = null; run.forEach(go => go()); await tick() },
+    later: () => { time += recheckMs }, offline: value => { offline = value },
+    get view() { return view }, get collecting() { return collecting }, get withdrawn() { return withdrawn } }
+}
+
+test('nothing is collected before the stored answer, and only "granted" starts it', async () => {
+  for (const [stored, state] of [[{ granted: null, revision: 0 }, 'unanswered'], [{ granted: false, revision: 1 }, 'denied'], [{ granted: true, revision: 1 }, 'granted']]) {
+    const t = setup(stored)
+    t.session.page('overview')
+    assert.equal(t.collecting, false)
+    await t.session.load()
+    assert.equal(t.view.state, state)
+    assert.equal(t.collecting, state === 'granted')
+    assert.equal(t.log.includes('overview'), state === 'granted')
+  }
+})
+
+test('a late agreement does not undo a withdrawal saved in the meantime', async () => {
+  const t = setup()
+  await t.session.load()
+  t.hold()
+  const agreeing = t.session.choose(true)
+  // Another tab (or device) saves a refusal before the delayed agreement is stored.
+  Object.assign(t.server, { granted: false, revision: 1 })
+  t.session.remoteWithdrawn()
+  await t.release()
+  await agreeing
+  assert.equal(t.server.granted, false)
+  assert.equal(t.collecting, false)
+  assert.equal(t.view.state, 'denied')
+  assert.equal(t.view.saving, false)
+})
+
+test('a refused agreement shows what is stored and collects nothing', async () => {
+  const t = setup()
+  await t.session.load()
+  Object.assign(t.server, { granted: false, revision: 1 })
+  await t.session.choose(true)
+  assert.equal(t.view.state, 'denied')
+  assert.equal(t.collecting, false)
+  assert.ok(t.view.error)
+  // The retry starts from the stored revision.
+  await t.session.choose(true)
+  assert.equal(t.collecting, true)
+  assert.equal(t.view.error, '')
+})
+
+test('a withdrawal made elsewhere stops this screen before anything more is sent', async () => {
+  for (const act of [t => t.session.page('portfolio'), t => t.session.check()]) {
+    const t = setup({ granted: true, revision: 1 })
+    t.session.page('overview')
+    await t.session.load()
+    Object.assign(t.server, { granted: false, revision: 2 })
+    t.later()
+    act(t)
+    assert.equal(t.collecting, false, 'paused while reading')
+    await tick()
+    assert.equal(t.view.state, 'denied')
+    assert.deepEqual(t.log, ['overview', 'forget'])
+  }
+})
+
+test('a confirmed recheck resumes and then reports the current screen; a fresh answer asks nothing', async () => {
+  const t = setup({ granted: true, revision: 1 })
+  t.session.page('overview')
+  await t.session.load()
+  t.session.page('market')
+  assert.deepEqual(t.log, ['overview', 'market'])
+  t.later()
+  t.session.page('economy')
+  await tick()
+  assert.equal(t.collecting, true)
+  assert.deepEqual(t.log, ['overview', 'market', 'economy'])
+})
+
+test('a failed withdrawal keeps this browser off; an unreadable store collects nothing', async () => {
+  const t = setup({ granted: true, revision: 1 })
+  await t.session.load()
+  t.offline(true)
+  await t.session.choose(false)
+  assert.equal(t.collecting, false)
+  assert.equal(t.view.state, 'denied')
+  assert.equal(t.withdrawn, true)
+  const next = setup({ granted: true, revision: 1 }, { flag: true })
+  await next.session.load()
+  assert.equal(next.collecting, false)
+  const unreadable = setup({ granted: true, revision: 1 })
+  unreadable.offline(true)
+  await unreadable.session.load()
+  assert.equal(unreadable.view.state, 'unavailable')
+  assert.equal(unreadable.collecting, false)
+})
+
+test('sign-out stops collection, removes the cookie and ignores answers still on their way', async () => {
+  const t = setup({ granted: true, revision: 1 })
+  t.hold()
+  const loading = t.session.load()
+  t.session.dispose()
+  await t.release()
+  await loading
+  assert.equal(t.collecting, false)
+  assert.deepEqual(t.log, ['forget'])
+})

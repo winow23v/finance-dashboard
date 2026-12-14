@@ -23,7 +23,8 @@ create table public.finance_member_analytics_consent (
   analytics_consent boolean not null,
   policy_version text not null check (policy_version ~ '^\d{4}-\d{2}-\d{2}$'),
   consent_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  revision integer not null default 1 check (revision > 0)
 );
 
 create table public.finance_member_analytics_consent_history (
@@ -49,27 +50,44 @@ returns jsonb
 language sql stable security invoker
 set search_path = ''
 as $$
-  select jsonb_build_object('granted', analytics_consent, 'policyVersion', policy_version, 'consentAt', consent_at, 'updatedAt', updated_at)
+  select jsonb_build_object('granted', analytics_consent, 'policyVersion', policy_version, 'consentAt', consent_at, 'updatedAt', updated_at,
+    'revision', revision)
   from public.finance_member_analytics_consent where user_id = member_id;
 $$;
 
 -- Saves the choice and records it in the history when it (or the policy version shown) changed. consent_at is the time
 -- of the current choice; repeating the same answer leaves it as it was.
-create function public.finance_write_analytics_consent(member_id uuid, granted boolean, version text)
+-- A refusal always applies. An agreement applies only when the caller saw the current revision (0 = no row yet), so a
+-- delayed agreement can never undo a withdrawal saved after it was sent; in that case null is returned.
+create function public.finance_write_analytics_consent(member_id uuid, granted boolean, version text, expected integer)
 returns jsonb
 language plpgsql security invoker
 set search_path = ''
 as $$
-declare changed integer;
+declare previous record; written integer;
 begin
-  insert into public.finance_member_analytics_consent as current (user_id, analytics_consent, policy_version)
-  values (member_id, granted, version)
-  on conflict (user_id) do update set analytics_consent = excluded.analytics_consent, policy_version = excluded.policy_version,
-    consent_at = now(), updated_at = now()
-  where current.analytics_consent is distinct from excluded.analytics_consent
-    or current.policy_version is distinct from excluded.policy_version;
-  get diagnostics changed = row_count;
-  if changed > 0 then
+  select c.analytics_consent, c.policy_version into previous
+  from public.finance_member_analytics_consent c where c.user_id = member_id for update;
+  if not granted then
+    insert into public.finance_member_analytics_consent as current (user_id, analytics_consent, policy_version)
+    values (member_id, false, version)
+    on conflict (user_id) do update set analytics_consent = false, policy_version = excluded.policy_version,
+      consent_at = case when current.analytics_consent or current.policy_version <> excluded.policy_version then now() else current.consent_at end,
+      updated_at = now(), revision = current.revision + 1;
+  elsif expected = 0 then
+    insert into public.finance_member_analytics_consent (user_id, analytics_consent, policy_version)
+    values (member_id, true, version) on conflict (user_id) do nothing;
+  else
+    update public.finance_member_analytics_consent c set analytics_consent = true, policy_version = version,
+      consent_at = case when not c.analytics_consent or c.policy_version <> version then now() else c.consent_at end,
+      updated_at = now(), revision = c.revision + 1
+    where c.user_id = member_id and c.revision = expected;
+  end if;
+  get diagnostics written = row_count;
+  if written = 0 then
+    return null;
+  end if;
+  if previous.analytics_consent is distinct from granted or previous.policy_version is distinct from version then
     insert into public.finance_member_analytics_consent_history (user_id, analytics_consent, policy_version)
     values (member_id, granted, version);
   end if;
@@ -78,7 +96,7 @@ end;
 $$;
 
 revoke all on function public.finance_read_analytics_consent(uuid) from public, anon, authenticated, service_role;
-revoke all on function public.finance_write_analytics_consent(uuid, boolean, text) from public, anon, authenticated, service_role;
+revoke all on function public.finance_write_analytics_consent(uuid, boolean, text, integer) from public, anon, authenticated, service_role;
 grant execute on function public.finance_read_analytics_consent(uuid) to service_role;
-grant execute on function public.finance_write_analytics_consent(uuid, boolean, text) to service_role;
+grant execute on function public.finance_write_analytics_consent(uuid, boolean, text, integer) to service_role;
 commit;

@@ -8,9 +8,9 @@ const pageSize = 25
 
 // null (no row) means the member has not answered.
 function consentAnswer(row) {
-  if (row === null) return { granted: null }
-  if (typeof row?.granted !== 'boolean') throw new ProviderError(503, 'CONSENT_UNAVAILABLE')
-  return { granted: row.granted, policyVersion: row.policyVersion, consentAt: row.consentAt, updatedAt: row.updatedAt }
+  if (row === null) return { granted: null, revision: 0 }
+  if (typeof row?.granted !== 'boolean' || !Number.isSafeInteger(row.revision)) throw new ProviderError(503, 'CONSENT_UNAVAILABLE')
+  return { granted: row.granted, revision: row.revision, policyVersion: row.policyVersion, consentAt: row.consentAt, updatedAt: row.updatedAt }
 }
 
 export function createMembership({
@@ -140,10 +140,13 @@ export function createMembership({
         method: 'POST', body: { member_id: id }, failureCode: 'CONSENT_UNAVAILABLE',
       }))
     },
-    async saveAnalyticsConsent(id, granted, policyVersion) {
-      const saved = consentAnswer(await rest('rpc/finance_write_analytics_consent', {}, {
-        method: 'POST', body: { member_id: id, granted, version: policyVersion }, failureCode: 'CONSENT_UNAVAILABLE',
-      }))
+    async saveAnalyticsConsent(id, granted, policyVersion, revision) {
+      const row = await rest('rpc/finance_write_analytics_consent', {}, {
+        method: 'POST', body: { member_id: id, granted, version: policyVersion, expected: revision }, failureCode: 'CONSENT_UNAVAILABLE',
+      })
+      // An agreement based on an older answer is refused; the screen reads the stored one again.
+      if (row === null) throw new ProviderError(409, 'CONSENT_CONFLICT')
+      const saved = consentAnswer(row)
       if (saved.granted !== granted) throw new ProviderError(503, 'CONSENT_UNAVAILABLE')
       return saved
     },

@@ -68,7 +68,11 @@ async function setup(t, options = {}) {
         assert.equal(request.method, 'POST')
         if (!consentAvailable) return Response.json({ code: 'PGRST202' }, { status: 404 })
         const body = JSON.parse(request.body)
-        if (url.pathname.includes('_write_')) consents.set(body.member_id, { granted: body.granted, policyVersion: body.version })
+        if (url.pathname.includes('_write_')) {
+          const revision = consents.get(body.member_id)?.revision ?? 0
+          if (body.granted && body.expected !== revision) return Response.json(null)
+          consents.set(body.member_id, { granted: body.granted, policyVersion: body.version, revision: revision + 1 })
+        }
         return Response.json(consents.get(body.member_id) ?? null)
       }
       if (url.pathname === '/rest/v1/finance_member_watchlist') {
@@ -462,23 +466,28 @@ test('usage-statistics consent is read and written only for the verified request
   const save = (token, payload) => app.inject({ url, method: 'POST', headers: auth(token), payload })
   assert.equal((await app.inject({ url })).statusCode, 401)
   assert.equal((await read('applicant')).statusCode, 403)
-  assert.equal((await save('applicant', { granted: true, policyVersion: '2026-12-15' })).statusCode, 403)
-  assert.deepEqual((await read('other')).json(), { granted: null })
-  assert.equal((await save('other', { granted: true, policyVersion: '2026-12-15' })).json().granted, true)
+  assert.equal((await save('applicant', { granted: true, policyVersion: '2026-12-15', revision: 0 })).statusCode, 403)
+  assert.deepEqual((await read('other')).json(), { granted: null, revision: 0 })
+  assert.equal((await save('other', { granted: true, policyVersion: '2026-12-15', revision: 0 })).json().granted, true)
   assert.deepEqual([...consents.keys()], [other])
-  assert.deepEqual((await read('administrator')).json(), { granted: null })
-  assert.equal((await save('other', { granted: false, policyVersion: '2026-12-15' })).json().granted, false)
+  assert.deepEqual((await read('administrator')).json(), { granted: null, revision: 0 })
+  assert.equal((await save('other', { granted: false, policyVersion: '2026-12-15', revision: 0 })).json().granted, false)
+  // An agreement sent before that withdrawal cannot undo it.
+  const late = await save('other', { granted: true, policyVersion: '2026-12-15', revision: 1 })
+  assert.equal(late.statusCode, 409)
+  assert.equal(late.json().code, 'CONSENT_CONFLICT')
   assert.equal((await read('other')).json().granted, false)
   // Nobody can name another account, and nothing but the two fields is accepted.
-  for (const payload of [{ granted: true, policyVersion: '2026-12-15', userId: admin }, { granted: true }, { granted: true, policyVersion: 'v1' },
-    ...[1, 0, 'true', 'false', null, [true]].map(granted => ({ granted, policyVersion: '2026-12-15' }))]) {
+  const valid = { granted: true, policyVersion: '2026-12-15', revision: 2 }
+  for (const payload of [{ ...valid, userId: admin }, { granted: true }, { granted: true, policyVersion: '2026-12-15' }, { ...valid, policyVersion: 'v1' },
+    ...[1, 0, 'true', 'false', null, [true]].map(granted => ({ ...valid, granted }))]) {
     assert.equal((await save('other', payload)).statusCode, 400)
   }
   assert.equal((await app.inject({ url: url + '?userId=' + admin, headers: auth('other') })).statusCode, 400)
   assert.equal(consents.has(admin), false)
   // The migration not applied yet: unavailable, not "unanswered".
   consentOffline()
-  for (const response of [await read('other'), await save('other', { granted: true, policyVersion: '2026-12-15' })]) {
+  for (const response of [await read('other'), await save('other', { granted: true, policyVersion: '2026-12-15', revision: 2 })]) {
     assert.equal(response.statusCode, 503)
     assert.equal(response.json().code, 'CONSENT_UNAVAILABLE')
   }
