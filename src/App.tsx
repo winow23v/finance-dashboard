@@ -45,18 +45,14 @@ import { FxConverter } from './components/economy/FxConverter'
 import type { FinanceSnapshot, FredIndicator, KrxOverview, MarketIndex } from './types/finance'
 import { TickerStrip, type TickerItem } from './components/shell/TickerStrip'
 import { ScrollTop } from './components/ScrollTop'
-import { HeatmapFold } from './components/HeatmapFold'
 import { WatchContext } from './components/watch/WatchStar'
 import { StatusDot, type DataTone } from './components/shell/StatusDot'
-import { SubTabs } from './components/SubTabs'
 import { SectionNav } from './components/SectionNav'
 import { LazySection } from './components/LazySection'
 import { bottomMenu, mainMenu, type NavItem } from './services/navigation'
-import { MainIndexChart } from './components/overview/MainIndexChart'
-import { FxMini } from './components/overview/FxMini'
 import { PortfolioSnapshot } from './components/overview/PortfolioSnapshot'
-import { OneMinuteSummary, type Mover } from './components/overview/OneMinuteSummary'
-import type { IndexId } from './services/indexSeries'
+import { MarketBriefing, type Mover } from './components/overview/MarketBriefing'
+import { usSession } from './services/usSession'
 import type { Observation } from './services/watchlistMetadata'
 import { cachedName, pendingNameLabel, useSymbolNames } from './services/symbolNames'
 import { searchKrxListings } from './services/krxSearch'
@@ -93,6 +89,7 @@ const adminPages = [{ id: 'settings', label: '일반' }, { id: 'members', label:
 type MarketPage = typeof marketTabs[number]['id']
 type Page = Exclude<Tab, 'market'> | MarketPage | 'compare/ab' | 'members' | 'providers' | 'trends' | `economy/fx/${string}` | `stock/${string}` | `index/${string}`
 
+type IndexId = 'kospi' | 'kosdaq' | 'spx' | 'nasdaq' | 'dow'
 const marketIndices: readonly { id: IndexId; name: string; short: string; market: EquityMarket }[] = [
   { id: 'kospi', name: 'KOSPI', short: 'KOSPI', market: 'KR' }, { id: 'kosdaq', name: 'KOSDAQ', short: 'KOSDAQ', market: 'KR' },
   { id: 'dow', name: 'Dow Jones Industrial Average', short: 'DOW', market: 'US' },
@@ -100,20 +97,11 @@ const marketIndices: readonly { id: IndexId; name: string; short: string; market
 ]
 const tickerIndices = ['kospi', 'kosdaq', 'spx', 'nasdaq'] as const
 const kstMinute = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-function tossNote(toss: { live: boolean; tradingDate: string; observedAt: string | null }) {
+function tossNote(toss: { live: boolean; tradingDate: string; observedAt: string | null }, failed: boolean) {
   const time = toss.observedAt ? kstMinute.format(new Date(toss.observedAt)) : ''
-  return { note: ['토스', toss.live ? '장중' : toss.tradingDate.slice(5), toss.live && time].filter(Boolean).join(' '),
+  const live = toss.live && !failed
+  return { note: ['토스', live ? '장중' : toss.tradingDate.slice(5), live && time, failed && '갱신 지연'].filter(Boolean).join(' '),
     basis: `토스증권 ${toss.tradingDate}${time && ' ' + time} 기준 · 전일 종가 대비` }
-}
-// KRX index closes arrive after the evening collection, so during the day the strip shows the previous session:
-// that day is labelled ('전일' for the previous weekday, otherwise MM-DD) so it is not read as a live value.
-function closeNote(tradingDate: string, now = Date.now()) {
-  const kstDay = (time: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date(time))
-  const today = kstDay(now)
-  if (tradingDate >= today) return '당일'
-  let previous = now - 86_400_000
-  while ([0, 6].includes(new Date(kstDay(previous) + 'T00:00:00Z').getUTCDay())) previous -= 86_400_000
-  return tradingDate === kstDay(previous) ? '전일' : tradingDate.slice(5)
 }
 const indexPage = (path: string) => marketIndices.find(index => path === 'index/' + index.id)
 
@@ -254,7 +242,6 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const [notice, setNotice] = useState<{ message: string; failed?: boolean }>()
   const clearNotice = useCallback(() => setNotice(undefined), [])
   const [movers, setMovers] = useState<Mover[]>([])
-  const [chartIndex, setChartIndex] = useState<IndexId>('kospi')
   const onWatchObservations = useCallback((rows: { listing: MarketSymbol; observation?: Observation }[]) => {
     setMovers(rows.flatMap(({ listing, observation }) => {
       const percent = observation?.quote?.changePercent
@@ -318,7 +305,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const economyPage = tab === 'economy' || tab.startsWith('economy/')
   const fxPair = tab.startsWith('economy/fx/') ? tab.slice('economy/fx/'.length) : undefined
   const overview = tab === 'overview'
-  // The full FX dashboard lives under 경제지표 only; the overview shows a three-rate summary.
+  // The full FX dashboard lives under 경제지표 only; the top strip carries USD/KRW elsewhere.
   const showFx = economyPage
   const market = tab === 'domestic' ? 'KR' : tab === 'global' ? 'US' : undefined
   const isMarket = tab === 'overview' || market !== undefined
@@ -348,17 +335,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const tossBoard = isApi && (sampleMode || !!member?.admin)
   // Shared with the market board's index cards (one cached request per ~30 s), owner only.
   const tossIndices = useTossIndices(tossBoard, request)
-  const domesticSummary = (['kospi', 'kosdaq'] as const).flatMap(id => {
-    const close = marketQuotes?.find(quote => quote.id === id)
-    const toss = tossIndexFor(tossIndices?.data, id, close?.status === 'unavailable' ? null : close?.tradingDate)
-    if (toss) return toss.changePercent === null ? [] : [{ label: id.toUpperCase(), percent: toss.changePercent, basis: toss.live ? '장중' : '토스 최근 값' }]
-    return close && close.status !== 'unavailable' && close.changePercent !== null
-      ? [{ label: id.toUpperCase(), percent: close.changePercent, basis: closeNote(close.tradingDate) + ' 종가' }] : []
-  })
   const section = market ? 'market' : economyPage ? 'economy' : tab === 'members' || tab === 'providers' ? 'settings' : tab === 'compare/ab' ? 'compare' : tab
-  const usClose = marketQuotes?.find(quote => quote.id === 'spx')
-  const usBasis = usClose && usClose.status !== 'unavailable' ? closeNote(usClose.tradingDate) + ' 종가' : undefined
-
   useEffect(() => {
     if (!refreshUntil) return
     const timer = window.setTimeout(() => setRefreshUntil(0), Math.max(0, refreshUntil - Date.now()))
@@ -522,14 +499,6 @@ export function App({ member, signOut, accountBusy, accountError }: {
         return { label: name ?? pendingNameLabel(listing.symbol), href: stockHref(listing), detail: listing.symbol + ' · ' + marketNames[listing.market] + ' 관심종목', keywords: listing.symbol, group: '종목' }
       }),
   ]
-  const overviewIndices: IndexId[] = [...(tossBoard || !isApi ? ['kospi', 'kosdaq'] as const : []), 'spx', 'nasdaq', 'dow']
-  // On the overview a headline index selects that index on the chart below (period kept); elsewhere it opens the index page.
-  const pickIndex = (id: IndexId) => {
-    setChartIndex(id)
-    const chart = document.getElementById('overview-index-chart')
-    chart?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
-    chart?.focus({ preventScroll: true })
-  }
   const demoIndex = (id: typeof tickerIndices[number]): MarketIndex | undefined => {
     const item = marketIndices.find(entry => entry.id === id)!
     const quote = snapshot?.quotes.find(entry => entry.id === id)
@@ -541,15 +510,27 @@ export function App({ member, signOut, accountBusy, accountError }: {
     const item = marketIndices.find(entry => entry.id === id)!
     const quote = isApi ? marketQuotes?.find(quote => quote.id === id) ?? (marketQuotes === null ? null : undefined) : demoIndex(id)
     // KR indices: the owner's Toss value replaces an older KRX close; otherwise the KRX close is marked with its day.
-    const toss = isApi && (id === 'kospi' || id === 'kosdaq') ? tossIndexFor(tossIndices?.data, id, quote?.status === 'unavailable' ? null : quote?.tradingDate) : null
-    // The two KR indices can come from either provider, so they always name it and the time the figure stands for.
     const korean = id === 'kospi' || id === 'kosdaq'
-    const close = isApi && quote && quote.status !== 'unavailable' ? closeNote(quote.tradingDate) : null
+    const toss = isApi && korean ? tossIndexFor(tossIndices?.data, id, quote?.status === 'unavailable' ? null : quote?.tradingDate) : null
+    // The owner's newer reading did not arrive: say so instead of showing the KRX close as if nothing were missing.
+    const tossMissing = isApi && tossBoard && korean && !!tossIndices && !toss
+      && !tossIndices.data?.indices.some(row => row.symbol === id.toUpperCase() && row.value !== null && row.tradingDate)
+    const close = isApi && quote && quote.status !== 'unavailable' ? quote : null
+    // KRX closes arrive after the evening collection, so every close names its trading day and is not read as live.
+    // The two KR indices also name the provider, as either one can be shown.
+    const note = close && [korean ? 'KRX ' + close.tradingDate.slice(5) : close.tradingDate.slice(5) + ' 종가',
+      close.status === 'stale' && '이전 값', tossMissing && '· 토스 미수신'].filter(Boolean).join(' ')
     return { id, label: item.short, href: href('index/' + id), quote,
-      ...(toss ? { live: toss, ...tossNote(toss) }
-        : close && korean && quote && quote.status !== 'unavailable' ? { note: 'KRX ' + (close === '당일' ? '종가' : close), basis: `KRX ${quote.tradingDate} 확정 종가 · 전일 종가 대비` }
-        : close && close !== '당일' ? { note: close } : {}) }
+      ...(toss ? { live: toss, ...tossNote(toss, !!tossIndices?.failed) }
+        : close ? { note: note!, basis: `${close.tradingDate} 확정 종가 · ${korean ? 'KRX' : close.source} · 전일 종가 대비${tossMissing ? ' · 토스 지수를 받지 못해 KRX 종가를 표시' : ''}` } : {}) }
   })
+  // Home briefing: states worth knowing only; normal operation adds no line.
+  const briefingNotes = !isApi ? [] : [
+    indices.entry?.lastCheck.message, krxOverview?.lastCheck.message && 'KRX: ' + krxOverview.lastCheck.message,
+    tossBoard && tossIndices?.failed && '토스 지수 조회 실패 · 상단에는 확인된 값을 표시합니다.',
+    usdKrwBasis?.delayed && '환율 갱신 지연', tossIndices?.data?.session?.phase === 'holiday' && '국내 증시 휴장일',
+    usSession().reason && '미국 ' + usSession().reason,
+  ].filter((note): note is string => !!note)
   // The market pages no longer repeat the index cards, so the source and time of the top figures are written out here.
   const indexBasis = market && tickerItems.filter(item => marketIndices.find(entry => entry.id === item.id)!.market === market)
     .map(item => {
@@ -580,7 +561,6 @@ export function App({ member, signOut, accountBusy, accountError }: {
         </span>
       </a>
       <TickerStrip loading={isApi ? indices.loading : pending} slim={!(overview && !stock)}
-        onPick={overview && !stock ? id => { const known = overviewIndices.find(item => item === id); if (known) pickIndex(known); return !!known } : undefined}
         fx={isApi ? usdKrw : fx ? { rate: fx.price, observationDate: null } : undefined}
         items={tickerItems} />
       <div className="top-actions">
@@ -651,31 +631,12 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {!overview && pending && (!isApi || !economyPage) && <LoadingSkeleton message="데이터를 불러오는 중입니다." shape="rows" />}
         {error && (!isApi || !economyPage) && <div className="panel state"><p role="alert">{isApi ? 'API 데이터를 불러오지 못했습니다.' : '데이터 갱신에 실패했습니다.'}</p><button className="button" onClick={refresh} disabled={!!refreshUntil}>다시 시도</button></div>}
         <Suspense fallback={<LoadingSkeleton message="차트를 준비하는 중입니다." shape="chart" />}>
-        {overview && <>
-          <OneMinuteSummary indices={isApi ? marketQuotes : undefined} domestic={isApi ? domesticSummary : undefined} usdKrw={isApi ? usdKrw?.rate : fx?.price}
-            usdKrwDate={usdKrw?.observationDate} usBasis={usBasis} movers={movers} />
-          <div className="cockpit-grid">
-            <div className="cockpit-main">
-              <MainIndexChart indices={overviewIndices} mode={isApi ? 'api' : 'demo'} revision={request} selected={chartIndex} onSelect={setChartIndex} />
-              <LazySection title="오늘의 투자 신호"><SignalWidget live={isApi} signedIn={!!member || sampleMode} /></LazySection>
-              <HeatmapFold>
-                {isApi ? <KrxHeatmap data={krxOverview?.display} message={krxOverview?.lastCheck.message} summary />
-                  : <SubTabs label="히트맵 시장" items={[
-                    { id: 'kr', label: '국내', content: <MarketHeatmap market="KR" favorites={watchlist} summary /> },
-                    { id: 'us', label: '해외', content: <MarketHeatmap market="US" favorites={watchlist} summary /> },
-                  ]} />}
-              </HeatmapFold>
-            </div>
-            <aside className="cockpit-side" aria-label="내 요약">
-              <Watchlist {...watchlistProps} summary onObservations={onWatchObservations} />
-              <PortfolioSnapshot userId={member?.userId} live={isApi} />
-              {isApi ? <FxMini revision={request} /> : <section className="panel side-card" aria-label="환율">
-                <header className="side-card-head"><h2>환율 · DEMO</h2></header>
-                <ul className="side-rows"><li><a href={href('economy')}><span>USD/KRW</span><strong className="num">{fx ? financialRate(fx.price, 'KRW') : '—'}</strong></a></li></ul>
-              </section>}
-            </aside>
-          </div>
-        </>}
+        {overview && <div className="home-flow">
+          <MarketBriefing krx={isApi ? krxOverview?.display : null} movers={movers} notes={briefingNotes} sectors={tossBoard} />
+          <LazySection title="오늘의 투자 신호"><SignalWidget live={isApi} signedIn={!!member || sampleMode} /></LazySection>
+          <Watchlist {...watchlistProps} summary onObservations={onWatchObservations} />
+          <PortfolioSnapshot userId={member?.userId} live={isApi} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />
+        </div>}
         {market === 'KR' && <>
           <p className="heatmap-meta index-basis-line">{indexBasis}</p>
           {krxOverview?.lastValid && krxOverview.lastCheck.message && <p className="heatmap-meta" role="status">{krxOverview.lastCheck.message}</p>}

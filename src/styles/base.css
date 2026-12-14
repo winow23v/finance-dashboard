@@ -22,7 +22,7 @@ html { -webkit-tap-highlight-color: transparent; }
 /* Drag selection stays available for names and figures, in a neutral tone instead of the browser's blue. */
 ::selection { background: color-mix(in srgb, var(--text) 22%, transparent); }
 /* Controls only, so clicking or dragging across them does not paint their labels. */
-.button, .icon-button, .segmented > :is(button, a), .ws-chips button, .chip, .caption-toggle, .caption-steps button, .sort-button, summary, [role="tab"] { -webkit-user-select: none; user-select: none; }
+.button, .icon-button, .segmented > :is(button, a), .ws-chips button, .chip, .sort-button, summary, [role="tab"] { -webkit-user-select: none; user-select: none; }
 h1, h2, h3, p { margin: 0; }
 h1, h2 { min-width: 0; overflow-wrap: break-word; text-wrap: balance; }
 small { display: block; color: var(--muted); font-size: var(--text-caption); }
@@ -431,11 +431,6 @@ img.brand-icon { padding: 0; }
 }
 :is(.market-overview, .market-explorer) .page-heading h1 { font-size: 1.5rem; }
 :is(.market-overview, .market-explorer) .section-heading { flex-wrap: wrap; margin-bottom: var(--space-control); }
-.market-overview .section-heading a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-}
 :is(.market-overview, .market-explorer) .ranking-list { gap: 10px var(--space-panel); }
 :is(.market-overview, .market-explorer) :is(.ranking-list, .krx-heatmap-list .stock-list) { padding: 0; }
 :is(.market-overview, .market-explorer) :is(.ranking-list, .krx-heatmap-list) li {
@@ -454,10 +449,7 @@ img.brand-icon { padding: 0; }
   font-weight: 650;
   text-align: end;
 }
-.market-overview .krx-heatmap-list summary { min-height: 44px; }
-.overview-watch-link { display: inline-flex; align-items: center; min-height: 44px; margin-inline: 12px; }
-.overview-heatmap .heatmap-map { height: clamp(150px, 38cqw, 300px); }
-.overview-heatmap .krx-heatmap-layout { grid-template-columns: minmax(0, 1fr); }
+.overview-watch-link { display: inline-flex; align-items: center; min-height: 44px; }
 .stock-identity { min-width: 0; overflow-wrap: anywhere; }
 .stock-identity h1 { margin: 0 0 4px; font-size: clamp(1.35rem, 4vw, 1.85rem); }
 .stock-toolbar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-block: 4px; }
@@ -787,7 +779,6 @@ span.chart-body { display: block; }
 [data-market].flat { color: var(--muted); }
 
 /* Keep the market overview on shared edges, with a single surface for index quotes. */
-.market-overview .page-heading { padding-block-end: var(--space-control); border-block-end: 1px solid var(--line); }
 .stock-list .watch-row { column-gap: var(--space-control); }
 .watch-identity .watch-name {
   white-space: normal;

@@ -6,12 +6,11 @@ import { formatWon } from '../services/formatWon'
 import { SegmentTabs } from "./SegmentTabs"
 import { Dialog } from './Dialog'
 import { Maximize2 } from 'lucide-react'
-import { lazy, Suspense, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { lazy, Suspense, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { heatmapColor, heatmapTextColor, layoutHeatmap } from '../services/marketHeatmap'
 import { stockHref } from '../services/marketListings'
 import type { KrxMarket, KrxMarketRow, KrxOverview } from '../types/finance'
 import { krxStateLabels } from './KrxStocks'
-import { href } from '../services/routes'
 import { useLiveTrades } from '../services/liveQuotes'
 import { selectQuote } from '../services/priceBasis'
 
@@ -55,18 +54,18 @@ const rankings = [
   { key: 'declines', label: '하락률 상위', format: rate },
 ] as const
 
-export function KrxMovers({ data, message, summary }: { data?: KrxOverview | null; message?: string; summary?: boolean }) {
+export function KrxMovers({ data, message }: { data?: KrxOverview | null; message?: string }) {
   const leaders = data?.leaders
   return <section className="panel movers-panel" aria-label="주요 등락 현황">
-    <div className="section-heading"><h2>주요 등락 현황 {data?.tradingDate && <small>한국거래소 통계정보 · {data.tradingDate} 종가</small>}</h2>{summary && <a href={href('domestic')} className="text-link">국내시장 보기</a>}</div>
+    <div className="section-heading"><h2>주요 등락 현황 {data?.tradingDate && <small>한국거래소 통계정보 · {data.tradingDate} 종가</small>}</h2></div>
     {!data || !leaders ? <p className="state" role="status">{message ?? state(data)}</p> : <>
-      {!summary && <MarketBasis data={data} />}
-      <SegmentTabs label="시장 랭킹" items={(summary ? rankings.slice(0, 2) : rankings).flatMap(({ key, label, format }) => {
+      <MarketBasis data={data} />
+      <SegmentTabs label="시장 랭킹" items={rankings.flatMap(({ key, label, format }) => {
           const rows = leaders[key]
           if (!rows) return []
           return [{ label, content: rows.length ? <ol className="stock-list ranking-list">
-              {(summary ? rows.slice(0, 3) : rows).map(row => <li key={row.market + ':' + row.symbol} className={summary ? undefined : 'has-watch'}>
-                {!summary && <WatchStar item={{ market: 'KR', exchange: 'XKRX', symbol: row.symbol }} name={row.shortName} />}
+              {rows.map(row => <li key={row.market + ':' + row.symbol} className="has-watch">
+                <WatchStar item={{ market: 'KR', exchange: 'XKRX', symbol: row.symbol }} name={row.shortName} />
                 <a className="stock-detail-link" href={link(row)}>
                   <span className="mover-name" title={row.shortName}>
                     {row.shortName}
@@ -81,13 +80,7 @@ export function KrxMovers({ data, message, summary }: { data?: KrxOverview | nul
   </section>
 }
 
-/** The market page lets the list be folded; the overview shows it without a control. */
-function ListShell({ collapsible, children }: { collapsible: boolean; children: ReactNode }) {
-  return collapsible ? <details className="krx-heatmap-list" open><summary>종가·등락률을 종목 목록으로 보기</summary>{children}</details>
-    : <div className="krx-heatmap-list">{children}</div>
-}
-
-export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: KrxOverview | null; message?: string; summary?: boolean; sectorBubbles?: boolean }) {
+export function KrxHeatmap({ data, message, sectorBubbles }: { data?: KrxOverview | null; message?: string; sectorBubbles?: boolean }) {
   const [filter, setFilter] = useState<KrxMarket | ''>('')
   const [order, setOrder] = useState<'cap' | 'price' | 'change'>('cap')
   const [active, setActive] = useState<{ key: string; pinned: boolean }>()
@@ -95,15 +88,15 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
   const touch = useRef(false)
   const tooltip = useId()
   const mobile = useSyncExternalStore(subscribeMobileHeatmap, isMobileHeatmap, desktopHeatmap)
-  // The market tab offers the three views on every screen; until one is chosen a phone starts with the list and a PC with the map.
+  // Every screen starts with the map and offers the same three views; a phone only draws fewer tiles.
   const [chosen, setChosen] = useState<'map' | 'bubbles' | 'list'>()
-  const view = chosen === 'bubbles' && !sectorBubbles ? 'map' : chosen ?? (mobile ? 'list' : 'map')
-  const showMap = summary ? !mobile : view === 'map'
-  const showList = summary ? mobile : view === 'list'
+  const view = chosen === 'bubbles' && !sectorBubbles ? 'map' : chosen ?? 'map'
+  const showMap = view === 'map'
+  const showList = view === 'list'
   // Owner-only Toss trades replace price and rate of the shown rows; tile areas stay on the confirmed market cap.
-  const shownRows = ((filter ? data?.marketTiles[filter] : data?.tiles) ?? []).slice(0, summary ? 12 : 60)
+  const shownRows = ((filter ? data?.marketTiles[filter] : data?.tiles) ?? []).slice(0, 60)
   // The bubble view shows none of these rows, so it subscribes to nothing.
-  const trades = useLiveTrades(!summary && view === 'bubbles' ? [] : shownRows.map(row => row.symbol))
+  const trades = useLiveTrades(view === 'bubbles' ? [] : shownRows.map(row => row.symbol))
   const priced = useMemo(() => {
     let count = 0
     const apply = (rows: KrxMarketRow[]) => rows.map((row): KrxMarketRow & { unrated?: boolean } => {
@@ -123,7 +116,7 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
     const value = (row: KrxMarketRow) => (order === 'price' ? row.price : row.changePercent) ?? -Infinity
     return [...rows].sort((a, b) => value(b) - value(a) || a.symbol.localeCompare(b.symbol))
   }, [priced, order])
-  const selected = useMemo(() => priced.rows.slice(0, summary ? 12 : mobile ? 20 : 60), [priced, summary, mobile])
+  const selected = useMemo(() => priced.rows.slice(0, mobile ? 20 : 60), [priced, mobile])
   const key = (row: KrxMarketRow) => row.market + ':' + row.symbol
   const focused = selected?.find(row => key(row) === active?.key)
   const groups = useMemo(() => layoutHeatmap(['KOSPI', 'KOSDAQ'].flatMap(market => {
@@ -147,7 +140,7 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
                 onPointerLeave={() => { if (!active?.pinned) setActive(undefined) }}
                 onPointerDown={event => { touch.current = event.pointerType === 'touch' }}
                 onClick={event => {
-                  if (!summary && touch.current && event.detail !== 0) {
+                  if (touch.current && event.detail !== 0) {
                     event.preventDefault()
                     setActive({ key: itemKey, pinned: true })
                   }
@@ -164,23 +157,22 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
           </div>)}
         </div>
   return <>
-  {!summary && <div className="segmented krx-view-switch" role="group" aria-label="표시 방식">
+  <div className="segmented krx-view-switch" role="group" aria-label="표시 방식">
     {([['map', '히트맵'], ['bubbles', '원형 버블'], ['list', '목록·표']] as const).filter(([id]) => id !== 'bubbles' || sectorBubbles).map(([id, label]) =>
       <button type="button" key={id} aria-pressed={view === id} onClick={() => { setActive(undefined); setChosen(id) }}>{label}</button>)}
-  </div>}
-  {!summary && view === 'bubbles' ? <Suspense fallback={<p className="state" role="status">업종 자료를 불러오는 중입니다.</p>}><SectorBubbles /></Suspense> : <section className={summary ? "panel market-heatmap overview-heatmap" : "panel market-heatmap"} aria-label="국내 시장 히트맵">
+  </div>
+  {view === 'bubbles' ? <Suspense fallback={<p className="state" role="status">업종 자료를 불러오는 중입니다.</p>}><SectorBubbles /></Suspense> : <section className="panel market-heatmap" aria-label="국내 시장 히트맵">
     <div className="section-heading"><h2>{showMap ? '국내 시장 히트맵' : '시가총액 상위 종목'}</h2>
-      {!mobile && showMap && groups.length > 0 && <button type="button" className="button button-sm" onClick={() => { setActive(undefined); setExpanded(true); track('heatmap_view', { market: 'KR' }) }}><Maximize2 size={14} aria-hidden="true" /> 크게 보기</button>}
-      {summary && <a className="text-link" href={href('domestic')}>상세보기</a>}
+      {showMap && groups.length > 0 && <button type="button" className="button button-sm" onClick={() => { setActive(undefined); setExpanded(true); track('heatmap_view', { market: 'KR' }) }}><Maximize2 size={14} aria-hidden="true" /> 크게 보기</button>}
     </div>
     {priced.live > 0 && <p className="heatmap-meta">{priced.live}종목의 가격·등락률은 토스 최신 체결가 기준 · 그 외와 면적(시가총액)은 {data?.tradingDate} KRX 종가</p>}
-    {data?.tradingDate && (!summary || groups.length > 0) ? <>
-      <div className={summary ? "heatmap-controls" : "heatmap-controls terminal-filters"}>
-        {!summary && <label>시장 <select value={filter} onChange={event => {
+    {data?.tradingDate ? <>
+      <div className="heatmap-controls terminal-filters">
+        <label>시장 <select value={filter} onChange={event => {
           setFilter(event.target.value as KrxMarket | '')
           track('filter_change', { feature_name: 'market_view' })
           setActive(undefined)
-        }}><option value="">전체</option><option>KOSPI</option><option>KOSDAQ</option></select></label>}
+        }}><option value="">전체</option><option>KOSPI</option><option>KOSDAQ</option></select></label>
         {showMap && <div className="heatmap-legend" aria-label="등락률 색상 범례">
           {([[-3, '하락'], [0, '보합'], [3, '상승']] as const).map(([value, label]) => <span key={value}>
             <i aria-hidden="true" style={{ background: heatmapColor('KR', value) }} />{label} {financialPercent(value, true)}
@@ -189,24 +181,24 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
         </div>}
       </div>
       <MarketBasis data={data} />
-      {(showMap || !summary) && <p className="heatmap-meta">시가총액 상위 {showMap ? selected?.length : listRows.length}종목</p>}
+      <p className="heatmap-meta">시가총액 상위 {showMap ? selected?.length : listRows.length}종목</p>
       {groups.length ? <div className="krx-heatmap-layout">
         {showMap && treemap}
-        {showList && <ListShell collapsible={!summary}>
-          {!summary && <p className="heatmap-meta">{filter || 'KOSPI·KOSDAQ'} 시가총액 상위 {listRows.length}종목을 정렬합니다.</p>}
-          {!summary && <label className="market-list-order">정렬 <select value={order}
+        {showList && <details className="krx-heatmap-list" open><summary>종가·등락률을 종목 목록으로 보기</summary>
+          <p className="heatmap-meta">{filter || 'KOSPI·KOSDAQ'} 시가총액 상위 {listRows.length}종목을 정렬합니다.</p>
+          <label className="market-list-order">정렬 <select value={order}
             onChange={event => setOrder(event.target.value as typeof order)}>
             <option value="cap">시가총액</option><option value="price">종가</option><option value="change">등락률</option>
-          </select></label>}
-          <ClientPages key={filter + ':' + order} items={summary ? selected?.slice(0, 5) ?? [] : listRows}
-            label="종가·등락률 목록 페이지" sizes={summary ? [10] : undefined}>{visible => <ul className="stock-list">
+          </select></label>
+          <ClientPages key={filter + ':' + order} items={listRows}
+            label="종가·등락률 목록 페이지">{visible => <ul className="stock-list">
             {visible.map(row => <li key={key(row)}>
               <a className="stock-detail-link" href={link(row)} title={row.shortName}><span className="krx-stock-name">{row.shortName}</span><small>{row.market} · {row.symbol}</small></a>
-              <span>{!summary && <strong className="heatmap-list-price">{financialNumber(row.price, 0)}원</strong>}<span className={movementClass(row.changePercent)}>{rate(row)}</span></span>
+              <span><strong className="heatmap-list-price">{financialNumber(row.price, 0)}원</strong><span className={movementClass(row.changePercent)}>{rate(row)}</span></span>
             </li>)}
           </ul>}</ClientPages>
-        </ListShell>}
-        {showMap && (!summary || focused) && <aside className="panel krx-heatmap-detail" aria-label="히트맵 종목 정보">
+        </details>}
+        {showMap && <aside className="panel krx-heatmap-detail" aria-label="히트맵 종목 정보">
           {focused ? <>
             <div id={tooltip} role={active?.pinned ? undefined : 'tooltip'}><KrxTileInfo row={focused} /></div>
             {active?.pinned && <div className="krx-tile-selection">
@@ -217,7 +209,7 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
         </aside>}
       </div> : <p className="state" role="status">이 시장에 표시할 히트맵 자료가 없습니다.</p>}
     </> : <p className="state" role="status">{message ?? state(data)}</p>}
-    {expanded && !mobile && <Dialog title="국내 시장 히트맵" variant="wide" onClose={() => { setExpanded(false); setActive(undefined) }}>
+    {expanded && <Dialog title="국내 시장 히트맵" variant="wide" onClose={() => { setExpanded(false); setActive(undefined) }}>
       {treemap}
       <p className="heatmap-meta" aria-live="polite">{focused ? `${focused.shortName} · ${rate(focused)} · 시가총액 ${formatWon(focused.marketCap)}` : `시가총액 상위 ${selected?.length}종목 · 면적 시가총액, 색 등락률 · Esc로 닫기`}</p>
     </Dialog>}
