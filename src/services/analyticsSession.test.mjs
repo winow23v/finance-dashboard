@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createConsentSession, recheckMs } from './analyticsSession.ts'
+import { checkEveryMs, createConsentSession, recheckMs, withdrawFailed } from './analyticsSession.ts'
 
 const tick = () => new Promise(done => setImmediate(done))
 
 // A server holding one record, and answers that can be held back to force an order.
-function setup(stored = { granted: null, revision: 0 }, { flag = false } = {}) {
+function setup(stored = { granted: null, revision: 0 }, { flag = false, readOnly = false, writeFails = false } = {}) {
   const server = { ...stored }
   const answer = () => ({ state: server.granted === null ? 'unanswered' : server.granted ? 'granted' : 'denied', revision: server.revision })
   const log = []
   let time = 1_000_000, held = null, offline = false, withdrawn = flag, view
-  let collecting = false
+  let collecting = false, refusesWrites = writeFails
   const apply = choice => {
     if (choice && (!choice.granted || choice.revision === server.revision)) Object.assign(server, { granted: choice.granted, revision: server.revision + 1 })
     else if (choice) return { state: 'unavailable', revision: 0 }
@@ -19,6 +19,7 @@ function setup(stored = { granted: null, revision: 0 }, { flag = false } = {}) {
   const session = createConsentSession({
     ask: choice => {
       if (offline) return Promise.resolve({ state: 'unavailable', revision: 0 })
+      if (choice && refusesWrites) return Promise.resolve({ state: 'unavailable', revision: 0 })
       if (held) return new Promise(done => held.push(() => done(apply(choice))))
       return Promise.resolve(apply(choice))
     },
@@ -29,11 +30,11 @@ function setup(stored = { granted: null, revision: 0 }, { flag = false } = {}) {
       page: page => { if (collecting) log.push(page) },
       forget: () => log.push('forget'),
     },
-    withdrawn: { get: () => withdrawn, set: value => { withdrawn = value } },
+    withdrawn: { get: () => withdrawn, set: value => { if (!readOnly) withdrawn = value } },
     now: () => time,
     change: next => { view = next },
   })
-  return { session, server, log, hold: () => (held = []), release: async () => { const run = held; held = null; run.forEach(go => go()); await tick() },
+  return { session, server, log, writable: () => { refusesWrites = false }, hold: () => (held = []), release: async () => { const run = held; held = null; run.forEach(go => go()); await tick() },
     later: () => { time += recheckMs }, offline: value => { offline = value },
     get view() { return view }, get collecting() { return collecting }, get withdrawn() { return withdrawn } }
 }
@@ -135,4 +136,34 @@ test('sign-out stops collection, removes the cookie and ignores answers still on
   await loading
   assert.equal(t.collecting, false)
   assert.deepEqual(t.log, ['forget'])
+})
+
+test('an unsaved withdrawal stays off without browser storage, says so and is sent again', async () => {
+  const t = setup({ granted: true, revision: 1 }, { readOnly: true, writeFails: true })
+  t.session.page('overview')
+  await t.session.load()
+  await t.session.choose(false)
+  assert.equal(t.collecting, false)
+  assert.equal(t.view.state, 'denied')
+  assert.equal(t.view.error, withdrawFailed)
+  assert.equal(t.server.granted, true)
+  t.writable()
+  t.later()
+  t.session.check()
+  await tick()
+  assert.equal(t.server.granted, false)
+  assert.equal(t.view.error, '')
+  assert.equal(t.collecting, false)
+})
+
+test('a withdrawal left over from an earlier visit is sent when the account is read again', async () => {
+  const t = setup({ granted: true, revision: 1 }, { flag: true })
+  await t.session.load()
+  assert.equal(t.server.granted, false)
+  assert.equal(t.withdrawn, false)
+  assert.equal(t.collecting, false)
+})
+
+test('the timer rechecks within a minute of the last answer', () => {
+  assert.ok(recheckMs + checkEveryMs <= 60_000)
 })

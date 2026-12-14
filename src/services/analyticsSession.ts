@@ -3,9 +3,12 @@ import type { ConsentState } from './analytics.ts'
 export type ConsentAnswer = { state: ConsentState; revision: number }
 export type ConsentView = { state: ConsentState; saving: boolean; error: string }
 
-/** How long a stored answer is trusted while collecting, so a withdrawal made elsewhere takes effect within this. */
-export const recheckMs = 60_000
+/** How long a stored answer is trusted while collecting. With the check timer, a withdrawal made elsewhere takes effect
+ *  within a minute. */
+export const recheckMs = 55_000
+export const checkEveryMs = 5_000
 export const saveFailed = '선택을 저장하지 못해 이용 통계를 수집하지 않습니다. 설정에서 다시 시도해 주세요.'
+export const withdrawFailed = '철회를 서버에 저장하지 못했습니다. 이 브라우저에서는 수집하지 않으며 저장을 다시 시도합니다. 다른 기기에는 아직 반영되지 않았을 수 있습니다.'
 
 type Ports = {
   /** Reads the stored answer, or saves a choice. A failure is `unavailable`, never a rejection. */
@@ -26,11 +29,15 @@ export function createConsentSession({ ask, ga, withdrawn, now, change }: Ports)
   // Every newer decision raises this, so an answer that was already on its way is ignored.
   let sequence = 0
   let verifying = false
+  // Kept in memory as well: browser storage may refuse the write.
+  let refused = false
+  // A withdrawal the server has not stored yet; it is sent again until it is.
+  let unsaved = false
   const update = (patch: Partial<ConsentView>) => { view = { ...view, ...patch }; change(view) }
   const stale = () => now() - checked >= recheckMs
 
   function apply(answer: ConsentAnswer) {
-    const state = withdrawn.get() ? 'denied' : answer.state
+    const state = refused || withdrawn.get() ? 'denied' : answer.state
     revision = answer.revision
     if (state === 'granted') {
       checked = now()
@@ -41,6 +48,17 @@ export function createConsentSession({ ask, ga, withdrawn, now, change }: Ports)
       if (state === 'denied' || state === 'unanswered') ga.forget()
     }
     update({ state })
+  }
+
+  async function resend() {
+    checked = now()
+    const request = sequence
+    const answer = await ask({ granted: false, revision })
+    if (request !== sequence || answer.state !== 'denied') return
+    unsaved = false
+    withdrawn.set(false)
+    revision = answer.revision
+    update({ error: '' })
   }
 
   // Nothing is sent while the answer is being read again.
@@ -58,7 +76,12 @@ export function createConsentSession({ ask, ga, withdrawn, now, change }: Ports)
     async load() {
       const request = ++sequence
       const answer = await ask()
-      if (request === sequence) apply(answer)
+      if (request !== sequence) return
+      apply(answer)
+      if (answer.state === 'granted' && withdrawn.get()) {
+        unsaved = true
+        await resend()
+      }
     },
     page(next: string) {
       page = next
@@ -68,28 +91,40 @@ export function createConsentSession({ ask, ga, withdrawn, now, change }: Ports)
     },
     /** Called on a timer and when the tab comes back. */
     check() {
-      if (view.state === 'granted' && stale()) void verify()
+      if (!stale() || view.saving) return
+      if (view.state === 'granted') void verify()
+      else if (unsaved) void resend()
     },
     async choose(granted: boolean) {
       if (view.saving) return
       const request = ++sequence
       update({ saving: true, error: '' })
       // Withdrawal takes effect before the server is told; agreement only after it is stored.
-      if (!granted) { withdrawn.set(true); ga.stop(); ga.forget(); update({ state: 'denied' }) }
+      if (!granted) { refused = true; withdrawn.set(true); ga.stop(); ga.forget(); update({ state: 'denied' }) }
       const wanted = granted ? 'granted' : 'denied'
       let answer = await ask({ granted, revision })
       const saved = answer.state === wanted
       // Refused or lost: read what is stored now, so the screen and the next attempt start from it.
       if (!saved) answer = await ask()
       if (request !== sequence) { update({ saving: false }); return }
-      if (saved) withdrawn.set(false)
+      // Judged by what the server holds, not by what this screen already shows.
+      const stored = answer.state === wanted
+      unsaved = !granted && !stored
+      if (stored) {
+        refused = false
+        withdrawn.set(false)
+      }
       update({ saving: false })
       apply(answer)
-      if (!saved && view.state !== wanted) update({ error: saveFailed })
+      if (!stored) {
+        checked = now()
+        update({ error: granted ? saveFailed : withdrawFailed })
+      }
     },
     /** Another tab of this browser withdrew. */
     remoteWithdrawn() {
       sequence++
+      refused = true
       ga.stop()
       ga.forget()
       update({ state: 'denied' })

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { analyticsId, consentState, createAnalytics, legacyConsentKey, policyVersion, setActiveClient, withdrawnKey } from './analytics'
-import { createConsentSession, recheckMs, type ConsentAnswer, type ConsentView } from './analyticsSession'
+import { checkEveryMs, createConsentSession, type ConsentAnswer, type ConsentView } from './analyticsSession'
 import { fetchMemberApi } from './memberTransport'
 
 // Development, sample and demo builds never load it, whatever the variables say.
@@ -94,7 +94,7 @@ export function useAnalytics(page: string, userId?: string) {
     const check = () => { if (document.visibilityState === 'visible') created.check() }
     window.addEventListener('storage', sync)
     document.addEventListener('visibilitychange', check)
-    const timer = setInterval(check, recheckMs)
+    const timer = setInterval(check, checkEveryMs)
     return () => {
       clearInterval(timer)
       window.removeEventListener('storage', sync)
