@@ -38,23 +38,23 @@ export type Levels = {
 export const LevelsContext = createContext<Levels | null>(null)
 
 // Minute bars are unadjusted. A split-adjusted daily series shares their price basis only if no split separates them,
-// which is checked against the data itself: minute closes of a day must fall inside that day's adjusted range.
+// which is checked against the data itself: every session on screen needs its own daily bar, and its minute closes
+// must fall inside that bar's range. A newer session without a daily bar cannot be told apart from a split, so it hides.
 const rangeSlack = 0.01
 const insideShare = 0.9 // extended-hours trades may leave the regular range; a split moves every trade out
-const maxMoveSinceDaily = 0.35 // beyond the daily price limit, so a later move this large is a basis change
-export function minuteBasisMatches(adjustment: string, daily: readonly { tradingDate: string; low: number; high: number; close: number }[],
+export function minuteBasisMatches(adjustment: string, daily: readonly { tradingDate: string; low: number; high: number }[],
   minutes: readonly { date: string; close: number }[]) {
   if (adjustment === 'unadjusted') return true
-  const last = daily.at(-1)
-  if (adjustment !== 'split-adjusted' || !last || !minutes.length) return false
+  if (adjustment !== 'split-adjusted' || !minutes.length) return false
   const byDate = new Map(daily.map(bar => [bar.tradingDate, bar]))
-  let compared = 0, inside = 0
+  const sessions = new Map<string, { total: number; inside: number }>()
   for (const minute of minutes) {
     const bar = byDate.get(minute.date)
-    if (bar) {
-      compared++
-      if (minute.close >= bar.low * (1 - rangeSlack) && minute.close <= bar.high * (1 + rangeSlack)) inside++
-    } else if (minute.date > last.tradingDate && Math.abs(minute.close / last.close - 1) > maxMoveSinceDaily) return false
+    if (!bar) return false
+    const count = sessions.get(minute.date) ?? { total: 0, inside: 0 }
+    count.total++
+    if (minute.close >= bar.low * (1 - rangeSlack) && minute.close <= bar.high * (1 + rangeSlack)) count.inside++
+    sessions.set(minute.date, count)
   }
-  return compared > 0 && inside / compared >= insideShare // no shared day means nothing was verified
+  return [...sessions.values()].every(count => count.inside / count.total >= insideShare)
 }

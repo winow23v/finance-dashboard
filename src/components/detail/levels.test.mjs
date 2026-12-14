@@ -70,17 +70,17 @@ test('minute bars draw a level only after the price basis was checked', () => {
   assert.match(panel, /setRange\?\.\(sameBasis && bars\.length/)
 })
 
-test('minute bars take adjusted levels only when the data shows the same price basis', () => {
-  const daily = [{ tradingDate: '2026-12-10', low: 95, high: 105, close: 100 }, { tradingDate: '2026-12-11', low: 98, high: 108, close: 104 }]
-  const same = [{ date: '2026-12-11', close: 103 }, { date: '2026-12-14', close: 110 }]
+test('minute bars take adjusted levels only when every session shows the same price basis', () => {
+  const daily = [{ tradingDate: '2026-12-10', low: 95, high: 105 }, { tradingDate: '2026-12-11', low: 98, high: 108 }]
+  const same = [{ date: '2026-12-10', close: 101 }, { date: '2026-12-11', close: 103 }]
   assert.equal(minuteBasisMatches('unadjusted', [], []), true)
   assert.equal(minuteBasisMatches('split-adjusted', daily, same), true)
   // A split between the two series: the shared day is out of range.
   assert.equal(minuteBasisMatches('split-adjusted', daily, [{ date: '2026-12-11', close: 208 }]), false)
-  // A split effective today: the shared day still matches but today's price is far off.
-  assert.equal(minuteBasisMatches('split-adjusted', daily, [{ date: '2026-12-11', close: 103 }, { date: '2026-12-14', close: 52 }]), false)
-  // Nothing to compare, or a basis that cannot be checked, stays hidden.
-  assert.equal(minuteBasisMatches('split-adjusted', daily, [{ date: '2026-12-14', close: 104 }]), false)
+  // One verified session does not vouch for another: an older one off basis, or a newer one without a daily bar.
+  assert.equal(minuteBasisMatches('split-adjusted', daily, [{ date: '2026-12-10', close: 150 }, ...Array(20).fill(same[1])]), false)
+  assert.equal(minuteBasisMatches('split-adjusted', daily, [...same, { date: '2026-12-14', close: 69 }]), false)
+  assert.equal(minuteBasisMatches('split-adjusted', daily, []), false)
   assert.equal(minuteBasisMatches('total-return-adjusted', daily, same), false)
   assert.equal(minuteBasisMatches('unknown', daily, same), false)
 })
