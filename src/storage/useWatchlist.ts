@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createWatchlistChanges, type Change } from './watchlistMutations'
 import { favoriteKey, isWatchlistSymbol } from '../services/watchlist'
+import { listingLabel } from '../services/listingLabel'
 import type { MarketSymbol } from '../types/marketSymbol'
 import { cloudFavorites } from './cloudStorage'
 import { mergeFavorites } from './favorites'
@@ -108,9 +109,10 @@ export function useWatchlist(userId?: string) {
         : cloudFavorites.remove(userId!, item, own.signal),
       load: () => cloudFavorites.load(userId!, own.signal),
       pending: setPendingKeys,
-      report: ({ change, ok, retry }) => say(ok
+      // The label is part of the message and the toast id, so failures of different items stay apart.
+      report: ({ change, item, ok, retry }) => say(listingLabel(item) + ': ' + (ok
         ? (change === 'add' ? '관심종목에 추가했습니다.' : '관심종목에서 삭제했습니다.')
-        : (change === 'add' ? '관심종목을 추가하지 못했습니다.' : '관심종목을 삭제하지 못했습니다.') + ' 이전 상태로 되돌렸습니다.', !ok, retry),
+        : (change === 'add' ? '관심종목을 추가하지 못했습니다.' : '관심종목을 삭제하지 못했습니다.') + ' 이전 상태로 되돌렸습니다.'), !ok, retry),
     })
     void run({ type: 'load' })
     return () => {

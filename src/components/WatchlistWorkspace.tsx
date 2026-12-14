@@ -200,7 +200,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
       {watchViews.map(name => <button key={name} type="button" aria-pressed={view === name} disabled={!viewAvailable(name, counts)} onClick={() => chooseView(name)}>{viewNames[name]}</button>)}
     </div>
     {view !== 'all' && sections.length > 1 && <nav className="ws-chips" aria-label="분류 선택">
-      <button type="button" aria-pressed={focused === 'all'} onClick={() => setFocus('all')}>모든 그룹 <small>{sections.length}</small></button>
+      <button type="button" aria-pressed={focused === 'all'} onClick={() => setFocus('all')}>모든 그룹 <small>{new Set(sections.flatMap(section => section.keys)).size}</small></button>
       {sections.map(section => <button type="button" key={section.id} aria-pressed={focused === section.id} onClick={() => setFocus(section.id)}>{section.name} <small>{section.keys.length}</small></button>)}
     </nav>}
     {(panel.search || panel.filters) && <div className="ws-filters terminal-filters">
@@ -273,9 +273,9 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
               <td data-label="등락" className={'num-col ' + (direction(quote?.changePercent) ?? '')} data-market={item.market}>
                 {quote?.changePercent != null ? <><span className="sr-only">{quote.changePercent > 0 ? '상승 ' : quote.changePercent < 0 ? '하락 ' : '보합 '}</span>{financialPercent(quote.changePercent, true)}</> : '—'}
                 {quote?.change != null && <small>{financialNumber(quote.change, item.market === 'US' ? 2 : 0, true)}</small>}</td>
-              <td data-label="거래량" className="num-col">{quote?.volume != null ? financialNumber(quote.volume, 0) : <span className="muted" aria-label="자료 없음">—</span>}</td>
-              <td data-label="거래대금" className="num-col">{quote?.turnover != null ? financialNumber(Math.round(quote.turnover / 1e8), 0) + '억원' : <span className="muted" aria-label="자료 없음">—</span>}</td>
-              <td data-label="핵심 사업" className="ws-summary">{!owner ? <small>—</small>
+              <td data-label="거래량" data-empty={quote?.volume == null || undefined} className="num-col">{quote?.volume != null ? financialNumber(quote.volume, 0) : <span className="muted" aria-label="자료 없음">—</span>}</td>
+              <td data-label="거래대금" data-empty={quote?.turnover == null || undefined} className="num-col">{quote?.turnover != null ? financialNumber(Math.round(quote.turnover / 1e8), 0) + '억원' : <span className="muted" aria-label="자료 없음">—</span>}</td>
+              <td data-label="핵심 사업" data-empty={!owner || undefined} className="ws-summary">{!owner ? <small>—</small>
                 : <BusinessLine comment={comments.get(key)} profile={profile} loading={commentState === 'loading'} />}</td>
               <td data-label="메모" className="ws-note">{note ? <span title={note.text}>{note.text}</span> : null}</td>
               <td className="ws-row-actions">

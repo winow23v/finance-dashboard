@@ -4,7 +4,7 @@ import { PriceChart, type ChartLine } from './charts/PriceChart'
 import { financialAxis, financialNumber } from '../services/financialNumbers'
 import { ChartNoAxesCombined } from 'lucide-react'
 import { useContext, useEffect, useId, useMemo, useState } from 'react'
-import { LevelsContext } from './detail/levels'
+import { LevelsContext, minuteBasisMatches } from './detail/levels'
 import { InfoTip } from './InfoTip'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { isNumber, isRecord } from '../services/apiFinanceService'
@@ -131,7 +131,7 @@ export default function StockHistoryChart({ history, symbol, minute, index }: { 
         </details>
       </>}
     </div>}
-    {frame === 'minute' ? <MinuteChartPanel currency={currency} symbol={symbol} timeZone={history.timeZone} adjustment={history.adjustment} /> : <>
+    {frame === 'minute' ? <MinuteChartPanel currency={currency} symbol={symbol} timeZone={history.timeZone} adjustment={history.adjustment} daily={history.bars} /> : <>
     {points.length > 0 && <PriceChart label={basis + ' 차트 · 거래량 포함'} height={340} mode={priceView === 'candle' ? 'candle' : 'line'} volume={hasVolume}
       bars={chartBars} lines={chartLines} formatPrice={formatPrice} marks={levels?.marks} />}
       {!weekly && momentum !== 'off' && (momentumAvailable ? <div className="stock-volume-plot momentum-plot">
@@ -196,7 +196,7 @@ function parseMinutes(value: unknown): { bars: MinuteBar[]; source: string } {
   if (!isRecord(value) || !Array.isArray(value.bars) || !value.bars.every(bar => isRecord(bar) && typeof bar.time === 'string' && isNumber(bar.close))) throw new Error('Invalid minute bars')
   return { bars: value.bars as MinuteBar[], source: typeof value.source === 'string' ? value.source : 'Toss Securities Open API' }
 }
-function MinuteChartPanel({ currency, symbol, timeZone, adjustment }: { currency: 'KRW' | 'USD'; symbol?: string; timeZone: string; adjustment: MarketDailyHistory['adjustment'] }) {
+function MinuteChartPanel({ currency, symbol, timeZone, adjustment, daily }: { currency: 'KRW' | 'USD'; symbol?: string; timeZone: string; adjustment: MarketDailyHistory['adjustment']; daily: MarketDailyHistory['bars'] }) {
   const [interval, setInterval] = useState(5)
   const sampleMode = import.meta.env.VITE_DATA_MODE === 'sample'
   const [sample, setSample] = useState<MinuteBar[]>([])
@@ -213,8 +213,11 @@ function MinuteChartPanel({ currency, symbol, timeZone, adjustment }: { currency
   const minuteBars = useMemo(() => bars.map(bar => ({ time: bar.time, close: bar.close })), [bars])
   const levels = useContext(LevelsContext)
   const setRange = levels?.setRange
-  // Minute bars are unadjusted and nothing converts a level from an adjusted daily series, so such levels are not drawn.
-  const sameBasis = adjustment === 'unadjusted'
+  // Levels come from the daily series; they are drawn only when the minute bars are shown to share its price basis.
+  const sameBasis = useMemo(() => {
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' })
+    return minuteBasisMatches(adjustment, daily, bars.map(bar => ({ date: day.format(new Date(bar.time)), close: bar.close })))
+  }, [adjustment, daily, bars, tz])
   useEffect(() => {
     setRange?.(sameBasis && bars.length ? { min: Math.min(...bars.map(bar => bar.close)), max: Math.max(...bars.map(bar => bar.close)) } : null)
   }, [bars, setRange, sameBasis])
@@ -226,7 +229,7 @@ function MinuteChartPanel({ currency, symbol, timeZone, adjustment }: { currency
       {sampleMode ? <p className="sample-banner" role="note">샘플 분봉 — 가상 데이터입니다.</p>
         : <p className="stock-history-range">출처 {live?.data?.source} · {timeZone === 'America/New_York' ? '미국 동부' : '한국'} 시각 · 마지막 봉{chartData.at(-1)?.confirmed === false ? '은 진행 중(미확정)' : ' 확정'} · 수정주가 미적용</p>}
       <PriceChart label="분봉 종가 차트" intraday timeZone={tz} mode="line" height={240} bars={minuteBars} marks={sameBasis ? levels?.marks : undefined} />
-      {!sameBasis && levels?.marks && <p className="detail-attention" role="status">선택한 지지·저항선은 {adjustment === 'unknown' ? '조정 여부를 확인하지 못한' : '조정'} 일봉 가격 기준이라 미수정 분봉에는 표시하지 않습니다. 일·주·월 차트에서 확인하세요.</p>}
+      {!sameBasis && levels?.marks && <p className="detail-attention" role="status">선택한 지지·저항선은 {adjustment === 'unknown' ? '조정 여부를 확인하지 못한' : '조정'} 일봉 가격 기준이며, 미수정 분봉과 같은 기준인지 확인되지 않아 표시하지 않습니다. 일·주·월 차트에서 확인하세요.</p>}
     </> : !sampleMode && live === undefined && symbol ? <LoadingSkeleton message="분봉을 불러오는 중입니다." shape="chart" />
       : <div className="state" role="status" data-state="unavailable">
         <p>분봉 데이터를 제공하지 못합니다.</p>

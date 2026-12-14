@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { noSelection, pruneSelection, shownMarks, togglePin, zoneKey, zoneMarks } from './levels.ts'
+import { noSelection, pruneSelection, shownMarks, togglePin, zoneKey, zoneMarks, minuteBasisMatches } from './levels.ts'
 
 const support = { low: 90, high: 92 }, resistance = { low: 110, high: 110 }, second = { low: 80, high: 81 }
 const groups = [
@@ -62,10 +62,25 @@ test('marking a level redraws price lines only, never the chart', () => {
   assert.doesNotMatch(rebuild, /\bmarks\b/)
 })
 
-test('minute bars draw a level only when the daily prices are unadjusted too', () => {
+test('minute bars draw a level only after the price basis was checked', () => {
   const panel = read('../StockHistoryChart.tsx').match(/function MinuteChartPanel[\s\S]*$/)?.[0]
   assert.ok(panel)
-  assert.match(panel, /sameBasis = adjustment === 'unadjusted'/)
+  assert.match(panel, /return minuteBasisMatches\(adjustment, daily,/)
   assert.match(panel, /marks=\{sameBasis \? levels\?\.marks : undefined\}/)
   assert.match(panel, /setRange\?\.\(sameBasis && bars\.length/)
+})
+
+test('minute bars take adjusted levels only when every session shows the same price basis', () => {
+  const daily = [{ tradingDate: '2026-12-10', low: 95, high: 105 }, { tradingDate: '2026-12-11', low: 98, high: 108 }]
+  const same = [{ date: '2026-12-10', close: 101 }, { date: '2026-12-11', close: 103 }]
+  assert.equal(minuteBasisMatches('unadjusted', [], []), true)
+  assert.equal(minuteBasisMatches('split-adjusted', daily, same), true)
+  // A split between the two series: the shared day is out of range.
+  assert.equal(minuteBasisMatches('split-adjusted', daily, [{ date: '2026-12-11', close: 208 }]), false)
+  // One verified session does not vouch for another: an older one off basis, or a newer one without a daily bar.
+  assert.equal(minuteBasisMatches('split-adjusted', daily, [{ date: '2026-12-10', close: 150 }, ...Array(20).fill(same[1])]), false)
+  assert.equal(minuteBasisMatches('split-adjusted', daily, [...same, { date: '2026-12-14', close: 69 }]), false)
+  assert.equal(minuteBasisMatches('split-adjusted', daily, []), false)
+  assert.equal(minuteBasisMatches('total-return-adjusted', daily, same), false)
+  assert.equal(minuteBasisMatches('unknown', daily, same), false)
 })

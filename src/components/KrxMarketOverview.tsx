@@ -6,7 +6,7 @@ import { formatWon } from '../services/formatWon'
 import { SegmentTabs } from "./SegmentTabs"
 import { Dialog } from './Dialog'
 import { Maximize2 } from 'lucide-react'
-import { lazy, Suspense, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { lazy, Suspense, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { heatmapColor, heatmapTextColor, layoutHeatmap } from '../services/marketHeatmap'
 import { stockHref } from '../services/marketListings'
 import type { KrxMarket, KrxMarketRow, KrxOverview } from '../types/finance'
@@ -74,6 +74,12 @@ export function KrxMovers({ data, message, summary }: { data?: KrxOverview | nul
         })} />
     </>}
   </section>
+}
+
+/** The market page lets the list be folded; the overview shows it without a control. */
+function ListShell({ collapsible, children }: { collapsible: boolean; children: ReactNode }) {
+  return collapsible ? <details className="krx-heatmap-list" open><summary>종가·등락률을 종목 목록으로 보기</summary>{children}</details>
+    : <div className="krx-heatmap-list">{children}</div>
 }
 
 export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: KrxOverview | null; message?: string; summary?: boolean; sectorBubbles?: boolean }) {
@@ -161,11 +167,10 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
         </div>}
       </div>
       <MarketBasis data={data} />
-      <p className="heatmap-meta">시가총액 상위 {showMap ? selected?.length : summary ? Math.min(selected?.length ?? 0, 5) : listRows.length}종목</p>
+      {(showMap || !summary) && <p className="heatmap-meta">시가총액 상위 {showMap ? selected?.length : listRows.length}종목</p>}
       {groups.length ? <div className="krx-heatmap-layout">
         {showMap && treemap}
-        {showList && <details className="krx-heatmap-list" open>
-          <summary>{summary ? '시가총액 상위 5종목' : '종가·등락률을 종목 목록으로 보기'}</summary>
+        {showList && <ListShell collapsible={!summary}>
           {!summary && <p className="heatmap-meta">{filter || 'KOSPI·KOSDAQ'} 시가총액 상위 {listRows.length}종목을 정렬합니다.</p>}
           {!summary && <label className="market-list-order">정렬 <select value={order}
             onChange={event => setOrder(event.target.value as typeof order)}>
@@ -178,7 +183,7 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
               <span>{!summary && <strong className="heatmap-list-price">{financialNumber(row.price, 0)}원</strong>}<span className={movementClass(row.changePercent)}>{rate(row)}</span></span>
             </li>)}
           </ul>}</ClientPages>
-        </details>}
+        </ListShell>}
         {showMap && (!summary || focused) && <aside className="panel krx-heatmap-detail" aria-label="히트맵 종목 정보">
           {focused ? <>
             <div id={tooltip} role={active?.pinned ? undefined : 'tooltip'}><KrxTileInfo row={focused} /></div>

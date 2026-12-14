@@ -33,9 +33,9 @@ Applied 2026-12-09 on `finance-worker-arm` (OL9 aarch64, 2 vCPU / 10 GiB, SELinu
   automatically (exit 6). One deploy at a time (flock). Tested on this host with a throw-away app: good deploy, failing image rolled back automatically, manual rollback, rejected tag-only /
   wrong-prefix / unknown-app requests (all removed afterwards).
 - `arm-deploy-entry.sh`: forced command for one SSH key; accepts exactly `deploy|rollback|status` and passes validated arguments to `sudo arm-deploy`.
-- `install-deploy.sh '<ssh-ed25519 pubkey>'`: creates the `armdeploy` account (restricted key `restrict,from=AMD IP,command=...`, sudoers limited to `arm-deploy`).
+- `install-deploy.sh '<ssh-ed25519 pubkey>' <AMD private IP>`: creates the `armdeploy` account (restricted key `restrict,from=AMD IP,command=...`, sudoers limited to `arm-deploy`).
   **Not run**: it adds a login path and a sudoers rule, so it needs the owner's go-ahead and the public key.
-- Route: GitHub-hosted Actions cannot reach 10.0.0.17 (no public IP). Actions -> AMD (existing restricted deploy key) -> `ssh -J` to `armdeploy@ARM`. The AMD side must
+- Route: GitHub-hosted Actions cannot reach the ARM host (no public IP). Actions -> AMD (existing restricted deploy key) -> `ssh -J` to `armdeploy@ARM`. The AMD side must
   only be allowed to run the fixed jump command; design that hop together with the key owner before enabling.
 - Per-program secrets: `/etc/apps/<name>.env` (root:apprun 0640) referenced by `EnvironmentFile=` in the Quadlet; the value never goes into images, workflow logs or git.
   Limit: all programs share the `apprun` uid, so isolation between programs is container-level (own rootfs, own `data` dir, SELinux labels), not uid-level. A program that must not

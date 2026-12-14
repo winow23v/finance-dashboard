@@ -53,7 +53,8 @@ export function MainIndexChart({ indices, mode, revision, selected, onSelect }: 
       <strong className="hero-price num">{last !== undefined ? financialNumber(last) : '—'}</strong>
       {series.status === 'ready' && (daily ? <span className={'hero-change num ' + direction}>{financialNumber(daily.amount, 2, true)} ({financialPercent(daily.percent, true)})</span>
         : <span className="hero-change flat">전일 종가 없음</span>)}
-      <small className="num">{series.status === 'ready' ? <>전일 종가 대비{periodReturn && ` · ${period} 수익률 ${financialPercent(periodReturn.percent, true)}`}</> : ''}</small>
+      <small className="num">{series.status === 'ready' ? '당일 (전일 종가 대비)' : ''}</small>
+      {periodReturn && <span className="hero-period num">{period} 기간 수익률 <b className={periodReturn.amount > 0 ? 'up' : periodReturn.amount < 0 ? 'down' : 'flat'}>{financialPercent(periodReturn.percent, true)}</b></span>}
     </div>
     {series.status === 'loading' ? <LoadingSkeleton message="지수 차트를 불러오는 중입니다." shape="chart" />
       : series.status === 'error' ? <p className="state" role="status">{series.message}</p>

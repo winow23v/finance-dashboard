@@ -70,7 +70,7 @@ type ChangeSession<T> = {
   send: (change: Change, item: T) => Promise<void>
   load: () => Promise<T[]>
   pending: (keys: Set<string>) => void
-  report: (result: { change: Change; ok: boolean; retry?: () => void }) => void
+  report: (result: { change: Change; item: T; ok: boolean; retry?: () => void }) => void
 }
 
 /**
@@ -109,11 +109,11 @@ export function createWatchlistChanges<T extends Keyed>(session: ChangeSession<T
     queue.enqueue(change, item, (ok, error) => {
       session.pending(queue.pendingKeys())
       if (!ok && isCancellation(error)) return // account switch or page close: keep the screen as it is
-      if (ok) session.report({ change, ok })
+      if (ok) session.report({ change, item, ok })
       else {
         stale = true
         session.write(revertChange(session.read() ?? [], revert))
-        session.report({ change, ok, retry: () => retry(change, item, ticket) })
+        session.report({ change, item, ok, retry: () => retry(change, item, ticket) })
       }
       if (stale && !queue.size) void resync() // silent: no loading state, only replaces the list with the server's truth
     })
@@ -126,7 +126,7 @@ export function createWatchlistChanges<T extends Keyed>(session: ChangeSession<T
     // The user has changed this item again since the failure: that newer choice stands.
     if (closed || latest.get(key) !== ticket || queue.isPending(item)) return
     const present = session.read()?.some(entry => keyOf(entry) === key)
-    if (present === (change === 'add')) session.report({ change, ok: true }) // the server already has it
+    if (present === (change === 'add')) session.report({ change, item, ok: true }) // the server already has it
     else request(change, item)
   }
 
