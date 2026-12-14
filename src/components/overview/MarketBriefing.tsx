@@ -23,7 +23,7 @@ export function MarketBriefing({ krx, movers, notes, sectors }: {
   const [opened, setOpened] = useState(false)
   const basis = krx?.tradingDate ? krx.tradingDate.slice(5) + ' KRX 종가' : undefined
   const breadth = krx?.breadth
-  const lines: Line[] = notes.map((note, index) => ({ key: 'note' + index, label: '데이터 상태', body: note }))
+  const lines: Line[] = []
   if (breadth) lines.push({ key: 'breadth', label: '등락 분포', basis, body: markets.map(market => <span key={market} className="briefing-part">
     {market} <b className="num up">상승 {breadth[market].advances.toLocaleString('ko-KR')}</b> · <b className="num down">하락 {breadth[market].declines.toLocaleString('ko-KR')}</b>
   </span>) })
@@ -34,9 +34,11 @@ export function MarketBriefing({ krx, movers, notes, sectors }: {
   if (breadth && markets.some(market => breadth[market].turnover !== null)) lines.push({ key: 'turnover', label: '거래대금', basis,
     body: markets.map(market => <span key={market} className="briefing-part">{market} <b className="num">{formatWon(breadth[market].turnover)}</b></span>) })
   const rest = lines.slice(visible)
+  // All states share one line after the summaries: they are always seen and never push a summary out of view.
+  const shown = notes.length ? [...lines.slice(0, visible), { key: 'status', label: '데이터 상태', body: notes.join(' · ') }] : lines.slice(0, visible)
   return <section className="panel market-briefing" aria-labelledby="market-briefing-title">
     <header className="side-card-head"><h2 id="market-briefing-title">시장 브리핑</h2></header>
-    {lines.length ? <BriefingList lines={lines.slice(0, visible)} />
+    {shown.length ? <BriefingList lines={shown} />
       : <p className="side-empty" role="status">{krx === undefined ? '시장 데이터를 불러오는 중입니다.' : '요약할 시장 자료가 없습니다.'}</p>}
     {(rest.length > 0 || sectors) && <details className="briefing-more" onToggle={event => { if (event.currentTarget.open) setOpened(true) }}>
       <summary>{sectors ? '업종 강약 등 더 보기' : '더 보기'}</summary>
