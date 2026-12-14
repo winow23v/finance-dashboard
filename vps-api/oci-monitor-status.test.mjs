@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { chmod, link, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { Writable } from 'node:stream'
 import test from 'node:test'
 import { buildApp } from './server.mjs'
@@ -178,4 +178,36 @@ test('auth failures and parser failures keep credentials out of logs at trace le
   for (const secret of [token, invalidToken, 'unexpected=value', 'rawPacket']) {
     assert.equal(messages.join('').includes(secret), false)
   }
+})
+
+test('an unrecorded eligibility verdict is unknown after completion and invalid before it', async t => {
+  const { app, filename } = await fixture(t)
+  const request = () => app.inject({ url, headers: auth })
+  const completed = sample(5, false, 'COMPLETED')
+  completed.arm.free_eligibility_verified = null
+  await writeSnapshot(filename, JSON.stringify(completed))
+  assert.equal((await request()).json().arm.free_eligibility_verified, null)
+  for (const [status, value] of [['WAITING_ELIGIBILITY', null], ['BLOCKED', null], ['COMPLETED', 'true'], ['COMPLETED', undefined]]) {
+    const snapshot = sample(5, false, status)
+    snapshot.arm.free_eligibility_verified = value
+    await writeSnapshot(filename, JSON.stringify(snapshot))
+    assert.equal((await request()).statusCode, 503, status + ' ' + value)
+  }
+})
+
+test('snapshot directory must be a real directory that others cannot write', async t => {
+  const { app, filename } = await fixture(t)
+  const directory = dirname(filename)
+  const request = () => app.inject({ url, headers: auth })
+  await writeSnapshot(filename, JSON.stringify(sample()))
+  for (const mode of [0o770, 0o702]) {
+    await chmod(directory, mode)
+    assert.equal((await request()).statusCode, 503)
+  }
+  await chmod(directory, 0o750)
+  assert.equal((await request()).statusCode, 200)
+  const linked = await fixture(t)
+  await rm(dirname(linked.filename), { recursive: true })
+  await symlink(directory, dirname(linked.filename))
+  assert.equal((await linked.app.inject({ url, headers: auth })).statusCode, 503)
 })

@@ -161,7 +161,8 @@ def run(root=ROOT, targets_path=TARGETS, *, force_policy=False):
         snapshot=write_operational_snapshot(root,notification=read_notification_status(root),interval_seconds=3600,
             observation={'instance_id':targets['arm']['id'],'lifecycle_state':arm['lifecycle_state'],'observed_at':observation['observed_at']})
         snapshot.update(operating_mode='MONITORING_ONLY',creation_permanently_disabled=True,operations=public_operations(observation))
-        atomic_json(STATUS_PATH,snapshot)
+        # The API reads this one file through the directory's group; every other state file stays 0600.
+        atomic_json(STATUS_PATH,snapshot,mode=0o640)
         print(json.dumps({'mode':'MONITORING_ONLY','inventory_complete':inventory['complete'],
             'billing_complete':billing['query_complete'],'storage_gb':inventory['storage_gb'],
             'states':{k:v['lifecycle_state'] for k,v in inventory['targets'].items()},
