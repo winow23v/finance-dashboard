@@ -73,6 +73,9 @@ SH
 # The deployment account installs with the receiver's umask 077.
 cat > "$box/bin/npm" <<'SH'
 #!/usr/bin/env bash
+# The deployment account must not be able to move its incoming directory.
+chmod 0777 .
+if mv -- "$PWD" "$PWD.moved" 2>/dev/null; then exit 1; fi
 mkdir -p node_modules/fixture
 echo dependency > node_modules/fixture/index.js
 SH

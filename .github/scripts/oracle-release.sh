@@ -228,7 +228,10 @@ resolve_service_account ||
 exec 9>"${api}.deploy.lock"
 flock -n 9 || { echo 'An Oracle release is already running.' >&2; exit 1; }
 [[ -d $api && ! -L $api && -f $api/server.mjs && -d $api/node_modules ]]
-work=$(mktemp -d /tmp/finance-api.XXXXXXXX)
+# The deployment account writes only into a child of this directory, so it
+# cannot rename or replace that child.
+work_root=$(mktemp -d /tmp/finance-api.XXXXXXXX)
+work=
 release=
 backup=
 restart_required=0
@@ -270,7 +273,7 @@ finish() {
   if [[ -n $stamp_stage ]]; then
     rm -f -- "$stamp_stage"
   fi
-  rm -rf -- "$work"
+  rm -rf -- "$work_root"
   if [[ -n $release && ! -d $release/failed ]]; then
     rm -rf -- "$release"
   fi
@@ -280,6 +283,9 @@ trap finish EXIT
 trap 'exit 1' HUP INT TERM
 
 # Extract and install dependencies as the deployment account, outside the live tree.
+chmod 0711 -- "$work_root"
+work=$work_root/incoming
+mkdir -- "$work"
 chown -- "$deploy_user" "$work"
 runuser -u "$deploy_user" -- bash -euc '
   cd "$1"
@@ -302,9 +308,11 @@ runuser -u "$deploy_user" -- bash -euc '
   test -f package-lock.json
   npm ci --omit=dev --ignore-scripts --no-audit --no-fund --maxsockets=4
 ' bash "$work" 9>&-
-# Take the directory back before root reads from it, so entries cannot be
-# swapped after they are checked.
-chown -- "$code_owner" "$work"
+# Root checks and installs only its own copy, out of the deployment account's
+# reach. The copy keeps file types, links and owners for the check.
+mkdir -- "$work_root/private"
+cp -a -- "$work" "$work_root/private/payload"
+work=$work_root/private/payload
 check_staged_payload "$work" ||
   { echo 'The staged release contains an unexpected entry.' >&2; exit 1; }
 

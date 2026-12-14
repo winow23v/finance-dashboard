@@ -244,6 +244,7 @@ case ${TAMPER:-} in
   inner-link) ln -s "$TEST_SANDBOX/protected" node_modules/fixture/outside ;;
   file-link) ln -sf "$TEST_SANDBOX/protected" server.mjs ;;
 esac
+pwd > "$TEST_SANDBOX/incoming-path"
 # Installed packages link their commands inside node_modules; that stays allowed.
 mkdir -p node_modules/.bin
 ln -sfn ../fixture/index.js node_modules/.bin/fixture
@@ -271,7 +272,10 @@ sed -e 's|^api=.*|api=$TEST_SANDBOX/live|' \
   -e 's|-o root -g root|-o "$dart_user" -g "$dart_group"|' \
   -e 's|"\$dart_parent" root:root 755|"$dart_parent" "$dart_user:$dart_group" 755|' \
   -e 's|/proc/\$pid/environ|$TEST_SANDBOX/service-environ|g' \
+  -e '/^check_staged_payload "\$work" ||$/i eval "${BEFORE_CHECK:-:}"' \
+  -e '/^# Preserve local configuration, ownership and attributes\./i eval "${AFTER_CHECK:-:}"' \
   "$script" > "$sandbox/receiver"
+[[ $(grep -c '_CHECK:-:}"$' "$sandbox/receiver") == 2 ]]
 export TEST_SANDBOX="$sandbox" TEST_SLOT="$slot"
 chmod -R go-w "$sandbox/live"
 bash -euc '
@@ -433,7 +437,16 @@ bash -euc '
   rm -- "$dropin"
   release validate-dart-cache-v1
   snapshot=$(stat -c "%i:%a:%u:%g" "$cache/005930-0.json")
+  # Whatever happens to the incoming directory after the check is not installed.
+  export AFTER_CHECK="chmod 0777 \"\$(cat $sandbox/incoming-path)\"; ln -sfn $sandbox/protected \"\$(cat $sandbox/incoming-path)/package-lock.json\""
   release deploy-dart-cache-v1
+  unset AFTER_CHECK
+  [[ ! -L $sandbox/live/package-lock.json ]]
+  if grep -q protected "$sandbox/live/package-lock.json"; then
+    echo "Installed a file swapped in after the check" >&2
+    exit 1
+  fi
+  [[ $(stat -c %a "$sandbox/protected") == 600 ]]
   [[ -L $sandbox/live/node_modules/.bin/fixture ]]
   [[ $(stat -c "%i:%a:%u:%g" "$cache/005930-0.json") == "$snapshot" ]]
   [[ $(cat "$cache/005930-0.json") == legacy ]]
