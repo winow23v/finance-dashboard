@@ -17,7 +17,7 @@ function MarketNote({ market, meta }: { market: ScreenMarket; meta: MarketMeta }
   const left = [meta.insufficient && `이력 부족 ${meta.insufficient}`, meta.suspended && `거래정지·무거래 ${meta.suspended}`, meta.delayed && `수집 지연 ${meta.delayed}`,
     meta.basisBreak && `가격 기준 단절 ${meta.basisBreak}`, meta.failed && `읽기 실패 ${meta.failed}`].filter(Boolean).join(' · ')
   return <p>{name} 기준 거래일 <b>{meta.tradingDate}</b> · 분석 {meta.analyzed?.toLocaleString('ko-KR')}/{meta.universe?.toLocaleString('ko-KR')}종목{left && ` (${left})`}
-    {meta.status === 'stale' && ' · 최신 계산에 실패해 이전 결과입니다'}
+    {meta.status === 'stale' && ' · 최신 수집·계산을 확인하지 못한 이전 결과입니다'}
     {meta.index ? ` · 기준 지수 ${meta.index}` : ' · 지수 대비 신호 미지원'}</p>
 }
 
@@ -46,16 +46,21 @@ function Category({ id, name, data, markets }: { id: string; name: string; data:
   const met = (row: ScreenRow) => row.st === 'confirmed' || row.st === 'held'
   const rows = interleave(markets.map(market => (data.top[active]?.[market] ?? []).filter(met)))
   const flowless = id === 'flow'
+  // Stocks the rule could not decide are never reported as "no match".
+  const sumOf = (read: (meta: MarketMeta) => number | undefined) => markets.reduce((sum, market) => sum + (read(data.markets[market]) ?? 0), 0)
+  const analyzed = sumOf(meta => meta.analyzed)
+  const unjudged = (signal: string) => sumOf(meta => meta.undetermined?.[signal])
+  const nothing = !analyzed || unjudged(active) >= analyzed
   return <section className="panel screen-category" aria-label={name}>
     <div className="panel-heading"><h2>{name}</h2></div>
     <div className="screen-chips" role="group" aria-label={name + ' 신호'}>
       {list.map(signal => <button key={signal.id} type="button" className="chip" aria-pressed={active === signal.id}
-        onClick={() => { setPicked(signal.id); setAll(false) }}>{signal.name} <b>{flowless ? '—' : count(signal.id)}</b></button>)}
+        onClick={() => { setPicked(signal.id); setAll(false) }}>{signal.name} <b>{flowless || analyzed && unjudged(signal.id) >= analyzed ? '—' : count(signal.id)}</b></button>)}
     </div>
     {flowless ? <p className="state" role="status">개별 종목의 투자자별 수급을 수집하지 않아 판정하지 않습니다(미지원).</p>
       : all ? <FullList key={active} path={'/api/v1/screener/signals/' + active} markets={markets} showAll />
-        : !count(active) ? <p className="state" role="status">{markets.every(market => data.markets[market].status !== 'available' && data.markets[market].status !== 'stale')
-          ? '판정할 데이터가 없습니다.' : '조건을 충족한 종목이 없습니다.'}</p>
+        : !count(active) ? <p className="state" role="status">{nothing ? '판정에 필요한 데이터가 없어 판정하지 못했습니다(조건 충족 0건이 아닙니다).'
+          : '조건을 충족한 종목이 없습니다.' + (unjudged(active) ? ` 데이터가 부족한 ${unjudged(active).toLocaleString('ko-KR')}종목은 미판정입니다.` : '')}</p>
           : <ul className="screen-list">{rows.slice(0, preview).map(row => <ScreenerRow key={row.m + row.s} row={row} />)}</ul>}
     {!flowless && count(active) > preview && <button type="button" className="button button-sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? '접기' : `전체 보기 (${count(active)})`}</button>}
   </section>

@@ -288,3 +288,29 @@ test('screener routes are for approved members only and collect nothing', async 
   assert.equal((await app.inject({ url: '/api/v1/screener/states/held', headers })).statusCode, 200)
   assert.equal((await app.inject({ url: '/api/v1/screener?watch=../x', headers })).statusCode, 400)
 })
+
+test('a later bar without turnover does not change an earlier judgment, and a held break keeps its line', () => {
+  const surged = bars([...flat(30), 101], i => ({ turnover: i === 30 ? 3000 : 1000 }))
+  const later = bars([...flat(30), 101, 101], i => ({ ...(i < 31 && { turnover: i === 30 ? 3000 : 1000 }) }))
+  assert.equal(hit(surged, 'surge').v.ratio, 3)
+  assert.deepEqual([hit(later, 'surge').v.ratio, hit(later, 'surge').age], [3, 1])
+  assert.equal(hit(bars([...flat(30), 103, 102]), 'breakout').v.distance, 2)
+})
+
+test('undetermined stocks are counted, both boards share one day, and stale data reports no new signal', async () => {
+  const series = length => bars(flat(length))
+  const krx = { screenerVersion: async () => 'a', async screenerSeries(market) {
+    const length = market === 'KOSPI' ? 31 : 30
+    return { date: day(length - 1), suspended: 0, basisBreak: 0, stocks: [{ symbol: market === 'KOSPI' ? '000001' : '000002', name: 'A', bars: series(length) }] }
+  } }
+  const memberUs = { screenerVersion: async () => 'a', async screenerSeries() {
+    return { failed: 0, index: [], stocks: [{ symbol: 'AAPL', name: 'AAPL', delayed: true, bars: bars([...flat(30), 108]) }] }
+  } }
+  const snapshot = await createScreener({ krx, memberUs })()
+  assert.deepEqual([snapshot.markets.KR.tradingDate, snapshot.markets.KR.analyzed, snapshot.markets.KR.delayed], [day(30), 1, 1])
+  assert.equal(snapshot.markets.KR.undetermined.pullback, 1)
+  assert.equal(snapshot.markets.US.status, 'stale')
+  const view = overviewView(snapshot)
+  assert.equal(view.summary.US.fresh, 0)
+  assert.equal(view.markets.KR.undetermined['strong-vs-index'], 1)
+})

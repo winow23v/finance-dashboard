@@ -5,12 +5,13 @@ import { findMarketListing, marketListings } from './marketListings'
 import { financialNumber, financialPercent } from './financialNumbers'
 import type { MarketSymbol } from '../types/marketSymbol'
 import { usePublicData } from './usePublicData'
+import { useEffect, useState } from 'react'
 
 export { categories, isRisk, signalById, signals, stateNames, type ScreenRow, type SignalState }
 
 export type ScreenMarket = 'KR' | 'US'
 export type MarketMeta = { status: 'available' | 'stale' | 'failed' | 'unsupported'; tradingDate?: string | null; universe?: number; analyzed?: number
-  insufficient?: number; suspended?: number; basisBreak?: number; delayed?: number; failed?: number; estimated?: number; index?: string | null }
+  insufficient?: number; suspended?: number; outdated?: number; undetermined?: Record<string, number>; basisBreak?: number; delayed?: number; failed?: number; estimated?: number; index?: string | null }
 type Counts = Record<SignalState, number>
 export type ScreenOverview = { computedAt: string; markets: Record<ScreenMarket, MarketMeta>
   summary: Record<ScreenMarket, { symbols: number; hits: number; fresh: number; approach: number; held: number; risk: number }>
@@ -37,11 +38,17 @@ export function watchQuery(watchlist: readonly MarketSymbol[]) {
     .filter(key => /^(KR:[0-9A-Z]{6}|US:[A-Z][A-Z0-9-]{0,15})$/.test(key)).sort().slice(0, 100)
   return keys.length ? '?watch=' + encodeURIComponent(keys.join(',')) : ''
 }
+/** Changes every five minutes, so a screen left open reads again; the previous result stays until the new one arrives. */
+function useRefreshTick() {
+  const [tick, setTick] = useState(() => Math.floor(Date.now() / 300_000))
+  useEffect(() => { const timer = setInterval(() => setTick(Math.floor(Date.now() / 300_000)), 60_000); return () => clearInterval(timer) }, [])
+  return tick
+}
 export function useScreenOverview(enabled: boolean, watchlist: readonly MarketSymbol[]) {
-  return usePublicData(enabled ? '/api/v1/screener' + watchQuery(watchlist) : undefined, 0, parseOverview, 30_000, false, overviewCache)
+  return usePublicData(enabled ? '/api/v1/screener' + watchQuery(watchlist) : undefined, useRefreshTick(), parseOverview, 30_000, true, overviewCache)
 }
 export function useScreenList(path: string | undefined) {
-  return usePublicData(path, 0, parseList, 30_000, false, listCache)
+  return usePublicData(path, useRefreshTick(), parseList, 30_000, true, listCache)
 }
 
 export type MarketFilter = 'all' | ScreenMarket

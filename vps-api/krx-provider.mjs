@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { get as httpsGet } from 'node:https'
-import { link, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { link, mkdir, readFile, rename, unlink, writeFile, readdir, stat } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -1361,7 +1361,10 @@ export function createKrxProvider({
     async screenerVersion() {
       const target = targetFor()
       const stamps = await Promise.all(markets.map(market => load(endpoint[market].trades, target)))
-      return stamps.map(state => (state.data?.date ?? '') + '@' + (state.data?.collectedAt ?? '')).join('|')
+      const files = (await readdir(root).catch(() => [])).filter(file => file.startsWith('ohlcv-KOS'))
+      const times = await Promise.all(files.map(file => stat(join(root, file)).then(info => info.mtimeMs, () => 0)))
+      const history = files.length + ':' + times.reduce((latest, time) => Math.max(latest, time), 0)
+      return [...stamps.map(state => (state.data?.date ?? '') + '@' + (state.data?.collectedAt ?? '')), history].join('|')
     },
     recentCloses,
     stockHistory(symbol) {

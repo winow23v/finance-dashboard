@@ -163,18 +163,19 @@ function builders(bars, context) {
   const closes = bars.map(bar => bar.close)
   const short = ema(closes, t.emaShort), long = ema(closes, t.emaLong)
   const strength = rsi(closes), bands = bollinger(closes)
-  // Turnover must be on one basis for the average and the day: the reported value, or close × volume for all of them.
-  const actual = bars.slice(-(t.turnoverAverage + 1 + t.recentSessions)).every(bar => Number.isFinite(bar.turnover))
-  const money = bars.map(bar => actual ? bar.turnover : bar.close * bar.volume)
   const trend = i => i >= t.emaMinBars - 1 ? { up: short[i] > long[i], down: short[i] < long[i], gap: change(short[i], closes[i]) } : null
   const ret = (i, days) => i >= days ? change(closes[i - days], closes[i]) : null
   const high = i => i >= t.box ? Math.max(...bars.slice(i - t.box, i).map(bar => bar.high)) : null
   const low = i => i >= t.box ? Math.min(...bars.slice(i - t.box, i).map(bar => bar.low)) : null
+  // One basis for the average and the day: the reported turnover, or close × volume for all of them. Chosen from the
+  // judged bar's own window, so a later bar never changes an earlier judgment.
   const ratio = i => {
     if (i < t.turnoverAverage) return null
+    const actual = bars.slice(i - t.turnoverAverage, i + 1).every(bar => Number.isFinite(bar.turnover))
+    const money = j => actual ? bars[j].turnover : bars[j].close * bars[j].volume
     let sum = 0
-    for (let j = i - t.turnoverAverage; j < i; j++) sum += money[j]
-    return sum > 0 && Number.isFinite(money[i]) ? money[i] / (sum / t.turnoverAverage) : null
+    for (let j = i - t.turnoverAverage; j < i; j++) sum += money(j)
+    return sum > 0 && Number.isFinite(money(i)) ? { value: money(i) / (sum / t.turnoverAverage), actual } : null
   }
   const excess = (i, days) => {
     const from = bars[i - days] && context.index?.get(bars[i - days].date), to = context.index?.get(bars[i].date)
@@ -190,8 +191,8 @@ function builders(bars, context) {
       v: { excess: round(value), day: round(excess(i, 1) ?? NaN) } }
   }
   const turnover = test => i => {
-    const value = ratio(i)
-    return value === null || i < 1 ? null : { ...test(value, ret(i, 1)), v: { ratio: round(value), day: round(ret(i, 1)), ...(!actual && { estimated: true }) } }
+    const found = i < 1 ? null : ratio(i)
+    return found && { ...test(found.value, ret(i, 1)), v: { ratio: round(found.value), day: round(ret(i, 1)), ...(!found.actual && { estimated: true }) } }
   }
   const flow = i => context.flows?.get(bars[i].date)
   const streak = (i, who) => {
@@ -255,10 +256,12 @@ function judge(id, test, bars) {
     for (let at = last; at >= Math.max(0, last - t.boxHoldSessions); at--) {
       const then = test(at)
       if (!then?.on || id !== 'upper-break' && test(at - 1)?.on) continue
+      // Measured against the line that was broken, not the box as it has moved since.
+      const against = id === 'upper-break' ? now.v : { distance: round(change(then.level, bars[last].close)) }
       let broken = -1
       for (let j = at + 1; j <= last && broken < 0; j++) if (!now.holds(j, then.level)) broken = j
-      if (broken < 0) return { hit: hit(at === last ? 'confirmed' : 'held', at, last) }
-      if (broken === last) return { hit: hit('exited', at, last - 1) }
+      if (broken < 0) return { hit: hit(at === last ? 'confirmed' : 'held', at, last, against) }
+      if (broken === last) return { hit: hit('exited', at, last - 1, against) }
       break
     }
     // Still beyond today's line after an older run: a state that keeps holding.
@@ -313,8 +316,9 @@ const rank = { confirmed: 0, held: 1, approach: 2, exited: 3 }
 const order = (a, b) => rank[a.st] - rank[b.st] || a.age - b.age || b.money - a.money || a.s.localeCompare(b.s)
 
 /** Rows of one symbol: one per signal it meets. `info` = { m, x, s, n }. */
-export function screenSymbol(info, bars, context) {
-  const { hits } = evaluate(bars, context)
+export function screenSymbol(info, bars, context, tally) {
+  const { hits, undetermined } = evaluate(bars, context)
+  if (tally) for (const id of undetermined) tally[id] = (tally[id] ?? 0) + 1
   const money = bars.length ? bars.at(-1).turnover ?? bars.at(-1).close * bars.at(-1).volume : 0
   return hits.map(({ id, state, ...hit }) => ({ ...info, sig: id, st: state, ...hit, money }))
 }
@@ -333,7 +337,10 @@ function visible(snapshot, owner) {
 }
 function meta(snapshot, owner) {
   const markets = structuredClone(snapshot.markets)
-  if (!owner && markets.KR) markets.KR.index = null
+  if (!owner && markets.KR) {
+    markets.KR.index = null
+    if (markets.KR.undetermined) for (const id of ['strong-vs-index', 'weak-vs-index']) markets.KR.undetermined[id] = markets.KR.analyzed
+  }
   return { computedAt: snapshot.computedAt, computeMs: snapshot.computeMs, markets }
 }
 
@@ -352,7 +359,7 @@ export function overviewView(snapshot, { owner = false, watch = [], top = 10 } =
   for (const m of screenerMarkets) {
     const own = rows.filter(row => row.m === m)
     summary[m] = { symbols: new Set(own.map(row => row.s)).size, hits: own.length,
-      fresh: own.filter(row => row.st === 'confirmed' && row.age === 0 && !isRisk(row)).length,
+      fresh: snapshot.markets[m]?.status === 'stale' ? 0 : own.filter(row => row.st === 'confirmed' && row.age === 0 && !isRisk(row)).length,
       approach: own.filter(row => row.st === 'approach' && !isRisk(row)).length,
       held: own.filter(row => row.st === 'held' && !isRisk(row)).length,
       risk: own.filter(isRisk).length }
