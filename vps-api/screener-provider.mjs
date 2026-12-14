@@ -5,16 +5,20 @@ import { ProviderError } from './public-provider.mjs'
 import { screenSymbol, thresholds } from './signals-provider.mjs'
 import { usNames } from './us-overview-provider.mjs'
 
+// Data versions and freshness are looked at this often; a market is recalculated only when its data version changes.
 const checkEveryMs = 5 * 60_000
-// Rebuilt at least hourly: collected data can become stale without any file changing.
-const maxAgeMs = 60 * 60_000
+// Some gaps leave the data version unchanged (no KOSPI series from the live feed, a file that could not be read):
+// such a calculation is repeated this much later.
+const retryMs = 60 * 60_000
 const krMarkets = ['KOSPI', 'KOSDAQ']
 
 export function createScreener({ krx, memberUs, toss, clock = Date.now, log = () => {} }) {
-  let snapshot, version, checkedAt = -Infinity, building
+  let snapshot, checkedAt = -Infinity, building
+  const results = {} // market -> { version, meta, hits, computedAt, computeMs, staleAt, failed }
 
   async function screen(stocks, market, exchange, context, date, hits, undetermined) {
-    let analyzed = 0, insufficient = 0, delayed = 0, estimated = 0, outdated = 0, count = 0
+    let analyzed = 0, insufficient = 0, delayed = 0, estimated = 0, count = 0
+    const staleAt = []
     for (const stock of stocks) {
       if (++count % 50 === 0) await yieldLoop()
       // A series that does not reach the market's latest confirmed day is not judged as if it did.
@@ -22,21 +26,21 @@ export function createScreener({ krx, memberUs, toss, clock = Date.now, log = ()
       if (stock.bars.length < thresholds.emaMinBars) insufficient++
       if (stock.bars.length < 2) continue
       analyzed++
-      if (stock.delayed) outdated++
+      if (stock.staleAt !== undefined) staleAt.push(stock.staleAt)
       if (!stock.bars.slice(-(thresholds.turnoverAverage + 1)).every(bar => Number.isFinite(bar.turnover))) estimated++
       hits.push(...screenSymbol({ m: market, x: typeof exchange === 'function' ? exchange(stock.symbol) : exchange, s: stock.symbol, n: stock.name }, stock.bars, context, undetermined))
     }
-    return { analyzed, insufficient, delayed, estimated, outdated }
+    return { counts: { analyzed, insufficient, delayed, estimated }, staleAt }
   }
 
   async function korea() {
     let index
     if (toss?.enabled && toss.configured) {
       index = await toss.indicatorCandles('KOSPI', { interval: '1d', count: 200 })
-        .then(result => new Map(result.bars.map(bar => [bar.tradingDate, bar.close])), () => undefined)
+        .then(result => result.bars.length ? new Map(result.bars.map(bar => [bar.tradingDate, bar.close])) : undefined, () => undefined)
     }
     const hits = [], undetermined = {}
-    const total = { tradingDate: null, universe: 0, analyzed: 0, insufficient: 0, suspended: 0, basisBreak: 0, delayed: 0, estimated: 0, outdated: 0 }
+    const total = { tradingDate: null, universe: 0, analyzed: 0, insufficient: 0, suspended: 0, basisBreak: 0, delayed: 0, estimated: 0 }
     const series = []
     for (const market of krMarkets) {
       const found = await krx.screenerSeries(market)
@@ -46,14 +50,15 @@ export function createScreener({ krx, memberUs, toss, clock = Date.now, log = ()
     // Both boards are judged on the same latest day; a board collected later is counted as delayed, not as current.
     total.tradingDate = series.map(([, found]) => found.date).sort().at(-1)
     for (const [market, found] of series) {
-      const counts = await screen(found.stocks, 'KR', market, { index }, total.tradingDate, hits, undetermined)
+      const { counts } = await screen(found.stocks, 'KR', market, { index }, total.tradingDate, hits, undetermined)
       total.universe += found.stocks.length + found.suspended
       total.suspended += found.suspended
       total.basisBreak += found.basisBreak
       for (const key of Object.keys(counts)) total[key] += counts[key]
     }
-    return { meta: { ...total, undetermined, index: index ? 'KOSPI' : null, flows: false,
-      ...(series.some(([, found]) => found.stale) && { status: 'stale' }) }, hits }
+    return { meta: { ...total, undetermined, index: index ? 'KOSPI' : null, flows: false }, hits,
+      // A series that has not reached the judged day yet is asked for again as well.
+      retry: !index?.has(total.tradingDate) && Boolean(toss?.enabled && toss.configured) }
   }
 
   async function america() {
@@ -62,45 +67,57 @@ export function createScreener({ krx, memberUs, toss, clock = Date.now, log = ()
     const index = series.index.length ? new Map(series.index.map(bar => [bar.date, bar.close])) : undefined
     const hits = [], undetermined = {}
     const stocks = series.stocks.map(stock => ({ ...stock, name: usNames[stock.symbol] ?? stock.symbol }))
-    const counts = await screen(stocks, 'US', 'US', { index }, date, hits, undetermined)
+    const { counts, staleAt } = await screen(stocks, 'US', 'US', { index }, date, hits, undetermined)
     return { meta: { tradingDate: date, universe: series.stocks.length + series.failed, suspended: 0, basisBreak: 0, failed: series.failed, ...counts, undetermined,
-      // Mostly past their next session: this is an earlier day's result and is labelled as one.
-      ...(counts.outdated * 2 > counts.analyzed && { status: 'stale' }),
-      index: index ? 'S&P 500' : null, flows: false }, hits }
+      index: index ? 'S&P 500' : null, flows: false }, hits, staleAt, retry: series.failed > 0 }
   }
 
-  async function build() {
-    const started = clock()
-    const markets = {}, hits = []
-    for (const [market, run, source] of [['KR', korea, krx], ['US', america, memberUs]]) {
-      if (!source) { markets[market] = { status: 'unsupported' }; continue }
+  const sources = { KR: [korea, krx], US: [america, memberUs] }
+
+  /** Recalculates the markets whose data changed; the others keep their result and its calculation time. */
+  async function update() {
+    for (const [market, [run, source]] of Object.entries(sources)) {
+      if (!source) continue
+      const previous = results[market]
+      const version = await source.screenerVersion()
+      if (previous && !previous.failed && previous.version === version && !(previous.retry && clock() - previous.computedAt > retryMs)) continue
+      const started = clock()
       try {
         const result = await run()
-        markets[market] = { status: 'available', ...result.meta }
-        for (const hit of result.hits) hits.push(hit)
+        results[market] = { ...result, version, computedAt: clock(), computeMs: clock() - started }
       } catch (error) {
         log({ event: 'screener-failed', market, code: error?.code ?? 'SCREENER_FAILED' })
         // The last good result stays, marked with its own date; it is never presented as the newest.
-        const previous = snapshot?.markets[market]
-        markets[market] = previous?.tradingDate ? { ...previous, status: 'stale' } : { status: 'failed' }
-        for (const hit of snapshot?.hits ?? []) if (hit.m === market) hits.push(hit)
+        results[market] = { ...(previous?.meta?.tradingDate ? previous : { hits: [] }), failed: true }
       }
     }
-    const computedAt = clock()
-    return { computedAt: new Date(computedAt).toISOString(), computeMs: computedAt - started, markets, hits }
+  }
+
+  // Freshness is judged apart from the calculation: the same result can become an earlier day's result.
+  async function assemble() {
+    const markets = {}, hits = []
+    let computedAt = 0, computeMs = 0
+    for (const [market, [, source]] of Object.entries(sources)) {
+      const result = results[market]
+      if (!source) { markets[market] = { status: 'unsupported' }; continue }
+      if (!result?.meta) { markets[market] = { status: 'failed' }; continue }
+      // Analyzed stocks already past their next session; a market is behind when that is most of them.
+      const outdated = (result.staleAt ?? []).filter(at => at <= clock()).length
+      const behind = market === 'KR' ? Boolean(await source.screenerStale?.()) : outdated * 2 > result.meta.analyzed
+      markets[market] = { status: result.failed || behind ? 'stale' : 'available', ...result.meta, outdated }
+      for (const hit of result.hits) hits.push(hit)
+      computedAt = Math.max(computedAt, result.computedAt)
+      computeMs += result.computeMs
+    }
+    return { computedAt: new Date(computedAt || clock()).toISOString(), computeMs, markets, hits }
   }
 
   return async function current() {
     if (building) return snapshot ?? building
-    const failed = snapshot && Object.values(snapshot.markets).some(market => market.status === 'failed' || market.status === 'stale')
-    const expired = snapshot && clock() - Date.parse(snapshot.computedAt) > maxAgeMs
-    if (snapshot && !expired && clock() - checkedAt < checkEveryMs) return snapshot
+    if (snapshot && clock() - checkedAt < checkEveryMs) return snapshot
     building = (async () => {
-      const next = (await Promise.all([krx?.screenerVersion(), memberUs?.screenerVersion()])).join('#')
-      if (!snapshot || next !== version || failed || expired) {
-        snapshot = await build()
-        version = next
-      }
+      await update()
+      snapshot = await assemble()
       checkedAt = clock()
       return snapshot
     })().finally(() => { building = undefined })

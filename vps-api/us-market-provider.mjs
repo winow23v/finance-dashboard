@@ -71,10 +71,13 @@ export function createUsMarketProvider({ root, queue, clock = Date.now }) {
     const change = previous ? last.close - previous.close : null
     // The collector runs at 06, 07, 08 and 10 KST with a 20 minute publication delay: in winter the 06:00
     // run is at the close itself, so the first run that can publish the new session is 07:00.
-    const stale = Boolean(reason) || clock() >= Date.parse(nextSessionClose) + 90 * 60_000
+    const staleAt = Date.parse(nextSessionClose) + 90 * 60_000
+    const stale = Boolean(reason) || clock() >= staleAt
     return withHealthMetadata({
       status: stale ? 'stale' : 'available', reason: reason ?? (stale ? 'not-published' : null),
       tradingDate, observedAt, collectedAt, source,
+      // When this data turns stale without any file changing (0 = already, the last collection attempt failed).
+      staleAt: reason ? 0 : staleAt,
       quote: { ...last, change, changePercent: previous ? change / previous.close * 100 : null },
       raw, adjusted,
     }, telemetry)
@@ -113,7 +116,7 @@ export function createUsMarketProvider({ root, queue, clock = Date.now }) {
       for (const symbol of await cachedSymbols('stocks')) {
         const data = await read(symbol)
         if (!data.adjusted) { failed++; continue }
-        stocks.push({ symbol, name: symbol, bars: asBars(data.adjusted.slice(-sessions)), delayed: data.status === 'stale' })
+        stocks.push({ symbol, name: symbol, bars: asBars(data.adjusted.slice(-sessions)), staleAt: data.staleAt })
       }
       const index = await read('^GSPC', true)
       return { stocks, failed, index: index.raw ? asBars(index.raw.slice(-sessions)) : [] }
