@@ -1,4 +1,4 @@
-import { copyFileSync } from 'node:fs'
+import { copyFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -25,13 +25,26 @@ function staticSonnerStyles(): Plugin {
 }
 
 // GitHub Pages has no rewrite rules: a deep link is answered with 404.html, so it is a copy of the built app.
+// Cloudflare Pages (PAGES_TARGET=cloudflare) is the opposite: it serves index.html for unknown paths only when
+// there is no 404.html, and it can send response headers that a meta tag cannot express.
+const cloudflareHeaders = `/*
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'
+  Referrer-Policy: strict-origin-when-cross-origin
+`
+
 function pagesFallback(): Plugin {
   let outDir = 'dist'
   return {
     name: 'finance-pages-fallback',
     apply: 'build',
     configResolved(config) { outDir = resolve(config.root, config.build.outDir) },
-    closeBundle() { copyFileSync(resolve(outDir, 'index.html'), resolve(outDir, '404.html')) },
+    closeBundle() {
+      if (process.env.PAGES_TARGET === 'cloudflare') writeFileSync(resolve(outDir, '_headers'), cloudflareHeaders)
+      else copyFileSync(resolve(outDir, 'index.html'), resolve(outDir, '404.html'))
+    },
   }
 }
 
