@@ -1,8 +1,8 @@
 #!/bin/bash
-# Run as root on the ARM host. Usage: install-deploy.sh '<one ssh public key line>' [allowed-from-ip, default 10.0.0.19 = AMD]
+# Run as root on the ARM host. Usage: install-deploy.sh '<one ssh public key line>' <allowed-from-ip = AMD private address>
 # Creates the restricted `armdeploy` account. Per-app opt-in is separate: /etc/arm-deploy/apps.d/<app>.
 set -euo pipefail
-here=$(cd "$(dirname "$0")" && pwd); key=${1:?public key line}; from=${2:-10.0.0.19}
+here=$(cd "$(dirname "$0")" && pwd); key=${1:?public key line}; from=${2:?allowed-from-ip (AMD private address)}
 [[ $key =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+(\ [^\"\']*)?$ ]] || { echo "need an ssh-ed25519 public key" >&2; exit 2; }
 id armdeploy >/dev/null 2>&1 || useradd -m -s /bin/bash armdeploy
 install -m 0755 "$here/arm-deploy.sh" /usr/local/sbin/arm-deploy

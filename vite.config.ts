@@ -5,7 +5,7 @@ import react from '@vitejs/plugin-react'
 import { analyticsId } from './src/services/analytics.ts'
 import tailwindcss from '@tailwindcss/vite'
 
-const target = process.env.FINANCE_DEV_API_TARGET ?? 'http://192.168.0.68:8088'
+const target = process.env.FINANCE_DEV_API_TARGET ?? 'http://127.0.0.1:8088'
 const privateToken = process.env.FINANCE_PRIVATE_API_TOKEN
 const privateTarget = target === 'http://127.0.0.1:3001'
 
