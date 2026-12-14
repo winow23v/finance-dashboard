@@ -26,6 +26,9 @@ const messages = {
   unsupported: '지원되는 미국 상장 종목을 확인할 수 없습니다.',
 }
 
+// Funds have no company financials to read.
+const usFunds = /^(XL[A-Z]{1,2}|VOO|SCHD|SPY|QQQ|DIA|IWM|VTI)$/
+
 export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResult, evidence, notes, chartExtra, owner = false, watch }: {
   owner?: boolean; watch?: { saved: boolean; add: () => void; disabled?: boolean }; evidence?: ReactNode; notes?: ReactNode; chartExtra?: ReactNode; symbol: string; indexId?: string; stock?: { name: string; meta: string; actions: ReactNode }; refresh?: number; onRefreshResult?: (key: string, failed: boolean) => void
 }) {
@@ -113,6 +116,7 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
           </section> : null
   // The same layout for a stock and for an index page.
   const chartTab = history ? <TechnicalSummary analysis={analysis!} history={history} index={!!indexId} chart={priceChart} live={chartExtra}
+    company={stock && !indexId ? { symbol, market: 'US', fund: usFunds.test(symbol) } : undefined}
     more={<>{technicalTabs}{recentTable}</>} /> : <>{recentTable}{chartExtra}</>
   return <section className={stock ? "panel stock-detail krx-analysis terminal-detail" : "panel stock-detail krx-analysis"}
     aria-label={stock ? "종목 상세" : "기술적 분석"}>

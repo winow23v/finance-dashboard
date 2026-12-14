@@ -201,14 +201,15 @@ function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, fxBasis, p
       </div>
       {open.length === 0 ? <p className="state" role="status">보유 종목이 없습니다. ‘거래 추가’로 첫 거래를 기록하세요.</p>
         : <table className="data-table holdings-table">
-          <thead><tr><th scope="col">종목</th><th scope="col">수량</th><th scope="col">평균단가</th><th scope="col">현재가</th><th scope="col">평가금액</th><th scope="col">손익</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
+          <thead><tr><th scope="col">종목</th><th scope="col">수량</th><th scope="col">평균단가</th><th scope="col">현재가</th><th scope="col">매수 원금</th><th scope="col">평가금액</th><th scope="col">손익</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
           <tbody>{open.map(row => <tr key={row.key}>
-            <th scope="row"><a href={stockHref(row)}>{row.name ?? row.symbol}</a><small>{row.market === 'KR' ? '국내' : '미국'} · {row.symbol}</small></th>
+            <th scope="row"><a href={stockHref(row)}>{row.name ?? row.symbol}</a><small>{row.market === 'KR' ? '국내' : '미국'} · {row.symbol} · {row.currency}</small></th>
             <td data-label="수량">{quantityText(row.quantity)}주</td>
             <td data-label="평균단가">{formatMoney(row.averageCost, row.currency)}</td>
             <td data-label="현재가">{row.price === null ? (live && !(row.key in prices) ? '조회 중' : '—') : formatMoney(row.price, row.currency)}
               {row.price !== null && quoted[row.key]?.date && (quoted[row.key].live ? <small><time dateTime={quoted[row.key].live}>{liveLabel(quoted[row.key].live!)}</time></small>
-                : <small><time dateTime={quoted[row.key].date!}>{quoted[row.key].date}</time> 종가{quoted[row.key].delayed && ' · 공급 지연'}</small>)}</td>
+                : <small><time dateTime={quoted[row.key].date!}>{quoted[row.key].date}</time> 확정 종가{quoted[row.key].delayed && ' · 공급 지연'}</small>)}</td>
+            <td data-label="매수 원금">{formatMoney(row.costBasis, row.currency)}</td>
             <td data-label="평가금액">{row.marketValue === null ? '—' : formatMoney(row.marketValue, row.currency)}</td>
             <td data-label="손익" className={tone(row.unrealizedPnl)}>{row.unrealizedPnl === null ? '—' : <>{formatMoney(row.unrealizedPnl, row.currency, true)}
               {row.returnPercent !== null && <small>{financialPercent(row.returnPercent, true)}</small>}</>}</td>

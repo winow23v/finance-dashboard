@@ -6,6 +6,8 @@ import type { PriceZone } from '../services/technicalAssessment'
 import type { TechnicalAnalysis } from '../services/technicalAnalysis'
 import type { MarketDailyHistory } from '../types/marketDataProvider'
 import { TechnicalScenarios, scenarioEntryLabel } from './TechnicalScenarios'
+import { calculateRewardRisk } from '../services/technicalScenarios'
+import { KeyFigures, type Company } from './KeyFigures'
 import { PriceGauges } from './PriceGauges'
 import { indicatorCoverage } from '../services/indicatorCoverage'
 import { technicalRisk } from '../services/technicalRisk'
@@ -62,11 +64,12 @@ function ZoneList({ zones, group, display, condition, calculator }: {
 
 function IndicatorCoverage({ analysis }: { analysis: TechnicalAnalysis }) {
   const { available, rows, readyCount } = indicatorCoverage(analysis)
-  if (readyCount === rows.length) return null
-  return <details className="indicator-coverage">
+  return <details className="indicator-coverage" open>
     <summary>지표 산출 현황 · 확보 {available}봉 · {readyCount}/{rows.length}개 산출</summary>
-    <ul>{rows.map(row => <li key={row.label} data-ready={row.ready}>
-      {row.label} · {row.ready ? '산출' : `${row.unavailable} (N/A)`}
+    <ul>{rows.map(row => <li key={row.label} data-ready={row.ready} data-state={row.state}>
+      <span>{row.label}</span>
+      <span>{row.state === 'not-applicable' ? '미적용 · ' + row.unavailable : row.state === 'insufficient' ? '데이터 부족 · ' + row.unavailable
+        : (row.state === 'neutral' ? '중립' : '산출') + (row.result && row.result !== '산출' ? ' · ' + row.result : '')}</span>
     </li>)}</ul>
   </details>
 }
@@ -81,9 +84,11 @@ const kstText = (value: string) => Number.isFinite(Date.parse(value)) ? kstForma
  * One order for every stock and index: price chart, position gauges, three badges, then everything else in one closed
  * section, and the data basis last. `more` and `footer` are the caller's extra panels for those two places.
  */
-export function TechnicalSummary({ analysis, history, index, tick, chart, live, more, footer }: {
+export function TechnicalSummary({ analysis, history, index, tick, chart, live, more, footer, company }: {
   analysis: TechnicalAnalysis; history: MarketDailyHistory; index?: boolean; tick?: PriceDisplay['tick']
   chart?: ReactNode; live?: ReactNode; more?: ReactNode; footer?: ReactNode
+  /** A stock page passes this to lead with its key figures; an index page has none. */
+  company?: Company
 }) {
   const zones = analysis.assessment?.zones
   const markMap = useMemo(() => zoneMarks(zones ? (['support', 'resistance', 'testing'] as const)
@@ -101,6 +106,7 @@ export function TechnicalSummary({ analysis, history, index, tick, chart, live, 
   const { stale, collectedAt } = source
   const risk = technicalRisk(assessment, indicators, stale, source.volumeAvailable)
   if (!assessment || !zones || !indicators || !plan) return <LevelsContext.Provider value={levels}>
+    {company && <KeyFigures {...company} trend="산출 불가" rewardRisk={null} />}
     {chart}
     <PriceGauges bars={history.bars} rsi={indicators?.rsi14 ?? null} display={{ unit: index ? 'pt' : history.currency, tick }} stale={stale} />
     {live}
@@ -111,7 +117,7 @@ export function TechnicalSummary({ analysis, history, index, tick, chart, live, 
       </dl>
       <p className="detail-attention" role="status">{!source.aligned ? '확정 시세와 일봉 기준일 불일치 · 분석 N/A' : technicalQualityMessage(quality)}</p>
     </section>
-    <details className="technical-advanced"><summary>상세 기술 지표 · 산출 현황 <ChevronDown size={16} aria-hidden="true" /></summary>
+    <details className="technical-advanced" open><summary>상세 기술 지표 · 산출 현황 <ChevronDown size={16} aria-hidden="true" /></summary>
       <p className="heatmap-meta" role="status">분석 불가 · {risk.status} · {quality.issues.includes('missing-sessions') ? '거래일 데이터 누락'
         : quality.issues.includes('duplicate-session') ? '거래일 중복'
         : quality.issues.includes('missing-volume') ? '거래량 자료 누락'
@@ -130,8 +136,11 @@ export function TechnicalSummary({ analysis, history, index, tick, chart, live, 
   const upward = trend === 'up' || trend === 'turn-up'
   const entryLabel = scenarioEntryLabel(plan.entry)
   const rsiNote = rsiDirection !== null && priceDirection !== null ? `직전 봉 대비 RSI ${direction(rsiDirection)} · 종가 ${direction(priceDirection)}` : undefined
+  const shownPrices = displayScenarioPrices({ entry: plan.entry.entryPrice, stop: plan.entry.stop, target: plan.entry.targetZone?.low ?? null }, display).prices
+  const rewardRisk = shownPrices && calculateRewardRisk(shownPrices)
   const warning = quality.discontinuities.length ? '가격 연속성 확인 필요' : quality.signalStatus !== 'normal' ? technicalQualityMessage(quality).split('.')[0] : null
   return <LevelsContext.Provider value={levels}>
+    {company && <KeyFigures {...company} trend={trendLabel[trend]} rewardRisk={rewardRisk ? rewardRisk.ratio : null} />}
     {chart}
     <PriceGauges bars={history.bars} rsi={rsi14} rsiNote={rsiNote} display={display} stale={stale} />
     <section className="technical-summary" aria-label="종합 기술적 판단">
@@ -143,7 +152,7 @@ export function TechnicalSummary({ analysis, history, index, tick, chart, live, 
         <small><time dateTime={tradingDate}>{tradingDate}</time> 기준{source.simulated && ' · 테스트 자료'}{stale && ' · 갱신 지연'}</small>
       </div>
       <dl className="technical-status">
-        <div><dt>추세</dt><dd>{trendLabel[trend]}</dd></div>
+        {!company && <div><dt>추세</dt><dd>{trendLabel[trend]}</dd></div>}
         <div><dt>진입 관점</dt><dd>{entryLabel}</dd></div>
         <div><dt>위험</dt><dd><span className={stale || risk.signals.length ? "technical-risk-attention" : undefined}>{risk.status}</span></dd></div>
       </dl>
@@ -151,8 +160,8 @@ export function TechnicalSummary({ analysis, history, index, tick, chart, live, 
     </section>
     {live}
     {/* Always mounted, so opening or closing it requests nothing. */}
-    <details className="technical-advanced">
-      <summary>상세 기술 지표 · 시나리오 보기 <ChevronDown size={16} aria-hidden="true" /></summary>
+    <details className="technical-advanced" open>
+      <summary>상세 기술 지표 · 지지·저항 · 시나리오 <ChevronDown size={16} aria-hidden="true" /></summary>
       <section className="technical-summary" aria-label="기술적 지표 수치">
         <IndicatorCoverage analysis={analysis} />
       <dl className="technical-key-metrics">

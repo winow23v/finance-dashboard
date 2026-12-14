@@ -524,10 +524,10 @@ export function App({ member, signOut, accountBusy, accountError }: {
     // KRX closes arrive after the evening collection, so every close names its trading day and is not read as live.
     // The two KR indices also name the provider, as either one can be shown.
     const note = close && [korean ? 'KRX ' + close.tradingDate.slice(5) : close.tradingDate.slice(5) + ' 종가',
-      close.status === 'stale' && '이전 값', tossMissing && '· 토스 미수신'].filter(Boolean).join(' ')
+      close.status === 'stale' && '이전 값', tossMissing && '확정'].filter(Boolean).join(' ')
     return { id, label: item.short, href: href('index/' + id), quote,
       ...(toss ? { live: toss, ...tossNote(toss, !!tossIndices?.failed) }
-        : close ? { note: note!, basis: `${close.tradingDate} 확정 종가 · ${korean ? 'KRX' : close.source} · 전일 종가 대비${tossMissing ? ' · 토스 지수를 받지 못해 KRX 종가를 표시' : ''}` } : {}) }
+        : close ? { note: note!, basis: `${close.tradingDate} 확정 종가 · ${korean ? 'KRX' : close.source} · 전일 종가 대비${tossMissing ? ' · 실시간 지수 대신 최근 확정 종가를 표시' : ''}` } : {}) }
   })
   // Home briefing: states worth knowing only; normal operation adds no line.
   const briefingNotes = !isApi ? [] : [

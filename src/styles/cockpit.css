@@ -235,9 +235,12 @@ main { gap: 16px; padding-block: 20px 40px; }
   }
   .holdings-table :is(th, td) { padding: 0; border: 0; white-space: normal; }
   .holdings-table td[data-label="수량"] { grid-column: 2; grid-row: 1; align-self: start; }
-  .holdings-table td[data-label="평균단가"], .holdings-table td[data-label="현재가"] { display: none; }
-  .holdings-table td[data-label="평가금액"] { grid-column: 1; text-align: left; font-weight: 650; }
-  .holdings-table td[data-label="손익"] { grid-column: 2; text-align: right; }
+  /* Average and current price side by side, then principal and market value, then profit and loss. */
+  .holdings-table td[data-label]:not([data-label="수량"])::before { content: attr(data-label); display: block; color: var(--muted); font-size: .72rem; }
+  .holdings-table td[data-label="평균단가"], .holdings-table td[data-label="매수 원금"] { grid-column: 1; text-align: left; }
+  .holdings-table td[data-label="현재가"], .holdings-table td[data-label="평가금액"] { grid-column: 2; text-align: right; }
+  .holdings-table td[data-label="평가금액"] { font-weight: 650; }
+  .holdings-table td[data-label="손익"] { grid-column: 1 / -1; text-align: right; }
   .holdings-table .row-actions { grid-column: 1 / -1; justify-content: flex-start; margin-top: 6px; }
 }
 .transaction-list { display: grid; margin: 0; padding: 0; list-style: none; }
@@ -904,3 +907,13 @@ main > .panel:not(.state, .member-panel), main .portfolio > .panel, .portfolio-h
   .command-dialog { max-height: min(78dvh, calc(var(--sheet-viewport, 100dvh) - 16px)); }
   .command-list { max-height: calc(var(--sheet-viewport, 100dvh) - 150px); }
 }
+
+.key-figures { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 12px; padding: 10px 0; border-block: 1px solid var(--line); }
+.key-figures div { min-width: 72px; }
+.key-figures dt { color: var(--muted); font-size: .75rem; }
+.key-figures dd { margin: 2px 0 0; font-weight: 700; white-space: nowrap; }
+.indicator-coverage ul { list-style: none; padding-left: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 0 24px; }
+.indicator-coverage li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--border-subtle); }
+.indicator-coverage li span:last-child { text-align: right; }
+.benchmark-summary { margin: 4px 0 8px; font-size: .875rem; }
+.screen-unsupported { padding: 8px 0; }

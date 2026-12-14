@@ -71,7 +71,7 @@ export function cachedName(listing: Listing) {
 
 /** Label for a listing whose name is still unknown: the code is never shown on its own. */
 export function pendingNameLabel(symbol: string) {
-  return `${symbol} (종목명 확인 중)`
+  return symbol
 }
 
 /** Re-renders the caller whenever a new name is learned. */

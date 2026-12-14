@@ -5,6 +5,7 @@ import { ClientPages } from './ClientPages'
 import { formatWon } from '../services/formatWon'
 import { SegmentTabs } from "./SegmentTabs"
 import { Dialog } from './Dialog'
+import { InfoTip } from './InfoTip'
 import { Maximize2 } from 'lucide-react'
 import { lazy, Suspense, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { heatmapColor, heatmapTextColor, layoutHeatmap } from '../services/marketHeatmap'
@@ -38,12 +39,12 @@ const isMobileHeatmap = () => matchMedia(mobileHeatmap).matches
 const desktopHeatmap = () => false
 const movementClass = (value: number | null) => value === null || value === 0 ? 'krx-flat' : value > 0 ? 'krx-up' : 'krx-down'
 
-function MarketBasis({ data }: { data: KrxOverview }) {
+function MarketBasis({ data, statusOnly }: { data: KrxOverview; statusOnly?: boolean }) {
   const { reason } = data
   const status = data.usingPreviousClose ? '이전 정상 종가 사용'
     : reason === 'provider-error' || reason === 'provider-not-configured' || reason === 'not-published' ? krxStateLabels[reason] : null
   return <>{status && <p className="heatmap-meta" role="status">{status}</p>}
-    {data.tradingDate && <details className="heatmap-meta"><summary>시장 데이터 기준</summary><time dateTime={data.tradingDate}>{data.tradingDate}</time> 종가 · {data.source}</details>}</>
+    {!statusOnly && data.tradingDate && <details className="heatmap-meta"><summary>시장 데이터 기준</summary><time dateTime={data.tradingDate}>{data.tradingDate}</time> 종가 · {data.source}</details>}</>
 }
 
 const rankings = [
@@ -162,10 +163,12 @@ export function KrxHeatmap({ data, message, sectorBubbles }: { data?: KrxOvervie
       <button type="button" key={id} aria-pressed={view === id} onClick={() => { setActive(undefined); setChosen(id) }}>{label}</button>)}
   </div>
   {view === 'bubbles' ? <Suspense fallback={<p className="state" role="status">업종 자료를 불러오는 중입니다.</p>}><SectorBubbles /></Suspense> : <section className="panel market-heatmap" aria-label="국내 시장 히트맵">
-    <div className="section-heading"><h2>{showMap ? '국내 시장 히트맵' : '시가총액 상위 종목'}</h2>
+    <div className="section-heading"><h2>{showMap ? '국내 시장 히트맵' : '시가총액 상위 종목'}{data?.tradingDate && <InfoTip label="자료 기준">
+      {priced.live > 0 && <p>{priced.live}종목의 가격·등락률은 토스 최신 체결가 기준 · 그 외와 면적(시가총액)은 {data.tradingDate} KRX 종가</p>}
+      <p>{filter || 'KOSPI·KOSDAQ'} 시가총액 상위 {showMap ? selected?.length : listRows.length}종목 · <time dateTime={data.tradingDate}>{data.tradingDate}</time> 종가 · {data.source}</p>
+    </InfoTip>}</h2>
       {showMap && groups.length > 0 && <button type="button" className="button button-sm" onClick={() => { setActive(undefined); setExpanded(true); track('heatmap_view', { market: 'KR' }) }}><Maximize2 size={14} aria-hidden="true" /> 크게 보기</button>}
     </div>
-    {priced.live > 0 && <p className="heatmap-meta">{priced.live}종목의 가격·등락률은 토스 최신 체결가 기준 · 그 외와 면적(시가총액)은 {data?.tradingDate} KRX 종가</p>}
     {data?.tradingDate ? <>
       <div className="heatmap-controls terminal-filters">
         <label>시장 <select value={filter} onChange={event => {
@@ -180,19 +183,18 @@ export function KrxHeatmap({ data, message, sectorBubbles }: { data?: KrxOvervie
           {selected.some(row => row.changePercent === null) && <span><i aria-hidden="true" style={{ background: UNRATED_FILL }} />등락률 미확인</span>}
         </div>}
       </div>
-      <MarketBasis data={data} />
-      <p className="heatmap-meta">시가총액 상위 {showMap ? selected?.length : listRows.length}종목</p>
+      <MarketBasis data={data} statusOnly />
       {groups.length ? <div className="krx-heatmap-layout">
         {showMap && treemap}
         {showList && <details className="krx-heatmap-list" open><summary>종가·등락률을 종목 목록으로 보기</summary>
-          <p className="heatmap-meta">{filter || 'KOSPI·KOSDAQ'} 시가총액 상위 {listRows.length}종목을 정렬합니다.</p>
           <label className="market-list-order">정렬 <select value={order}
             onChange={event => setOrder(event.target.value as typeof order)}>
             <option value="cap">시가총액</option><option value="price">종가</option><option value="change">등락률</option>
           </select></label>
           <ClientPages key={filter + ':' + order} items={listRows}
             label="종가·등락률 목록 페이지">{visible => <ul className="stock-list">
-            {visible.map(row => <li key={key(row)}>
+            {visible.map(row => <li key={key(row)} className="has-watch">
+              <WatchStar item={{ market: 'KR', exchange: 'XKRX', symbol: row.symbol }} name={row.shortName} />
               <a className="stock-detail-link" href={link(row)} title={row.shortName}><span className="krx-stock-name">{row.shortName}</span><small>{row.market} · {row.symbol}</small></a>
               <span><strong className="heatmap-list-price">{financialNumber(row.price, 0)}원</strong><span className={movementClass(row.changePercent)}>{rate(row)}</span></span>
             </li>)}

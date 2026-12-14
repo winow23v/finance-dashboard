@@ -148,6 +148,8 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
           <SubTabs label="종목 상세 보기" items={[
             { id: 'chart', label: '차트 · 시세', icon: CandlestickChart, content: <>
           <TechnicalSummary analysis={analysis!} history={history ?? data.history} tick={tick}
+            company={{ symbol, market: 'KR', fund: data.market === 'ETF' || data.market === 'ETN',
+              marketCap: listing?.symbol === symbol ? listing.data.items.find(item => item.symbol === symbol)?.quote?.marketCap ?? null : date ? undefined : null }}
             chart={<Suspense fallback={<LoadingSkeleton message="가격 차트를 준비하는 중입니다." shape="chart" />}>
               <StockHistoryChart history={history ?? data.history} symbol={symbol} minute={owner} />
             </Suspense>}
