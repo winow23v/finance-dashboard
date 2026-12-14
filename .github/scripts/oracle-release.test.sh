@@ -101,7 +101,7 @@ cp -p -- "$api/krx-backfill.mjs" "$backup/krx-backfill.mjs"
 install -m 0640 -- "$api/krx-backfill.mjs" "$cli"
 api="$api" release="$release" work="$work" bash -euc "$install_candidate"
 cmp -s "$work/krx-backfill.mjs" "$cli"
-[[ $(stat -c '%a:%u:%g' "$cli") == "640:$(stat -c '%u:%g' "$api/krx-backfill.mjs")" ]]
+[[ $(stat -c '%a:%u:%g' "$cli") == "644:$(stat -c '%u:%g' "$api/krx-backfill.mjs")" ]]
 cmp -s "$api/krx-backfill.mjs" "$backup/krx-backfill.mjs"
 for local_file in api.env .krx-cache/member/ohlcv-KOSPI-2026-11-20.json; do
   cmp -s "$api/$local_file" "$release/api/$local_file"
@@ -160,19 +160,28 @@ echo 'Oracle packaging, CLI installation and shared cache controls passed'
 
 # Run the receiver against an isolated filesystem and fake systemd. Keep its
 # actual cache preparation, validation, runtime swap and EXIT rollback logic.
-sandbox="$fixture/dart-release"
-mkdir -p "$sandbox/bin" "$sandbox/live/node_modules" "$sandbox/dropins"
-cp -- "$repo/vps-api/server.mjs" "$sandbox/live/server.mjs"
 cp -- "$repo/vps-api/market-cache.mjs" "$work/market-cache.mjs"
 cp -- "$repo/vps-api/server.mjs" "$work/server.mjs"
+
+# legacy: the account that owns its own code. isolated: an account that must not.
+# One unprivileged account plays both; .github/scripts/oracle-release-accounts.test.sh
+# separates the owner and the service account for real.
+for slot in legacy isolated; do
+sandbox="$fixture/dart-release-$slot"
+if [[ $slot == legacy ]]; then slot_legacy_user=$(id -un); else slot_legacy_user=not-$(id -un); fi
+mkdir -p "$sandbox/bin" "$sandbox/live/node_modules" "$sandbox/dropins"
+cp -- "$repo/vps-api/server.mjs" "$sandbox/live/server.mjs"
 tar -cf "$sandbox/incoming.tar" -C "$work" .
 cat > "$sandbox/bin/systemctl" <<'SH'
 #!/usr/bin/env bash
 case "$*" in
-  'show -p User --value finance-dashboard-api.service') id -un ;;
-  'show -p Group --value finance-dashboard-api.service') id -gn ;;
+  'show -p User --value finance-dashboard-api.service')
+    if [[ -f $TEST_SANDBOX/unit-user ]]; then cat "$TEST_SANDBOX/unit-user"; else id -un; fi ;;
+  'show -p Group --value finance-dashboard-api.service')
+    if [[ -f $TEST_SANDBOX/unit-group ]]; then cat "$TEST_SANDBOX/unit-group"; else id -gn; fi ;;
   'show -p ProtectSystem --value finance-dashboard-api.service') echo strict ;;
-  'show -p DynamicUser --value finance-dashboard-api.service') echo no ;;
+  'show -p DynamicUser --value finance-dashboard-api.service')
+    if [[ -f $TEST_SANDBOX/dynamic-user ]]; then echo yes; else echo no; fi ;;
   'show -p NeedDaemonReload --value finance-dashboard-api.service')
     if [[ -f $TEST_SANDBOX/pending-unit ]]; then echo yes; else echo no; fi ;;
   'show -p Environment --value finance-dashboard-api.service')
@@ -221,10 +230,24 @@ cat > "$sandbox/bin/runuser" <<'SH'
 shift 3
 exec "$@"
 SH
+cat > "$sandbox/bin/ps" <<'SH'
+#!/usr/bin/env bash
+if [[ -f $TEST_SANDBOX/stale-process ]]; then echo 0; else id -u; fi
+SH
 cat > "$sandbox/bin/npm" <<'SH'
 #!/usr/bin/env bash
 [[ -z ${FAIL_STAGE:-} ]] || exit 1
-mkdir -p node_modules
+mkdir -p node_modules/fixture
+printf 'dependency\n' > node_modules/fixture/index.js
+case ${TAMPER:-} in
+  modules-link) mv node_modules "$TEST_SANDBOX/outside-modules"; ln -s "$TEST_SANDBOX/outside-modules" node_modules ;;
+  inner-link) ln -s "$TEST_SANDBOX/protected" node_modules/fixture/outside ;;
+  file-link) ln -sf "$TEST_SANDBOX/protected" server.mjs ;;
+esac
+pwd > "$TEST_SANDBOX/incoming-path"
+# Installed packages link their commands inside node_modules; that stays allowed.
+mkdir -p node_modules/.bin
+ln -sfn ../fixture/index.js node_modules/.bin/fixture
 SH
 cat > "$sandbox/bin/findmnt" <<'SH'
 #!/usr/bin/env bash
@@ -242,14 +265,19 @@ sed -e 's|^api=.*|api=$TEST_SANDBOX/live|' \
   -e 's|^dart_parent=.*|dart_parent=$TEST_SANDBOX/state|' \
   -e 's|^dart_dropin_dir=.*|dart_dropin_dir=$TEST_SANDBOX/dropins|' \
   -e 's|^deploy_user=.*|deploy_user=$(id -un)|' \
-  -e 's|^dart_user=.*|dart_user=$(id -un)|' \
-  -e 's|^dart_group=.*|dart_group=$(id -gn)|' \
+  -e 's|^service_users=.*|service_users=$(id -un)|' \
+  -e "s|^legacy_user=.*|legacy_user=$slot_legacy_user|" \
+  -e 's|^code_owner=.*|code_owner=$(id -un)|' \
   -e 's/\$EUID != 0 || //' \
   -e 's|-o root -g root|-o "$dart_user" -g "$dart_group"|' \
   -e 's|"\$dart_parent" root:root 755|"$dart_parent" "$dart_user:$dart_group" 755|' \
   -e 's|/proc/\$pid/environ|$TEST_SANDBOX/service-environ|g' \
+  -e '/^check_staged_payload "\$work" ||$/i eval "${BEFORE_CHECK:-:}"' \
+  -e '/^# Preserve local configuration, ownership and attributes\./i eval "${AFTER_CHECK:-:}"' \
   "$script" > "$sandbox/receiver"
-export TEST_SANDBOX="$sandbox"
+[[ $(grep -c '_CHECK:-:}"$' "$sandbox/receiver") == 2 ]]
+export TEST_SANDBOX="$sandbox" TEST_SLOT="$slot"
+chmod -R go-w "$sandbox/live"
 bash -euc '
   export PATH="$TEST_SANDBOX/bin:$PATH"
   sandbox=$TEST_SANDBOX
@@ -269,6 +297,54 @@ bash -euc '
     grep -Fxq "Invalid release mode." "$sandbox/legacy-mode.log"
     [[ ! -e $sandbox/live.deploy.lock ]]
   done
+  refused() {
+    if release deploy-dart-cache-v1 2> "$sandbox/refused.log"; then
+      echo "Receiver accepted $1" >&2
+      exit 1
+    fi
+    [[ ! -e $cache && ! -e $dropin && ! -e $sandbox/service-actions ]]
+  }
+  for unit_user in "" root nobody "$(id -un)x"; do
+    printf "%s\n" "$unit_user" > "$sandbox/unit-user"
+    refused "the unit user \"$unit_user\""
+    grep -Fq "allowed service account" "$sandbox/refused.log"
+  done
+  rm -- "$sandbox/unit-user"
+  printf "not-the-primary-group\n" > "$sandbox/unit-group"
+  refused "a unit group other than the primary group"
+  : > "$sandbox/unit-group"
+  release validate-dart-cache-v1
+  rm -- "$sandbox/unit-group"
+  touch "$sandbox/dynamic-user"
+  refused "a dynamic user"
+  rm -- "$sandbox/dynamic-user"
+  printf "protected\n" > "$sandbox/protected"
+  chmod 0600 "$sandbox/protected"
+  for tamper in modules-link inner-link file-link; do
+    rm -rf -- "$sandbox/outside-modules"
+    TAMPER=$tamper refused "a staged $tamper"
+    [[ $(stat -c %a "$sandbox/protected") == 600 ]]
+  done
+  [[ ! -d $sandbox/outside-modules ]] || [[ $(stat -c %a "$sandbox/outside-modules") != 755 ]]
+  touch "$sandbox/stale-process"
+  refused "a process that does not run as the unit user"
+  grep -Fq "Restart it first" "$sandbox/refused.log"
+  rm -- "$sandbox/stale-process"
+  ln -s "$sandbox/protected" "$sandbox/live/node_modules/outside"
+  if [[ $TEST_SLOT == isolated ]]; then
+    refused "live code linking outside its directory"
+  fi
+  rm -- "$sandbox/live/node_modules/outside"
+  chmod g+w "$sandbox/live/server.mjs"
+  if [[ $TEST_SLOT == isolated ]]; then
+    refused "group-writable code for an isolated account"
+    grep -Fq "not owned or writable" "$sandbox/refused.log"
+  else
+    release validate-dart-cache-v1
+  fi
+  chmod g-w "$sandbox/live/server.mjs"
+  printf "local settings fixture\n" > "$sandbox/live/api.env"
+  chmod 0600 "$sandbox/live/api.env" "$sandbox/live/server.mjs"
   cp "$sandbox/incoming.tar" "$sandbox/complete.tar"
   tar --delete -f "$sandbox/incoming.tar" ./issuer-market-coverage-provider.mjs
   if release validate-dart-cache-v1 2> "$sandbox/missing-module.log"; then
@@ -361,10 +437,26 @@ bash -euc '
   rm -- "$dropin"
   release validate-dart-cache-v1
   snapshot=$(stat -c "%i:%a:%u:%g" "$cache/005930-0.json")
+  # Whatever happens to the incoming directory after the check is not installed.
+  export AFTER_CHECK="chmod 0777 \"\$(cat $sandbox/incoming-path)\"; ln -sfn $sandbox/protected \"\$(cat $sandbox/incoming-path)/package-lock.json\""
   release deploy-dart-cache-v1
+  unset AFTER_CHECK
+  [[ ! -L $sandbox/live/package-lock.json ]]
+  if grep -q protected "$sandbox/live/package-lock.json"; then
+    echo "Installed a file swapped in after the check" >&2
+    exit 1
+  fi
+  [[ $(stat -c %a "$sandbox/protected") == 600 ]]
+  [[ -L $sandbox/live/node_modules/.bin/fixture ]]
   [[ $(stat -c "%i:%a:%u:%g" "$cache/005930-0.json") == "$snapshot" ]]
   [[ $(cat "$cache/005930-0.json") == legacy ]]
   [[ $(stat -c %a "$cache") == 700 ]]
+  # Installed with umask 077, published readable and never writable by others.
+  [[ $(stat -c %a "$sandbox/live/node_modules/fixture") == 755 ]]
+  [[ $(stat -c %a "$sandbox/live/node_modules/fixture/index.js") == 644 ]]
+  [[ $(stat -c %a "$sandbox/live/server.mjs") == 644 ]]
+  [[ -z $(find "$sandbox/live" ! -type l -perm /022 -print -quit) ]]
+  [[ $(stat -c %a "$sandbox/live/api.env") == 600 ]]
   diff -u <(printf "[Service]\\nEnvironment=DART_FINANCIAL_CACHE_DIR=%s\\nEnvironment=DART_FINANCIAL_CACHE_VERIFY=1\\nReadWritePaths=%s\\n" "$cache" "$cache") "$dropin"
   actions=$(cat "$sandbox/service-actions")
   printf "FINANCE_STORAGE_SYNC=1\n" > "$sandbox/api.env"
@@ -398,7 +490,18 @@ bash -euc '
   [[ $(cat "$cache/005930-0.json") == legacy && -f $dropin ]]
   tail -n 1 "$sandbox/service-actions" | grep -Fxq restart
 '
-echo 'Oracle persistent DART cache validation, redeploy and rollback passed'
+echo "Oracle persistent DART cache validation, redeploy and rollback passed ($slot account)"
+done
+
+# A listed account with uid 0 is still refused.
+sed -e 's|^service_users=.*|service_users=root|' "$sandbox/receiver" > "$sandbox/receiver-root"
+printf 'root\n' > "$sandbox/unit-user"
+if printf 'validate-dart-cache-v1\n' | PATH="$sandbox/bin:$PATH" bash "$sandbox/receiver-root" 2> "$sandbox/refused.log"; then
+  echo 'Receiver accepted uid 0 as the service account' >&2
+  exit 1
+fi
+grep -Fq 'allowed service account' "$sandbox/refused.log"
+rm -- "$sandbox/unit-user"
 
 # The real entry point probes in the API process before starting other providers.
 touch "$sandbox/not-a-directory"

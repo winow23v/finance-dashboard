@@ -11,12 +11,73 @@ dart_parent=/var/lib/finance-dart
 dart_cache=$dart_parent/financials
 dart_dropin_dir=/etc/systemd/system/$service.d
 dart_dropin=$dart_dropin_dir/90-dart-financial-cache.conf
-dart_user=rocky
-dart_group=rocky
+# Accounts the API unit may run as. The account itself is read from the unit, so
+# switching it (or switching back) does not require reinstalling this script.
+service_users='rocky finance-api'
+# Any account other than the legacy one must not own the code it runs.
+legacy_user=rocky
+code_owner=root
+dart_user=
+dart_group=
 release_stamp=${api}.deploy-stamp
 
 dart_settings() {
   printf '[Service]\nEnvironment=DART_FINANCIAL_CACHE_DIR=%s\nEnvironment=DART_FINANCIAL_CACHE_VERIFY=1\nReadWritePaths=%s\n' "$dart_cache" "$dart_cache"
+}
+
+resolve_service_account() {
+  local user group allowed
+  user=$(systemctl show -p User --value "$service") || return 1
+  for allowed in $service_users; do
+    [[ $user == "$allowed" ]] || continue
+    [[ $(id -u -- "$user") != 0 ]] || return 1
+    group=$(id -gn -- "$user") || return 1
+    # An empty Group= means the primary group of User=.
+    allowed=$(systemctl show -p Group --value "$service") || return 1
+    [[ ${allowed:-$group} == "$group" ]] || return 1
+    dart_user=$user
+    dart_group=$group
+    return 0
+  done
+  return 1
+}
+
+# Every symlink below a directory must resolve to a place inside it.
+links_stay_inside() {
+  local root link target
+  root=$(realpath -e -- "$1") || return 1
+  while IFS= read -r -d '' link; do
+    target=$(realpath -m -- "$link") || return 1
+    [[ $target == "$root"/* ]] || return 1
+  done < <(find "$1" -type l -print0)
+}
+
+# Accept from the deployment account only plain files and a real node_modules
+# directory that it created itself.
+check_staged_payload() {
+  local unsafe
+  [[ -d $1/node_modules && ! -L $1/node_modules ]] || return 1
+  unsafe=$(find "$1" -mindepth 1 -maxdepth 1 ! -name node_modules \( ! -type f -o ! -user "$deploy_user" \) -print -quit) || return 1
+  [[ -z $unsafe ]] || return 1
+  unsafe=$(find "$1/node_modules" ! -user "$deploy_user" -print -quit) || return 1
+  [[ -z $unsafe ]]
+}
+
+# The unit setting alone does not prove which account the process runs as.
+check_service_identity() {
+  local uid
+  uid=$(ps -o uid= -p "$1") || return 1
+  [[ ${uid//[[:space:]]/} == "$(id -u -- "$dart_user")" ]]
+}
+
+check_code_ownership() {
+  local unsafe
+  [[ $dart_user != "$legacy_user" ]] || return 0
+  unsafe=$(find "$api" ! -type l \( ! -user "$code_owner" -o -perm /022 \) -print -quit) || return 1
+  [[ -z $unsafe ]] &&
+    links_stay_inside "$api" &&
+    runuser -u "$dart_user" -- test -r "$api/server.mjs" &&
+    runuser -u "$dart_user" -- test -x "$api/node_modules"
 }
 
 check_dart_directory() {
@@ -128,6 +189,7 @@ check_dart_service() {
   writable_paths=$(systemctl show -p ReadWritePaths --value "$service") || return 1
   [[ " $writable_paths " == *" $dart_cache "* ]] || return 1
   pid=$(service_pid) || return 1
+  check_service_identity "$pid" || return 1
   grep -zFxq -- "DART_FINANCIAL_CACHE_DIR=$dart_cache" "/proc/$pid/environ" || return 1
   grep -zFxq -- 'DART_FINANCIAL_CACHE_VERIFY=1' "/proc/$pid/environ" || return 1
   check_storage_disabled "$pid" || return 1
@@ -160,10 +222,16 @@ case "$mode" in
   *) echo 'Invalid release mode.' >&2; exit 1 ;;
 esac
 
+resolve_service_account ||
+  { echo 'The API unit must run as an allowed service account and its primary group.' >&2; exit 1; }
+
 exec 9>"${api}.deploy.lock"
 flock -n 9 || { echo 'An Oracle release is already running.' >&2; exit 1; }
 [[ -d $api && ! -L $api && -f $api/server.mjs && -d $api/node_modules ]]
-work=$(mktemp -d /tmp/finance-api.XXXXXXXX)
+# The deployment account writes only into a child of this directory, so it
+# cannot rename or replace that child.
+work_root=$(mktemp -d /tmp/finance-api.XXXXXXXX)
+work=
 release=
 backup=
 restart_required=0
@@ -205,7 +273,7 @@ finish() {
   if [[ -n $stamp_stage ]]; then
     rm -f -- "$stamp_stage"
   fi
-  rm -rf -- "$work"
+  rm -rf -- "$work_root"
   if [[ -n $release && ! -d $release/failed ]]; then
     rm -rf -- "$release"
   fi
@@ -215,6 +283,9 @@ trap finish EXIT
 trap 'exit 1' HUP INT TERM
 
 # Extract and install dependencies as the deployment account, outside the live tree.
+chmod 0711 -- "$work_root"
+work=$work_root/incoming
+mkdir -- "$work"
 chown -- "$deploy_user" "$work"
 runuser -u "$deploy_user" -- bash -euc '
   cd "$1"
@@ -237,6 +308,13 @@ runuser -u "$deploy_user" -- bash -euc '
   test -f package-lock.json
   npm ci --omit=dev --ignore-scripts --no-audit --no-fund --maxsockets=4
 ' bash "$work" 9>&-
+# Root checks and installs only its own copy, out of the deployment account's
+# reach. The copy keeps file types, links and owners for the check.
+mkdir -- "$work_root/private"
+cp -a -- "$work" "$work_root/private/payload"
+work=$work_root/private/payload
+check_staged_payload "$work" ||
+  { echo 'The staged release contains an unexpected entry.' >&2; exit 1; }
 
 # Preserve local configuration, ownership and attributes. Update only the release files.
 release=$(mktemp -d "${api}.release.XXXXXXXX")
@@ -245,7 +323,13 @@ cp -a -- "$api" "$release/api"
 rm -f -- "$release/api/sec-provider.mjs"
 rm -rf -- "$release/api/node_modules"
 cp -a -- "$work/node_modules" "$release/api/node_modules"
+links_stay_inside "$release/api/node_modules" ||
+  { echo 'Installed dependencies link outside their directory.' >&2; exit 1; }
 chown -hR --reference="$api/node_modules" "$release/api/node_modules"
+# The service account reads the code without owning it, and umask 077 would
+# otherwise leave installed dependencies private to their owner.
+chmod go+rx,go-w -- "$release/api"
+chmod -R u+rwX,go+rX,go-w -- "$release/api/node_modules"
 runtime_files=("$work"/server.mjs "$work"/market-cache.mjs "$work"/*-provider.mjs
   "$work"/package.json "$work"/package-lock.json)
 if [[ -f $work/krx-backfill.mjs ]]; then
@@ -259,19 +343,21 @@ for file in "${runtime_files[@]}"; do
   else
     install -o "$(stat -c %u "$api")" -g "$(stat -c %g "$api")" -m 0644 -- "$file" "$target"
   fi
+  chmod u+rw,go+r,go-w -- "$target"
 done
 
 check_health || { echo 'Current production API is unhealthy.' >&2; exit 1; }
 pid=$(service_pid) && check_storage_disabled "$pid" ||
   { echo 'The running API must have financial storage sync disabled.' >&2; exit 1; }
+check_service_identity "$pid" ||
+  { echo 'The running API does not use the account set in its unit. Restart it first.' >&2; exit 1; }
 check_cache_override "$pid" ||
   { echo 'Reconcile the existing DART_FINANCIAL_CACHE_DIR setting before release.' >&2; exit 1; }
 require_next_service_environment
-[[ $(systemctl show -p User --value "$service") == "$dart_user" ]]
+check_code_ownership ||
+  { echo 'API code must be readable, but not owned or writable, by the service account.' >&2; exit 1; }
 [[ $(systemctl show -p ProtectSystem --value "$service") == strict ]]
 [[ $(systemctl show -p DynamicUser --value "$service") == no ]]
-service_group=$(systemctl show -p Group --value "$service")
-[[ ${service_group:-$(id -gn "$dart_user")} == "$dart_group" ]]
 check_dart_directory "$dart_parent" root:root 755 &&
   check_dart_directory "$dart_cache" "$dart_user:$dart_group" 700 ||
   { echo 'DART cache directory ownership, permissions or type is invalid.' >&2; exit 1; }
