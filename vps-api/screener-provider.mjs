@@ -7,8 +7,9 @@ import { usNames } from './us-overview-provider.mjs'
 
 // Data versions and freshness are looked at this often; a market is recalculated only when its data version changes.
 const checkEveryMs = 5 * 60_000
-// The KOSPI comparison comes from a live feed: a calculation made while it was unavailable is retried this much later.
-const indexRetryMs = 60 * 60_000
+// Some gaps leave the data version unchanged (no KOSPI series from the live feed, a file that could not be read):
+// such a calculation is repeated this much later.
+const retryMs = 60 * 60_000
 const krMarkets = ['KOSPI', 'KOSDAQ']
 
 export function createScreener({ krx, memberUs, toss, clock = Date.now, log = () => {} }) {
@@ -36,7 +37,7 @@ export function createScreener({ krx, memberUs, toss, clock = Date.now, log = ()
     let index
     if (toss?.enabled && toss.configured) {
       index = await toss.indicatorCandles('KOSPI', { interval: '1d', count: 200 })
-        .then(result => new Map(result.bars.map(bar => [bar.tradingDate, bar.close])), () => undefined)
+        .then(result => result.bars.length ? new Map(result.bars.map(bar => [bar.tradingDate, bar.close])) : undefined, () => undefined)
     }
     const hits = [], undetermined = {}
     const total = { tradingDate: null, universe: 0, analyzed: 0, insufficient: 0, suspended: 0, basisBreak: 0, delayed: 0, estimated: 0 }
@@ -67,7 +68,7 @@ export function createScreener({ krx, memberUs, toss, clock = Date.now, log = ()
     const stocks = series.stocks.map(stock => ({ ...stock, name: usNames[stock.symbol] ?? stock.symbol }))
     const { counts, staleAt } = await screen(stocks, 'US', 'US', { index }, date, hits, undetermined)
     return { meta: { tradingDate: date, universe: series.stocks.length + series.failed, suspended: 0, basisBreak: 0, failed: series.failed, ...counts, undetermined,
-      index: index ? 'S&P 500' : null, flows: false }, hits, staleAt }
+      index: index ? 'S&P 500' : null, flows: false }, hits, staleAt, retry: series.failed > 0 }
   }
 
   const sources = { KR: [korea, krx], US: [america, memberUs] }
@@ -78,7 +79,7 @@ export function createScreener({ krx, memberUs, toss, clock = Date.now, log = ()
       if (!source) continue
       const previous = results[market]
       const version = await source.screenerVersion()
-      if (previous && !previous.failed && previous.version === version && !(previous.retry && clock() - previous.computedAt > indexRetryMs)) continue
+      if (previous && !previous.failed && previous.version === version && !(previous.retry && clock() - previous.computedAt > retryMs)) continue
       const started = clock()
       try {
         const result = await run()
@@ -99,10 +100,10 @@ export function createScreener({ krx, memberUs, toss, clock = Date.now, log = ()
       const result = results[market]
       if (!source) { markets[market] = { status: 'unsupported' }; continue }
       if (!result?.meta) { markets[market] = { status: 'failed' }; continue }
-      const behind = market === 'KR' ? Boolean(await source.screenerStale?.())
-        // Mostly past their next session.
-        : (result.staleAt ?? []).filter(at => at <= clock()).length * 2 > result.meta.analyzed
-      markets[market] = { status: result.failed || behind ? 'stale' : 'available', ...result.meta }
+      // Analyzed stocks already past their next session; a market is behind when that is most of them.
+      const outdated = (result.staleAt ?? []).filter(at => at <= clock()).length
+      const behind = market === 'KR' ? Boolean(await source.screenerStale?.()) : outdated * 2 > result.meta.analyzed
+      markets[market] = { status: result.failed || behind ? 'stale' : 'available', ...result.meta, outdated }
       for (const hit of result.hits) hits.push(hit)
       computedAt = Math.max(computedAt, result.computedAt)
       computeMs += result.computeMs

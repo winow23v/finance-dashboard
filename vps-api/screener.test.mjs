@@ -336,8 +336,26 @@ test('each market is recalculated only for its own new data, and turns stale wit
   const aged = await settle()
   assert.deepEqual(reads, { KR: 2, US: 1 })
   assert.deepEqual([aged.markets.KR.status, aged.markets.US.status, aged.computedAt], ['stale', 'stale', first.computedAt])
+  assert.deepEqual([first.markets.US.outdated, aged.markets.US.outdated, aged.markets.KR.outdated], [0, 1, 0])
   now = 30_000_000; behind = false; krVersion = 'b'
   const next = await settle()
   assert.deepEqual(reads, { KR: 4, US: 1 })
   assert.equal(next.markets.KR.status, 'available')
+})
+
+test('a calculation with a gap the data version cannot show is repeated later', async () => {
+  let reads = 0, now = 1_000, failed = 1
+  const series = bars([...flat(30), 108])
+  const memberUs = { screenerVersion: async () => 'u', async screenerSeries() {
+    reads++
+    return { failed, index: [], stocks: [{ symbol: 'AAPL', name: 'AAPL', bars: series }] }
+  } }
+  const current = createScreener({ memberUs, clock: () => now })
+  const settle = async () => { await current(); await new Promise(resolve => setTimeout(resolve, 30)); return current() }
+  assert.equal((await current()).markets.US.failed, 1)
+  now += 4_000_000; failed = 0
+  assert.equal((await settle()).markets.US.failed, 0)
+  now += 4_000_000
+  await settle()
+  assert.equal(reads, 2)
 })
