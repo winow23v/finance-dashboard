@@ -42,11 +42,40 @@ resolve_service_account() {
   return 1
 }
 
+# Every symlink below a directory must resolve to a place inside it.
+links_stay_inside() {
+  local root link target
+  root=$(realpath -e -- "$1") || return 1
+  while IFS= read -r -d '' link; do
+    target=$(realpath -m -- "$link") || return 1
+    [[ $target == "$root"/* ]] || return 1
+  done < <(find "$1" -type l -print0)
+}
+
+# Accept from the deployment account only plain files and a real node_modules
+# directory that it created itself.
+check_staged_payload() {
+  local unsafe
+  [[ -d $1/node_modules && ! -L $1/node_modules ]] || return 1
+  unsafe=$(find "$1" -mindepth 1 -maxdepth 1 ! -name node_modules \( ! -type f -o ! -user "$deploy_user" \) -print -quit) || return 1
+  [[ -z $unsafe ]] || return 1
+  unsafe=$(find "$1/node_modules" ! -user "$deploy_user" -print -quit) || return 1
+  [[ -z $unsafe ]]
+}
+
+# The unit setting alone does not prove which account the process runs as.
+check_service_identity() {
+  local uid
+  uid=$(ps -o uid= -p "$1") || return 1
+  [[ ${uid//[[:space:]]/} == "$(id -u -- "$dart_user")" ]]
+}
+
 check_code_ownership() {
   local unsafe
   [[ $dart_user != "$legacy_user" ]] || return 0
   unsafe=$(find "$api" ! -type l \( ! -user "$code_owner" -o -perm /022 \) -print -quit) || return 1
   [[ -z $unsafe ]] &&
+    links_stay_inside "$api" &&
     runuser -u "$dart_user" -- test -r "$api/server.mjs" &&
     runuser -u "$dart_user" -- test -x "$api/node_modules"
 }
@@ -160,6 +189,7 @@ check_dart_service() {
   writable_paths=$(systemctl show -p ReadWritePaths --value "$service") || return 1
   [[ " $writable_paths " == *" $dart_cache "* ]] || return 1
   pid=$(service_pid) || return 1
+  check_service_identity "$pid" || return 1
   grep -zFxq -- "DART_FINANCIAL_CACHE_DIR=$dart_cache" "/proc/$pid/environ" || return 1
   grep -zFxq -- 'DART_FINANCIAL_CACHE_VERIFY=1' "/proc/$pid/environ" || return 1
   check_storage_disabled "$pid" || return 1
@@ -272,6 +302,11 @@ runuser -u "$deploy_user" -- bash -euc '
   test -f package-lock.json
   npm ci --omit=dev --ignore-scripts --no-audit --no-fund --maxsockets=4
 ' bash "$work" 9>&-
+# Take the directory back before root reads from it, so entries cannot be
+# swapped after they are checked.
+chown -- "$code_owner" "$work"
+check_staged_payload "$work" ||
+  { echo 'The staged release contains an unexpected entry.' >&2; exit 1; }
 
 # Preserve local configuration, ownership and attributes. Update only the release files.
 release=$(mktemp -d "${api}.release.XXXXXXXX")
@@ -280,6 +315,8 @@ cp -a -- "$api" "$release/api"
 rm -f -- "$release/api/sec-provider.mjs"
 rm -rf -- "$release/api/node_modules"
 cp -a -- "$work/node_modules" "$release/api/node_modules"
+links_stay_inside "$release/api/node_modules" ||
+  { echo 'Installed dependencies link outside their directory.' >&2; exit 1; }
 chown -hR --reference="$api/node_modules" "$release/api/node_modules"
 # The service account reads the code without owning it, and umask 077 would
 # otherwise leave installed dependencies private to their owner.
@@ -304,6 +341,8 @@ done
 check_health || { echo 'Current production API is unhealthy.' >&2; exit 1; }
 pid=$(service_pid) && check_storage_disabled "$pid" ||
   { echo 'The running API must have financial storage sync disabled.' >&2; exit 1; }
+check_service_identity "$pid" ||
+  { echo 'The running API does not use the account set in its unit. Restart it first.' >&2; exit 1; }
 check_cache_override "$pid" ||
   { echo 'Reconcile the existing DART_FINANCIAL_CACHE_DIR setting before release.' >&2; exit 1; }
 require_next_service_environment

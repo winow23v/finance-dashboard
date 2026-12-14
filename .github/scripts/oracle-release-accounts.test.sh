@@ -21,9 +21,11 @@ unit=/run/systemd/system/finance-dashboard-api.service
   echo 'Refusing to run: the API unit already exists.' >&2
   exit 1
 }
+declare -A service_pid=()
 # Not under /tmp: the isolation being tested hides it.
 box=
 cleanup() {
+  kill "${service_pid[@]}" 2>/dev/null || true
   rm -f -- "$unit"
   systemctl daemon-reload || true
   if [[ -n $box ]]; then rm -rf -- "$box"; fi
@@ -59,7 +61,7 @@ case "$*" in
   'show -p DynamicUser --value '*) echo no ;;
   'show -p NeedDaemonReload --value '*) echo no ;;
   'show -p ReadWritePaths --value '*) echo "$TEST_SANDBOX/state/financials" ;;
-  'show -p MainPID --value '*) echo 1 ;;
+  'show -p MainPID --value '*) cat "$TEST_SANDBOX/pid" ;;
   'show -p InvocationID --value '*) printf '%032d\n' 1 ;;
   show*) ;;
   is-active*) exit 0 ;;
@@ -95,8 +97,16 @@ expect() { "$@" || { echo "Expected to succeed: $*" >&2; exit 1; }; }
 refuse() { if "$@" 2> "$box/refused.log"; then echo "Expected to fail: $*" >&2; exit 1; fi; }
 cache=$box/state/financials
 
+# A real process per account stands in for the running service.
+for account in rocky finance-api; do
+  setpriv --reuid="$(id -u "$account")" --regid="$(id -g "$account")" --clear-groups sleep 600 &
+  service_pid[$account]=$!
+done
+run_service() { echo "${service_pid[$1]}" > "$box/pid"; }
+
 # 1. The legacy account keeps the ownership it has today.
 echo rocky > "$box/unit-user"
+run_service rocky
 release deploy-dart-cache-v1
 [[ $(stat -c %U "$box/live") == rocky && $(stat -c %U "$box/live/server.mjs") == rocky ]]
 [[ $(stat -c '%U:%a' "$cache") == rocky:700 ]]
@@ -104,6 +114,9 @@ expect as rocky test -r "$box/live/node_modules/fixture/index.js"
 
 # 2. Switching the unit before the ownership change is refused.
 echo finance-api > "$box/unit-user"
+refuse release validate-dart-cache-v1
+grep -Fq 'Restart it first' "$box/refused.log"
+run_service finance-api
 refuse release validate-dart-cache-v1
 grep -Fq 'not owned or writable' "$box/refused.log"
 
@@ -194,6 +207,7 @@ done
 rm -f -- "$cache/from-service" "$cache/from-helper"
 chown -R rocky:rocky "$cache"
 echo rocky > "$box/unit-user"
+run_service rocky
 release validate-dart-cache-v1
 release redeploy-dart-cache-v1
 [[ $(stat -c %U "$box/live/server.mjs") == root ]]

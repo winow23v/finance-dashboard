@@ -230,11 +230,23 @@ cat > "$sandbox/bin/runuser" <<'SH'
 shift 3
 exec "$@"
 SH
+cat > "$sandbox/bin/ps" <<'SH'
+#!/usr/bin/env bash
+if [[ -f $TEST_SANDBOX/stale-process ]]; then echo 0; else id -u; fi
+SH
 cat > "$sandbox/bin/npm" <<'SH'
 #!/usr/bin/env bash
 [[ -z ${FAIL_STAGE:-} ]] || exit 1
 mkdir -p node_modules/fixture
 printf 'dependency\n' > node_modules/fixture/index.js
+case ${TAMPER:-} in
+  modules-link) mv node_modules "$TEST_SANDBOX/outside-modules"; ln -s "$TEST_SANDBOX/outside-modules" node_modules ;;
+  inner-link) ln -s "$TEST_SANDBOX/protected" node_modules/fixture/outside ;;
+  file-link) ln -sf "$TEST_SANDBOX/protected" server.mjs ;;
+esac
+# Installed packages link their commands inside node_modules; that stays allowed.
+mkdir -p node_modules/.bin
+ln -sfn ../fixture/index.js node_modules/.bin/fixture
 SH
 cat > "$sandbox/bin/findmnt" <<'SH'
 #!/usr/bin/env bash
@@ -302,6 +314,23 @@ bash -euc '
   touch "$sandbox/dynamic-user"
   refused "a dynamic user"
   rm -- "$sandbox/dynamic-user"
+  printf "protected\n" > "$sandbox/protected"
+  chmod 0600 "$sandbox/protected"
+  for tamper in modules-link inner-link file-link; do
+    rm -rf -- "$sandbox/outside-modules"
+    TAMPER=$tamper refused "a staged $tamper"
+    [[ $(stat -c %a "$sandbox/protected") == 600 ]]
+  done
+  [[ ! -d $sandbox/outside-modules ]] || [[ $(stat -c %a "$sandbox/outside-modules") != 755 ]]
+  touch "$sandbox/stale-process"
+  refused "a process that does not run as the unit user"
+  grep -Fq "Restart it first" "$sandbox/refused.log"
+  rm -- "$sandbox/stale-process"
+  ln -s "$sandbox/protected" "$sandbox/live/node_modules/outside"
+  if [[ $TEST_SLOT == isolated ]]; then
+    refused "live code linking outside its directory"
+  fi
+  rm -- "$sandbox/live/node_modules/outside"
   chmod g+w "$sandbox/live/server.mjs"
   if [[ $TEST_SLOT == isolated ]]; then
     refused "group-writable code for an isolated account"
@@ -405,6 +434,7 @@ bash -euc '
   release validate-dart-cache-v1
   snapshot=$(stat -c "%i:%a:%u:%g" "$cache/005930-0.json")
   release deploy-dart-cache-v1
+  [[ -L $sandbox/live/node_modules/.bin/fixture ]]
   [[ $(stat -c "%i:%a:%u:%g" "$cache/005930-0.json") == "$snapshot" ]]
   [[ $(cat "$cache/005930-0.json") == legacy ]]
   [[ $(stat -c %a "$cache") == 700 ]]

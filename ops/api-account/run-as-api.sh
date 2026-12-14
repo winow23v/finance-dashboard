@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Run a maintenance command as the API service account, with the settings of the
-# running unit and the same isolation. Run as root.
+# Run a maintenance command as the API service account, with the environment,
+# groups, path restrictions and umask of the running unit, inside the sandbox
+# set below. Other unit restrictions are not copied. Run as root.
 #
 #   run-as-api.sh node krx-backfill.mjs --member --plan
 #   run-as-api.sh --script ops/dart/queue-status.mjs /var/lib/finance-dart/financials
@@ -30,7 +31,11 @@ options=(--quiet --pipe --wait --collect
   -p ProtectHome=tmpfs -p PrivateUsers=true -p PrivateTmp=true
   -p NoNewPrivileges=true -p ProtectSystem=strict)
 # Whatever the unit hides or protects from the API stays hidden from the command.
-for name in SupplementaryGroups ReadWritePaths ReadOnlyPaths InaccessiblePaths; do
+for name in PassEnvironment UnsetEnvironment; do
+  value=$(property "$name")
+  [[ -z $value ]] || fail "$name= is not supported."
+done
+for name in SupplementaryGroups ReadWritePaths ReadOnlyPaths InaccessiblePaths UMask; do
   value=$(property "$name")
   [[ $value != *[\"\'\\]* ]] || fail "Quoted $name= values are not supported."
   [[ -z $value ]] || options+=(-p "$name=$value")

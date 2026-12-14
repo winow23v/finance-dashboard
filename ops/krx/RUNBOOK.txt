@@ -126,7 +126,7 @@ They never print the process environment, tokens, keys, or cached stock rows.
     systemctl list-timers --all --no-pager
     pid=$(systemctl show "$service" -p MainPID --value)
     test "$pid" -gt 1
-    runtime=$(sudo readlink "/proc/$pid/exe")
+    runtime=/usr/bin/node
     cwd=$(sudo readlink "/proc/$pid/cwd")
     service_user=$(systemctl show "$service" -p User --value)
     cache=$(sudo "$runtime" - "$pid" "$cwd" <<'NODE'
