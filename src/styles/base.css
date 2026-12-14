@@ -22,7 +22,7 @@ html { -webkit-tap-highlight-color: transparent; }
 /* Drag selection stays available for names and figures, in a neutral tone instead of the browser's blue. */
 ::selection { background: color-mix(in srgb, var(--text) 22%, transparent); }
 /* Controls only, so clicking or dragging across them does not paint their labels. */
-button, summary, [role="tab"], .segmented a { -webkit-user-select: none; user-select: none; }
+.button, .icon-button, .segmented > :is(button, a), .ws-chips button, .chip, .caption-toggle, .caption-steps button, .sort-button, summary, [role="tab"] { -webkit-user-select: none; user-select: none; }
 h1, h2, h3, p { margin: 0; }
 h1, h2 { min-width: 0; overflow-wrap: break-word; text-wrap: balance; }
 small { display: block; color: var(--muted); font-size: var(--text-caption); }
@@ -946,7 +946,7 @@ span.chart-body { display: block; }
 .stock-picker-selected{margin:0}
 .stock-picker-list{position:absolute;z-index:20;left:0;right:0;top:100%;margin:2px 0 0;padding:4px;list-style:none;max-height:min(50vh,320px);overflow-y:auto;background:var(--panel,#fff);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgb(0 0 0 / .2)}
 .stock-picker-list li{display:flex;justify-content:space-between;gap:8px;padding:10px;border-radius:8px;cursor:pointer;min-height:44px;align-items:center}
-.stock-picker-list li[aria-selected="true"]{background:var(--control)}
+.stock-picker-list li[aria-selected="true"]{background:color-mix(in srgb,var(--text) 12%,transparent)}
 .stock-picker-list small{color:var(--muted);white-space:nowrap}
 .stock-picker-empty{cursor:default}
 
