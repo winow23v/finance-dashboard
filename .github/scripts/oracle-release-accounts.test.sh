@@ -155,6 +155,41 @@ echo 'console.log(process.argv.slice(2).join(" "))' > "$box/probe.mjs"
 [[ $(bash "$helper" --script "$box/probe.mjs" one two) == 'one two' ]]
 refuse bash "$helper" false
 
+# Environment files through a real systemd unit, for both accounts.
+echo 'FROM_REQUIRED=required SHARED=required' | tr ' ' '\n' > "$box/required.env"
+echo 'FROM_OPTIONAL=optional SHARED=optional' | tr ' ' '\n' > "$box/optional.env"
+write_unit() {
+  {
+    printf '[Service]\nUser=%s\nGroup=%s\nWorkingDirectory=%s\n' "$1" "$1" "$box/live"
+    printf 'Environment=SHARED=inline\nInaccessiblePaths=-%s\nExecStart=/bin/true\n' "$box/hidden"
+    printf 'EnvironmentFile=%s\n' "${@:2}"
+  } > "$unit"
+  systemctl daemon-reload
+}
+values() {
+  bash "$helper" bash -c 'echo "$(id -un) ${FROM_REQUIRED:-none} ${FROM_OPTIONAL:-none} $SHARED"
+    test ! -r "$0" || echo hidden-path-readable' "$box/hidden"
+}
+check() {
+  local output
+  output=$(values) || { echo "Helper failed, expected: $1" >&2; exit 1; }
+  [[ $output == "$1" ]] || { printf 'Expected "%s", got "%s"\n' "$1" "$output" >&2; exit 1; }
+}
+for account in rocky finance-api; do
+  chown "root:$account" "$box/hidden"
+  # Present optional file; the later file wins over the earlier one and Environment=.
+  write_unit "$account" "$box/required.env" "-$box/optional.env"
+  check "$account required optional optional"
+  write_unit "$account" "-$box/optional.env" "$box/required.env"
+  check "$account required optional required"
+  # Missing optional file.
+  write_unit "$account" "$box/required.env" "-$box/absent.env"
+  check "$account required none required"
+  # Missing required file: the command must not run.
+  write_unit "$account" "$box/absent.env" "-$box/optional.env"
+  refuse bash "$helper" bash -c 'echo ran > /dev/stdout; exit 0'
+done
+
 # 5. Rolling back to the legacy account needs no change to the code tree.
 rm -f -- "$cache/from-service" "$cache/from-helper"
 chown -R rocky:rocky "$cache"

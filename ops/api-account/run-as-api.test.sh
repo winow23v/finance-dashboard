@@ -16,7 +16,7 @@ case "$3" in
   ReadOnlyPaths) echo /srv/status ;;
   InaccessiblePaths) echo '-/srv/secret/a -/srv/secret/b' ;;
   Environment) cat "$BOX/environment" ;;
-  EnvironmentFiles) printf '/etc/app/one.env (ignore_errors=no)\n/etc/app/two.env (ignore_errors=no)\n' ;;
+  EnvironmentFiles) cat "$BOX/environment-files" ;;
 esac
 SH
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "$BOX/arguments"\n' > "$box/bin/systemd-run"
@@ -26,15 +26,20 @@ sed -e 's|^\[\[ $EUID == 0 \]\].*|:|' -e "s|^service_users=.*|service_users=$(id
 run() { PATH="$box/bin:$PATH" bash "$box/helper" "$@"; }
 id -un > "$box/user"
 echo 'A=1 B=two' > "$box/environment"
+printf '/etc/app/one.env (ignore_errors=no)\n/etc/app/two.env (ignore_errors=yes)\n/etc/app/three.env (ignore_errors=no)\n' \
+  > "$box/environment-files"
 
 run node tool.mjs '--max=1'
 for expected in "User=$(id -un)" WorkingDirectory=/srv/api ProtectHome=tmpfs PrivateUsers=true NoNewPrivileges=true \
   ProtectSystem=strict SupplementaryGroups=shared-readers 'ReadWritePaths=/srv/state/a /srv/state/b' \
   ReadOnlyPaths=/srv/status 'InaccessiblePaths=-/srv/secret/a -/srv/secret/b' \
-  Environment=A=1 Environment=B=two EnvironmentFile=/etc/app/one.env EnvironmentFile=/etc/app/two.env; do
+  Environment=A=1 Environment=B=two; do
   grep -Fxq -- "$expected" "$box/arguments" || { echo "Missing option: $expected" >&2; exit 1; }
 done
 [[ $(sed -n '/^--$/,$p' "$box/arguments" | tr '\n' ' ') == '-- node tool.mjs --max=1 ' ]]
+# Optional files keep their prefix, required files do not get one, and the order stays.
+[[ $(grep '^EnvironmentFile=' "$box/arguments" | tr '\n' ' ') == \
+  'EnvironmentFile=/etc/app/one.env EnvironmentFile=-/etc/app/two.env EnvironmentFile=/etc/app/three.env ' ]]
 
 echo 'console.log(1)' > "$box/tool.mjs"
 run --script "$box/tool.mjs" one
@@ -47,6 +52,13 @@ refused --script "$box/missing.mjs"
 echo 'A="x y"' > "$box/environment"
 refused true
 echo 'A=1' > "$box/environment"
+for entry in '/etc/app/one.env' '/etc/app/one.env (ignore_errors=maybe)' 'etc/app/one.env (ignore_errors=no)' \
+  '/etc/app/*.env (ignore_errors=yes)' '/etc/app/a b.env (ignore_errors=no)'; do
+  echo "$entry" > "$box/environment-files"
+  refused true
+done
+: > "$box/environment-files"
+run true
 for user in '' root someone-else; do
   echo "$user" > "$box/user"
   refused true

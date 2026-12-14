@@ -43,9 +43,17 @@ read -ra assignments <<< "$environment"
 for assignment in "${assignments[@]}"; do
   options+=(-p "Environment=$assignment")
 done
-while read -r file _; do
-  [[ -z $file ]] || options+=(-p "EnvironmentFile=$file")
-done <<< "$(property EnvironmentFiles)"
+# systemd lists them in load order, so a later file still overrides an earlier one.
+# As in the release receiver, only literal absolute paths are accepted.
+file_entry='^(/[[:alnum:]_./-]+) [(]ignore_errors=(yes|no)[)]$'
+files=$(property EnvironmentFiles)
+while IFS= read -r entry; do
+  [[ -n $entry ]] || continue
+  [[ $entry =~ $file_entry ]] || fail 'Unsupported EnvironmentFiles= entry.'
+  optional=
+  [[ ${BASH_REMATCH[2]} == no ]] || optional=-
+  options+=(-p "EnvironmentFile=$optional${BASH_REMATCH[1]}")
+done <<< "$files"
 
 command=("$@")
 if [[ $1 == --script ]]; then
