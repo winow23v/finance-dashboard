@@ -51,10 +51,11 @@ import { SectionNav } from './components/SectionNav'
 import { LazySection } from './components/LazySection'
 import { bottomMenu, mainMenu, type NavItem } from './services/navigation'
 import { PortfolioSnapshot } from './components/overview/PortfolioSnapshot'
+import { EconomySummary } from './components/overview/EconomySummary'
 import { MarketBriefing, type Mover } from './components/overview/MarketBriefing'
 import { usSession } from './services/usSession'
 import type { Observation } from './services/watchlistMetadata'
-import { cachedName, pendingNameLabel, useSymbolNames } from './services/symbolNames'
+import { cachedName, defaultUsNames, koreanAliases, pendingNameLabel, useSymbolNames } from './services/symbolNames'
 import { searchKrxListings } from './services/krxSearch'
 import { tossIndexFor, useTossIndices } from './services/tossIndicesShared'
 import type { MarketSymbol } from './types/marketSymbol'
@@ -492,11 +493,15 @@ export function App({ member, signOut, accountBusy, accountError }: {
     ...marketTabs.map(({ id, label }) => ({ label: label + ' 시장', href: href(id), detail: '시장', group: '메뉴' })),
     ...marketIndices.map(item => ({ label: item.name, href: href('index/' + item.id), detail: marketNames[item.market] + ' 지수', keywords: item.id + item.short, group: '지수·환율' })),
     ...['USD/KRW', 'JPY/KRW', 'EUR/KRW', 'USD/JPY'].map(pair => ({ label: pair, href: href('economy/fx/' + pair), detail: '환율', keywords: pair.replace('/', ''), group: '지수·환율' })),
-    ...marketListings.map(({ listing, name }) => ({ label: name, href: stockHref(listing), detail: listing.symbol + ' · ' + marketNames[listing.market], keywords: listing.symbol, group: '종목' })),
+    ...marketListings.map(({ listing, name }) => ({ label: name, href: stockHref(listing), detail: listing.symbol + ' · ' + marketNames[listing.market],
+      keywords: [listing.symbol, listing.market === 'US' && koreanAliases[listing.symbol]].filter(Boolean).join(' '), group: '종목' })),
+    ...defaultUsNames.filter(({ symbol }) => ![...marketListings.map(entry => entry.listing), ...watchlist].some(item => item.market === 'US' && item.symbol === symbol))
+      .map(({ symbol, name }) => ({ label: name, href: stockHref({ market: 'US', exchange: 'XNAS', symbol }), detail: symbol + ' · ' + marketNames.US,
+        keywords: symbol + ' ' + koreanAliases[symbol], group: '종목' })),
     ...watchlist.filter(listing => !marketListings.some(entry => favoriteKey(entry.listing) === favoriteKey(listing)))
       .map(listing => {
         const name = cachedName(listing)
-        return { label: name ?? pendingNameLabel(listing.symbol), href: stockHref(listing), detail: listing.symbol + ' · ' + marketNames[listing.market] + ' 관심종목', keywords: listing.symbol, group: '종목' }
+        return { label: name ?? pendingNameLabel(listing.symbol), href: stockHref(listing), detail: listing.symbol + ' · ' + marketNames[listing.market] + ' 관심종목', keywords: [listing.symbol, listing.market === 'US' && koreanAliases[listing.symbol]].filter(Boolean).join(' '), group: '종목' }
       }),
   ]
   const demoIndex = (id: typeof tickerIndices[number]): MarketIndex | undefined => {
@@ -544,7 +549,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
     {/* Outside .app: the toaster renders an empty <section>, which would take a row of the app grid. */}
     <Toaster position="bottom-center" theme={resolvedTheme} closeButton duration={2000} offset={{ bottom: 24 }} mobileOffset={{ bottom: 120 }}
       toastOptions={{ className: 'fd-toast' }} containerAriaLabel="알림" />
-    <div className={['app', collapsed && 'rail-collapsed', !(overview && !stock) && 'ticker-slim'].filter(Boolean).join(' ')}>
+    <div className={['app', 'ticker-slim', collapsed && 'rail-collapsed'].filter(Boolean).join(' ')}>
     {notice && <ActivityNotice key={notice.message} {...notice} onClose={clearNotice} />}
     <ScrollTop />
     <a className="skip-link" href="#main-content" onClick={event => {
@@ -560,7 +565,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           {sampleMode && <small className="brand-demo">SAMPLE</small>}
         </span>
       </a>
-      <TickerStrip loading={isApi ? indices.loading : pending} slim={!(overview && !stock)}
+      <TickerStrip loading={isApi ? indices.loading : pending}
         fx={isApi ? usdKrw : fx ? { rate: fx.price, observationDate: null } : undefined}
         items={tickerItems} />
       <div className="top-actions">
@@ -576,8 +581,9 @@ export function App({ member, signOut, accountBusy, accountError }: {
             {member?.admin && <p><a className="text-link" href={href('providers')}>공급자 운영 상태 보기</a></p>}
           </>}
         </StatusDot>
-        {!stock && <button className="icon-button" onClick={refresh} disabled={refreshDisabled}
-          aria-label={refreshLabel} title={refreshLabel}><RefreshCw className={refreshing ? 'refresh-spin' : undefined} size={17} strokeWidth={1.75} /></button>}
+        {/* Kept in place on stock pages (they have their own), so the header never reflows. */}
+        <button className={stock ? 'icon-button is-hidden' : 'icon-button'} onClick={refresh} disabled={refreshDisabled}
+          aria-label={refreshLabel} title={refreshLabel}><RefreshCw className={refreshing ? 'refresh-spin' : undefined} size={17} strokeWidth={1.75} /></button>
         <button className="icon-button" aria-label={themeLabel} title={themeLabel}
           onClick={() => setSettings(previous => ({ ...previous, theme: themeCycle[previous.theme] }))}>
           <ThemeIcon size={18} strokeWidth={1.75} aria-hidden="true" />
@@ -634,8 +640,9 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {overview && <div className="home-flow">
           <MarketBriefing krx={isApi ? krxOverview?.display : null} movers={movers} notes={briefingNotes} sectors={tossBoard} />
           <LazySection title="오늘의 투자 신호"><SignalWidget live={isApi} signedIn={!!member || sampleMode} /></LazySection>
-          <Watchlist {...watchlistProps} summary onObservations={onWatchObservations} />
           <PortfolioSnapshot userId={member?.userId} live={isApi} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />
+          <Watchlist {...watchlistProps} summary onObservations={onWatchObservations} />
+          <EconomySummary revision={request} live={isApi} />
         </div>}
         {market === 'KR' && <>
           <p className="heatmap-meta index-basis-line">{indexBasis}</p>

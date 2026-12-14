@@ -17,7 +17,7 @@ export function PortfolioSnapshot(props: Props) {
   return <section className="panel portfolio-summary" aria-labelledby="portfolio-snapshot-title">
     <header className="side-card-head">
       <h2 id="portfolio-snapshot-title"><Briefcase size={16} strokeWidth={1.75} aria-hidden="true" />내 포트폴리오</h2>
-      <a className="text-link" href={href('portfolio')}>상세 보기<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a>
+      <a className="text-link" href={href('portfolio')}>더 보기<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a>
     </header>
     <div className="account-summaries">
       <RealAccount {...props} />

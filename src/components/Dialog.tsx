@@ -1,4 +1,5 @@
 import { X } from 'lucide-react'
+import { followViewport } from '../services/viewport'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 
 // Shared dialog: centered modal on desktop, bottom sheet on phones (see .sheet in styles/motion.css).
@@ -16,19 +17,9 @@ export function Dialog({ title, onClose, children, variant }: { title: string; o
     if (!element.open) element.showModal()
     const scrollY = window.scrollY
     document.documentElement.classList.add('sheet-open')
-    // iOS Safari draws the keyboard over the layout viewport: follow the visual one so the footer stays reachable.
-    const viewport = window.visualViewport
-    const fit = () => {
-      if (!viewport) return
-      element.style.setProperty('--sheet-viewport', viewport.height + 'px')
-      element.style.setProperty('--sheet-keyboard', Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) + 'px')
-    }
-    fit()
-    viewport?.addEventListener('resize', fit)
-    viewport?.addEventListener('scroll', fit)
+    const unfollow = followViewport(element)
     return () => {
-      viewport?.removeEventListener('resize', fit)
-      viewport?.removeEventListener('scroll', fit)
+      unfollow()
       document.documentElement.classList.remove('sheet-open')
       window.scrollTo(0, scrollY)
       if (element.open) element.close()

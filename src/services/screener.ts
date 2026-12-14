@@ -15,7 +15,9 @@ export type MarketMeta = { status: 'available' | 'stale' | 'failed' | 'unsupport
   insufficient?: number; suspended?: number; outdated?: number; undetermined?: Record<string, number>; basisBreak?: number; delayed?: number; failed?: number; estimated?: number; index?: string | null }
 type Counts = Record<SignalState, number>
 export type ScreenOverview = { computedAt: string; markets: Record<ScreenMarket, MarketMeta>
-  summary: Record<ScreenMarket, { symbols: number; hits: number; fresh: number; approach: number; held: number; risk: number }>
+  summary: Record<ScreenMarket, { symbols: number; hits: number; fresh: number; approach: number; held: number; risk: number
+    /** Unique stocks per group; absent until the API that computes it is deployed. */
+    unique?: { up: number; down: number; watch: number } }>
   counts: Record<string, Record<ScreenMarket, Counts>>; top: Record<string, Record<ScreenMarket, ScreenRow[]>>; watch: ScreenRow[] }
 export type ScreenList = { computedAt: string; total: Record<ScreenMarket, number>; items: ScreenRow[] }
 
