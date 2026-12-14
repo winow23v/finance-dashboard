@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Read-only view of the persisted DART collection queue, request budget, filing check and saved financial snapshots.
-// Makes no network call and writes nothing. Run on the API server:
-//   sudo -n -u rocky node queue-status.mjs /var/lib/finance-dart/financials [symbol ...]
+// Makes no network call and writes nothing. Run on the API server, from a checkout, as the API service account:
+//   sudo ops/api-account/run-as-api.sh --script ops/dart/queue-status.mjs /var/lib/finance-dart/financials [symbol ...]
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'

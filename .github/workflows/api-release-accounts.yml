@@ -1,0 +1,23 @@
+name: API release accounts
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/scripts/oracle-release.sh'
+      - '.github/scripts/oracle-release-accounts.test.sh'
+      - 'ops/api-account/**'
+      - '.github/workflows/api-release-accounts.yml'
+permissions:
+  contents: read
+jobs:
+  separate-accounts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+      - run: sudo env "PATH=$PATH" ALLOW_ACCOUNT_CHANGES=1 bash .github/scripts/oracle-release-accounts.test.sh

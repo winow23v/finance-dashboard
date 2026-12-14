@@ -85,13 +85,13 @@ Phase 19-L member collection
   The installed script must explicitly accept and install krx-backfill.mjs.
   Update the root-managed script through the approved administrative process.
   Validate and deploy stage the CLI file without invoking it.
-- For a read-only plan, use the API service account and the same KRX_MEMBER_CACHE_DIR
-  and KRX_CALENDAR_OVERRIDES settings as the running service:
-    node /opt/finance-dashboard/vps-api/krx-backfill.mjs --member --plan 2026-11-23 2026-11-24
-  If the service has no cache override, leave KRX_MEMBER_CACHE_DIR unset so both
-  use the same application-relative member cache. Confirm the plan reports the
-  live cache path. If the service uses a relative override, resolve it against
-  the service WorkingDirectory and pass the absolute path to the CLI.
+- For a read-only plan, run the CLI through ops/api-account/run-as-api.sh. It
+  takes the account, settings and working directory from the running unit, so
+  KRX_MEMBER_CACHE_DIR and KRX_CALENDAR_OVERRIDES match the service:
+    sudo ops/api-account/run-as-api.sh node krx-backfill.mjs --member --plan 2026-11-23 2026-11-24
+  The release does not ship the helper. Copy it to the server from the reviewed
+  commit. Do not run the CLI as another account. It would write cache files that the
+  service cannot read. Confirm the plan reports the live cache path.
   Use --markets=KOSPI,KOSDAQ or --kinds=trades,index to narrow the plan.
   After separate approval, use --apply instead of --plan with the service's
   credentials and environment. Each invocation processes up to four datasets.
@@ -207,7 +207,7 @@ ETF and ETN history
 Use the same service account, member cache directory and calendar as the
 collector. Read the plan without starting any collection.
 
-  node /opt/finance-dashboard/vps-api/krx-backfill.mjs --member --etp --plan
+  sudo ops/api-account/run-as-api.sh node krx-backfill.mjs --member --etp --plan
 
 The default is 400 sessions per product. A missing latestDate means there
 is no ETP snapshot to start from. A zero request count alone does not mean
