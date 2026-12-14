@@ -99,16 +99,17 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
   const showList = summary ? mobile : view === 'list'
   // Owner-only Toss trades replace price and rate of the shown rows; tile areas stay on the confirmed market cap.
   const shownRows = ((filter ? data?.marketTiles[filter] : data?.tiles) ?? []).slice(0, summary ? 12 : 60)
-  const trades = useLiveTrades(shownRows.map(row => row.symbol))
+  // The bubble view shows none of these rows, so it subscribes to nothing.
+  const trades = useLiveTrades(!summary && view === 'bubbles' ? [] : shownRows.map(row => row.symbol))
   const priced = useMemo(() => {
     let count = 0
-    const apply = (rows: KrxMarketRow[]) => rows.map(row => {
+    const apply = (rows: KrxMarketRow[]) => rows.map((row): KrxMarketRow & { unrated?: boolean } => {
       const quote = data?.tradingDate && row.price !== null ? selectQuote('KR', { price: row.price, changePercent: row.changePercent, tradingDate: data.tradingDate },
         trades.trades.get(row.symbol), trades.krPrevious) : undefined
-      // Without a verified reference the confirmed row stays: a tile is never blanked or shown as 0%.
-      if (!quote?.live || quote.changePercent === null) return row
+      if (!quote?.live) return row
       count++
-      return { ...row, price: quote.price, changePercent: quote.changePercent }
+      // Without a verified reference the price still matches the other screens; the rate is unknown, not 0%.
+      return { ...row, price: quote.price, changePercent: quote.changePercent, unrated: quote.changePercent === null }
     })
     const rows = apply((filter ? data?.marketTiles[filter] : data?.tiles) ?? [])
     return { rows, live: count }
@@ -123,7 +124,7 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
   const key = (row: KrxMarketRow) => row.market + ':' + row.symbol
   const focused = selected?.find(row => key(row) === active?.key)
   const groups = useMemo(() => layoutHeatmap(['KOSPI', 'KOSDAQ'].flatMap(market => {
-    const rows = selected?.filter(row => row.market === market && row.marketCap !== null && row.marketCap > 0 && row.changePercent !== null) ?? []
+    const rows = selected?.filter(row => row.market === market && row.marketCap !== null && row.marketCap > 0 && (row.changePercent !== null || row.unrated)) ?? []
     return rows.length ? [{ market, rows, cap: rows.reduce((sum, row) => sum + (row.marketCap ?? 0), 0) }] : []
   }), group => group.cap).map(group => ({
     ...group, tiles: layoutHeatmap(group.row.rows, row => row.marketCap ?? 0, group.rect),
@@ -132,8 +133,9 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
   const treemap = <div className="heatmap-map">
           {groups.map(({ row, tiles }) => <div key={row.market} role="group" aria-label={row.market}>
             {tiles.map(({ row: item, rect }) => {
-              if (item.changePercent === null) return null
-              const background = heatmapColor('KR', item.changePercent)
+              if (item.changePercent === null && !item.unrated) return null
+              // A neutral grey outside the colour scale marks "rate unknown", so it is not read as flat.
+              const background = item.changePercent === null ? '#6b7280' : heatmapColor('KR', item.changePercent)
               const itemKey = key(item)
               const label = item.shortName + ' ' + rate(item) + ' (' + item.symbol + ')'
               return <a key={itemKey} href={link(item)} className="heatmap-tile" aria-label={label}
