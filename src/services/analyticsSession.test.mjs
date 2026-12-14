@@ -34,7 +34,7 @@ function setup(stored = { granted: null, revision: 0 }, { flag = false, readOnly
     now: () => time,
     change: next => { view = next },
   })
-  return { session, server, log, writable: () => { refusesWrites = false }, hold: () => (held = []), release: async () => { const run = held; held = null; run.forEach(go => go()); await tick() },
+  return { session, server, log, writable: () => { refusesWrites = false }, settledElsewhere: () => { withdrawn = false }, hold: () => (held = []), release: async () => { const run = held; held = null; run.forEach(go => go()); await tick() },
     later: () => { time += recheckMs }, offline: value => { offline = value },
     get view() { return view }, get collecting() { return collecting }, get withdrawn() { return withdrawn } }
 }
@@ -166,4 +166,20 @@ test('a withdrawal left over from an earlier visit is sent when the account is r
 
 test('the timer rechecks within a minute of the last answer', () => {
   assert.ok(recheckMs + checkEveryMs <= 60_000)
+})
+
+test('an old withdrawal is not sent again once another tab has stored it and the member agreed again', async () => {
+  const t = setup({ granted: true, revision: 1 }, { writeFails: true })
+  await t.session.load()
+  await t.session.choose(false)
+  // Another tab of this browser stores the withdrawal (clearing the mark), and the member then agrees there.
+  t.settledElsewhere()
+  Object.assign(t.server, { granted: true, revision: 3 })
+  t.writable()
+  t.later()
+  t.session.check()
+  await tick()
+  assert.deepEqual(t.server, { granted: true, revision: 3 })
+  assert.equal(t.view.state, 'granted')
+  assert.equal(t.view.error, '')
 })

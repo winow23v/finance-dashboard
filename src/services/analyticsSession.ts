@@ -33,6 +33,8 @@ export function createConsentSession({ ask, ga, withdrawn, now, change }: Ports)
   let refused = false
   // A withdrawal the server has not stored yet; it is sent again until it is.
   let unsaved = false
+  // Whether browser storage took the pending withdrawal, so that its disappearance means another tab settled it.
+  let marked = false
   const update = (patch: Partial<ConsentView>) => { view = { ...view, ...patch }; change(view) }
   const stale = () => now() - checked >= recheckMs
 
@@ -53,6 +55,14 @@ export function createConsentSession({ ask, ga, withdrawn, now, change }: Ports)
   async function resend() {
     checked = now()
     const request = sequence
+    // Another tab has stored this withdrawal, or a later choice: sending the old one again could undo that choice.
+    if (marked && !withdrawn.get()) {
+      unsaved = refused = marked = false
+      update({ error: '' })
+      const current = await ask()
+      if (request === sequence) apply(current)
+      return
+    }
     const answer = await ask({ granted: false, revision })
     if (request !== sequence || answer.state !== 'denied') return
     unsaved = false
@@ -79,7 +89,7 @@ export function createConsentSession({ ask, ga, withdrawn, now, change }: Ports)
       if (request !== sequence) return
       apply(answer)
       if (answer.state === 'granted' && withdrawn.get()) {
-        unsaved = true
+        unsaved = marked = true
         await resend()
       }
     },
@@ -100,7 +110,7 @@ export function createConsentSession({ ask, ga, withdrawn, now, change }: Ports)
       const request = ++sequence
       update({ saving: true, error: '' })
       // Withdrawal takes effect before the server is told; agreement only after it is stored.
-      if (!granted) { refused = true; withdrawn.set(true); ga.stop(); ga.forget(); update({ state: 'denied' }) }
+      if (!granted) { refused = true; withdrawn.set(true); marked = withdrawn.get(); ga.stop(); ga.forget(); update({ state: 'denied' }) }
       const wanted = granted ? 'granted' : 'denied'
       let answer = await ask({ granted, revision })
       const saved = answer.state === wanted
