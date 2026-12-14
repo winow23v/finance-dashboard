@@ -24,6 +24,13 @@ export function validTransaction(tx: Transaction) {
 // The same stored record twice (same id and figures) is one trade. Two trades that only look alike keep their own ids.
 const recordKey = (tx: Transaction) => [tx.id, holdingKey(tx), tx.side, tx.date, tx.quantity, tx.price, tx.fee, tx.currency].join('|')
 
+/** Removes the one record the reader picked; another record that merely shares its id stays. */
+export function removeRecord(transactions: Transaction[], target: Transaction): Transaction[] {
+  const key = recordKey(target)
+  const at = transactions.findIndex(tx => recordKey(tx) === key)
+  return at < 0 ? transactions : transactions.filter((_, index) => index !== at)
+}
+
 /** `applied` is the trades that count: every screen derives holdings and cash from this one list. */
 export function buildHoldings(transactions: readonly Transaction[]): { holdings: Holding[]; errors: LedgerError[]; applied: Transaction[] } {
   const seen = new Set<string>()

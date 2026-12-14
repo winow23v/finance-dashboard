@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { allocation, buildHoldings, commitLedger, krwPositions, splitStored, paperSummary, rateOn, totalsByCurrency, valueHoldings } from './portfolio.ts'
+import { allocation, buildHoldings, commitLedger, removeRecord, krwPositions, splitStored, paperSummary, rateOn, totalsByCurrency, valueHoldings } from './portfolio.ts'
 
 const tx = (id, side, date, quantity, price, fee = 0, symbol = '005930') =>
   ({ id, market: 'KR', exchange: 'XKRX', symbol, side, date, quantity, price, fee, currency: 'KRW' })
@@ -199,4 +199,12 @@ test('saving keeps another tab\u2019s trade and an edit that failed to store', (
   assert.deepEqual([second.saved, second.unsaved.length], [true, 0])
   assert.deepEqual(disk.map(item => item.id), ['b', 'd', 'c', 'z'])
   assert.deepEqual(commitLedger(disk, []).transactions.map(item => item.id), ['b', 'd', 'c'])
+})
+
+test('deleting removes the picked record, not another that shares its id', () => {
+  const trade = quantity => ({ id: 'same', market: 'KR', exchange: 'XKRX', symbol: '263860', currency: 'KRW', side: 'buy', date: '2026-12-01', quantity, price: 100, fee: 0 })
+  const ledger = [trade(1), trade(2), trade(2)]
+  assert.deepEqual(removeRecord(ledger, trade(2)).map(item => item.quantity), [1, 2])
+  assert.deepEqual(removeRecord(ledger, trade(1)).map(item => item.quantity), [2, 2])
+  assert.equal(removeRecord(ledger, trade(3)), ledger)
 })

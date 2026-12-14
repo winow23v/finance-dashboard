@@ -7,7 +7,7 @@ import { Calculator, Plus, Trash2, Wallet } from 'lucide-react'
 import { guestPreferences } from '../storage/guestStorage'
 import { takeQueuedTrade, usePortfolio, type PortfolioAccount } from '../storage/usePortfolio'
 import { toast } from 'sonner'
-import { allocation, averageAfterBuy, buildHoldings, combinedKrw, paperSummary, parseTags, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
+import { removeRecord, allocation, averageAfterBuy, buildHoldings, combinedKrw, paperSummary, parseTags, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
 import BenchmarkChart from './BenchmarkChart'
 import { dailySnapshot, fixTradeRates, holdReasons, netInvested, parseTradeRates, usdAtTradeRates } from '../services/benchmark'
 import { stockHref } from '../services/marketListings'
@@ -219,7 +219,7 @@ function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, fxBasis, p
           {tx.fee > 0 && <small className="num">수수료 {formatMoney(tx.fee, tx.currency)}</small>}
           {(tx.memo || tx.tags?.length) && <p className="trade-review">{tx.memo}{tx.tags?.map(tag => <span key={tag} className="tag">#{tag}</span>)}</p>}
         </div>
-        {!preview && <button type="button" className="icon-button" aria-label="거래 삭제" title="거래 삭제" onClick={() => setTransactions(previous => { const at = previous.findIndex(item => item.id === tx.id); return previous.filter((_, position) => position !== at) })}><Trash2 size={15} aria-hidden="true" /></button>}
+        {!preview && <button type="button" className="icon-button" aria-label="거래 삭제" title="거래 삭제" onClick={() => setTransactions(previous => removeRecord(previous, tx))}><Trash2 size={15} aria-hidden="true" /></button>}
       </li>)}</ul>
       <p className="heatmap-meta">{paper ? '세금·배당·추가 입출금은 반영하지 않는 연습용 계산입니다.' : '세금·배당·환전 손익은 반영하지 않는 기록용 계산입니다.'}</p>
     </section>}
