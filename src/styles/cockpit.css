@@ -129,9 +129,9 @@ main { gap: 16px; padding-block: 20px 40px; }
 .one-minute {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "badge body controls" "steps steps steps";
   align-items: center; column-gap: 12px; row-gap: 4px; padding: 10px 14px 6px; border: 1px solid var(--border-subtle); border-radius: var(--radius-panel);
-  background: linear-gradient(90deg, var(--accent-bg), transparent 60%), var(--bg-surface);
+  background: var(--bg-surface);
 }
-.one-minute-badge { grid-area: badge; justify-self: start; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; background: var(--accent-bg); color: var(--accent); font-size: .75rem; font-weight: 750; }
+.one-minute-badge { grid-area: badge; justify-self: start; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; background: var(--bg-elevated); color: var(--muted); font-size: .75rem; font-weight: 750; }
 .caption-body { grid-area: body; display: grid; min-width: 0; font-size: .875rem; line-height: 1.6; }
 .caption { grid-area: 1 / 1; align-self: center; margin: 0; visibility: hidden; opacity: 0; transform: translateY(4px); transition: opacity .28s, transform .28s, visibility .28s; }
 .caption[data-active="true"] { visibility: visible; opacity: 1; transform: none; }
@@ -670,7 +670,7 @@ dialog.sheet-wide .heatmap-map { height: calc(92dvh - 150px); min-height: 360px;
 .sector-bubbles svg { display: block; margin: 0 auto; max-width: 100%; height: auto; touch-action: manipulation; }
 .sector-rank, .sector-stocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); gap: 4px; margin: 10px 0; padding: 0; list-style: none; }
 .sector-rank button, .sector-stocks a { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 4px 8px; border: 1px solid var(--line); border-radius: var(--radius-control); font-size: .8125rem; text-align: left; overflow-wrap: anywhere; }
-.sector-rank button[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); }
+.sector-rank button[aria-pressed="true"] { background: var(--bg-elevated); color: var(--accent); }
 .sector-stocks small { white-space: nowrap; color: var(--muted); }
 .sector-detail p { margin: 6px 0; }
 .sector-bubbles g { cursor: pointer; }
@@ -728,24 +728,10 @@ details[open] > summary > .lucide-chevron-down { transform: rotate(180deg); }
 
 /* ---- v3.9: watchlist views, row affordance, quick toggles ---- */
 .ws-views { width: max-content; max-width: 100%; }
-.ws-row:hover > * { background: var(--accent-bg); }
-.ws-row:active > * { filter: brightness(1.12); }
-.ws-row:has(a.ws-name:focus-visible) > * { box-shadow: inset 0 0 0 1px var(--focus-ring); }
-.ws-go { color: var(--muted); vertical-align: middle; flex: none; align-self: center; }
-.ranking-list li.has-watch { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 4px; }
-.watch-star { width: 44px; height: 44px; border-color: transparent; background: transparent; }
-.watch-star[aria-pressed="true"] { color: var(--favorite); }
-@media (max-width: 767.98px) {
-  /* Volume and turnover share one line under the name and price. */
-  .ws-table tbody tr:not(.ws-detail) > th { grid-row: 1 / span 2; }
-  .ws-table tbody tr:not(.ws-detail) > td[data-label="거래량"] { grid-column: 1; grid-row: 3; flex-wrap: nowrap; white-space: nowrap; }
-  .ws-table tbody tr:not(.ws-detail) > td[data-label="거래대금"] { grid-column: 2; grid-row: 3; flex-wrap: nowrap; white-space: nowrap; justify-self: end; }
+/* Neutral hover, mouse only: a tap must not leave the row painted. */
+@media (hover: hover) and (pointer: fine) {
+  .ws-row:hover > * { background: var(--bg-elevated); }
 }
-
-/* ---- v3.9: watchlist views, row affordance, quick toggles ---- */
-.ws-views { width: max-content; max-width: 100%; }
-.ws-row:hover > * { background: var(--accent-bg); }
-.ws-row:active > * { filter: brightness(1.12); }
 .ws-row:has(a.ws-name:focus-visible) > * { box-shadow: inset 0 0 0 1px var(--focus-ring); }
 .ws-go { color: var(--muted); vertical-align: middle; flex: none; align-self: center; }
 .ranking-list li.has-watch { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 4px; }
