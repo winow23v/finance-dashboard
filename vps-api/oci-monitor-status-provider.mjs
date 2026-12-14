@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { constants } from 'node:fs'
-import { open } from 'node:fs/promises'
+import { lstat, open } from 'node:fs/promises'
+import { dirname } from 'node:path'
 
 const path = '/api/v1/monitor/oci/status'
 const maxBytes = 32 * 1024
@@ -25,6 +26,19 @@ function timestamp(value) {
   return Number.isFinite(millis) ? new Date(millis).toISOString() : null
 }
 
+// The producer records null when the policy holds no verdict. That is only accepted once provisioning is completed,
+// where the flag no longer gates a creation; it is passed on as unknown and never read as verified.
+const eligibility = (value, status) => typeof value === 'boolean' || (value === null && status === 'COMPLETED')
+
+// The API reads the file through its own primary group. That group stays identifiable inside PrivateUsers=true
+// (supplementary groups do not), so the directory and the file must both belong to it and be closed to other writers.
+async function checkDirectory(filename, ownerUid) {
+  const info = await lstat(dirname(filename))
+  if (!info.isDirectory() || info.uid !== ownerUid || info.gid !== process.getgid() || (info.mode & 0o022) !== 0) {
+    throw new Error('Invalid snapshot directory')
+  }
+}
+
 function publicStatus(snapshot, now) {
   const { arm, provisioning, monitor, notification, host } = snapshot
   const checkedAt = timestamp(monitor?.last_success_at)
@@ -36,7 +50,7 @@ function publicStatus(snapshot, now) {
   if (snapshot.schema_version !== 1 || !checkedAt || age < 0 || !region || !status ||
       ![arm, provisioning, monitor].every(isRecord) || failed === null ||
       flag(provisioning.created) === null || count(provisioning.attempts) === null ||
-      flag(provisioning.auto_create_enabled) === null || flag(arm.free_eligibility_verified) === null ||
+      flag(provisioning.auto_create_enabled) === null || !eligibility(arm.free_eligibility_verified, status) ||
       !(arm.shape_available === null || typeof arm.shape_available === 'boolean') ||
       ![arm.available_ocpus, arm.available_memory_gb].every(value => value === null || nonnegative(value) !== null) ||
       !(nonnegative(arm.target_ocpus) > 0 && nonnegative(arm.target_memory_gb) > 0)) {
@@ -114,11 +128,12 @@ function publicStatus(snapshot, now) {
 
 async function readSnapshot(filename, ownerUid) {
   if (!Number.isSafeInteger(ownerUid) || ownerUid < 0) throw new Error('Invalid snapshot owner')
+  await checkDirectory(filename, ownerUid)
   const file = await open(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const info = await file.stat()
     // An atomic replacement can unlink the old file while this descriptor still reads it.
-    if (!info.isFile() || info.uid !== ownerUid || info.nlink > 1 || (info.mode & 0o7137) !== 0 ||
+    if (!info.isFile() || info.uid !== ownerUid || info.gid !== process.getgid() || info.nlink > 1 || (info.mode & 0o7137) !== 0 ||
         info.size > maxBytes) throw new Error('Invalid snapshot file')
     const buffer = Buffer.alloc(maxBytes + 1)
     let length = 0

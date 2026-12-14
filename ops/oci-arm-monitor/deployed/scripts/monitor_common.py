@@ -21,13 +21,13 @@ def read_json(path):
 def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
-def atomic_json(path, data):
+def atomic_json(path, data, mode=0o600):
     path = Path(path)
     payload = json.dumps(data, ensure_ascii=False, allow_nan=False, indent=2).encode()+b'\n'
     fd, temporary = tempfile.mkstemp(prefix='.'+path.name, dir=path.parent)
     try:
         with os.fdopen(fd, 'wb') as output:
-            os.fchmod(output.fileno(), 0o600)
+            os.fchmod(output.fileno(), mode)
             output.write(payload); output.flush(); os.fsync(output.fileno())
         os.replace(temporary, path)
         directory = os.open(path.parent, os.O_DIRECTORY | os.O_RDONLY)
