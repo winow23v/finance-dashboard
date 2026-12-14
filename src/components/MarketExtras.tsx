@@ -33,9 +33,13 @@ function flowNote(data: KrSectors) {
     updated ? '공급자 갱신 ' + kstTime.format(new Date(updated)) + ' KST' : null].filter(Boolean).join(' · ')
 }
 
+export function useKrSectors() {
+  return usePublicData('/api/v1/market/kr/sectors', 0, parse, 15_000, false, cache)
+}
+
 // Shown only where the data can exist (owner account); other members never get an empty "미연결" card.
 export function KrSectorsFlows({ summary }: { summary?: boolean } = {}) {
-  const result = usePublicData('/api/v1/market/kr/sectors', 0, parse, 15_000, false, cache)
+  const result = useKrSectors()
   if (result && !result.data && summary) return null
   return <section className="panel" aria-label="업종별 등락과 시장 수급">
     <div className="panel-heading"><h2>시장 수급 · 업종 강약</h2></div>

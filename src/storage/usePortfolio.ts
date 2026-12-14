@@ -15,6 +15,9 @@ export type PortfolioAccount = 'real' | 'paper'
 export const portfolioStorageKey = (account: PortfolioAccount, userId?: string) =>
   (account === 'paper' ? 'finance.portfolio.paper' : 'finance.portfolio') + (userId ? '.' + userId : '')
 
+export const paperSeedKey = (userId?: string) => 'finance.portfolio.paper.seed' + (userId ? '.' + userId : '')
+export const defaultPaperSeed = 10_000_000
+
 type Quote = { price: number | null; change: number | null; date: string | null; delayed?: boolean; live?: string }
 const noQuote: Quote = { price: null, change: null, date: null }
 

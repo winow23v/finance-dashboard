@@ -5,7 +5,7 @@ import { historyCache, historyPath, parseHistory } from '../services/fxRates'
 import { usePublicData } from '../services/usePublicData'
 import { Calculator, Plus, Trash2, Wallet } from 'lucide-react'
 import { guestPreferences } from '../storage/guestStorage'
-import { takeQueuedTrade, usePortfolio, type PortfolioAccount } from '../storage/usePortfolio'
+import { defaultPaperSeed, paperSeedKey, takeQueuedTrade, usePortfolio, type PortfolioAccount } from '../storage/usePortfolio'
 import { toast } from 'sonner'
 import { removeRecord, totalsByCurrency, allocation, averageAfterBuy, buildHoldings, combinedKrw, paperSummary, parseTags, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
 import { liveLabel } from '../services/liveQuotes'
@@ -22,8 +22,6 @@ import { InfoTip } from './InfoTip'
 const today = () => { const now = new Date(); return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10) }
 const tone = (value: number | null | undefined) => !value ? 'flat' : value > 0 ? 'up' : 'down'
 const quantityText = (value: number) => financialNumber(value, value % 1 ? 4 : 0)
-const defaultSeed = 10_000_000
-const seedKey = (userId?: string) => 'finance.portfolio.paper.seed' + (userId ? '.' + userId : '')
 let sequence = 0
 
 type Draft = { side: Side; date: string; quantity: string; price: string; fee: string; memo: string; tags: string }
@@ -77,8 +75,8 @@ function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, fxBasis, p
   const [calculator, setCalculator] = useState<Valued | null>(null)
   const [view, setView] = useState<'krw' | 'split'>('krw')
   const [seed, setSeed] = useState(() => {
-    const stored = guestPreferences.load(seedKey(userId))
-    return typeof stored === 'number' && stored > 0 ? stored : defaultSeed
+    const stored = guestPreferences.load(paperSeedKey(userId))
+    return typeof stored === 'number' && stored > 0 ? stored : defaultPaperSeed
   })
   const open = valued.filter(row => row.quantity > 0)
   const combined = combinedKrw(totals, usdKrw)
@@ -113,7 +111,7 @@ function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, fxBasis, p
   }
   const snapshot = preview ? null : dailySnapshot(day)
   const holds = preview || !kospi ? [] : holdReasons(day)
-  const saveSeed = (value: number) => { setSeed(value); guestPreferences.save(seedKey(userId), value) }
+  const saveSeed = (value: number) => { setSeed(value); guestPreferences.save(paperSeedKey(userId), value) }
   const weights = useMemo(() => allocation(valued, usdKrw), [valued, usdKrw])
   // The dates the shown values are based on, and what is left out of them.
   const priceDates = [...new Set(open.flatMap(row => quoted[row.key]?.live ? [] : quoted[row.key]?.date ?? []))].sort()
