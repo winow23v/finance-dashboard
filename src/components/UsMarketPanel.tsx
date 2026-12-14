@@ -1,7 +1,8 @@
 import { SectorBars } from './SectorBars'
 import { useEffect, useState } from 'react'
 import { Clock, Compass, LayoutGrid, Zap } from 'lucide-react'
-import { SubTabs } from './SubTabs'
+import { LazySection } from './LazySection'
+import { track } from '../services/analytics'
 import { getJson, isNumber, isRecord } from '../services/apiFinanceService'
 import { createRequestCache } from '../services/requestCache'
 import { usePublicData } from '../services/usePublicData'
@@ -140,6 +141,16 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
     {basisNote}
   </section>
   return <div className="us-market-panel">
+    {!result ? <LoadingSkeleton message="미국 시장 지표를 불러오는 중입니다." shape="rows" />
+      : !data ? <div className="panel state insight-unconnected" role="status" data-state="unavailable">
+        <p>업종별 동향·주요 종목 데이터를 아직 불러오지 못합니다.</p>
+        <small>{codeReason(result.errorCode, '미국 시장 요약 API 미배포')}. 지수·종목 일봉은 종목 상세에서 확인하세요.</small>
+        {sessions}</div>
+      : <>
+        {/* Movers first, then the map, sector ETFs and the sessions. */}
+        <div className="market-grid">{movers}<LazySection title="주요 종목 히트맵" onShow={() => track('heatmap_view', { market: 'US' })}>{heatmap}</LazySection></div>
+        <div className="market-grid">{sectors}{sessions}</div>
+      </>}
     {vix !== null && <div className="us-market-strip" role="group" aria-label="미국 시장 상태">
       <span className="us-vix"><span>VIX</span>{vix === 'error' ? <small>불러오지 못함</small> : <>
         <strong className="num">{financialNumber(vix.value)}</strong>
@@ -147,16 +158,5 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
         <small className="muted">{vixClose?.label} · {vix.source} · 기준일 {vix.tradingDate}{vixClose?.stale ? ' · 갱신 지연' : ''}</small>
       </>}</span>
     </div>}
-    {!result ? <LoadingSkeleton message="미국 시장 지표를 불러오는 중입니다." shape="rows" />
-      : !data ? <div className="panel state insight-unconnected" role="status" data-state="unavailable">
-        <p>업종별 동향·주요 종목 데이터를 아직 불러오지 못합니다.</p>
-        <small>{codeReason(result.errorCode, '미국 시장 요약 API 미배포')}. 지수·종목 일봉은 종목 상세에서 확인하세요.</small>
-        {sessions}</div>
-      : <SubTabs market="US" label="해외시장 보기" sticky items={[
-        { id: 'movers', label: '주요 종목', icon: Zap, content: movers },
-        { id: 'heatmap', label: '히트맵', icon: LayoutGrid, content: heatmap },
-        { id: 'sectors', label: '업종(ETF)', icon: Compass, content: sectors },
-        { id: 'sessions', label: '거래 세션', icon: Clock, content: sessions },
-      ]} />}
   </div>
 }

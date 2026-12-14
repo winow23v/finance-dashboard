@@ -5,7 +5,7 @@ import { compactShares } from './financialNumbers.ts'
 
 test('gainer and loser rankings never request the unsupported realtime duration', () => {
   for (const view of rankingViews) assert.equal(view.type.startsWith('TOP_') && view.duration === 'realtime', false, view.type)
-  assert.equal(rankingPath(rankingViews[0], 5), '/api/v1/toss/rankings?market=KR&type=TOP_GAINERS&duration=1d&count=5')
+  assert.equal(rankingPath(rankingViews.find(view => view.key === 'gainers'), 5), '/api/v1/toss/rankings?market=KR&type=TOP_GAINERS&duration=1d&count=5')
 })
 
 test('parsers keep missing names and times as null and reject empty index data', () => {

@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 
-const phone = '(max-width: 780px)'
+const phone = '(max-width: 767.98px)'
 const subscribe = (change: () => void) => {
   const media = matchMedia(phone)
   media.addEventListener('change', change)

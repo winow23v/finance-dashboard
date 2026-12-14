@@ -8,7 +8,7 @@ a { color: inherit; }
 
 /* ---------- Shell ---------- */
 .app { --header-height: 56px; --rail-width: 220px; --content-width: 1680px; }
-.app.rail-collapsed { --rail-width: 64px; }
+.app.rail-collapsed { --rail-width: 76px; }
 .topbar {
   grid-template-columns: var(--rail-width) minmax(0, 1fr) auto;
   gap: 12px;
@@ -75,7 +75,6 @@ a { color: inherit; }
 .side-navigation a, .rail-toggle { gap: 12px; min-height: 44px; padding-inline: 12px; border-radius: 10px; font-weight: 600; }
 .side-navigation a[aria-current] { background: var(--accent-bg); color: var(--accent); box-shadow: none; }
 .rail-toggle { margin: auto 0 0; border: 0; color: var(--disabled); }
-.rail-tooltip { z-index: 40; padding: 6px 10px; border-radius: 8px; background: var(--bg-elevated); color: var(--text); box-shadow: var(--shadow-popover); font-size: .8125rem; }
 
 main { gap: 16px; padding-block: 20px 40px; }
 .page-heading { justify-content: space-between; align-items: center; gap: 12px; min-height: 40px; }
@@ -146,7 +145,7 @@ main { gap: 16px; padding-block: 20px 40px; }
 .caption-steps i { position: relative; display: block; width: 100%; height: 3px; overflow: hidden; border-radius: 2px; background: var(--border-strong); }
 .caption-steps [aria-current] i::after { content: ""; position: absolute; inset: 0; background: var(--accent); transform-origin: left; animation: fd-caption linear both; animation-duration: inherit; animation-play-state: inherit; }
 @keyframes fd-caption { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-@media (max-width: 780px) {
+@media (max-width: 767.98px) {
   .one-minute { grid-template-areas: "badge . controls" "body body body" "steps steps steps"; }
 }
 @media (pointer: coarse) {
@@ -257,7 +256,7 @@ main { gap: 16px; padding-block: 20px 40px; }
 .holdings-table td small { display: block; }
 .holdings-table .row-actions { display: flex; justify-content: flex-end; align-items: center; gap: 4px; }
 /* Phones: every holding becomes a two-line card — name/quantity, then value/P&L — with no sideways scroll. */
-@media (max-width: 780px) {
+@media (max-width: 767.98px) {
   .holdings-table, .holdings-table tbody { display: block; }
   .holdings-table thead { display: none; }
   .holdings-table tr {
@@ -299,8 +298,8 @@ main { gap: 16px; padding-block: 20px 40px; }
 
 /* ---------- Tablet & phone ---------- */
 @media (max-width: 1100px) { .app { --rail-width: 200px; } .command-trigger-label { display: none; } }
-@media (max-width: 780px) { .command-trigger { border-color: transparent; background: transparent; min-width: 44px; min-height: 44px; justify-content: center; padding: 0; margin: 0; } }
-@media (min-width: 781px) and (max-width: 1300px) {
+@media (max-width: 767.98px) { .command-trigger { border-color: transparent; background: transparent; min-width: 44px; min-height: 44px; justify-content: center; padding: 0; margin: 0; } }
+@media (min-width: 768px) and (max-width: 1300px) {
   .command-trigger { min-width: 44px; padding-inline: 12px; }
   .command-trigger kbd { display: none; }
 }
@@ -316,7 +315,7 @@ main { gap: 16px; padding-block: 20px 40px; }
   .ticker-item { grid-template-columns: auto; line-height: 1.2; padding-block: 2px; }
   .ticker-delta { align-self: start; }
 }
-@media (max-width: 780px) {
+@media (max-width: 767.98px) {
   .app { --header-height: 104px; }
   .sidebar { display: none; }
   .topbar { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 52px 52px; padding: env(safe-area-inset-top) 8px 0 12px; gap: 0 4px; }
@@ -359,7 +358,7 @@ main { gap: 16px; padding-block: 20px 40px; }
 .command-list [cmdk-item][data-selected="true"] :is(.command-item-label, svg) { color: var(--accent); }
 .command-item-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .command-empty { padding: 24px; text-align: center; color: var(--muted); }
-@media (max-width: 780px) { .command-dialog { width: calc(100vw - 16px); margin-top: max(8px, env(safe-area-inset-top)); } }
+@media (max-width: 767.98px) { .command-dialog { width: calc(100vw - 16px); margin-top: max(8px, env(safe-area-inset-top)); } }
 /* Grid children never widen their track: long segment rows scroll inside instead. */
 .cockpit-chart, .side-card, .hero-card { grid-template-columns: minmax(0, 1fr); }
 .cockpit-chart-head .segmented { flex: 0 1 auto; min-width: 0; }
@@ -369,7 +368,7 @@ main { gap: 16px; padding-block: 20px 40px; }
 .terminal-detail .analysis-quote .analysis-price strong, .us-quote-price { font-family: var(--font-mono); letter-spacing: -.03em; }
 .terminal-detail .sub-tabs { margin-top: 4px; }
 .stock-toolbar { display: flex; flex-wrap: wrap; gap: 6px; }
-@media (min-width: 781px) {
+@media (min-width: 768px) {
   .terminal-detail .analysis-quote {
     position: sticky; top: var(--header-height); z-index: 4;
     background: color-mix(in srgb, var(--bg-surface) 94%, transparent); backdrop-filter: blur(12px);
@@ -404,7 +403,7 @@ main { gap: 16px; padding-block: 20px 40px; }
 .fx-converter-result { display: grid; gap: 4px; margin: 14px 0 0; }
 .fx-converter-result strong { font-size: 1.5rem; }
 .fx-converter-result small { color: var(--muted); font-size: .75rem; }
-@media (max-width: 780px) {
+@media (max-width: 767.98px) {
   .fx-converter-row { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
   .fx-converter-row > .field:first-child { grid-column: 1 / -1; }
   .compare-table td strong { font-size: 1rem; }
@@ -448,7 +447,7 @@ main { gap: 16px; padding-block: 20px 40px; }
 .change-text[data-tone="down"] { color: var(--down); }
 .change-text[data-tone="flat"] { color: var(--muted); }
 .data-grid .favorite-button { width: 40px; height: 40px; }
-@media (max-width: 780px) {
+@media (max-width: 767.98px) {
   .chip-row-note { flex-basis: 100%; margin: 0; }
   .data-grid td { padding: 6px 8px; }
   .krx-table .data-grid :is(th, td):nth-child(4) { display: none; } /* turnover: keep the phone table readable */
@@ -485,7 +484,7 @@ main { gap: 16px; padding-block: 20px 40px; }
 .google-login:hover:not(:disabled) { opacity: .92; }
 .gate-note { display: flex; align-items: center; gap: 6px; font-size: .8125rem; }
 .member-gate > .footer-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; font-size: .8125rem; }
-@media (max-width: 780px) {
+@media (max-width: 767.98px) {
   .gate-backdrop { grid-template-columns: 1fr; grid-template-rows: 48px 1fr 1fr; }
   .gate-ghost-side { display: none; }
   .gate-card { padding: 24px 20px; }
@@ -509,10 +508,10 @@ main { gap: 16px; padding-block: 20px 40px; }
 .compare-swatch { width: 10px; height: 10px; margin-top: 6px; border-radius: 3px; background: var(--accent); }
 .compare-pick[data-slot="b"] .compare-swatch { background: var(--favorite); }
 .compare-note { margin: 0; color: var(--muted); font-size: .75rem; }
-@media (max-width: 780px) { .compare-pickers { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 767.98px) { .compare-pickers { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- ⑨ Phone touch targets: every control at least 44×44 ---------- */
-@media (max-width: 780px) {
+@media (max-width: 767.98px) {
   .skip-link { min-height: 44px; display: inline-flex; align-items: center; }
   :is(.text-link, .side-card-more, .footer-links a, .ws-name, .section-heading > a[href]) { display: inline-flex; align-items: center; min-height: 44px; }
   .table-stock { display: inline-grid; align-content: center; min-height: 44px; }
@@ -522,11 +521,11 @@ main { gap: 16px; padding-block: 20px 40px; }
   details > summary { min-height: 44px; display: flex; align-items: center; }
   :is(.fx-preferences, .currency-options, .market-heatmap, .watch-workspace) label:has(> input[type="checkbox"]) { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
 }
-@media (max-width: 780px) {
+@media (max-width: 767.98px) {
   :is(.text-link, .side-card-more, .footer-links a, .ws-name) { min-width: 44px; justify-content: center; }
   .periods button, .segment-tabs button, [role="tablist"] button { min-width: 44px; min-height: 44px; }
 }
-@media (max-width: 780px) { table th[scope="row"] > a[href]:not(.table-stock) { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; } }
+@media (max-width: 767.98px) { table th[scope="row"] > a[href]:not(.table-stock) { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; } }
 
 /* v3.1 cleanup: sector view toggle, watchlist quick group/backup, FX recent rates and converter presets */
 .us-market-panel .panel-heading.compact { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 0 8px; border: 0; }
@@ -609,16 +608,16 @@ img.flag { display: inline-block; flex: none; border-radius: 50%; vertical-align
 .confirm-message { margin: 0 0 16px; line-height: 1.6; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .button.button-danger { background: var(--red); border-color: transparent; color: #fff; }
-@media (max-width: 780px) { .confirm-actions .button { flex: 1; min-height: 44px; } }
+@media (max-width: 767.98px) { .confirm-actions .button { flex: 1; min-height: 44px; } }
 .storage-places { display: grid; gap: 6px; margin: 0 0 12px; font-size: .875rem; }
 .storage-places > div { display: grid; grid-template-columns: minmax(140px, 200px) 1fr; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border-subtle); }
 .storage-places dt { font-weight: 650; }
 .storage-places dd { margin: 0; color: var(--text-secondary); }
-@media (max-width: 780px) { .storage-places > div { grid-template-columns: 1fr; gap: 2px; } }
+@media (max-width: 767.98px) { .storage-places > div { grid-template-columns: 1fr; gap: 2px; } }
 .fx-copy { margin-left: 4px; vertical-align: middle; }
 
 /* Phones: the header is two rows (104px) plus the top safe area. Anything scrolled or stuck below it has to clear both. */
-@media (max-width: 780px) {
+@media (max-width: 767.98px) {
   html { scroll-padding-top: calc(104px + env(safe-area-inset-top) + 8px); }
   .sub-tabs-list.sticky { top: calc(var(--header-height) + env(safe-area-inset-top) + 4px); }
   /* A faded right edge says the index strip scrolls; the end padding keeps the last item clear of the fade. */
@@ -644,7 +643,7 @@ img.flag { display: inline-block; flex: none; border-radius: 50%; vertical-align
 .settings-panel > .setting { margin: 0; padding-inline: var(--space-panel); }
 input[type="email"] { border: 1px solid var(--line); background: var(--surface-elevated); color: var(--text); }
 /* Phones: the quote block sits directly on the stock panel instead of a second box inside it. */
-@media (max-width: 780px) { .stock-detail .analysis-quote { padding-inline: 0; border-inline: 0; border-top: 0; border-radius: 0; background: transparent; box-shadow: none; } }
+@media (max-width: 767.98px) { .stock-detail .analysis-quote { padding-inline: 0; border-inline: 0; border-top: 0; border-radius: 0; background: transparent; box-shadow: none; } }
 
 /* ---------- 52-week position and RSI gauges ---------- */
 .price-gauges { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin: 16px 0; }
@@ -725,7 +724,7 @@ details[open] > summary > .lucide-chevron-down { transform: rotate(180deg); }
 .chart-readout dd { margin: 0; }
 .chart-readout-date { font-weight: 700; }
 .chart-readout[data-active] .chart-readout-date { color: var(--accent); }
-@media (min-width: 781px) { .chart-readout { min-height: 1.45em; } }
+@media (min-width: 768px) { .chart-readout { min-height: 1.45em; } }
 
 /* ---- v3.9: watchlist views, row affordance, quick toggles ---- */
 .ws-views { width: max-content; max-width: 100%; }
@@ -736,7 +735,7 @@ details[open] > summary > .lucide-chevron-down { transform: rotate(180deg); }
 .ranking-list li.has-watch { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 4px; }
 .watch-star { width: 44px; height: 44px; border-color: transparent; background: transparent; }
 .watch-star[aria-pressed="true"] { color: var(--favorite); }
-@media (max-width: 780px) {
+@media (max-width: 767.98px) {
   /* Volume and turnover share one line under the name and price. */
   .ws-table tbody tr:not(.ws-detail) > th { grid-row: 1 / span 2; }
   .ws-table tbody tr:not(.ws-detail) > td[data-label="거래량"] { grid-column: 1; grid-row: 3; flex-wrap: nowrap; white-space: nowrap; }
@@ -752,7 +751,7 @@ details[open] > summary > .lucide-chevron-down { transform: rotate(180deg); }
 .ranking-list li.has-watch { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 4px; }
 .watch-star { width: 44px; height: 44px; border-color: transparent; background: transparent; }
 .watch-star[aria-pressed="true"] { color: var(--favorite); }
-@media (max-width: 780px) {
+@media (max-width: 767.98px) {
   /* Volume and turnover share one line under the name and price. */
   .ws-table tbody tr:not(.ws-detail) > th { grid-row: 1 / span 2; }
   .ws-table tbody tr:not(.ws-detail) > td[data-label="거래량"] { grid-column: 1; grid-row: 3; flex-wrap: nowrap; white-space: nowrap; }
@@ -773,7 +772,7 @@ details[open] > summary > .lucide-chevron-down { transform: rotate(180deg); }
 .zone-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 8px; }
 .detail-invite { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; padding: 10px 12px; border: 1px dashed var(--border-strong); border-radius: var(--radius-control); }
 .scroll-top { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: 20px; z-index: 20; width: 44px; height: 44px; border-radius: 50%; background: var(--bg-surface); box-shadow: 0 4px 14px #0006; }
-@media (max-width: 780px) {
+@media (max-width: 767.98px) {
   .scroll-top { bottom: calc(52px + 12px + env(safe-area-inset-bottom)); }
   /* iOS zooms into a field below 16px. */
   input, select, textarea { font-size: max(16px, 1em); }
@@ -798,7 +797,7 @@ details[open] > summary > .lucide-chevron-down { transform: rotate(180deg); }
 .ticker-strip.slim { align-items: center; }
 .ticker-strip.slim .ticker-item { display: flex; flex-direction: row; align-items: baseline; gap: 6px; min-height: 32px; padding: 2px 10px; }
 .app.ticker-slim { --header-height: 48px; }
-@media (max-width: 780px) {
+@media (max-width: 767.98px) {
   .app.ticker-slim { --header-height: 92px; }
   .app.ticker-slim .topbar { grid-template-rows: 52px 40px; }
   .ticker-strip.slim { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: hidden; mask-image: none; padding-inline-end: 0; }
@@ -814,4 +813,26 @@ details[open] > summary > .lucide-chevron-down { transform: rotate(180deg); }
 @media (max-width: 480px) {
   .cockpit-chart-head .segmented { flex: 1 1 0; flex-wrap: wrap; overflow: visible; }
   .cockpit-chart-head .segmented > button { flex: 1 0 auto; min-width: 0; padding-inline: 4px; font-size: .75rem; }
+}
+
+/* ---- v3.11: section sub-tabs and the stacked market pages ---- */
+.section-nav { justify-self: start; }
+.section-nav a { min-height: 40px; }
+.market-explorer .page-heading { position: sticky; top: calc(var(--header-height) + env(safe-area-inset-top)); z-index: 4; padding-block: 6px; background: var(--bg-canvas); }
+.index-basis-line { margin: 0; }
+.market-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+@container dashboard (min-width: 1100px) { .market-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.lazy-section { min-width: 0; }
+.lazy-section.waiting { min-height: 240px; }
+.us-dow { margin: 0; }
+.market-grid .ranking-list { grid-template-columns: minmax(0, 1fr); }
+.ws-region { justify-self: start; align-self: start; width: max-content; }
+/* Narrow desktop (tablet): the indices get their own row so none of them is cut off beside the menu. */
+@media (min-width: 768px) and (max-width: 1199.98px) {
+  .app, .app.ticker-slim { --header-height: 100px; }
+  .app .topbar { grid-template-rows: 54px 44px; row-gap: 0; }
+  .app .top-actions { grid-column: 3; grid-row: 1; }
+  .app .ticker-strip { grid-column: 1 / -1; grid-row: 2; mask-image: none; padding-inline: 8px 0; }
+  .app .ticker-strip.slim { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .app .ticker-strip.slim .ticker-item { flex-wrap: wrap; justify-content: center; align-content: center; row-gap: 0; line-height: 1.25; }
 }

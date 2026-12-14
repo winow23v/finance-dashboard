@@ -1,4 +1,3 @@
-import { AdminNav } from './AdminNav'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { useEffect, useState } from 'react'
 import { useConfirm } from './ui/ConfirmDialog'
@@ -60,7 +59,6 @@ export function MemberAdmin({ userId }: { userId: string }) {
     <div className="section-heading"><h2>회원 목록</h2>
       <button className="button" disabled={busy} onClick={() => { setError(''); reload(value => value + 1) }}>목록 새로고침</button>
     </div>
-    <AdminNav current="members" />
     <form className="member-filter" onSubmit={event => {
       event.preventDefault()
       setError('')
