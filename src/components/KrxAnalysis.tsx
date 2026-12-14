@@ -129,7 +129,8 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
           <header className="analysis-quote">
             <div className="stock-identity">
               <h1>{data.name}</h1>
-              {data.fullName && data.fullName !== data.name && <small>{data.fullName}</small>}
+              {/* "삼성전자보통주" under "삼성전자" only repeats the title; the share class is in the line below. */}
+              {data.fullName && data.fullName !== data.name && data.fullName.replace(/\s*보통주$/, '') !== data.name && <small>{data.fullName}</small>}
               <small>{data.symbol}, {data.market} (XKRX), KRW{data.shareClass && ' / ' + data.shareClass}</small>
             </div>
             {quote ? <div className="analysis-price">

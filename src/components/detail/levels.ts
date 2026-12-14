@@ -36,3 +36,25 @@ export type Levels = {
   apply: (field: CalculatorField, value: number) => void
 }
 export const LevelsContext = createContext<Levels | null>(null)
+
+// Minute bars are unadjusted. A split-adjusted daily series shares their price basis only if no split separates them,
+// which is checked against the data itself: every session on screen needs its own daily bar, and its minute closes
+// must fall inside that bar's range. A newer session without a daily bar cannot be told apart from a split, so it hides.
+const rangeSlack = 0.01
+const insideShare = 0.9 // extended-hours trades may leave the regular range; a split moves every trade out
+export function minuteBasisMatches(adjustment: string, daily: readonly { tradingDate: string; low: number; high: number }[],
+  minutes: readonly { date: string; close: number }[]) {
+  if (adjustment === 'unadjusted') return true
+  if (adjustment !== 'split-adjusted' || !minutes.length) return false
+  const byDate = new Map(daily.map(bar => [bar.tradingDate, bar]))
+  const sessions = new Map<string, { total: number; inside: number }>()
+  for (const minute of minutes) {
+    const bar = byDate.get(minute.date)
+    if (!bar) return false
+    const count = sessions.get(minute.date) ?? { total: 0, inside: 0 }
+    count.total++
+    if (minute.close >= bar.low * (1 - rangeSlack) && minute.close <= bar.high * (1 + rangeSlack)) count.inside++
+    sessions.set(minute.date, count)
+  }
+  return [...sessions.values()].every(count => count.inside / count.total >= insideShare)
+}

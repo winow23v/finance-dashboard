@@ -1068,7 +1068,11 @@ span.chart-body { display: block; }
 .watch-workspace > .panel-heading { padding-inline: 0; }
 .ws { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); min-width: 0; max-width: 100%; }
 .ws > *, .ws-toolbar > * { min-width: 0; }
-.ws-toolbar { display: grid; gap: var(--space-3); }
+.ws-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; }
+.ws-toolbar > * { grid-column: 1 / -1; }
+.ws-toolbar > .ws-views { grid-column: 1; grid-row: 1; justify-self: start; }
+.ws-toolbar > .ws-tools { grid-column: 2; grid-row: 1; flex-wrap: nowrap; }
+@media (max-width: 480px) { .segmented.ws-views button { padding-inline: 6px; min-width: 0; } }
 .ws-tools { display: flex; gap: var(--space-1); justify-content: flex-end; align-items: center; flex-wrap: wrap; }
 .ws-tools .icon-button[aria-expanded="true"], .ws-tools .button[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); }
 .ws-row { cursor: pointer; }
@@ -1135,6 +1139,7 @@ span.chart-body { display: block; }
   .ws-table td[data-label="거래량"]::before, .ws-table td[data-label="거래대금"]::before { content: attr(data-label); color: var(--muted); }
   .ws-table tbody tr:not(.ws-detail) > td.ws-summary, .ws-table tbody tr:not(.ws-detail) > td.ws-note { grid-column: 1 / -1; max-width: none; }
   .ws-table td.ws-note:empty { display: none; }
+  .ws-table tbody tr:not(.ws-detail) > td[data-empty] { display: none; }
   .ws-note:has(> span)::before { content: "내 메모"; color: var(--muted); font-size: .75rem; }
   .ws-table tbody tr:not(.ws-detail) > td.ws-row-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: var(--space-2); }
   .ws-row-actions .icon-button { width: 44px; height: 44px; border-color: var(--line); }
