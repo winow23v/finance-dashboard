@@ -2,6 +2,7 @@
 // the dynamic import is dead-code-eliminated from api-mode (production) builds.
 // Responses mirror the real /api/v1 shapes so existing parsers and components run unchanged.
 import { sampleExtras } from './sampleExtras'
+import { sampleScreener } from './sampleScreener'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
@@ -107,6 +108,8 @@ export function sampleResponse(path: string, method: string): Response | undefin
   const url = new URL(path, 'https://sample.invalid')
   const route = url.pathname
   const q = url.searchParams
+
+  if (route.startsWith('/api/v1/screener')) { const body = sampleScreener(route, q); if (body) return json(body) }
 
   if (route === '/api/v1/market/snapshot') return json({ source: { label: 'SAMPLE', simulated: false }, quotes: indices.map(index => {
     // US indices share the series their history route draws, as in production.

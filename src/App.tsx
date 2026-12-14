@@ -72,6 +72,8 @@ const FxSettings = lazy(() => import('./components/FxDashboard').then(module => 
 const MemberAdmin = lazy(() => import('./components/MemberAdmin').then(module => ({ default: module.MemberAdmin })))
 const ProviderHealth = lazy(() => import('./components/ProviderHealth').then(module => ({ default: module.ProviderHealth })))
 const StockDetail = lazy(() => import('./components/StockDetail').then(module => ({ default: module.StockDetail })))
+const Screener = lazy(() => import('./components/screener/Screener').then(module => ({ default: module.Screener })))
+const SignalWidget = lazy(() => import('./components/screener/SignalWidget').then(module => ({ default: module.SignalWidget })))
 const Compare = lazy(() => import('./components/Compare').then(module => ({ default: module.Compare })))
 const Portfolio = lazy(() => import('./components/Portfolio').then(module => ({ default: module.Portfolio })))
 const HistoryChart = lazy(() => import('./components/HistoryChart'))
@@ -89,7 +91,7 @@ type Tab = typeof mainMenu[number]['id']
 const marketTabs = [{ id: 'domestic', label: '국내' }, { id: 'global', label: '해외' }] as const
 const adminPages = [{ id: 'settings', label: '일반' }, { id: 'members', label: '회원 승인 관리' }, { id: 'providers', label: '공급자 운영 상태' }] as const
 type MarketPage = typeof marketTabs[number]['id']
-type Page = Exclude<Tab, 'market'> | MarketPage | 'members' | 'providers' | 'trends' | `economy/fx/${string}` | `stock/${string}` | `index/${string}`
+type Page = Exclude<Tab, 'market'> | MarketPage | 'compare/ab' | 'members' | 'providers' | 'trends' | `economy/fx/${string}` | `stock/${string}` | `index/${string}`
 
 const marketIndices: readonly { id: IndexId; name: string; short: string; market: EquityMarket }[] = [
   { id: 'kospi', name: 'KOSPI', short: 'KOSPI', market: 'KR' }, { id: 'kosdaq', name: 'KOSDAQ', short: 'KOSDAQ', market: 'KR' },
@@ -206,7 +208,7 @@ function routePage(defaultMarket: SettingsState['market']): Page | undefined {
   if (parseStockPage(hash)) return hash as `stock/${string}`
   if (indexPage(hash)) return hash as `index/${string}`
   if (/^economy\/fx\/[A-Z]{3}\/[A-Z]{3}$/.test(hash)) return hash as `economy/fx/${string}`
-  if (hash === 'members' || hash === 'providers' || hash === 'trends') return hash
+  if (hash === 'members' || hash === 'providers' || hash === 'trends' || hash === 'compare/ab') return hash
   const route = mainMenu.find(item => item.id === hash)?.id
   return route === 'market' ? undefined : route
 }
@@ -353,7 +355,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
     return close && close.status !== 'unavailable' && close.changePercent !== null
       ? [{ label: id.toUpperCase(), percent: close.changePercent, basis: closeNote(close.tradingDate) + ' 종가' }] : []
   })
-  const section = market ? 'market' : economyPage ? 'economy' : tab === 'members' || tab === 'providers' ? 'settings' : tab
+  const section = market ? 'market' : economyPage ? 'economy' : tab === 'members' || tab === 'providers' ? 'settings' : tab === 'compare/ab' ? 'compare' : tab
   const usClose = marketQuotes?.find(quote => quote.id === 'spx')
   const usBasis = usClose && usClose.status !== 'unavailable' ? closeNote(usClose.tradingDate) + ' 종가' : undefined
 
@@ -625,7 +627,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
               aria-current={tab === id ? 'page' : undefined}>{label}</a>)}
           </nav>}
         </div>}
-        {!stock && section === 'compare' && <SectionNav label="분석·비교 화면" current="compare" items={[{ id: 'compare', label: 'A vs B 비교' }]} />}
+        {!stock && section === 'compare' && <SectionNav label="분석·비교 화면" current={tab} items={[{ id: 'compare', label: '신호 스크리너' }, { id: 'compare/ab', label: 'A vs B 비교' }]} />}
         {!stock && section === 'economy' && <SectionNav label="경제·일정 화면" current="economy" items={[{ id: 'economy', label: '환율·금리·물가' }]} />}
         {!stock && section === 'settings' && member?.admin && <SectionNav label="설정 화면" current={tab} items={adminPages} />}
         {sync && <WatchlistStatus sync={sync} email={member?.email} compact={!!stock} />}
@@ -655,6 +657,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           <div className="cockpit-grid">
             <div className="cockpit-main">
               <MainIndexChart indices={overviewIndices} mode={isApi ? 'api' : 'demo'} revision={request} selected={chartIndex} onSelect={setChartIndex} />
+              <LazySection title="오늘의 투자 신호"><SignalWidget live={isApi} signedIn={!!member || sampleMode} /></LazySection>
               <HeatmapFold>
                 {isApi ? <KrxHeatmap data={krxOverview?.display} message={krxOverview?.lastCheck.message} summary />
                   : <SubTabs label="히트맵 시장" items={[
@@ -696,7 +699,8 @@ export function App({ member, signOut, accountBusy, accountError }: {
           {dow && <p className="heatmap-meta us-dow"><a className="text-link" href={href('index/dow')}>Dow Jones</a>{dow.status === 'unavailable' ? ' 값 미확인'
             : <> <b className="num">{financialNumber(dow.price)}</b>{dow.changePercent !== null && <span className="num"> {financialPercent(dow.changePercent, true)}</span>} · {dow.tradingDate} 종가 · {dow.source}{dow.status === 'stale' ? ' · 이전 값' : ''}</>}</p>}
         </>}
-        {tab === 'compare' && <Compare live={isApi} access={member?.admin ? 'admin' : member ? 'member' : 'guest'} />}
+        {tab === 'compare' && <Screener live={isApi} signedIn={!!member || sampleMode} />}
+        {tab === 'compare/ab' && <Compare live={isApi} access={member?.admin ? 'admin' : member ? 'member' : 'guest'} />}
         {tab === 'portfolio' && <Portfolio kospi={kospiClose} live={isApi} storage={member ? 'account' : 'browser'} userId={member?.userId} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} usdKrwDate={isApi ? usdKrw?.observationDate ?? undefined : undefined} fxBasis={usdKrwBasis} />}
         {tab === 'watchlist' && <Watchlist {...watchlistProps} standalone storage={member ? 'account' : 'browser'} owner={!!member?.admin} userId={member?.userId} />}
         {tab === 'trends' && isApi && <HistoryChart simulated={false} items={trendKeywords.map(name => ({ id: name, name }))} revision={revision} />}

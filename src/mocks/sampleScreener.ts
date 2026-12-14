@@ -1,0 +1,28 @@
+// Sample screener: the real engine run over the sample bars, so the preview shows real rule results on fake prices.
+import { listView, overviewView, screenSymbol, type Bar, type Snapshot } from '../../vps-api/signals-provider.mjs'
+import { indices, krStocks, makeBars, usStocks } from './sampleApi'
+
+let snapshot: Snapshot | undefined
+function build(): Snapshot {
+  const bars = (key: string, price: number, vola: number, volume: number, integer: boolean): Bar[] =>
+    makeBars(key, price, 260, vola, volume, integer).map(({ tradingDate, ...bar }) => ({ date: tradingDate, ...bar }))
+  const index = (id: string) => {
+    const item = indices.find(entry => entry.id === id)!
+    return new Map(bars('ix' + id, item.price, item.vola, 1, false).map(bar => [bar.date, bar.close]))
+  }
+  const kospi = index('kospi'), spx = index('spx')
+  const hits = [
+    ...krStocks.flatMap(stock => screenSymbol({ m: 'KR', x: stock.market, s: stock.symbol, n: stock.name }, bars('kr' + stock.symbol, stock.price, stock.vola, stock.vol, true), { index: kospi })),
+    ...usStocks.flatMap(stock => screenSymbol({ m: 'US', x: 'US', s: stock.symbol, n: stock.name }, bars('us' + stock.symbol, stock.price, stock.vola, stock.vol, false), { index: spx })),
+  ]
+  const date = makeBars('krdate', 100, 2, 0.01, 1, false).at(-1)!.tradingDate
+  const meta = (universe: number, name: string) => ({ status: 'available', tradingDate: date, universe, analyzed: universe, insufficient: 0, suspended: 0, basisBreak: 0, delayed: 0, index: name })
+  return { computedAt: new Date().toISOString(), computeMs: 1, markets: { KR: meta(krStocks.length, 'KOSPI'), US: meta(usStocks.length, 'S&P 500') }, hits }
+}
+
+export function sampleScreener(route: string, query: URLSearchParams): unknown {
+  snapshot ??= build()
+  if (route === '/api/v1/screener') return overviewView(snapshot, { owner: true, watch: query.get('watch')?.split(',') ?? [] })
+  const [, kind, value] = /^\/api\/v1\/screener\/(signals|states)\/([a-z-]+)$/.exec(route) ?? []
+  return kind ? listView(snapshot, { owner: true, ...(kind === 'signals' ? { signal: value } : { state: value }) }) : undefined
+}

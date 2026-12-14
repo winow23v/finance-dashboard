@@ -3,6 +3,8 @@
 const sectors = [['xlk', '기술', 'XLK'], ['xlf', '금융', 'XLF'], ['xle', '에너지', 'XLE'], ['xlv', '헬스케어', 'XLV'], ['xly', '경기소비재', 'XLY'],
   ['xlp', '필수소비재', 'XLP'], ['xli', '산업재', 'XLI'], ['xlu', '유틸리티', 'XLU'], ['xlc', '커뮤니케이션', 'XLC'], ['xlb', '소재', 'XLB'], ['xlre', '부동산', 'XLRE']]
 const leaders = [['AAPL', 'Apple'], ['MSFT', 'Microsoft'], ['NVDA', 'NVIDIA'], ['GOOGL', 'Alphabet Class A'], ['AMZN', 'Amazon'], ['DELL', 'Dell Technologies'], ['V', 'Visa'], ['BRK-B', 'Berkshire Hathaway Class B']]
+// Display names of the collected symbols that have one; others are shown by ticker.
+export const usNames = Object.fromEntries([...leaders, ...sectors.map(([, name, etf]) => [etf, name + ' 업종 ETF']), ['VOO', 'Vanguard S&P 500 ETF'], ['SCHD', 'Schwab U.S. Dividend Equity ETF']])
 const usable = result => result && (result.status === 'available' || result.status === 'stale') && result.quote
 
 const sessionNames = { premarket: '프리마켓', regular: '정규장', afterhours: '애프터마켓' }

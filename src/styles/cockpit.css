@@ -836,3 +836,54 @@ details[open] > summary > .lucide-chevron-down { transform: rotate(180deg); }
   .app .ticker-strip.slim { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .app .ticker-strip.slim .ticker-item { flex-wrap: wrap; justify-content: center; align-content: center; row-gap: 0; line-height: 1.25; }
 }
+
+/* ---- v3.13: signal screener ---- */
+.screener { display: grid; gap: 12px; min-width: 0; }
+.screen-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.screen-toolbar .button { margin-left: auto; }
+.screen-meta p { margin: 0 0 2px; overflow-wrap: anywhere; }
+.screen-meta [data-state="error"] { color: var(--down); }
+.screen-category, .signal-widget { display: grid; gap: 10px; min-width: 0; padding: 12px 16px; }
+.screen-category .panel-heading { padding: 0; border: 0; }
+.screen-category > .button { justify-self: start; }
+.screen-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; min-width: 0; padding: 2px; }
+.screen-chips::-webkit-scrollbar { display: none; }
+.screen-chips .chip { flex: none; white-space: nowrap; }
+.screen-chips .chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); }
+.screen-list { list-style: none; margin: 0; padding: 0; min-width: 0; container-type: inline-size; }
+.screen-row { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; border-bottom: 1px solid var(--border-subtle); }
+.screen-row .watch-star { min-width: 44px; min-height: 44px; }
+.screen-row a { display: grid; grid-template-columns: 32px minmax(0, 1.2fr) minmax(0, 1.6fr) minmax(0, 1.2fr); align-items: center; gap: 4px 10px; min-height: 56px; padding-block: 6px; color: inherit; }
+.screen-row a > * { min-width: 0; }
+.screen-row strong, .screen-row b { display: block; overflow-wrap: anywhere; }
+.screen-row b { font-size: .8125rem; }
+.screen-row small { display: block; color: var(--muted); font-size: var(--text-caption); }
+.screen-avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 999px; background: var(--accent-bg); color: var(--accent); font-size: .8125rem; font-weight: 700; }
+.screen-extra { color: var(--muted); font-weight: 500; }
+.screen-state { display: inline-block; padding: 0 6px; margin-right: 4px; border: 1px solid var(--border-subtle); border-radius: 999px; font-weight: 700; }
+.screen-state[data-state="confirmed"] { border-color: var(--accent); color: var(--accent); }
+.screen-state[data-state="exited"] { border-style: dashed; }
+.screen-metric { text-align: right; font-size: .8125rem; font-weight: 600; overflow-wrap: anywhere; }
+@container (width < 560px) {
+  .screen-row a { grid-template-columns: 32px minmax(0, 1fr) minmax(0, 1fr); }
+  .screen-row .screen-signal { grid-column: 2 / -1; grid-row: 2; }
+  .screen-row .screen-metric { grid-column: 3; grid-row: 1; }
+}
+.screen-name strong { word-break: keep-all; }
+@container (width < 360px) {
+  .screen-row a { grid-template-columns: 32px minmax(0, 1fr); }
+  .screen-row .screen-signal { grid-column: 2; grid-row: 2; }
+  .screen-row .screen-metric { grid-column: 2; grid-row: 3; text-align: left; }
+}
+.signal-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.signal-summary div { padding: 8px; border: 1px solid var(--border-subtle); border-radius: 10px; min-width: 0; }
+.signal-summary dt { color: var(--muted); font-size: var(--text-caption); }
+.signal-summary dd { margin: 0; font-size: 1.125rem; font-weight: 700; }
+.signal-widget > .segmented { justify-self: start; }
+.signal-risk summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.screen-guide { display: grid; gap: 12px; }
+.screen-guide dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 0; }
+.screen-guide dt { color: var(--muted); }
+.screen-guide dd { margin: 0; overflow-wrap: anywhere; }
+.screen-guide article { padding-block: 8px; border-top: 1px solid var(--border-subtle); }
+@media (max-width: 480px) { .signal-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } .screen-guide dl { grid-template-columns: minmax(0, 1fr); } }
