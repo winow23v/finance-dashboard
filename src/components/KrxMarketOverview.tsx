@@ -17,6 +17,9 @@ import { selectQuote } from '../services/priceBasis'
 
 const SectorBubbles = lazy(() => import('./SectorBubbles'))
 const link = (row: KrxMarketRow) => stockHref({ market: 'KR', exchange: 'XKRX', symbol: row.symbol })
+// Outside the up/flat/down scale.
+// Striped, so it cannot be read as the flat grey.
+const UNRATED_FILL = 'repeating-linear-gradient(45deg, #414B58 0 5px, #6b7280 5px 10px)'
 const rate = (row: KrxMarketRow) => row.changePercent === null ? '등락률 미확인' : financialPercent(row.changePercent, true)
 export function krxOverviewReason(reason: KrxOverview['reason']) {
   return reason === 'same-date-data-unavailable' ? '동일 거래일 자료 미확인'
@@ -135,7 +138,7 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
             {tiles.map(({ row: item, rect }) => {
               if (item.changePercent === null && !item.unrated) return null
               // A neutral grey outside the colour scale marks "rate unknown", so it is not read as flat.
-              const background = item.changePercent === null ? '#6b7280' : heatmapColor('KR', item.changePercent)
+              const background = item.changePercent === null ? UNRATED_FILL : heatmapColor('KR', item.changePercent)
               const itemKey = key(item)
               const label = item.shortName + ' ' + rate(item) + ' (' + item.symbol + ')'
               return <a key={itemKey} href={link(item)} className="heatmap-tile" aria-label={label}
@@ -154,7 +157,7 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
                 onBlur={() => { if (!active?.pinned) setActive(undefined) }}
                 onKeyDown={event => { if (event.key === 'Escape') setActive(undefined) }}
                 style={{ left: rect.x + '%', top: rect.y + '%', width: rect.width + '%', height: rect.height + '%',
-                  background, color: heatmapTextColor(background) }}>
+                  background, color: item.changePercent === null ? '#fff' : heatmapTextColor(background) }}>
                 <span className="heatmap-ticker">{item.shortName}</span><span className="heatmap-rate">{rate(item)}</span>
               </a>
             })}
@@ -182,6 +185,7 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
           {([[-3, '하락'], [0, '보합'], [3, '상승']] as const).map(([value, label]) => <span key={value}>
             <i aria-hidden="true" style={{ background: heatmapColor('KR', value) }} />{label} {financialPercent(value, true)}
           </span>)}
+          {selected.some(row => row.changePercent === null) && <span><i aria-hidden="true" style={{ background: UNRATED_FILL }} />등락률 미확인</span>}
         </div>}
       </div>
       <MarketBasis data={data} />

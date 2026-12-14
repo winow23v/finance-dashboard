@@ -20,7 +20,7 @@ let epoch = memberDataEpoch()
 const listeners = new Set<() => void>()
 const wanted = new Map<symbol, string[]>()
 let timer: ReturnType<typeof setTimeout> | undefined
-let ticks = 0, failures = 0, calendarAt = 0, busy = false, restBusy = false
+let ticks = 0, failures = 0, calendarAt = 0, busy = false, restBusy = false, restNotBefore = 0
 let requests = new AbortController()
 
 const emit = (next: State) => { state = next; listeners.forEach(listener => listener()) }
@@ -49,7 +49,7 @@ const read = (path: string) => getJson(path, false, requests.signal, 8_000)
 
 // The batched last prices run beside the socket reads, so a slow batch never delays the next lease renewal.
 async function readPrices(symbols: string[]) {
-  if (restBusy) return
+  if (restBusy || Date.now() < restNotBefore) return
   restBusy = true
   try {
     for (let start = 0; start < symbols.length && active(); start += BATCH) {
@@ -58,7 +58,8 @@ async function readPrices(symbols: string[]) {
     }
   } catch (error) {
     if (error instanceof FinanceApiError && (error.status === 401 || error.status === 403)) emit(empty)
-    // Anything else: the last received prices stay and the batch is read again on its next turn.
+    if (error instanceof FinanceApiError && error.status === 429) restNotBefore = Date.now() + error.retryAfterMs
+    // The last received prices stay and the batch is read again on its next turn.
   } finally { restBusy = false }
 }
 
