@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { guestPreferences } from './guestStorage'
-import { buildHoldings, dayChangeByCurrency, parseTransactions, totalsByCurrency, valueHoldings, type Transaction } from '../services/portfolio'
+import { buildHoldings, dayChangeByCurrency, splitStored, commitLedger, totalsByCurrency, valueHoldings, type LedgerUpdate, type Transaction } from '../services/portfolio'
 import { invalidateStockHistory, readKrxStockHistory, readUsStockHistory } from '../services/stockHistoryCache'
 import { priceBehind } from '../services/benchmark'
 import { retryDelayMs } from '../services/quoteRetry'
@@ -16,25 +16,41 @@ export const portfolioStorageKey = (account: PortfolioAccount, userId?: string) 
 type Quote = { price: number | null; change: number | null; date: string | null; delayed?: boolean }
 const noQuote: Quote = { price: null, change: null, date: null }
 
+const readLedger = (storageKey: string) => splitStored(guestPreferences.load(storageKey))
+
 // `preview` = fixed sample trades shown read-only: never loaded from or written to storage.
 export function usePortfolio({ account = 'real', userId, live, preview, asOf }: { account?: PortfolioAccount; userId?: string; live: boolean; preview?: Transaction[]; asOf?: string }) {
   const storageKey = portfolioStorageKey(account, userId)
-  const [state, setState] = useState(() => ({ key: storageKey, transactions: parseTransactions(guestPreferences.load(storageKey)) }))
-  // Switching account or user reloads that ledger instead of writing the previous one under the new key.
-  const stored = state.key === storageKey ? state.transactions : parseTransactions(guestPreferences.load(storageKey))
-  if (state.key !== storageKey) setState({ key: storageKey, transactions: stored })
-  const transactions = preview ?? stored
-  const setTransactions = (update: (previous: Transaction[]) => Transaction[]) => {
-    if (preview) return
-    setState(previous => ({ key: storageKey, transactions: update(previous.key === storageKey ? previous.transactions : stored) }))
-  }
+  const [state, setState] = useState(() => ({ key: storageKey, ...readLedger(storageKey) }))
+  // Switching account or user reloads that ledger instead of showing the previous one under the new key.
+  const current = state.key === storageKey ? state : { key: storageKey, ...readLedger(storageKey) }
+  if (state.key !== storageKey) setState(current)
+  const transactions = preview ?? current.transactions
   const [saveError, setSaveError] = useState(false)
+  // Opening a screen never writes: the ledger is stored only when the user adds or removes a trade.
+  const unsaved = useRef<{ key: string; updates: LedgerUpdate[] }>({ key: storageKey, updates: [] })
+  const pendingFor = (key: string) => unsaved.current.key === key ? unsaved.current.updates : []
+  /** The one write path. Returns whether the browser actually stored the change. */
+  const setTransactions = (update: LedgerUpdate): boolean => {
+    if (preview) return false
+    const result = commitLedger(guestPreferences.load(storageKey), pendingFor(storageKey), update,
+      records => guestPreferences.save(storageKey, records))
+    unsaved.current = { key: storageKey, updates: result.unsaved }
+    setSaveError(!result.saved)
+    setState({ key: storageKey, transactions: result.transactions, unreadable: result.unreadable })
+    return result.saved
+  }
+  // A trade recorded in another tab shows up here too; edits still waiting to be stored stay on screen.
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === storageKey) setState({ key: storageKey, ...commitLedger(guestPreferences.load(storageKey), pendingFor(storageKey)) })
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [storageKey])
   const [quotes, setQuotes] = useState<Record<string, Quote>>({})
   const { holdings, errors } = useMemo(() => buildHoldings(transactions), [transactions])
 
-  useEffect(() => {
-    if (!preview && state.key === storageKey) setSaveError(!guestPreferences.save(storageKey, state.transactions))
-  }, [state, storageKey, preview])
   const openKeys = holdings.filter(item => item.quantity > 0).map(item => item.key).join('|')
   useEffect(() => {
     if (!live) return
@@ -72,7 +88,7 @@ export function usePortfolio({ account = 'real', userId, live, preview, asOf }: 
   const totals = useMemo(() => totalsByCurrency(valued), [valued])
   const dayChange = useMemo(() => dayChangeByCurrency(valued,
     Object.fromEntries(Object.entries(quotes).map(([key, quote]) => [key, quote.change]))), [valued, quotes])
-  return { transactions, setTransactions, saveError, holdings, errors, prices, quoted: quotes, valued, totals, dayChange }
+  return { transactions, setTransactions, saveError, unreadable: preview ? 0 : current.unreadable.length, holdings, errors, prices, quoted: quotes, valued, totals, dayChange }
 }
 
 // "+ 거래 기록" on a stock page hands the stock to the portfolio's trade sheet through session storage.

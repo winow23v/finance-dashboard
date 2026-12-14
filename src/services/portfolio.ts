@@ -11,7 +11,7 @@ export type Holding = {
   key: string; market: 'KR' | 'US'; exchange: string; symbol: string; name?: string; currency: 'KRW' | 'USD'
   quantity: number; averageCost: number; costBasis: number; realizedPnl: number; fees: number
 }
-export type LedgerError = { id: string; reason: 'oversell' | 'invalid' }
+export type LedgerError = { id: string; reason: 'oversell' | 'invalid' | 'duplicate' }
 
 const round = (value: number) => Math.round(value * 1e8) / 1e8
 export const holdingKey = (tx: Pick<Transaction, 'market' | 'exchange' | 'symbol'>) => `${tx.market}:${tx.exchange}:${tx.symbol}`
@@ -21,10 +21,29 @@ export function validTransaction(tx: Transaction) {
     && Number.isFinite(tx.fee) && tx.fee >= 0 && /^\d{4}-\d{2}-\d{2}$/.test(tx.date)
 }
 
-export function buildHoldings(transactions: readonly Transaction[]): { holdings: Holding[]; errors: LedgerError[] } {
-  const ordered = [...transactions].sort((a, b) => a.date.localeCompare(b.date) || (a.side === b.side ? 0 : a.side === 'buy' ? -1 : 1))
-  const map = new Map<string, Holding>()
+// The same stored record twice (same id and figures) is one trade. Two trades that only look alike keep their own ids.
+const recordKey = (tx: Transaction) => [tx.id, holdingKey(tx), tx.side, tx.date, tx.quantity, tx.price, tx.fee, tx.currency].join('|')
+
+/** Removes the one record the reader picked; another record that merely shares its id stays. */
+export function removeRecord(transactions: Transaction[], target: Transaction): Transaction[] {
+  const key = recordKey(target)
+  const at = transactions.findIndex(tx => recordKey(tx) === key)
+  return at < 0 ? transactions : transactions.filter((_, index) => index !== at)
+}
+
+/** `applied` is the trades that count: every screen derives holdings and cash from this one list. */
+export function buildHoldings(transactions: readonly Transaction[]): { holdings: Holding[]; errors: LedgerError[]; applied: Transaction[] } {
+  const seen = new Set<string>()
+  const applied: Transaction[] = []
   const errors: LedgerError[] = []
+  const unique = transactions.filter(tx => {
+    const key = recordKey(tx)
+    if (!seen.has(key)) return !!seen.add(key)
+    errors.push({ id: tx.id, reason: 'duplicate' })
+    return false
+  })
+  const ordered = unique.sort((a, b) => a.date.localeCompare(b.date) || (a.side === b.side ? 0 : a.side === 'buy' ? -1 : 1))
+  const map = new Map<string, Holding>()
   for (const tx of ordered) {
     if (!validTransaction(tx)) { errors.push({ id: tx.id, reason: 'invalid' }); continue }
     const key = holdingKey(tx)
@@ -41,11 +60,12 @@ export function buildHoldings(transactions: readonly Transaction[]): { holdings:
       holding.quantity = round(holding.quantity - tx.quantity)
       if (holding.quantity === 0) holding.costBasis = 0
     }
+    applied.push(tx)
     holding.fees = round(holding.fees + tx.fee)
     holding.averageCost = holding.quantity > 0 ? holding.costBasis / holding.quantity : 0
     map.set(key, holding)
   }
-  return { holdings: [...map.values()], errors }
+  return { holdings: [...map.values()], errors, applied }
 }
 
 export type Valued = Holding & { price: number | null; marketValue: number | null; unrealizedPnl: number | null; returnPercent: number | null }
@@ -130,18 +150,33 @@ export function combinedKrw(totals: readonly Totals[], usdKrw: number | null | u
     returnPercent: costBasis > 0 ? round(unrealizedPnl / costBasis * 100) : null, rate }
 }
 
+/** KRW value of each open, priced position: the only per-position figure the totals and the weight bar add up. */
+export function krwPositions(valued: readonly Valued[], usdKrw: number | null | undefined) {
+  const rate = usdKrw && Number.isFinite(usdKrw) && usdKrw > 0 ? usdKrw : null
+  return valued.flatMap(row => {
+    if (row.quantity <= 0 || row.marketValue === null || row.currency === 'USD' && rate === null) return []
+    return [{ key: row.key, name: row.name ?? row.symbol, value: row.currency === 'USD' ? round(row.marketValue * (rate as number)) : row.marketValue }]
+  })
+}
+
+/** 100% bar slices: the six largest positions and the rest together. */
+export function allocation(valued: readonly Valued[], usdKrw: number | null | undefined) {
+  const sorted = krwPositions(valued, usdKrw).sort((a, b) => b.value - a.value)
+  const total = round(sorted.reduce((sum, row) => sum + row.value, 0))
+  const rest = round(sorted.slice(6).reduce((sum, row) => sum + row.value, 0))
+  return { total, slices: [...sorted.slice(0, 6), ...(rest > 0 ? [{ key: 'rest', name: '기타', value: rest }] : [])] }
+}
+
 /**
  * Practice-account total from the KRW seed. USD trades are paid from and returned to the same KRW cash at the reference
  * rate of the trade date (the last publication on or before it), so the total includes the FX gain or loss once.
- * Any missing rate or price makes the result null instead of a wrong number.
+ * Total is always cash plus the sum of the position values; any missing rate or price makes it null instead of a wrong number.
  */
 export function paperSummary(transactions: readonly Transaction[], seed: number, valued: readonly Valued[],
   rates: readonly { observationDate: string; rate: number }[], currentRate: number | null | undefined) {
-  const excluded = new Set(buildHoldings(transactions).errors.map(error => error.id))
   let cash = seed
   let missingRates = 0
-  for (const tx of transactions) {
-    if (excluded.has(tx.id)) continue
+  for (const tx of buildHoldings(transactions).applied) {
     const amount = tx.side === 'buy' ? -(tx.quantity * tx.price + tx.fee) : tx.quantity * tx.price - tx.fee
     if (tx.currency === 'KRW') { cash += amount; continue }
     const rate = rateOn(rates, tx.date)
@@ -149,12 +184,13 @@ export function paperSummary(transactions: readonly Transaction[], seed: number,
     else cash += amount * rate
   }
   const open = valued.filter(row => row.quantity > 0)
+  const positions = krwPositions(valued, currentRate)
   const unpriced = open.filter(row => row.marketValue === null).length
-  const needsRate = open.some(row => row.currency === 'USD')
-  const complete = !missingRates && !unpriced && (!needsRate || !!currentRate)
-  if (!complete) return { cash: missingRates ? null : round(cash), total: null, pnl: null, returnPercent: null, missingRates, unpriced }
-  const total = round(open.reduce((sum, row) => sum + (row.marketValue as number) * (row.currency === 'USD' ? currentRate as number : 1), cash))
-  return { cash: round(cash), total, pnl: round(total - seed), returnPercent: seed > 0 ? round((total - seed) / seed * 100) : null, missingRates, unpriced }
+  const complete = !missingRates && positions.length === open.length
+  if (!complete) return { cash: missingRates ? null : round(cash), holdingsValue: null, total: null, pnl: null, returnPercent: null, missingRates, unpriced }
+  const holdingsValue = round(positions.reduce((sum, row) => sum + row.value, 0))
+  const total = round(cash + holdingsValue)
+  return { cash: round(cash), holdingsValue, total, pnl: round(total - seed), returnPercent: seed > 0 ? round((total - seed) / seed * 100) : null, missingRates, unpriced }
 }
 
 /** Reference rate published on the date or up to 10 days before it (weekends and holidays); null outside the history. */
@@ -166,6 +202,12 @@ export function rateOn(rates: readonly { observationDate: string; rate: number }
   return found && Date.parse(date) - Date.parse(found.observationDate) <= 10 * 86_400_000 ? found.rate : null
 }
 
+/** Splits a stored ledger into the trades that can be read and the records that cannot, so saving never drops the latter. */
+export function splitStored(value: unknown): { transactions: Transaction[]; unreadable: unknown[] } {
+  if (!Array.isArray(value)) return { transactions: [], unreadable: [] }
+  return { transactions: parseTransactions(value), unreadable: value.filter(item => !parseTransactions([item]).length) }
+}
+
 /** Today's move of open positions from each holding's confirmed close-to-close change, per currency. */
 export function dayChangeByCurrency(valued: readonly Valued[], changes: Record<string, number | null | undefined>) {
   return (['KRW', 'USD'] as const).flatMap(currency => {
@@ -174,4 +216,18 @@ export function dayChangeByCurrency(valued: readonly Valued[], changes: Record<s
     if (!open.length) return []
     return [{ currency, amount: round(known.reduce((sum, row) => sum + row.quantity * (changes[row.key] as number), 0)), known: known.length, open: open.length }]
   })
+}
+
+export type LedgerUpdate = (previous: Transaction[]) => Transaction[]
+/**
+ * Applies the edits that could not be stored earlier, then this one, to the ledger as it is stored now, so neither
+ * another tab's trade nor an unsaved one is dropped. Records this version cannot read are written back untouched.
+ * Without `update` nothing is written.
+ */
+export function commitLedger(stored: unknown, unsaved: LedgerUpdate[], update?: LedgerUpdate, save?: (records: unknown[]) => boolean) {
+  const { transactions: base, unreadable } = splitStored(stored)
+  const updates = update ? [...unsaved, update] : unsaved
+  const transactions = updates.reduce((list, apply) => apply(list), base)
+  const saved = !!update && !!save?.([...transactions, ...unreadable])
+  return { transactions, unreadable, saved, unsaved: saved ? [] : updates }
 }
