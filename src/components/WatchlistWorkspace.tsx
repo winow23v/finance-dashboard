@@ -2,7 +2,7 @@ import { track } from '../services/analytics'
 import { navigate } from '../services/routes'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { SparklineSvg } from './watch/Sparkline'
-import { ChevronDown, ChevronRight, NotebookPen, Search, SlidersHorizontal, Star } from 'lucide-react'
+import { ChevronDown, ChevronRight, Info, Search, SlidersHorizontal, Star } from 'lucide-react'
 import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { favoriteKey } from '../services/watchlist'
 import { marketSymbolKey, type MarketSymbol } from '../types/marketSymbol'
@@ -20,7 +20,7 @@ import { guestPreferences } from '../storage/guestStorage'
 import { useWorkspace } from '../storage/useWorkspace'
 import { liveLabel } from '../services/liveQuotes'
 import { useConfirm } from './ui/ConfirmDialog'
-import { groupStats, setNote, type GroupStats } from '../storage/workspaceModel'
+import { groupStats, type GroupStats } from '../storage/workspaceModel'
 
 type Sort = 'custom' | 'change-desc' | 'change-asc' | 'turnover' | 'name'
 type Props = {
@@ -39,7 +39,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
   useSymbolNames()
   const [confirm, confirmDialog] = useConfirm()
   const watchedKeys = useMemo(() => selected.map(favoriteKey), [selected])
-  const { workspace, update, saveFailed } = useWorkspace(userId, watchedKeys, ready)
+  const { workspace, saveFailed } = useWorkspace(userId, watchedKeys, ready)
   const listingOf = useMemo(() => new Map(selected.map(item => [favoriteKey(item), item])), [selected])
   const [focus, setFocus] = useState<string>('all')
   const [filter, setFilter] = useState('')
@@ -47,7 +47,6 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
   const [move, setMove] = useState<'all' | 'up' | 'down'>('all')
   const [sort, setSort] = useState<Sort>('custom')
   const [open, setOpen] = useState<string>()
-  const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [profiles, setProfiles] = useState(new Map<string, CompanyProfile>())
   const [profileState, setProfileState] = useState<'idle' | 'loading' | 'error'>('idle')
   const [comments, setComments] = useState(new Map<string, CompanyComment>())
@@ -123,7 +122,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
     const change = quoteOf(key)?.changePercent
     if (move !== 'all' && !(typeof change === 'number' && (move === 'up' ? change > 0 : change < 0))) return false
     const comment = comments.get(key)
-    const text = [nameOf(key), item.symbol, workspace.notes[key]?.text ?? '', profiles.get(item.symbol)?.summary ?? '', comment?.sector ?? '', comment?.businessSummary ?? '', ...(comment?.themes ?? [])].join(' ').toLocaleLowerCase('ko-KR')
+    const text = [nameOf(key), item.symbol, profiles.get(item.symbol)?.summary ?? '', comment?.sector ?? '', comment?.businessSummary ?? '', ...(comment?.themes ?? [])].join(' ').toLocaleLowerCase('ko-KR')
     return words.every(word => text.includes(word))
   }
   const ordered = (keys: string[]) => {
@@ -208,7 +207,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
       {sections.map(section => <button type="button" key={section.id} aria-pressed={focused === section.id} onClick={() => setFocus(section.id)}>{section.name} <small>{section.keys.length}</small></button>)}
     </nav>}
     {(panel.search || panel.filters) && <div className="ws-filters terminal-filters">
-      {panel.search && <label className="ws-search">검색 <input type="search" autoFocus value={filter} maxLength={40} placeholder="종목·코드·사업·메모" onChange={event => setFilter(event.target.value)} /></label>}
+      {panel.search && <label className="ws-search">검색 <input type="search" autoFocus value={filter} maxLength={40} placeholder="종목·코드·사업" onChange={event => setFilter(event.target.value)} /></label>}
       {panel.filters && <>
         <label>등락 <select value={move} onChange={event => { setMove(event.target.value as typeof move); track('filter_change', { feature_name: 'watchlist_filter' }) }}><option value="all">전체</option><option value="up">상승</option><option value="down">하락</option></select></label>
         <label>정렬 <select value={sort} onChange={event => { setSort(event.target.value as Sort); track('filter_change', { feature_name: 'watchlist_sort' }) }}>
@@ -221,14 +220,14 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
       : view === 'category' ? '공시 업종코드를 먼저 따르는 대표 업종입니다.' : ''}
       {grouped.unclassified > 0 && <> {view === 'theme' ? '테마 없음' : '미분류'} {grouped.unclassified}개는 표시하지 않습니다. <button type="button" className="text-link" onClick={() => chooseView('all')}>전체에서 보기</button></>}
       {unverifiedSummaries && ' 핵심 사업 요약 일부는 공시 원문과 대조하지 않은 요약입니다.'}</p>
-    {saveFailed && <p className="heatmap-meta ws-sync" data-state="error" role="alert"><strong>메모를 저장하지 못했습니다.</strong></p>}
+    {saveFailed && <p className="heatmap-meta ws-sync" data-state="error" role="alert"><strong>관심종목 설정을 저장하지 못했습니다.</strong></p>}
   </div>
 
   const shown = sections.filter(section => focused === 'all' || section.id === focused)
   return <div className="ws">
     {confirmDialog}
     {header}
-    <GroupOverview sections={sections} statsFor={statsFor} turnoverFor={turnoverFor} nameOf={nameOf} notes={workspace.notes} onFocus={setFocus} />
+    <GroupOverview sections={sections} statsFor={statsFor} turnoverFor={turnoverFor} nameOf={nameOf} onFocus={setFocus} />
     {shown.map(section => {
       const keys = ordered(section.keys.filter(matches))
       const stats = statsFor(section.keys)
@@ -243,12 +242,11 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
         </header>
         {!collapsed && (keys.length ? <table className="data-grid ws-table" aria-label={section.name + ' 관심종목'}>
           <thead><tr><th scope="col">종목</th><th scope="col" className="num-col">현재가</th><th scope="col" className="num-col">등락</th><th scope="col" className="num-col">거래량</th><th scope="col" className="num-col">거래대금</th>
-            <th scope="col">핵심 사업</th><th scope="col">메모</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
+            <th scope="col">핵심 사업</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
           <tbody>{keys.map(key => {
             const item = listingOf.get(key)!
             const quote = quoteOf(key)
             const profile = item.market === 'KR' ? profiles.get(item.symbol) : undefined
-            const note = workspace.notes[key]
             const expanded = open === section.id + key
             const currency = item.market === 'KR' ? 'KRW' : 'USD'
             const price = quote ? (currency === 'USD' ? '$' + financialNumber(quote.price, 2) : financialNumber(quote.price, 0) + '원') : '—'
@@ -278,47 +276,34 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
                 ? <>{financialNumber(Math.round((quote!.turnover ?? quote!.confirmed!.turnover)! / 1e8), 0)}억원{quote!.live && <small>{quote!.confirmed!.tradingDate.slice(5)}</small>}</> : <span className="muted" aria-label="자료 없음">—</span>}</td>
               <td data-label="핵심 사업" data-empty={!owner || undefined} className="ws-summary">{!owner ? <small>—</small>
                 : <BusinessLine comment={comments.get(key)} profile={profile} loading={commentState === 'loading'} />}</td>
-              <td data-label="메모" className="ws-note">{note ? <span title={note.text}>{note.text}</span> : null}</td>
               <td className="ws-row-actions">
-                <button type="button" className="icon-button" aria-expanded={expanded} aria-label={nameOf(key) + ' 상세·메모'} onClick={() => setOpen(expanded ? undefined : section.id + key)}><NotebookPen size={15} aria-hidden="true" /></button>
+                <button type="button" className="icon-button" aria-expanded={expanded} aria-label={nameOf(key) + ' 상세 정보'} onClick={() => setOpen(expanded ? undefined : section.id + key)}><Info size={15} aria-hidden="true" /></button>
                 {/* The whole row is the link; the arrow only says so (the name is the keyboard target). */}
                 <ChevronRight className="ws-go" size={18} aria-hidden="true" />
               </td>
             </tr>
-            {expanded && <tr className="ws-detail"><td colSpan={8}>
-              <div className="ws-detail-grid">
-                <section aria-label="기업 정보">
-                  <h4>공시 기업 정보</h4>
-                  {item.market === 'US' ? <p className="heatmap-meta">미국 종목의 공시 기업 자료는 아직 제공하지 않습니다.</p>
-                    : !owner ? <p className="heatmap-meta">이 계정에서는 기업 정보를 제공하지 않습니다.</p>
-                    : profileState === 'error' && !profile ? <p className="heatmap-meta">기업 정보를 조회하지 못했습니다. 잠시 후 다시 열어 주세요.</p>
-                    : profile?.status === 'available' ? <>
-                      {profile.summary ? <p>{profile.summary}</p> : <p className="heatmap-meta">공시 XBRL에 부문별 매출이 없어 사업 분야를 표시하지 않습니다.</p>}
-                      {profile.industry && <p className="heatmap-meta">표준산업분류 코드 {profile.industry.code}{profile.industry.group && ` (${profile.industry.group})`} · {profile.industry.source}</p>}
-                      <p className="heatmap-meta">출처 {profile.source?.name}{profile.source?.receiptId && <> · 접수번호 <a href={`https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${profile.source.receiptId}`} rel="noopener noreferrer">{profile.source.receiptId}</a></>}
-                        {profile.asOf && <> · 기준 <time dateTime={profile.asOf}>{profile.asOf}</time></>}</p>
-                    </> : <p className="heatmap-meta">공시 기업 정보가 아직 없습니다. 곧 자동으로 채워집니다.</p>}
-                  <p className="heatmap-meta">대표 업종: {categoryOf(key).primary}{officialOf(key) && ` (${officialOf(key)!.system} ${officialOf(key)!.code}${officialOf(key)!.name ? ' ' + officialOf(key)!.name : ''})`}
-                    {categoryOf(key).themes.length > 0 && ` · 관련 테마: ${categoryOf(key).themes.join(', ')}`}</p>
-                  <p className="heatmap-meta">등록일 {workspace.addedAt[key] ? dateTime(workspace.addedAt[key]) : '기록 없음'}</p>
-                  {technical?.(item)}
-                  <a className="text-link" href={stockHref(item)}>기업 상세·분석 보기</a>
-                  <button type="button" className="button" disabled={blocked} onClick={async () => { if (await confirm(nameOf(key) + '을(를) 관심종목에서 해제할까요? 메모는 남습니다.', { title: '관심종목 해제', confirmLabel: '해제', danger: true })) onToggle(item) }}>
-                    <Star size={15} aria-hidden="true" /> 관심종목 해제</button>
-                </section>
-                <section aria-label="개인 메모">
-                  <h4>개인 메모 <small>기업 정보와 별도로 저장됩니다</small></h4>
-                  <textarea aria-label={nameOf(key) + ' 개인 메모'} rows={4} maxLength={2000} value={drafts[key] ?? note?.text ?? ''} onChange={event => setDrafts(current => ({ ...current, [key]: event.target.value }))} />
-                  <div className="ws-note-actions">
-                    <button type="button" className="button" disabled={drafts[key] === undefined || drafts[key] === (note?.text ?? '')}
-                      onClick={() => { update((current, now) => setNote(current, key, drafts[key] ?? '', now)); setDrafts(({ [key]: _, ...rest }) => rest) }}>저장</button>
-                    {note && <button type="button" className="button" onClick={async () => { if (await confirm('메모를 삭제할까요?', { title: '메모 삭제', confirmLabel: '삭제', danger: true })) { update((current, now) => setNote(current, key, '', now)); setDrafts(({ [key]: _, ...rest }) => rest) } }}>삭제</button>}
-                    <small>{note ? '수정 ' + dateTime(note.updatedAt) : '메모 없음'}</small>
-                  </div>
-                </section>
-              </div>
+            {expanded && <tr className="ws-detail"><td colSpan={7}>
+              <section className="ws-detail-info" aria-label="기업 정보">
+                <h4>공시 기업 정보</h4>
+                {item.market === 'US' ? <p className="heatmap-meta">미국 종목의 공시 기업 자료는 아직 제공하지 않습니다.</p>
+                  : !owner ? <p className="heatmap-meta">이 계정에서는 기업 정보를 제공하지 않습니다.</p>
+                  : profileState === 'error' && !profile ? <p className="heatmap-meta">기업 정보를 조회하지 못했습니다. 잠시 후 다시 열어 주세요.</p>
+                  : profile?.status === 'available' ? <>
+                    {profile.summary ? <p>{profile.summary}</p> : <p className="heatmap-meta">공시 XBRL에 부문별 매출이 없어 사업 분야를 표시하지 않습니다.</p>}
+                    {profile.industry && <p className="heatmap-meta">표준산업분류 코드 {profile.industry.code}{profile.industry.group && ` (${profile.industry.group})`} · {profile.industry.source}</p>}
+                    <p className="heatmap-meta">출처 {profile.source?.name}{profile.source?.receiptId && <> · 접수번호 <a href={`https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${profile.source.receiptId}`} rel="noopener noreferrer">{profile.source.receiptId}</a></>}
+                      {profile.asOf && <> · 기준 <time dateTime={profile.asOf}>{profile.asOf}</time></>}</p>
+                  </> : <p className="heatmap-meta">공시 기업 정보가 아직 없습니다. 곧 자동으로 채워집니다.</p>}
+                <p className="heatmap-meta">대표 업종: {categoryOf(key).primary}{officialOf(key) && ` (${officialOf(key)!.system} ${officialOf(key)!.code}${officialOf(key)!.name ? ' ' + officialOf(key)!.name : ''})`}
+                  {categoryOf(key).themes.length > 0 && ` · 관련 테마: ${categoryOf(key).themes.join(', ')}`}</p>
+                <p className="heatmap-meta">등록일 {workspace.addedAt[key] ? dateTime(workspace.addedAt[key]) : '기록 없음'}</p>
+                {technical?.(item)}
+                <div className="ws-detail-actions"><a className="text-link" href={stockHref(item)}>기업 상세·분석 보기</a>
+                <button type="button" className="button" disabled={blocked} onClick={async () => { if (await confirm(nameOf(key) + '을(를) 관심종목에서 해제할까요?', { title: '관심종목 해제', confirmLabel: '해제', danger: true })) onToggle(item) }}>
+                  <Star size={15} aria-hidden="true" /> 관심종목 해제</button></div>
+              </section>
             </td></tr>}
-            </Fragment>
+          </Fragment>
           })}</tbody>
         </table> : <p className="state ws-empty">조건에 맞는 종목이 없습니다.</p>)}
       </section>
@@ -337,9 +322,9 @@ function StatsLine({ stats, nameOf }: { stats: GroupStats[]; nameOf: (key: strin
 }
 
 // Group-level market flow from confirmed closes. A simple average of the user's own list, never an official sector index.
-function GroupOverview({ sections, statsFor, turnoverFor, nameOf, notes, onFocus }: {
+function GroupOverview({ sections, statsFor, turnoverFor, nameOf, onFocus }: {
   sections: { id: string; name: string; keys: string[] }[]; statsFor: (keys: string[]) => GroupStats[]; nameOf: (key: string) => string
-  notes: Record<string, unknown>; onFocus: (id: string) => void
+  onFocus: (id: string) => void
   turnoverFor: (keys: string[], stats: GroupStats) => { amount: number; count: number } | null
 }) {
   const rows = sections.flatMap(section => statsFor(section.keys).map(stats => ({ section, stats })))
@@ -348,7 +333,7 @@ function GroupOverview({ sections, statsFor, turnoverFor, nameOf, notes, onFocus
     <summary><h3>분류별 시장 흐름 <small>전체 분류 비교 · 관심종목 단순 평균 · KRX/미국 확정 종가 · 공식 업종지수 아님</small></h3></summary>
     <div className="table-scroll"><table className="data-table">
       <thead><tr><th scope="col">분류</th><th scope="col">기준일</th><th scope="col">상승/하락</th><th scope="col">단순 평균</th>
-        <th scope="col">거래대금 합계</th><th scope="col">상승률 상위</th><th scope="col">하락률 상위</th><th scope="col">거래대금 상위</th><th scope="col">메모</th></tr></thead>
+        <th scope="col">거래대금 합계</th><th scope="col">상승률 상위</th><th scope="col">하락률 상위</th><th scope="col">거래대금 상위</th></tr></thead>
       <tbody>{rows.map(({ section, stats }) => <tr key={section.id + stats.market}>
         <th scope="row"><button type="button" className="text-link" onClick={() => onFocus(section.id)}>{section.name}</button> <small>{stats.market === 'KR' ? '국내' : '미국'}</small></th>
         <td data-label="기준일">{stats.tradingDate}</td><td data-label="상승 / 하락" className="num">{stats.up} / {stats.down}{stats.excluded > 0 && <small> (제외 {stats.excluded})</small>}</td>
@@ -359,7 +344,6 @@ function GroupOverview({ sections, statsFor, turnoverFor, nameOf, notes, onFocus
         })()}</td>
         <td data-label="상승률 상위">{stats.topGainer && stats.up ? nameOf(stats.topGainer) : '—'}</td><td data-label="하락률 상위">{stats.topLoser && stats.down ? nameOf(stats.topLoser) : '—'}</td>
         <td data-label="거래대금 상위">{stats.topTurnover ? nameOf(stats.topTurnover) : '—'}</td>
-        <td data-label="메모" className="num">{section.keys.filter(key => notes[key]).length}개</td>
       </tr>)}</tbody>
     </table></div>
   </details>

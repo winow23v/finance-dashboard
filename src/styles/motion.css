@@ -58,7 +58,8 @@ dialog[open]:not(#mobile-menu):not(.command-dialog) { animation: fd-scale var(--
 .provider-cards .stock-detail-fields, .provider-cards details > .state { padding: 0 12px 12px; }
 /* Admin menu: AdminNav renders links, which .periods (button styles only) left unpadded, so the two labels ran together. */
 .periods a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; color: var(--muted); font-size: .8125rem; border-radius: 6px; text-decoration: none; white-space: nowrap; }
-.periods a[aria-current="page"], .periods a:hover { background: var(--accent-bg); color: var(--accent); }
+.periods a:hover { background: var(--control); }
+.periods a[aria-current="page"] { background: var(--accent-bg); color: var(--accent); }
 .provider-generated { color: var(--muted); font-size: var(--text-caption); font-variant-numeric: tabular-nums; }
 .provider-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
 .provider-summary li { display: flex; align-items: baseline; gap: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-control); }

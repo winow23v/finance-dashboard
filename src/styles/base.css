@@ -18,7 +18,11 @@ body { margin: 0; min-width: 0; }
 button, select { cursor: pointer; }
 button:disabled { background: var(--control); color: var(--disabled); cursor: not-allowed; }
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
-button, a, select { -webkit-tap-highlight-color: transparent; }
+html { -webkit-tap-highlight-color: transparent; }
+/* Drag selection stays available for names and figures, in a neutral tone instead of the browser's blue. */
+::selection { background: color-mix(in srgb, var(--text) 22%, transparent); }
+/* Controls only, so clicking or dragging across them does not paint their labels. */
+.button, .icon-button, .segmented > :is(button, a), .ws-chips button, .chip, .caption-toggle, .caption-steps button, .sort-button, summary, [role="tab"] { -webkit-user-select: none; user-select: none; }
 h1, h2, h3, p { margin: 0; }
 h1, h2 { min-width: 0; overflow-wrap: break-word; text-wrap: balance; }
 small { display: block; color: var(--muted); font-size: var(--text-caption); }
@@ -111,7 +115,8 @@ h2 svg { flex: none; color: var(--accent); }
 .chart-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 0 12px; }
 .periods { display: inline-flex; align-items: center; gap: 2px; padding: 2px; background: var(--background); border: 1px solid var(--line); border-radius: 9px; }
 .periods button { display: inline-flex; justify-content: center; align-items: center; gap: 4px; min-width: 42px; min-height: 44px; padding: 0 7px; color: var(--muted); font-size: .8125rem; border-radius: 6px; }
-.periods button[aria-pressed="true"], .periods button:hover { background: var(--accent-bg); color: var(--accent); }
+.periods button:hover { background: var(--control); }
+.periods button[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); }
 select { border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--control); min-height: 44px; padding: 0 7px; font-size: .875rem; max-width: 100%; }
 .chart-body { height: 200px; min-width: 0; contain: inline-size; overflow: clip; padding: 10px 4px 12px; }
 .recharts-tooltip-wrapper { color: var(--text); }
@@ -205,7 +210,7 @@ dialog::backdrop { background: var(--scrim); }
 .indicator-chart-button { margin-top: var(--space-control); }
 .indicator-chart-button::after { content: ""; position: absolute; inset: 0; }
 .indicator-has-chart a { position: relative; z-index: 1; }
-.indicator-has-chart:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.indicator-has-chart:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 480px) {
   .fx-settings .fx-preferences { display: grid; grid-template-columns: minmax(0, 1fr); }
   .currency-options label { min-height: 28px; display: inline-flex; align-items: center; gap: 4px; }
@@ -228,7 +233,7 @@ dialog::backdrop { background: var(--scrim); }
 .stock-detail-link { color: var(--text); text-decoration: none; }
 .stock-detail a:not(.button, .stock-detail-link) { color: var(--accent); text-decoration: underline; }
 @media (hover: hover) {
-  .stock-detail-link:hover { color: var(--accent); background: var(--accent-bg); }
+  .stock-detail-link:hover { color: var(--accent); background: var(--control); }
 }
 .stock-detail { padding: 14px; }
 .stock-detail .section-heading { flex-wrap: wrap; }
@@ -738,7 +743,8 @@ span.chart-body { display: block; }
 
 .market-switch { justify-self: start; }
 .market-switch a { display: grid; place-items: center; min-height: 44px; padding-inline: 14px; border-radius: var(--radius-control); }
-.market-switch a:is([aria-current], :hover) { color: var(--accent); background: var(--accent-bg); }
+.market-switch a:hover { color: var(--accent); background: var(--control); }
+.market-switch a[aria-current] { color: var(--accent); background: var(--accent-bg); }
 
 .stock-list .watch-row {
   display: grid;
@@ -940,7 +946,7 @@ span.chart-body { display: block; }
 .stock-picker-selected{margin:0}
 .stock-picker-list{position:absolute;z-index:20;left:0;right:0;top:100%;margin:2px 0 0;padding:4px;list-style:none;max-height:min(50vh,320px);overflow-y:auto;background:var(--panel,#fff);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgb(0 0 0 / .2)}
 .stock-picker-list li{display:flex;justify-content:space-between;gap:8px;padding:10px;border-radius:8px;cursor:pointer;min-height:44px;align-items:center}
-.stock-picker-list li[aria-selected="true"]{background:color-mix(in srgb,var(--accent,#3b82f6) 18%,transparent)}
+.stock-picker-list li[aria-selected="true"]{background:color-mix(in srgb,var(--text) 12%,transparent)}
 .stock-picker-list small{color:var(--muted);white-space:nowrap}
 .stock-picker-empty{cursor:default}
 
@@ -1094,23 +1100,20 @@ span.chart-body { display: block; }
 .ws-table thead th:nth-child(2) { width: 12%; }
 .ws-table thead th:nth-child(3) { width: 8%; }
 .ws-table thead th:nth-child(4), .ws-table thead th:nth-child(5) { width: 9%; }
-.ws-table thead th:nth-child(6) { width: 30%; }
-.ws-table thead th:nth-child(7) { width: 10%; }
+.ws-table thead th:nth-child(6) { width: 40%; }
 .ws-table tbody th { white-space: normal; overflow-wrap: anywhere; }
 .ws-table small { display: block; color: var(--muted); font-size: .75rem; line-height: 1.6; white-space: normal; }
 .ws-table .num-col { white-space: normal; overflow-wrap: anywhere; }
 .ws-name { display: inline-flex; align-items: center; min-height: 32px; font-weight: 700; }
-.ws-table td:is(.ws-summary, .ws-note) { white-space: normal; text-align: left; overflow-wrap: anywhere; }
-.ws-note span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ws-table td.ws-summary { white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .ws-row-actions { text-align: right; white-space: normal; }
 .ws-row-actions .icon-button { width: 32px; height: 32px; border-color: transparent; }
-.ws-table tr[data-open] > * { background: var(--accent-bg); }
-.ws-table tr:focus-within > * { box-shadow: inset 0 1px var(--focus-ring); }
-.ws-detail > td { padding: var(--space-4); background: var(--background); text-align: left; white-space: normal; }
-.ws-detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: var(--space-5); }
-.ws-detail-grid h4 { margin: 0 0 var(--space-2); font-size: .875rem; }
-.ws-detail-grid h4 small { font-weight: 400; }
-.ws-detail textarea { width: 100%; padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--panel); box-sizing: border-box; font: inherit; resize: vertical; }
+.ws-table tr[data-open] > * { background: var(--surface-elevated); }
+.ws-table tr:has(:focus-visible) > * { box-shadow: inset 0 1px var(--focus-ring); }
+.ws-table .ws-detail > td { padding: var(--space-4); background: var(--background); text-align: left; white-space: normal; }
+.ws-detail-info { min-width: 0; overflow-wrap: anywhere; }
+.ws-detail-info h4 { margin: 0 0 var(--space-2); font-size: .875rem; }
+.ws-detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-top: var(--space-3); }
 .ws-note-actions { display: flex; gap: var(--space-2); align-items: center; margin-top: var(--space-2); flex-wrap: wrap; }
 .ws-note-actions small, .ws-live[data-live="false"] { color: var(--muted); }
 .ws-empty { margin: var(--space-1) 0 0; font-size: .8125rem; }
@@ -1128,10 +1131,8 @@ span.chart-body { display: block; }
   .ws-table tbody tr:not(.ws-detail) > td[data-label="등락"] { grid-column: 2; grid-row: 2; text-align: right; }
   .ws-table td[data-label="거래량"], .ws-table td[data-label="거래대금"] { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: baseline; font-size: .75rem; }
   .ws-table td[data-label="거래량"]::before, .ws-table td[data-label="거래대금"]::before { content: attr(data-label); color: var(--muted); }
-  .ws-table tbody tr:not(.ws-detail) > td.ws-summary, .ws-table tbody tr:not(.ws-detail) > td.ws-note { grid-column: 1 / -1; max-width: none; }
-  .ws-table td.ws-note:empty { display: none; }
+  .ws-table tbody tr:not(.ws-detail) > td.ws-summary { grid-column: 1 / -1; max-width: none; }
   .ws-table tbody tr:not(.ws-detail) > td[data-empty] { display: none; }
-  .ws-note:has(> span)::before { content: "내 메모"; color: var(--muted); font-size: .75rem; }
   .ws-table tbody tr:not(.ws-detail) > td.ws-row-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: var(--space-2); }
   .ws-row-actions .icon-button { width: 44px; height: 44px; border-color: var(--line); }
   .ws-detail, .ws-detail > td { display: block; }
