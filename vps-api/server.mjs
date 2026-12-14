@@ -27,6 +27,8 @@ import { createMembership, memberStatuses, uuidPattern } from './membership-prov
 import { ProviderError, withHealthMetadata } from './public-provider.mjs'
 import { createIndexSnapshot, marketIndices } from './market-index-provider.mjs'
 import { configureMemberUsMarket, usTickerSchema } from './us-market-provider.mjs'
+import { createScreener } from './screener-provider.mjs'
+import { listView, overviewView, signals, stateNames } from './signals-provider.mjs'
 import { configureMemberKrx, createKrxProvider, memberKrxCacheDir } from './krx-provider.mjs'
 import { createAnalysisProvider } from './analysis-provider.mjs'
 import { configureSec } from './edgar-provider.mjs'
@@ -125,6 +127,8 @@ export async function buildApp({
     memberUs = Object.fromEntries(['index', 'indexAnalysis', 'history', 'stock', 'request'].flatMap(method =>
       typeof provider[method] === 'function'
         ? [[method, (...args) => providerHealth.observe('yfinance', () => provider[method](...args), args[0])]] : []))
+    // Cache-only batch reads for the screener: no provider health observation, nothing is collected.
+    for (const method of ['screenerSeries', 'screenerVersion']) if (typeof provider[method] === 'function') memberUs[method] = () => provider[method]()
   }
   if (memberFred) {
     const load = memberFred
@@ -646,6 +650,21 @@ export async function buildApp({
     }
     return krx.investorFlows(request.params.symbol)
   })
+
+  // Signal screener: approved members only; the KOSPI-relative signals use the owner-only feed and stay with the owner.
+  if (membership && (memberKrx?.screenerSeries || memberUs?.screenerSeries)) {
+    const screener = createScreener({ krx: memberKrx?.screenerSeries ? memberKrx : undefined, memberUs: memberUs?.screenerSeries ? memberUs : undefined, toss, log: entry => console.info(JSON.stringify(entry)) })
+    const owner = request => Boolean(membership.isAdmin(request.memberUser?.id))
+    app.get('/api/v1/screener', { schema: { querystring: { type: 'object', additionalProperties: false,
+      properties: { watch: { type: 'string', maxLength: 2000, pattern: '^(KR:[0-9A-Z]{6}|US:[A-Z][A-Z0-9-]{0,15})(,(KR:[0-9A-Z]{6}|US:[A-Z][A-Z0-9-]{0,15}))*$' } } } } },
+    async request => overviewView(await screener(), { owner: owner(request), watch: request.query.watch?.split(',') ?? [] }))
+    app.get('/api/v1/screener/signals/:id', { schema: { querystring: noQuery, params: { type: 'object', required: ['id'],
+      properties: { id: { enum: signals.map(signal => signal.id) } } } } },
+    async request => listView(await screener(), { owner: owner(request), signal: request.params.id }))
+    app.get('/api/v1/screener/states/:state', { schema: { querystring: noQuery, params: { type: 'object', required: ['state'],
+      properties: { state: { enum: Object.keys(stateNames) } } } } },
+    async request => listView(await screener(), { owner: owner(request), state: request.params.state, limit: 200 }))
+  }
 
   const usOverview = memberUs && createUsOverview({ memberUs, intraday: usIntraday })
   app.get('/api/v1/market/us/overview', { schema: { querystring: noQuery } }, async (request, reply) => {

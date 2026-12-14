@@ -4,7 +4,7 @@ const base: string = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_
 
 const paths: Record<string, string> = { domestic: 'market/kr', global: 'market/us' }
 const ids: Record<string, string> = { 'market/kr': 'domestic', 'market/us': 'global' }
-const plain = /^(overview|market|domestic|global|watchlist|compare|portfolio|economy|settings|settings\/fx|economy\/fx-settings|companies|companies\/us|members|providers|trends)$/
+const plain = /^(overview|market|domestic|global|watchlist|compare|compare\/ab|portfolio|economy|settings|settings\/fx|economy\/fx-settings|companies|companies\/us|members|providers|trends)$/
 const detail = /^(stock\/(KR|US)\/[A-Z0-9]{2,10}\/[A-Za-z0-9.%_-]{1,20}|index\/[a-z0-9]{2,10}|economy\/fx\/[A-Z]{3}\/[A-Z]{3})$/
 
 export const isPageId = (id: string) => plain.test(id) || detail.test(id)

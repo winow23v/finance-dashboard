@@ -101,7 +101,29 @@ export function createUsMarketProvider({ root, queue, clock = Date.now }) {
     return analysis(symbol)
   }
 
+  const cachedSymbols = async folder => (await readdir(join(root, folder)).catch(() => []))
+    .filter(file => file.endsWith('.json')).map(file => file.slice(0, -5)).sort()
+  const asBars = bars => bars.map(({ tradingDate, open, high, low, close, volume }) => ({ date: tradingDate, open, high, low, close, volume }))
+
   return {
+    // Screener input: every collected stock/ETF (adjusted bars) and the S&P 500. Reads the cache only, never queues.
+    async screenerSeries(sessions = 260) {
+      const stocks = []
+      let failed = 0
+      for (const symbol of await cachedSymbols('stocks')) {
+        const data = await read(symbol)
+        if (!data.adjusted) { failed++; continue }
+        stocks.push({ symbol, name: symbol, bars: asBars(data.adjusted.slice(-sessions)), delayed: data.status === 'stale' })
+      }
+      const index = await read('^GSPC', true)
+      return { stocks, failed, index: index.raw ? asBars(index.raw.slice(-sessions)) : [] }
+    },
+    async screenerVersion() {
+      // Per file: a file rewritten in place does not change its folder's time.
+      const files = (await Promise.all(['stocks', 'indices'].map(async folder => (await cachedSymbols(folder)).map(symbol => join(root, folder, symbol + '.json'))))).flat()
+      const times = await Promise.all(files.map(file => stat(file).then(info => file + '@' + info.mtimeMs + ':' + info.size, () => file)))
+      return times.join('|')
+    },
     async index(symbol) {
       const result = await read(symbol, true)
       const { raw, adjusted, quote, ...state } = result

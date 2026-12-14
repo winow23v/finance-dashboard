@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { get as httpsGet } from 'node:https'
-import { link, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { link, mkdir, readFile, rename, unlink, writeFile, readdir, stat } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -1317,7 +1317,56 @@ export function createKrxProvider({
     }
   }
 
+  // Screener input: every share of the latest snapshot with its saved daily bars, oldest first. Reads the files only.
+  // A series stops at its first missing day, suspension day or price-basis break (a move past the ±30% daily limit:
+  // the saved prices are unadjusted, so bars before a split are not comparable).
+  async function screenerSeries(market, sessions = 260) {
+    const target = targetFor()
+    const trades = await load(endpoint[market].trades, target)
+    const listings = await load(endpoint[market].listings, target)
+    const latest = trades.data
+    if (!latest) return null
+    const names = new Map(listings.data?.rows.map(row => [row.symbol, row]))
+    const stocks = new Map()
+    let suspended = 0, basisBreak = 0
+    for (const row of latest.rows) {
+      if (!toBar(row)) { suspended++; continue }
+      stocks.set(row.symbol, { symbol: row.symbol, name: listingDisplayName(row.symbol, names.get(row.symbol) ?? row, row.name), open: true,
+        bars: [{ date: latest.date, open: row.open, high: row.high, low: row.low, close: row.price, volume: row.volume, turnover: tradeValues(row).turnover ?? undefined }] })
+    }
+    let count = 1
+    for (const date of tradingCandidates(day(Date.parse(latest.date) - dayMs), historyClosed)) {
+      if (count >= sessions) break
+      const cached = await readHistory(market, date)
+      if (cached?.rows.length === 0 && !cached.noTrades?.length && (!scheduledOnly || !calendar.known(date))) continue
+      if (!cached) break
+      count++
+      const rows = new Map(cached.rows.map(row => [row[0], row]))
+      for (const stock of stocks.values()) {
+        if (!stock.open) continue
+        const row = rows.get(stock.symbol)
+        if (!row) { stock.open = false; continue }
+        const [, open, high, low, close, volume] = row
+        if (Math.abs(stock.bars.at(-1).close / close - 1) > 0.305) { stock.open = false; basisBreak++; continue }
+        stock.bars.push({ date, open, high, low, close, volume, turnover: cached.tradeData?.[stock.symbol]?.[0] ?? undefined })
+      }
+    }
+    // The same freshness rule as the stock screens: collection that fell behind is not the current result.
+    return { date: latest.date, stale: metadata(trades, target).status === 'stale', suspended, basisBreak,
+      stocks: [...stocks.values()].map(({ symbol, name, bars }) => ({ symbol, name, bars: bars.reverse() })) }
+  }
+
   return {
+    screenerSeries,
+    // Changes only when a newer collection is saved, so the screener is not recalculated for the same data.
+    async screenerVersion() {
+      const target = targetFor()
+      const stamps = await Promise.all(markets.map(market => load(endpoint[market].trades, target)))
+      const files = (await readdir(root).catch(() => [])).filter(file => file.startsWith('ohlcv-KOS'))
+      const times = await Promise.all(files.map(file => stat(join(root, file)).then(info => info.mtimeMs, () => 0)))
+      const history = files.length + ':' + times.reduce((latest, time) => Math.max(latest, time), 0)
+      return [...stamps.map(state => (state.data?.date ?? '') + '@' + (state.data?.collectedAt ?? '')), history].join('|')
+    },
     recentCloses,
     stockHistory(symbol) {
       // Stocks first; a code absent from the KOSPI/KOSDAQ catalogs is looked up among ETF/ETN trades.
