@@ -41,6 +41,42 @@ mkdir "$work"
 diff -u <(printf '%s\n' "${required[@]}" "${ship_tests[@]}" | sort) <(tar -tf "$fixture/api.tar" | sort)
 tar -xf "$fixture/api.tar" -C "$work"
 
+# Run the workflow's sender with a fake ssh: the server address comes only from
+# a repository secret (so run logs mask it), and a missing or unsafe value stops before ssh.
+sender=$(awk '
+  /^      - name: Send tracked API release to Oracle$/ { found=1 }
+  found && /^        run: \|$/ { body=1; next }
+  body && /^      - / { exit }
+  body { sub(/^          /, ""); print }
+' "$workflow")
+[[ -n $sender ]]
+mkdir "$fixture/sender-bin"
+printf '#!/usr/bin/env bash\ncat >/dev/null\nprintf "%%s\\n" "$@" > "$SSH_ARGS"\n' > "$fixture/sender-bin/ssh"
+chmod +x "$fixture/sender-bin/ssh"
+send() {
+  rm -f -- "$fixture/ssh-args"
+  (cd "$repo" && env PATH="$fixture/sender-bin:$PATH" SSH_ARGS="$fixture/ssh-args" RELEASE_MODE=validate \
+    ORACLE_SSH_PRIVATE_KEY=fixture ORACLE_SSH_KNOWN_HOSTS=fixture ORACLE_SSH_HOST="$1" bash -c "$sender") 2>/dev/null
+}
+for host in '' '-oProxyCommand=id' 'a b' 'user@host' 'host;id' 'host.'; do
+  if send "$host" || [[ -e $fixture/ssh-args ]]; then
+    echo "Sender accepted an unsafe server address: $host" >&2
+    exit 1
+  fi
+done
+send release.example.test
+grep -Fxq 'finance-deploy@release.example.test' "$fixture/ssh-args"
+grep -Fxq 'StrictHostKeyChecking=yes' "$fixture/ssh-args"
+grep -Fq 'ORACLE_SSH_HOST: ${{ secrets.ORACLE_SSH_HOST }}' "$workflow"
+if grep -q 'vars\.ORACLE_SSH' "$workflow"; then
+  echo 'The server address must not come from a variable: run logs would show it' >&2
+  exit 1
+fi
+if grep -Eq 'finance-deploy@[0-9]' "$workflow"; then
+  echo 'The workflow hardcodes the server address' >&2
+  exit 1
+fi
+
 # Run the receiver's actual filename rules against permitted and retired files.
 rules=$(sed -n '/^[[:space:]]*case "\$entry" in$/,/^[[:space:]]*esac$/p' "$script")
 [[ -n $rules ]]

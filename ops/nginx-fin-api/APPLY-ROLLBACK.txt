@@ -1,4 +1,4 @@
-v3.3.0 - fin-api.winowlab.com HTTPS on Oracle AMD (vps-network, 168.107.15.106)
+v3.3.0 - fin-api.winowlab.com HTTPS on Oracle AMD
 Applied 2026-12-11 UTC (2026-12-12 KST). Scope: new cert + new nginx vhost + renewal timer. No API restart.
 
 BEFORE
