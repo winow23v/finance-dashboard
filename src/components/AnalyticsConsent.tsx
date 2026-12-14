@@ -19,7 +19,7 @@ export function AnalyticsConsent({ saving, onAnswer }: { saving: boolean; onAnsw
       <p>동의하지 않아도 서비스를 정상적으로 이용할 수 있으며, 설정에서 언제든 변경할 수 있습니다.</p>
       <p><a href="#privacy">개인정보 처리방침</a></p>
     </div>
-    <div className="consent-actions">
+    <div className="consent-actions sheet-footer">
       <button type="button" className="button" disabled={saving} onClick={() => onAnswer(false)}>동의하지 않음</button>
       <button type="button" className="button" disabled={saving} onClick={() => onAnswer(true)}>동의</button>
     </div>

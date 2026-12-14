@@ -65,7 +65,7 @@ export function CommandPalette({ entries, searchListings }: { entries: PaletteEn
   const listings = (current?.entries ?? []).filter(entry => !known.has(entry.href)).map(entry => ({ ...entry, keywords: entry.keywords + ' ' + term }))
   // A US ticker outside the built-in list can still be opened, starred and traded by typing it.
   const ticker = term.toUpperCase().replace('.', '-')
-  const typed: PaletteEntry[] = /^[A-Z][A-Z-]{0,5}$/.test(ticker) && !entries.some(entry => entry.group === '종목' && entry.keywords?.split(' ')[0] === ticker)
+  const typed: PaletteEntry[] = /^[A-Z][A-Z-]{0,5}$/.test(ticker) && !entries.some(entry => entry.group === '종목' && (entry.keywords?.split(' ')[0] === ticker || entry.label.toUpperCase() === ticker))
     ? [{ label: ticker, detail: '미국 · 티커로 열기', href: stockHref({ market: 'US', exchange: 'US', symbol: ticker }), keywords: ticker + ' ' + term, group: '미국 티커' }] : []
   const all = [...entries, ...listings, ...typed]
   const unfollow = useRef<() => void>(undefined)

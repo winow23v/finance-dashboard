@@ -272,7 +272,8 @@ export async function buildApp({
       membership.analyticsConsent(request.memberUser.id))
     app.post('/api/v1/consent/analytics', { schema: { querystring: noQuery, body: {
       type: 'object', additionalProperties: false, required: ['granted', 'policyVersion'],
-      properties: { granted: { type: 'boolean' }, policyVersion: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } },
+      // enum without a type: Ajv would otherwise turn 1, "true" or null into a recorded choice.
+      properties: { granted: { enum: [true, false] }, policyVersion: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } },
     } } }, async request =>
       membership.saveAnalyticsConsent(request.memberUser.id, request.body.granted, request.body.policyVersion))
     app.get('/api/v1/session', {

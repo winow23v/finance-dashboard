@@ -226,8 +226,8 @@ main { gap: 16px; padding-block: 20px 40px; }
 .holdings-table th[scope="row"] a { font-weight: 700; }
 .holdings-table td small { display: block; }
 .holdings-table .row-actions { display: flex; justify-content: flex-end; align-items: center; gap: 4px; }
-/* Phones: every holding becomes a two-line card — name/quantity, then value/P&L — with no sideways scroll. */
-@media (max-width: 767.98px) {
+/* Below the wide layout every holding becomes a card, so no column is pushed off the screen. */
+@media (max-width: 1023.98px) {
   .holdings-table, .holdings-table tbody { display: block; }
   .holdings-table thead { display: none; }
   .holdings-table tr {
@@ -925,3 +925,20 @@ input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), se
 .consent-body dd { margin: 2px 0 0; }
 .consent-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
 .consent-setting { display: inline-flex; align-items: center; gap: 10px; }
+.key-figures dt small { display: inline; }
+/* A ticker too narrow for one line per index shows the value under its name, so no index is cut off. */
+@media (min-width: 768px) {
+  @container ticker (width < 1040px) {
+    .ticker-strip.slim .ticker-item { flex: 1 1 0; flex-wrap: wrap; align-content: center; row-gap: 0; column-gap: 5px; line-height: 1.3; padding-inline: 6px; white-space: nowrap; }
+    .ticker-strip.slim .ticker-label { flex-basis: 100%; }
+  }
+}
+.stock-list li.has-watch { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 8px; }
+.stock-list li.has-watch > span:last-child { text-align: right; }
+.stock-list li.has-watch > span:last-child > * { display: block; }
+.sheet-footer.consent-actions { grid-template-columns: 1fr 1fr; gap: 12px; }
+/* The narrowest phones: name and change still share one line, so each index keeps its value and date visible. */
+@media (max-width: 359.98px) {
+  .ticker-strip.slim .ticker-item { column-gap: 2px; padding-inline: 0; margin-inline: 0; }
+  .ticker-strip.slim .ticker-label, .ticker-strip.slim .ticker-delta { font-size: .53125rem; letter-spacing: -.02em; }
+}

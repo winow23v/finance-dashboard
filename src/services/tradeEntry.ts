@@ -54,6 +54,12 @@ export function availableCash(transactions: readonly Transaction[], seed: number
   return Math.max(0, lowest ?? balance)
 }
 
+/** Why a practice buy of `amount` (in the stock's currency) cannot be recorded; null when the cash covers it. */
+export function practiceBuyRefusal(amount: number, rate: number | null, cash: number | null) {
+  if (cash === null || !rate) return '환율을 확인하지 못해 매수 가능 현금을 계산할 수 없습니다. 잠시 후 다시 시도해 주세요.'
+  return amount * rate > cash + 0.5 ? '매수 가능 현금을 초과합니다.' : null
+}
+
 /** Shares that can be sold on `date` without making that sale or a later recorded one exceed the position. */
 export function sellableQuantity(transactions: readonly Transaction[], stock: Pick<Transaction, 'market' | 'exchange' | 'symbol'>, date: string): number {
   const key = holdingKey(stock)

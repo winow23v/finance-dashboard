@@ -47,6 +47,7 @@ function forget() {
 }
 
 const path = '/api/v1/consent/analytics'
+const recheckMs = 60_000
 const stored = (key: string) => { try { return localStorage.getItem(key) !== null } catch { return false } }
 const keep = (key: string, value: boolean) => {
   try { if (value) localStorage.setItem(key, '1'); else localStorage.removeItem(key) } catch { /* Lasts for this page only. */ }
@@ -64,6 +65,7 @@ export function useAnalytics(page: string, userId?: string) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const sequence = useRef(0)
+  const checked = useRef(0)
   const state: ConsentState = answer.userId === userId ? answer.state : 'unknown'
   const running = available && state === 'granted'
   useEffect(() => {
@@ -71,6 +73,7 @@ export function useAnalytics(page: string, userId?: string) {
     if (!available || !userId) return
     const request = ++sequence.current
     const settle = (next: ConsentState) => { if (request === sequence.current) setAnswer({ userId, state: stored(withdrawnKey(userId)) ? 'denied' : next }) }
+    checked.current = Date.now()
     void ask({}).then(settle, () => settle('unavailable'))
     // A withdrawal in another tab stops this one at once.
     const sync = (event: StorageEvent) => {
@@ -83,9 +86,24 @@ export function useAnalytics(page: string, userId?: string) {
   // Sign-out (and any loss of access) unmounts the app: stop, and do not leave this account's cookie to the next one.
   useEffect(() => () => { if (id) { setRunning(false); forget() } }, [userId])
   useEffect(() => { if (running) client?.page(page) }, [running, page])
+  // While collecting, the stored answer is read again when the tab comes back or the screen changes (at most once a
+  // minute), so a withdrawal made on another device stops this session too.
+  useEffect(() => {
+    if (!running || !userId) return
+    const recheck = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - checked.current < recheckMs) return
+      checked.current = Date.now()
+      const request = sequence.current
+      const settle = (next: ConsentState) => { if (request === sequence.current && next !== 'granted') setAnswer({ userId, state: next }) }
+      void ask({}).then(settle, () => settle('unavailable'))
+    }
+    recheck()
+    document.addEventListener('visibilitychange', recheck)
+    return () => document.removeEventListener('visibilitychange', recheck)
+  }, [running, userId, page])
   return { available, state, enabled: running, saving, error, async setConsent(granted: boolean) {
     if (!userId || saving) return
-    sequence.current++
+    const request = ++sequence.current
     setSaving(true)
     setError('')
     // Withdrawal takes effect before the server is told; agreement only after it is stored.
@@ -93,6 +111,8 @@ export function useAnalytics(page: string, userId?: string) {
     const saved = await ask({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ granted, policyVersion }) })
       .catch(() => 'unavailable' as const)
     setSaving(false)
+    // A newer choice (another tab, another account) arrived while this one was on its way: it wins.
+    if (request !== sequence.current) return
     if (saved === (granted ? 'granted' : 'denied')) {
       keep(withdrawnKey(userId), false)
       setAnswer({ userId, state: saved })

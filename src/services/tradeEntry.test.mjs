@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { autoPrice, availableCash, maxBuyQuantity, newLedgerErrors, quickQuantity, sellableQuantity } from './tradeEntry.ts'
+import { autoPrice, availableCash, maxBuyQuantity, newLedgerErrors, quickQuantity, sellableQuantity, practiceBuyRefusal } from './tradeEntry.ts'
 
 const closes = [{ date: '2026-12-10', close: 100 }, { date: '2026-12-11', close: 110 }, { date: '2026-12-14', close: 120 }]
 const today = '2026-12-15'
@@ -40,4 +40,12 @@ test('quick quantities', () => {
   assert.equal(quickQuantity(2.5, 1), 2.5)
   assert.equal(maxBuyQuantity(1000, 300, 10), 3)
   assert.equal(maxBuyQuantity(10, 0), 0)
+})
+
+test('a practice buy is refused when the balance is unknown or too small', () => {
+  assert.match(practiceBuyRefusal(100000, null, 10_000_000), /환율/)
+  assert.match(practiceBuyRefusal(100, 1400, null), /환율/)
+  assert.match(practiceBuyRefusal(100000, 1400, 10_000_000), /초과/)
+  assert.equal(practiceBuyRefusal(100, 1400, 10_000_000), null)
+  assert.equal(practiceBuyRefusal(10_000_000, 1, 10_000_000), null)
 })

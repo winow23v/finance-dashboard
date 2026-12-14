@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { StockPicker, type PickedStock } from '../StockPicker'
 import { buildHoldings, paperSummary, parseTags, rateOn, holdingKey, type Side, type Transaction } from '../../services/portfolio'
-import { autoPrice, availableCash, maxBuyQuantity, newLedgerErrors, quickQuantity, sellableQuantity, type PricePoint } from '../../services/tradeEntry'
+import { autoPrice, availableCash, maxBuyQuantity, newLedgerErrors, quickQuantity, sellableQuantity, type PricePoint, practiceBuyRefusal } from '../../services/tradeEntry'
 import { readKrxStockHistory, readUsStockHistory } from '../../services/stockHistoryCache'
 import { liveLabel, useLiveTrades } from '../../services/liveQuotes'
 import { selectQuote } from '../../services/priceBasis'
@@ -88,7 +88,10 @@ export function TradeForm({ initial, live, transactions, usdKrw, seed, onSave, o
     if (form.date > today) { setMessage('미래 거래일은 기록할 수 없습니다.'); return }
     if (!valid) { setMessage('수량·단가·수수료를 확인해 주세요.'); return }
     if (form.side === 'sell' && quantity > sellable + 1e-9) { setMessage('보유 수량보다 많이 매도할 수 없습니다.'); return }
-    if (form.side === 'buy' && cash !== null && rate && amount! * rate > cash + 0.5) { setMessage('매수 가능 현금을 초과합니다.'); return }
+    if (paper && form.side === 'buy') {
+      const refusal = practiceBuyRefusal(amount!, rate, cash)
+      if (refusal) { setMessage(refusal); return }
+    }
     const tags = parseTags(form.tags)
     const tx: Transaction = { id: 'tx' + Date.now() + '-' + sequence++, market: stock.market, exchange: stock.exchange, symbol: stock.symbol, name: stock.name,
       side: form.side, date: form.date, quantity, price, fee, currency: stock.currency,

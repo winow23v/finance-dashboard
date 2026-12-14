@@ -470,7 +470,8 @@ test('usage-statistics consent is read and written only for the verified request
   assert.equal((await save('other', { granted: false, policyVersion: '2026-12-15' })).json().granted, false)
   assert.equal((await read('other')).json().granted, false)
   // Nobody can name another account, and nothing but the two fields is accepted.
-  for (const payload of [{ granted: true, policyVersion: '2026-12-15', userId: admin }, { granted: true }, { granted: true, policyVersion: 'v1' }]) {
+  for (const payload of [{ granted: true, policyVersion: '2026-12-15', userId: admin }, { granted: true }, { granted: true, policyVersion: 'v1' },
+    ...[1, 0, 'true', 'false', null, [true]].map(granted => ({ granted, policyVersion: '2026-12-15' }))]) {
     assert.equal((await save('other', payload)).statusCode, 400)
   }
   assert.equal((await app.inject({ url: url + '?userId=' + admin, headers: auth('other') })).statusCode, 400)
