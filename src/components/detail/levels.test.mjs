@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { noSelection, pruneSelection, shownMarks, togglePin, zoneKey, zoneMarks } from './levels.ts'
+import { noSelection, pruneSelection, shownMarks, togglePin, zoneKey, zoneMarks, minuteBasisMatches } from './levels.ts'
 
 const support = { low: 90, high: 92 }, resistance = { low: 110, high: 110 }, second = { low: 80, high: 81 }
 const groups = [
@@ -62,10 +62,25 @@ test('marking a level redraws price lines only, never the chart', () => {
   assert.doesNotMatch(rebuild, /\bmarks\b/)
 })
 
-test('minute bars draw a level only when the daily prices are unadjusted too', () => {
+test('minute bars draw a level only after the price basis was checked', () => {
   const panel = read('../StockHistoryChart.tsx').match(/function MinuteChartPanel[\s\S]*$/)?.[0]
   assert.ok(panel)
-  assert.match(panel, /sameBasis = adjustment === 'unadjusted'/)
+  assert.match(panel, /return minuteBasisMatches\(adjustment, daily,/)
   assert.match(panel, /marks=\{sameBasis \? levels\?\.marks : undefined\}/)
   assert.match(panel, /setRange\?\.\(sameBasis && bars\.length/)
+})
+
+test('minute bars take adjusted levels only when the data shows the same price basis', () => {
+  const daily = [{ tradingDate: '2026-12-10', low: 95, high: 105, close: 100 }, { tradingDate: '2026-12-11', low: 98, high: 108, close: 104 }]
+  const same = [{ date: '2026-12-11', close: 103 }, { date: '2026-12-14', close: 110 }]
+  assert.equal(minuteBasisMatches('unadjusted', [], []), true)
+  assert.equal(minuteBasisMatches('split-adjusted', daily, same), true)
+  // A split between the two series: the shared day is out of range.
+  assert.equal(minuteBasisMatches('split-adjusted', daily, [{ date: '2026-12-11', close: 208 }]), false)
+  // A split effective today: the shared day still matches but today's price is far off.
+  assert.equal(minuteBasisMatches('split-adjusted', daily, [{ date: '2026-12-11', close: 103 }, { date: '2026-12-14', close: 52 }]), false)
+  // Nothing to compare, or a basis that cannot be checked, stays hidden.
+  assert.equal(minuteBasisMatches('split-adjusted', daily, [{ date: '2026-12-14', close: 104 }]), false)
+  assert.equal(minuteBasisMatches('total-return-adjusted', daily, same), false)
+  assert.equal(minuteBasisMatches('unknown', daily, same), false)
 })

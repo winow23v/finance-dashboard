@@ -12,7 +12,7 @@ import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { useVix } from '../services/useVix'
 import { heatmapColor, heatmapTextColor, layoutHeatmap } from '../services/marketHeatmap'
-import { usHeatmapBasis, usHeatmapWeight } from '../services/usHeatmap'
+import { usHeatmapBasis, usHeatmapWeights } from '../services/usHeatmap'
 
 type Row = { symbol: string; name: string; price: number; changePercent: number; volume?: number; live?: boolean; tradingDate?: string; delayed?: boolean }
 type Overview = {
@@ -87,10 +87,11 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
   </section>
   const heatmap = data && (() => {
     const basis = usHeatmapBasis(data.movers)
-    const tiles = layoutHeatmap(data.movers, row => usHeatmapWeight(row, basis))
+    const { weights, floored } = usHeatmapWeights(data.movers, basis)
+    const tiles = layoutHeatmap(data.movers, row => weights.get(row.symbol) ?? 0)
     return tiles.length ? <section className="panel" aria-label="미국 주요 종목 히트맵">
       <div className="panel-heading"><h2>주요 {data.movers.length}종목 히트맵</h2></div>
-      <p className="heatmap-meta">미국 시장 전체가 아닌 주요 {data.movers.length}종목입니다 · 면적 {basis === 'turnover-estimate' ? '일 거래대금 추정(종가×거래량, yfinance 일봉)' : '동일 크기(거래량 미확보)'} · 시가총액 미제공</p>
+      <p className="heatmap-meta">미국 시장 전체가 아닌 주요 {data.movers.length}종목입니다 · 면적 {basis === 'turnover-estimate' ? '일 거래대금 추정(종가×거래량, yfinance 일봉)' : '동일 크기(거래량 미확보)'}{floored && ' · 비중이 작은 종목은 읽을 수 있는 최소 크기로 표시'} · 시가총액 미제공</p>
       <div className="heatmap-map us-movers-map">{tiles.map(({ row, rect }) => {
         const background = heatmapColor('US', row.changePercent)
         return <a key={row.symbol} className="heatmap-tile" href={stockHref({ market: 'US', exchange: 'XNAS', symbol: row.symbol })}

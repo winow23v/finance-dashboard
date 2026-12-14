@@ -12,3 +12,13 @@ export function usHeatmapBasis(rows: readonly UsHeatRow[]): UsHeatBasis {
 export function usHeatmapWeight(row: UsHeatRow, basis: UsHeatBasis) {
   return basis === 'turnover-estimate' ? row.price * (row.volume as number) : 1
 }
+
+// A traded-value map leaves thin slivers for the smallest names, where even the ticker is hidden. Each tile gets a
+// minimum share of the weight so its change stays readable; `floored` lets the screen say that the areas are not exact.
+const minimumShare = 0.07
+export function usHeatmapWeights(rows: readonly UsHeatRow[], basis: UsHeatBasis) {
+  const raw = rows.map(row => usHeatmapWeight(row, basis))
+  const total = raw.reduce((sum, weight) => sum + weight, 0)
+  const floor = total * Math.min(minimumShare, 1 / (2 * Math.max(1, rows.length)))
+  return { weights: new Map(rows.map((row, index) => [row.symbol, Math.max(raw[index], floor)])), floored: raw.some(weight => weight < floor) }
+}

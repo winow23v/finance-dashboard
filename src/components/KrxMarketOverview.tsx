@@ -161,11 +161,11 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
         </div>}
       </div>
       <MarketBasis data={data} />
-      <p className="heatmap-meta">시가총액 상위 {showMap ? selected?.length : summary ? Math.min(selected?.length ?? 0, 5) : listRows.length}종목</p>
+      {(showMap || !summary) && <p className="heatmap-meta">시가총액 상위 {showMap ? selected?.length : listRows.length}종목</p>}
       {groups.length ? <div className="krx-heatmap-layout">
         {showMap && treemap}
         {showList && <details className="krx-heatmap-list" open>
-          <summary>{summary ? '시가총액 상위 5종목' : '종가·등락률을 종목 목록으로 보기'}</summary>
+          <summary className={summary ? 'sr-only' : undefined}>{summary ? '상위 5종목 목록' : '종가·등락률을 종목 목록으로 보기'}</summary>
           {!summary && <p className="heatmap-meta">{filter || 'KOSPI·KOSDAQ'} 시가총액 상위 {listRows.length}종목을 정렬합니다.</p>}
           {!summary && <label className="market-list-order">정렬 <select value={order}
             onChange={event => setOrder(event.target.value as typeof order)}>

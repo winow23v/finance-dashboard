@@ -27,6 +27,7 @@ import { MarketHeatmap } from './components/MarketHeatmap'
 import { TossIndexBoard, TossRankings } from './components/TossMarketBoard'
 import { WorkspaceBackup } from './components/WorkspaceBackup'
 import { Toaster, toast } from 'sonner'
+import { listingLabel } from './services/listingLabel'
 import { UsMarketPanel } from './components/UsMarketPanel'
 import { KrSectorsFlows } from './components/MarketExtras'
 import { Watchlist } from './components/Watchlist'
@@ -493,7 +494,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const toggleWatch: typeof toggle = (listing) => {
     if (!blocked) track(watchlist.some(item => favoriteKey(item) === favoriteKey(listing)) ? 'watchlist_remove' : 'watchlist_add', { market: listing.market })
     // Members get the message after the server answers; a browser-only list is saved at once.
-    if (!member && !blocked) toast.success(watchlist.some(item => favoriteKey(item) === favoriteKey(listing)) ? '관심종목에서 삭제했습니다.' : '관심종목에 추가했습니다.')
+    if (!member && !blocked) toast.success(listingLabel(listing) + ': ' + (watchlist.some(item => favoriteKey(item) === favoriteKey(listing)) ? '관심종목에서 삭제했습니다.' : '관심종목에 추가했습니다.'))
     return toggle(listing)
   }
   const watchlistProps = { selected: watchlist, onToggle: toggleWatch, blocked, pending: pendingFavorites, loading: sync?.status === 'loading' || sync?.failure === 'load', live: isApi }
@@ -628,7 +629,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
       <main id="main-content" ref={mainContent} className={overview ? 'market-overview' : market ? 'market-explorer'
         : economyPage ? 'economy-workspace' : tab === 'settings' ? 'settings-workspace' : undefined} tabIndex={-1}>
         {sampleMode && <p className="sample-banner" role="note">샘플 데이터 미리보기 — 화면 확인용 가상 데이터이며 실제 시세·공시·재무가 아닙니다.</p>}
-        {!stock && <div className="page-heading"><h1>{pageLabel}</h1>
+        {!stock && <div className="page-heading"><h1>{market ? (market === 'KR' ? '국내 시장' : '해외 시장') : pageLabel}</h1>
           {market && <nav className="segmented market-switch" aria-label="시장 구분">
             {marketTabs.map(({ id, label }) => <a key={id} href={href(id)}
               aria-current={tab === id ? 'page' : undefined}>{label}</a>)}
@@ -640,7 +641,6 @@ export function App({ member, signOut, accountBusy, accountError }: {
             onToggle={() => toggleWatch(stock)} fundamentalAccess={member?.admin ? 'admin' : member ? 'member' : 'guest'} usQuote={isApi && stock.market === 'US'} liveQuote={isApi && stock.market === 'KR' && stock.exchange === 'XKRX'} /></Suspense>
           : index ? <section className="panel stock-detail" aria-label="지수 상세">
             <div className="section-heading"><a className="icon-button back-link" href={href(index.market === 'KR' ? 'domestic' : 'global')} aria-label="시장으로 돌아가기" title="시장으로 돌아가기"><ArrowLeft size={18} aria-hidden="true" /></a>
-              <h2>지수 추이</h2>
             </div>
             {isApi && index.market === 'US' ? <UsAnalysis key={index.id} symbol={index.name} indexId={index.id} />
               : tossBoard && (index.name === 'KOSPI' || index.name === 'KOSDAQ')

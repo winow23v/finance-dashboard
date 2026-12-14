@@ -117,7 +117,7 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
   return <section className={stock ? "panel stock-detail krx-analysis terminal-detail" : "panel stock-detail krx-analysis"}
     aria-label={stock ? "종목 상세" : "기술적 분석"}>
     {stock && !quote && <header className="stock-identity"><h1>{stock.name}</h1><small>{stock.meta}</small>{stock.actions}</header>}
-    {!stock && <h2>기술적 분석</h2>}
+    {!stock && !indexId && <h2>기술적 분석</h2>}
     {!state ? <LoadingSkeleton message="미국시장 일봉을 불러오는 중입니다." shape="detail" />
       : 'error' in state ? <div className={stock ? "detail-state" : undefined}><p role="alert">{state.error}</p><p>최신 위험 상태 확인 불가</p>
         <button className="button" onClick={() => { setState(undefined); setRequestedAt(undefined); retry(value => value + 1) }}>다시 조회</button></div>
@@ -132,7 +132,7 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
       </div> : <>
         <header className="analysis-quote us-analysis-quote">
           {stock ? <div className="stock-identity"><h1>{stock.name}</h1><small>{stock.meta}</small></div>
-            : <h3>{symbol} 일별 종가</h3>}
+            : !indexId && <h3>{symbol} 일별 종가</h3>}
           <div className="analysis-price"><small>최근 확인 종가</small>
           <strong className="us-quote-price" title={String(quote.close)}>{formatAnalysisPrice(quote.close, unit)}</strong>
           {quote.change !== null && quote.changePercent !== null && <Change market="US" quote={{ change: quote.change, percent: quote.changePercent }} detailed />}
