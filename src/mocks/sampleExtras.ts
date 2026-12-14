@@ -83,6 +83,23 @@ export function sampleExtras(route: string, q: URLSearchParams, _method: string,
       movers: usStocks.slice(0, 6).map(stock => ({ symbol: stock.symbol, name: stock.name, price: stock.price, changePercent: Math.round((random() - 0.45) * 600) / 100, volume: stock.vol })) })
   }
 
+  if (route === '/api/v1/toss/quotes' || route === '/api/v1/toss/stream/latest') {
+    // Sample only: a trade on the next weekday after the sample closes, a little above them.
+    const next = lastSession()
+    do next.setUTCDate(next.getUTCDate() + 1)
+    while ([0, 6].includes(next.getUTCDay()))
+    // 10:00 KST for Korean symbols, 11:00 New York for US ones, so both fall on that day in their own market.
+    const at = (symbol: string) => iso(next) + (/^[0-9]/.test(symbol) ? 'T01:00:00Z' : 'T15:00:00Z')
+    const symbols = (q.get('symbols') ?? q.get('watch') ?? '').split(',').filter(Boolean)
+    const trades = symbols.flatMap(symbol => {
+      const item = [...krStocks, ...usStocks].find(entry => entry.symbol === symbol)
+      const price = item && (/^[0-9]/.test(symbol) ? Math.round(item.price * 1.012 / 100) * 100 : Math.round(item.price * 101.2) / 100)
+      return price ? [{ symbol, price, observedAt: at(symbol) }] : []
+    })
+    return json(route.endsWith('latest') ? { stream: { phase: 'connected' }, quotes: trades.map(({ symbol, ...trade }) => ({ symbol, live: true, trade })) }
+      : { quotes: trades })
+  }
+
   if (route === '/api/v1/toss/kr/indicators') {
     const yesterday = new Date(); yesterday.setDate(yesterday.getDate() - 1)
     const prev = iso(lastSession(yesterday))

@@ -12,9 +12,14 @@ import { stockHref } from '../services/marketListings'
 import type { KrxMarket, KrxMarketRow, KrxOverview } from '../types/finance'
 import { krxStateLabels } from './KrxStocks'
 import { href } from '../services/routes'
+import { useLiveTrades } from '../services/liveQuotes'
+import { selectQuote } from '../services/priceBasis'
 
 const SectorBubbles = lazy(() => import('./SectorBubbles'))
 const link = (row: KrxMarketRow) => stockHref({ market: 'KR', exchange: 'XKRX', symbol: row.symbol })
+// Outside the up/flat/down scale.
+// Striped, so it cannot be read as the flat grey.
+const UNRATED_FILL = 'repeating-linear-gradient(45deg, #414B58 0 5px, #6b7280 5px 10px)'
 const rate = (row: KrxMarketRow) => row.changePercent === null ? '등락률 미확인' : financialPercent(row.changePercent, true)
 export function krxOverviewReason(reason: KrxOverview['reason']) {
   return reason === 'same-date-data-unavailable' ? '동일 거래일 자료 미확인'
@@ -95,20 +100,34 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
   const view = chosen === 'bubbles' && !sectorBubbles ? 'map' : chosen ?? (mobile ? 'list' : 'map')
   const showMap = summary ? !mobile : view === 'map'
   const showList = summary ? mobile : view === 'list'
+  // Owner-only Toss trades replace price and rate of the shown rows; tile areas stay on the confirmed market cap.
+  const shownRows = ((filter ? data?.marketTiles[filter] : data?.tiles) ?? []).slice(0, summary ? 12 : 60)
+  // The bubble view shows none of these rows, so it subscribes to nothing.
+  const trades = useLiveTrades(!summary && view === 'bubbles' ? [] : shownRows.map(row => row.symbol))
+  const priced = useMemo(() => {
+    let count = 0
+    const apply = (rows: KrxMarketRow[]) => rows.map((row): KrxMarketRow & { unrated?: boolean } => {
+      const quote = data?.tradingDate && row.price !== null ? selectQuote('KR', { price: row.price, changePercent: row.changePercent, tradingDate: data.tradingDate },
+        trades.trades.get(row.symbol), trades.krPrevious) : undefined
+      if (!quote?.live) return row
+      count++
+      // Without a verified reference the price still matches the other screens; the rate is unknown, not 0%.
+      return { ...row, price: quote.price, changePercent: quote.changePercent, unrated: quote.changePercent === null }
+    })
+    const rows = apply((filter ? data?.marketTiles[filter] : data?.tiles) ?? [])
+    return { rows, live: count }
+  }, [data, filter, trades])
   const listRows = useMemo(() => {
-    const rows = (filter ? data?.marketTiles[filter] : data?.tiles) ?? []
+    const rows = priced.rows
     if (order === 'cap') return rows
     const value = (row: KrxMarketRow) => (order === 'price' ? row.price : row.changePercent) ?? -Infinity
     return [...rows].sort((a, b) => value(b) - value(a) || a.symbol.localeCompare(b.symbol))
-  }, [data, filter, order])
-  const selected = useMemo(() => {
-    const rows = filter ? data?.marketTiles[filter] : data?.tiles
-    return rows?.slice(0, summary ? 12 : mobile ? 20 : 60)
-  }, [data, filter, summary, mobile])
+  }, [priced, order])
+  const selected = useMemo(() => priced.rows.slice(0, summary ? 12 : mobile ? 20 : 60), [priced, summary, mobile])
   const key = (row: KrxMarketRow) => row.market + ':' + row.symbol
   const focused = selected?.find(row => key(row) === active?.key)
   const groups = useMemo(() => layoutHeatmap(['KOSPI', 'KOSDAQ'].flatMap(market => {
-    const rows = selected?.filter(row => row.market === market && row.marketCap !== null && row.marketCap > 0 && row.changePercent !== null) ?? []
+    const rows = selected?.filter(row => row.market === market && row.marketCap !== null && row.marketCap > 0 && (row.changePercent !== null || row.unrated)) ?? []
     return rows.length ? [{ market, rows, cap: rows.reduce((sum, row) => sum + (row.marketCap ?? 0), 0) }] : []
   }), group => group.cap).map(group => ({
     ...group, tiles: layoutHeatmap(group.row.rows, row => row.marketCap ?? 0, group.rect),
@@ -117,8 +136,9 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
   const treemap = <div className="heatmap-map">
           {groups.map(({ row, tiles }) => <div key={row.market} role="group" aria-label={row.market}>
             {tiles.map(({ row: item, rect }) => {
-              if (item.changePercent === null) return null
-              const background = heatmapColor('KR', item.changePercent)
+              if (item.changePercent === null && !item.unrated) return null
+              // A neutral grey outside the colour scale marks "rate unknown", so it is not read as flat.
+              const background = item.changePercent === null ? UNRATED_FILL : heatmapColor('KR', item.changePercent)
               const itemKey = key(item)
               const label = item.shortName + ' ' + rate(item) + ' (' + item.symbol + ')'
               return <a key={itemKey} href={link(item)} className="heatmap-tile" aria-label={label}
@@ -137,7 +157,7 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
                 onBlur={() => { if (!active?.pinned) setActive(undefined) }}
                 onKeyDown={event => { if (event.key === 'Escape') setActive(undefined) }}
                 style={{ left: rect.x + '%', top: rect.y + '%', width: rect.width + '%', height: rect.height + '%',
-                  background, color: heatmapTextColor(background) }}>
+                  background, color: item.changePercent === null ? '#fff' : heatmapTextColor(background) }}>
                 <span className="heatmap-ticker">{item.shortName}</span><span className="heatmap-rate">{rate(item)}</span>
               </a>
             })}
@@ -153,6 +173,7 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
       {!mobile && showMap && groups.length > 0 && <button type="button" className="button button-sm" onClick={() => { setActive(undefined); setExpanded(true); track('heatmap_view', { market: 'KR' }) }}><Maximize2 size={14} aria-hidden="true" /> 크게 보기</button>}
       {summary && <a className="text-link" href={href('domestic')}>상세보기</a>}
     </div>
+    {priced.live > 0 && <p className="heatmap-meta">{priced.live}종목의 가격·등락률은 토스 최신 체결가 기준 · 그 외와 면적(시가총액)은 {data?.tradingDate} KRX 종가</p>}
     {data?.tradingDate && (!summary || groups.length > 0) ? <>
       <div className={summary ? "heatmap-controls" : "heatmap-controls terminal-filters"}>
         {!summary && <label>시장 <select value={filter} onChange={event => {
@@ -164,6 +185,7 @@ export function KrxHeatmap({ data, message, summary, sectorBubbles }: { data?: K
           {([[-3, '하락'], [0, '보합'], [3, '상승']] as const).map(([value, label]) => <span key={value}>
             <i aria-hidden="true" style={{ background: heatmapColor('KR', value) }} />{label} {financialPercent(value, true)}
           </span>)}
+          {selected.some(row => row.changePercent === null) && <span><i aria-hidden="true" style={{ background: UNRATED_FILL }} />등락률 미확인</span>}
         </div>}
       </div>
       <MarketBasis data={data} />

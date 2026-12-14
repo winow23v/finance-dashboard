@@ -6,6 +6,7 @@ import { isWatchlistSymbol } from './watchlist'
 import { rememberNames } from './symbolNames'
 import { marketSymbolKey, type MarketSymbol } from '../types/marketSymbol'
 import type { KrxAfterHours, KrxStock } from '../types/finance'
+import type { SelectedQuote } from './priceBasis'
 
 export type Observation = {
   name?: string; segment?: string; currency?: 'KRW' | 'USD'
@@ -18,7 +19,8 @@ export type Observation = {
   // Last confirmed daily closes (oldest first) for the list sparkline; absent from an older API.
   recent?: { closes: number[]; from: string; to: string }
   // change, volume and turnover come from the KRX confirmed close (KR only); US rows leave them out.
-  quote?: { price: number; changePercent: number | null; tradingDate: string; change?: number | null; volume?: number | null; turnover?: number | null; delayed?: boolean }
+  // `live` / `confirmed` are set only when an owner's Toss trade of a later day stands in for the close.
+  quote?: SelectedQuote
 }
 
 export function registeredObservation(listing: MarketSymbol): Observation {
