@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { selectQuote } from './priceBasis.ts'
 import { test } from 'node:test'
 import { confirmedTossHistory, integratedChange, newerTrade, selectDailyProvider } from './priceBasis.ts'
 
@@ -45,4 +46,27 @@ test('the newer trade time wins between stream and REST, and an untimed value ne
   assert.equal(newerTrade(null, rest).via, 'rest')
   assert.equal(newerTrade(stream, { price: 3, observedAt: null }).via, 'stream')
   assert.equal(newerTrade(null, null), null)
+})
+
+test('one price per symbol: later day wins, same day keeps the close, unverified reference gives no rate', () => {
+  const close = { price: 100, change: 2, changePercent: 2.04, tradingDate: '2026-12-11', volume: 5, turnover: 500 }
+  const trade = (observedAt, price = 110) => ({ price, observedAt })
+  // Monday trade against Friday's close.
+  const live = selectQuote('KR', close, trade('2026-12-14T10:00:00+09:00'))
+  assert.deepEqual([live.price, live.change, Math.round(live.changePercent), live.tradingDate, live.turnover], [110, 10, 10, '2026-12-14', null])
+  // A trade on the close's own day, or older, never replaces it or moves its denominator.
+  assert.equal(selectQuote('KR', close, trade('2026-12-11T19:59:00+09:00')), close)
+  assert.equal(selectQuote('KR', close, trade('2026-12-10T10:00:00+09:00')), close)
+  assert.equal(selectQuote('KR', close, trade('2026-12-13T10:00:00+09:00')), close)
+  assert.equal(selectQuote('KR', close, null), close)
+  // Collection two days behind: the price moves, the rate is unknown, not 0.
+  const behind = selectQuote('KR', close, trade('2026-12-15T10:00:00+09:00'))
+  assert.deepEqual([behind.price, behind.change, behind.changePercent], [110, null, null])
+  // The exchange calendar can verify a reference across a holiday.
+  assert.equal(selectQuote('KR', close, trade('2026-12-15T10:00:00+09:00'), { date: '2026-12-15', previous: '2026-12-11' }).change, 10)
+  assert.equal(selectQuote('KR', close, trade('2026-12-14T10:00:00+09:00', 200)).changePercent, null)
+  // US trades are dated in New York: 06:00 KST on the 15th is still the 14th there.
+  assert.equal(selectQuote('US', close, trade('2026-12-15T06:00:00+09:00')).tradingDate, '2026-12-14')
+  const unconfirmed = selectQuote('US', undefined, trade('2026-12-14T23:00:00Z'))
+  assert.deepEqual([unconfirmed.price, unconfirmed.changePercent], [110, null])
 })

@@ -24,6 +24,7 @@ export function setMemberSession(accessToken?: string, userId?: string) {
 
 export function invalidateMemberData() { epoch++; owner = false; resetMemberCaches() }
 export function setMemberOwner(value: boolean) { owner = value }
+export function isMemberOwner() { return owner }
 export function memberDataEpoch() { return epoch }
 
 export function fetchForMember(userId: string, path: string, options: RequestInit) {

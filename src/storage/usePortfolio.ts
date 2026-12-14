@@ -5,6 +5,8 @@ import { invalidateStockHistory, readKrxStockHistory, readUsStockHistory } from 
 import { priceBehind } from '../services/benchmark'
 import { retryDelayMs } from '../services/quoteRetry'
 import { rateLimitWaitMs } from '../services/memberTransport'
+import { useLiveTrades } from '../services/liveQuotes'
+import { selectQuote } from '../services/priceBasis'
 
 /** 'real' is the actual ledger; 'paper' is a separate practice account that is never added to real totals. */
 export type PortfolioAccount = 'real' | 'paper'
@@ -13,7 +15,7 @@ export type PortfolioAccount = 'real' | 'paper'
 export const portfolioStorageKey = (account: PortfolioAccount, userId?: string) =>
   (account === 'paper' ? 'finance.portfolio.paper' : 'finance.portfolio') + (userId ? '.' + userId : '')
 
-type Quote = { price: number | null; change: number | null; date: string | null; delayed?: boolean }
+type Quote = { price: number | null; change: number | null; date: string | null; delayed?: boolean; live?: string }
 const noQuote: Quote = { price: null, change: null, date: null }
 
 const readLedger = (storageKey: string) => splitStored(guestPreferences.load(storageKey))
@@ -83,12 +85,23 @@ export function usePortfolio({ account = 'real', userId, live, preview, asOf }: 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openKeys, live, asOf])
 
-  const prices = useMemo(() => Object.fromEntries(Object.entries(quotes).map(([key, quote]) => [key, quote.price])), [quotes])
+  // Owner-only Toss trades change prices only: quantities and average costs come from the ledger alone.
+  const trades = useLiveTrades(live && !preview ? holdings.filter(item => item.quantity > 0).map(item => item.symbol) : [])
+  const shown = useMemo(() => Object.fromEntries(Object.entries(quotes).map(([key, quote]) => {
+    const holding = holdings.find(item => item.key === key)
+    const selected = holding && selectQuote(holding.market, quote.price !== null && quote.date
+      ? { price: quote.price, change: quote.change, changePercent: null, tradingDate: quote.date } : undefined, trades.trades.get(holding.symbol), trades.krPrevious)
+    return [key, selected?.live ? { price: selected.price, change: selected.change ?? null, date: selected.tradingDate, live: selected.live.observedAt } : quote]
+  })), [quotes, holdings, trades])
+
+  const prices = useMemo(() => Object.fromEntries(Object.entries(shown).map(([key, quote]) => [key, quote.price])), [shown])
   const valued = useMemo(() => valueHoldings(holdings, prices), [holdings, prices])
+  // Confirmed closes only, for figures that are stored per trading day.
+  const closeValued = useMemo(() => valueHoldings(holdings, Object.fromEntries(Object.entries(quotes).map(([key, quote]) => [key, quote.price]))), [holdings, quotes])
   const totals = useMemo(() => totalsByCurrency(valued), [valued])
   const dayChange = useMemo(() => dayChangeByCurrency(valued,
-    Object.fromEntries(Object.entries(quotes).map(([key, quote]) => [key, quote.change]))), [valued, quotes])
-  return { transactions, setTransactions, saveError, unreadable: preview ? 0 : current.unreadable.length, holdings, errors, prices, quoted: quotes, valued, totals, dayChange }
+    Object.fromEntries(Object.entries(shown).map(([key, quote]) => [key, quote.change]))), [valued, shown])
+  return { transactions, setTransactions, saveError, unreadable: preview ? 0 : current.unreadable.length, holdings, errors, prices, quoted: shown, closes: quotes, closeValued, valued, totals, dayChange }
 }
 
 // "+ 거래 기록" on a stock page hands the stock to the portfolio's trade sheet through session storage.

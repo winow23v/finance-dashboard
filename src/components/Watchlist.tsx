@@ -1,7 +1,7 @@
 import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { SearchButton, useSearchComposition } from './SearchButton'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, useMemo } from 'react'
 import { ArrowUpRight, Plus, Search, Star, X } from 'lucide-react'
 import { Sparkline } from './watch/Sparkline'
 import type { KrxListingMarket, KrxStock } from '../types/finance'
@@ -9,8 +9,8 @@ import { marketSymbolKey, type EquityMarket, type MarketSymbol } from '../types/
 import { marketListings, stockHref } from '../services/marketListings'
 import { favoriteKey, isWatchlistSymbol } from '../services/watchlist'
 import { regularQuoteStatus } from './KrxAfterHoursStatus'
-import { integratedChange } from '../services/priceBasis'
-import { useTossLive, type TossLive } from '../services/useTossOwner'
+import { liveLabel, useLiveTrades } from '../services/liveQuotes'
+import { selectQuote } from '../services/priceBasis'
 import { getKrxStocks, marketRequestMessage } from '../services/apiFinanceService'
 import { krxObservation, registeredObservation, watchlistObservations, type Observation } from '../services/watchlistMetadata'
 
@@ -56,8 +56,8 @@ function shortDate(date: string) {
   return date.startsWith(String(new Date().getFullYear()) + '-') ? date.slice(5) : date
 }
 
-function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteStatus, analysisControls, toss, sparklines }: {
-  sparklines?: boolean; pending?: ReadonlySet<string>; toss?: TossLive | null; rows: Row[]; saved: Set<string>; onToggle: Props['onToggle']; label: string; blocked?: boolean; showQuoteStatus?: boolean; analysisControls?: (listing: MarketSymbol) => React.ReactNode
+function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteStatus, analysisControls, sparklines }: {
+  sparklines?: boolean; pending?: ReadonlySet<string>; rows: Row[]; saved: Set<string>; onToggle: Props['onToggle']; label: string; blocked?: boolean; showQuoteStatus?: boolean; analysisControls?: (listing: MarketSymbol) => React.ReactNode
 }) {
   useSymbolNames()
   return <ul className="stock-list" aria-label={label}>
@@ -90,8 +90,9 @@ function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteSt
             </span>
             {/* Basis shown in the row itself: trading date of the confirmed close, plus any degraded state. */}
             <small className="basis-line" data-tone={status ? 'delayed' : undefined}>
-              <time dateTime={quote.tradingDate} title={quote.tradingDate + ' 확정 종가'}>{shortDate(quote.tradingDate)}</time> 종가{quote.delayed && ' · 공급 지연'}{status && ' · ' + status}
-              {live && <> · <time dateTime={live.observedAt} title={live.source + ' 준실시간 가격'}>{usLiveLabel(live)}</time> ${financialNumber(live.price, 2)} ({financialPercent(live.changePercent, true)})</>}
+              {quote.live ? <><time dateTime={quote.live.observedAt}>{liveLabel(quote.live.observedAt)}</time>{quote.changePercent === null && ' · 등락 기준 미확인'}</>
+                : <><time dateTime={quote.tradingDate} title={quote.tradingDate + ' 확정 종가'}>{shortDate(quote.tradingDate)}</time> 종가{quote.delayed && ' · 공급 지연'}{status && ' · ' + status}</>}
+              {live && !quote.live && <> · <time dateTime={live.observedAt} title={live.source + ' 준실시간 가격'}>{usLiveLabel(live)}</time> ${financialNumber(live.price, 2)} ({financialPercent(live.changePercent, true)})</>}
             </small>
           </> : <small>확인된 종가 없음</small>}
         </div>}
@@ -99,17 +100,6 @@ function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteSt
           aria-label={(name ?? listing.symbol) + (active ? ' 관심종목에서 삭제' : ' 관심종목에 추가')}
           onClick={() => onToggle(listing)}><Star size={19} fill={active ? 'currentColor' : 'none'} aria-hidden="true" /></button>
         {analysisControls?.(listing)}
-        {(() => {
-          // Owner-only integrated trade (KRX+NXT). Shown beside, never instead of, the confirmed KRX close.
-          const trade = listing.market === 'KR' ? toss?.quotes.get(listing.symbol)?.trade : undefined
-          if (!trade) return null
-          const move = integratedChange(trade.price, trade.observedAt, quote && { price: quote.price, tradingDate: quote.tradingDate, change: quote.changePercent === null ? null : quote.price - quote.price / (1 + quote.changePercent / 100) })
-          return <div className="watch-live" data-live={toss?.quotes.get(listing.symbol)?.live ? 'true' : 'false'}>
-            <strong>{financialNumber(trade.price, 0)}원</strong>
-            {move.percent !== null && <span data-market="KR" className={move.percent > 0 ? 'up' : move.percent < 0 ? 'down' : 'flat'}>{financialPercent(move.percent, true)}</span>}
-            <small>통합 체결가 · {new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(trade.observedAt))} KST{toss?.quotes.get(listing.symbol)?.live ? '' : ' · 실시간 아님'}{move.percent === null ? ' · 등락 기준 미확인' : ''}</small>
-          </div>
-        })()}
       </li>
     })}
   </ul>
@@ -164,10 +154,20 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
   const saved = new Set(selected.map(favoriteKey))
   const inMarket = (listing: MarketSymbol) => !market || market === listing.market
   const marketRows = selected.filter(inMarket)
-  // Owner-only Toss socket (shared, de-duplicated on the server): KR codes first, then US tickers, within its 20-symbol watch cap.
-  const toss = useTossLive([], standalone ? [...marketRows.filter(item => item.market === 'KR'), ...marketRows.filter(item => item.market === 'US')]
-    .map(item => item.symbol) : [], 5_000)
   const rows = summary ? marketRows.slice(0, 5) : marketRows
+  // Owner-only Toss last trades, merged once here so the list, the summary, sorting and group figures use one price.
+  const liveTrades = useLiveTrades(live ? marketRows.map(item => item.symbol) : [])
+  const quoted = useMemo(() => {
+    const merged = new Map(observations)
+    for (const listing of marketRows) {
+      const key = marketSymbolKey(listing), observation = observations.get(key)
+      const quote = selectQuote(listing.market, observation?.quote, liveTrades.trades.get(listing.symbol), liveTrades.krPrevious)
+      if (quote?.live) merged.set(key, { ...observation, currency: listing.market === 'KR' ? 'KRW' : 'USD', quote })
+    }
+    return merged
+    // marketRows is compared by its symbols.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [observations, liveTrades, selected, market])
   const term = query.trim().slice(0, 64)
   const domesticSearch = !composingInput && !!live && market !== 'US' && term.length > 0
   const searchResult = domesticSearch && search?.query === term ? search : undefined
@@ -310,12 +310,12 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
   }
 
   useEffect(() => {
-    onObservations?.(marketRows.map(listing => ({ listing, observation: observations.get(marketSymbolKey(listing)) })))
+    onObservations?.(marketRows.map(listing => ({ listing, observation: quoted.get(marketSymbolKey(listing)) })))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [observations, itemsKey, onObservations])
+  }, [quoted, itemsKey, onObservations])
   const renderRows = (items: MarketSymbol[], label: string) => <StockList
-    rows={items.map(listing => ({ listing, observation: observations.get(marketSymbolKey(listing)) }))}
-    saved={saved} onToggle={onToggle} label={label} blocked={blocked} pending={pending} toss={toss}
+    rows={items.map(listing => ({ listing, observation: quoted.get(marketSymbolKey(listing)) }))}
+    saved={saved} onToggle={onToggle} label={label} blocked={blocked} pending={pending}
     showQuoteStatus={standalone && live && quoteStatus === 'ready'} sparklines={summary && live}
     />
 
@@ -325,7 +325,7 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
         {!loading && <p>{marketRows.length}개 종목{storage && (storage === 'account' ? ' · 회원 계정에 저장' : ' · 이 브라우저에 저장')}</p>}</div>
       <button type="button" className="button" onClick={openSearch}><Plus size={16} aria-hidden="true" /> {standalone ? '종목 추가' : '종목 검색'}</button>
     </div>
-    {standalone && selected.length > 0 && <WatchlistWorkspace selected={selected} onToggle={onToggle} blocked={blocked} observations={observations} live={live} toss={toss} technical={live ? technical : undefined}
+    {standalone && selected.length > 0 && <WatchlistWorkspace selected={selected} onToggle={onToggle} blocked={blocked} observations={quoted} live={live} technical={live ? technical : undefined}
       owner={owner} userId={userId} ready={!loading && !blocked} />}
     {standalone && quoteStatus === 'error' && <p className="data-message watch-quote-message" data-state="error" role="status">일부 종가를 조회하지 못했습니다. 기존 조회값은 계속 표시합니다.</p>}
     {!standalone && (rows.length ? renderRows(rows, title)
