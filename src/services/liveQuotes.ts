@@ -23,6 +23,8 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let ticks = 0, failures = 0, calendarAt = 0, busy = false, restBusy = false, restNotBefore = 0
 let requests = new AbortController()
 
+// The socket route takes letters and digits only: one other symbol would reject the whole request.
+const STREAM_SYMBOL = /^[A-Z0-9]+$/
 const emit = (next: State) => { state = next; listeners.forEach(listener => listener()) }
 const union = () => [...new Set([...wanted.values()].flat())].slice(0, MAX_SYMBOLS)
 const allowed = () => sample || isMemberOwner()
@@ -74,7 +76,7 @@ async function poll() {
   }
   if (ticks % REST_EVERY === 0) void readPrices(symbols)
   // The socket first; where it is off or has no frame yet, the batched last prices fill in.
-  await read(`/api/v1/toss/stream/latest?v=${viewer}&watch=${symbols.slice(0, STREAM_LIMIT).join(',')}`)
+  await read(`/api/v1/toss/stream/latest?v=${viewer}&watch=${symbols.filter(symbol => STREAM_SYMBOL.test(symbol)).slice(0, STREAM_LIMIT).join(',')}`)
     .then(value => merge(((value as Stream).quotes ?? []).flatMap(row => row.trade ? [{ symbol: row.symbol, ...row.trade }] : [])),
       error => { if (!(error instanceof FinanceApiError && error.status === 404)) throw error })
 }
@@ -110,7 +112,7 @@ const subscribe = (listener: () => void) => { listeners.add(listener); return ()
 
 /** Latest Toss trades for the given symbols (empty for anyone but the owner). */
 export function useLiveTrades(symbols: readonly string[]): State {
-  const key = [...new Set(symbols)].filter(symbol => /^[A-Z0-9.-]{1,12}$/.test(symbol)).join(',')
+  const key = [...new Set(symbols)].filter(symbol => /^[A-Z0-9.]{1,12}$/.test(symbol)).join(',')
   useEffect(() => {
     if (!key) return
     const id = Symbol('quotes')
