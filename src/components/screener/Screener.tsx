@@ -8,6 +8,8 @@ import { ScreenerRow } from './ScreenerRow'
 import { SignalGuide } from './SignalGuide'
 
 const preview = 5
+// What a category chip counts as meeting its rule; approaching and lost rows are left to the state view.
+const metStates: readonly SignalState[] = ['confirmed', 'held']
 
 function MarketNote({ market, meta }: { market: ScreenMarket; meta: MarketMeta }) {
   const name = marketName[market]
@@ -22,13 +24,13 @@ function MarketNote({ market, meta }: { market: ScreenMarket; meta: MarketMeta }
 }
 
 /** All rows of one signal or state, read only when the reader asks for them. */
-function FullList({ path, markets, showAll }: { path: string; markets: ScreenMarket[]; showAll: boolean }) {
+function FullList({ path, markets, showAll, states, expected }: { path: string; markets: ScreenMarket[]; showAll: boolean; states?: readonly SignalState[]; expected?: number }) {
   const result = useScreenList(path)
   const [limit, setLimit] = useState(showAll ? 100 : preview)
   if (!result) return <LoadingSkeleton message="신호 목록을 불러오는 중입니다." shape="rows" />
   if (!result.data) return <p className="state" role="status">신호 목록을 불러오지 못했습니다.</p>
-  const items = interleave(markets.map(market => result.data!.items.filter(row => row.m === market)))
-  const total = markets.reduce((sum, market) => sum + (result.data!.total[market] ?? 0), 0)
+  const items = interleave(markets.map(market => result.data!.items.filter(row => row.m === market && (!states || states.includes(row.st)))))
+  const total = expected ?? markets.reduce((sum, market) => sum + (result.data!.total[market] ?? 0), 0)
   if (!items.length) return <p className="state" role="status">조건을 충족한 종목이 없습니다.</p>
   return <>
     <ul className="screen-list">{items.slice(0, limit).map(row => <ScreenerRow key={row.m + row.s + row.sig} row={row} />)}</ul>
@@ -43,7 +45,7 @@ function Category({ id, name, data, markets }: { id: string; name: string; data:
   const [picked, setPicked] = useState<string>()
   const [all, setAll] = useState(false)
   const active = picked ?? list.find(signal => count(signal.id) > 0)?.id ?? list[0].id
-  const met = (row: ScreenRow) => row.st === 'confirmed' || row.st === 'held'
+  const met = (row: ScreenRow) => metStates.includes(row.st)
   const rows = interleave(markets.map(market => (data.top[active]?.[market] ?? []).filter(met)))
   const flowless = id === 'flow'
   // Stocks the rule could not decide are never reported as "no match".
@@ -58,7 +60,7 @@ function Category({ id, name, data, markets }: { id: string; name: string; data:
         onClick={() => { setPicked(signal.id); setAll(false) }}>{signal.name} <b>{flowless || analyzed && unjudged(signal.id) >= analyzed ? '—' : count(signal.id)}</b></button>)}
     </div>
     {flowless ? <p className="state" role="status">개별 종목의 투자자별 수급을 수집하지 않아 판정하지 않습니다(미지원).</p>
-      : all ? <FullList key={active} path={'/api/v1/screener/signals/' + active} markets={markets} showAll />
+      : all ? <FullList key={active} path={'/api/v1/screener/signals/' + active} markets={markets} showAll states={metStates} expected={count(active)} />
         : !count(active) ? <p className="state" role="status">{nothing ? '판정에 필요한 데이터가 없어 판정하지 못했습니다(조건 충족 0건이 아닙니다).'
           : '조건을 충족한 종목이 없습니다.' + (unjudged(active) ? ` 데이터가 부족한 ${unjudged(active).toLocaleString('ko-KR')}종목은 미판정입니다.` : '')}</p>
           : <ul className="screen-list">{rows.slice(0, preview).map(row => <ScreenerRow key={row.m + row.s} row={row} />)}</ul>}

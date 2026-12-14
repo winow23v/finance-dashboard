@@ -228,6 +228,9 @@ test('KRX series come from saved files and stop at gaps and price-basis breaks',
   const length = Object.fromEntries(series.stocks.map(stock => [stock.symbol, stock.bars.length]))
   assert.deepEqual(length, { '000001': 30, '000002': 10, '000003': 4 })
   assert.equal(series.basisBreak, 1)
+  assert.equal(series.stale, false)
+  const behind = createKrxProvider({ scheduledOnly: true, root: krx, key: 'fixture', clock: () => Date.parse('2026-12-14T03:00:00Z') })
+  assert.equal((await behind.screenerSeries('KOSPI')).stale, true)
   assert.equal(series.stocks[0].bars.at(-1).date, latest)
 })
 

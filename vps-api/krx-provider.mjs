@@ -1351,7 +1351,8 @@ export function createKrxProvider({
         stock.bars.push({ date, open, high, low, close, volume, turnover: cached.tradeData?.[stock.symbol]?.[0] ?? undefined })
       }
     }
-    return { date: latest.date, suspended, basisBreak,
+    // The same freshness rule as the stock screens: collection that fell behind is not the current result.
+    return { date: latest.date, stale: metadata(trades, target).status === 'stale', suspended, basisBreak,
       stocks: [...stocks.values()].map(({ symbol, name, bars }) => ({ symbol, name, bars: bars.reverse() })) }
   }
 

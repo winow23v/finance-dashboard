@@ -52,7 +52,8 @@ export function createScreener({ krx, memberUs, toss, clock = Date.now, log = ()
       total.basisBreak += found.basisBreak
       for (const key of Object.keys(counts)) total[key] += counts[key]
     }
-    return { meta: { ...total, undetermined, index: index ? 'KOSPI' : null, flows: false }, hits }
+    return { meta: { ...total, undetermined, index: index ? 'KOSPI' : null, flows: false,
+      ...(series.some(([, found]) => found.stale) && { status: 'stale' }) }, hits }
   }
 
   async function america() {
