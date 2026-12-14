@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buildHoldings, paperSummary, rateOn, totalsByCurrency, valueHoldings } from './portfolio.ts'
+import { allocation, buildHoldings, commitLedger, krwPositions, splitStored, paperSummary, rateOn, totalsByCurrency, valueHoldings } from './portfolio.ts'
 
 const tx = (id, side, date, quantity, price, fee = 0, symbol = '005930') =>
   ({ id, market: 'KR', exchange: 'XKRX', symbol, side, date, quantity, price, fee, currency: 'KRW' })
@@ -112,4 +112,91 @@ test('practice account with KRW buy, partial sell and fees stays on the KRW ledg
   assert.equal(result.cash, 9_584)
   assert.equal(result.total, 10_304)
   assert.equal(result.pnl, 304)
+})
+
+// Regression for the paper-account consistency report: every figure comes from one ledger and one price snapshot.
+const kr = (id, side, quantity, price, extra = {}) => ({ id, market: 'KR', exchange: 'XKRX', symbol: '263860', side, date: '2026-12-01', quantity, price, fee: 0, currency: 'KRW', ...extra })
+const us = (id, quantity, price) => ({ id, market: 'US', exchange: 'XNAS', symbol: 'AAPL', side: 'buy', date: '2026-12-01', quantity, price, fee: 0, currency: 'USD' })
+const rates = [{ observationDate: '2026-12-01', rate: 1400 }]
+function account(ledger, prices, rate = 1400, seed = 10_000_000) {
+  const { holdings, errors, applied } = buildHoldings(ledger)
+  const valued = valueHoldings(holdings, prices)
+  return { holdings, errors, applied, valued, summary: paperSummary(ledger, seed, valued, rates, rate), bar: allocation(valued, rate) }
+}
+function identities({ valued, summary, bar }, rate = 1400) {
+  const sum = krwPositions(valued, rate).reduce((total, row) => total + row.value, 0)
+  assert.equal(summary.holdingsValue, sum)
+  assert.equal(summary.total, summary.cash + summary.holdingsValue)
+  assert.equal(bar.total, sum)
+}
+
+test('single buy, split buys, partial sell and full sell keep quantity, cash and value in step', () => {
+  const price = { 'KR:XKRX:263860': 68_100 }
+  const one = account([kr('a', 'buy', 15, 10_000)], price)
+  assert.deepEqual([one.holdings[0].quantity, one.summary.cash, one.summary.holdingsValue], [15, 9_850_000, 1_021_500])
+  identities(one)
+  const split = account([kr('a', 'buy', 15, 10_000), kr('b', 'buy', 30, 1_000)], price)
+  assert.deepEqual([split.holdings[0].quantity, split.holdings[0].costBasis, split.summary.cash, split.summary.holdingsValue], [45, 180_000, 9_820_000, 3_064_500])
+  identities(split)
+  const partial = account([kr('a', 'buy', 60, 4_000), kr('b', 'sell', 15, 6_000)], price)
+  assert.deepEqual([partial.holdings[0].quantity, partial.holdings[0].realizedPnl, partial.summary.cash], [45, 30_000, 9_850_000])
+  identities(partial)
+  const closed = account([kr('a', 'buy', 15, 10_000), kr('b', 'sell', 15, 12_000)], {})
+  assert.deepEqual([closed.summary.holdingsValue, closed.summary.total, closed.bar.total], [0, 10_030_000, 0])
+})
+
+test('editing and deleting trades recalculates from the ledger alone', () => {
+  const ledger = [kr('a', 'buy', 15, 10_000), kr('b', 'buy', 30, 10_000)]
+  const price = { 'KR:XKRX:263860': 10_000 }
+  assert.equal(account(ledger, price).holdings[0].quantity, 45)
+  assert.equal(account(ledger.filter(item => item.id !== 'b'), price).summary.cash, 9_850_000)
+  const edited = account([ledger[0], { ...ledger[1], quantity: 5 }], price)
+  assert.deepEqual([edited.holdings[0].quantity, edited.summary.cash, edited.summary.total], [20, 9_800_000, 10_000_000])
+})
+
+test('the same stored record twice counts once, two look-alike trades count twice', () => {
+  const price = { 'KR:XKRX:263860': 68_100 }
+  const twice = account([kr('a', 'buy', 15, 10_000), kr('a', 'buy', 15, 10_000)], price)
+  assert.deepEqual(twice.errors, [{ id: 'a', reason: 'duplicate' }])
+  assert.deepEqual([twice.holdings[0].quantity, twice.summary.cash, twice.summary.holdingsValue], [15, 9_850_000, 1_021_500])
+  assert.equal(account([kr('a', 'buy', 15, 10_000), kr('b', 'buy', 15, 10_000)], price).holdings[0].quantity, 30)
+})
+
+test('domestic and foreign positions share one rate, and a changed rate moves value and total together', () => {
+  const ledger = [kr('a', 'buy', 10, 10_000), us('u', 2, 100)]
+  const price = { 'KR:XKRX:263860': 10_000, 'US:XNAS:AAPL': 100 }
+  for (const rate of [1400, 1500]) {
+    const result = account(ledger, price, rate)
+    assert.equal(result.summary.holdingsValue, 100_000 + 200 * rate)
+    assert.equal(result.summary.cash, 10_000_000 - 100_000 - 280_000)
+    identities(result, rate)
+  }
+})
+
+test('a missing price is not zero: the total is withheld and the position is counted as unpriced', () => {
+  const { summary } = account([kr('a', 'buy', 10, 10_000), us('u', 2, 100)], { 'KR:XKRX:263860': 10_000 })
+  assert.deepEqual([summary.total, summary.holdingsValue, summary.unpriced], [null, null, 1])
+})
+
+test('records that cannot be read are kept for saving, not dropped from the stored ledger', () => {
+  const stored = [kr('a', 'buy', 1, 100), { id: 'z', note: 'from another version' }, kr('b', 'buy', -1, 100)]
+  const { transactions, unreadable } = splitStored(stored)
+  assert.deepEqual(transactions.map(item => item.id), ['a'])
+  assert.deepEqual(unreadable.map(item => item.id), ['z', 'b'])
+  assert.deepEqual(splitStored(undefined), { transactions: [], unreadable: [] })
+})
+
+test('saving keeps another tab\u2019s trade and an edit that failed to store', () => {
+  const trade = id => ({ id, market: 'KR', exchange: 'XKRX', symbol: '263860', currency: 'KRW', side: 'buy', date: '2026-12-01', quantity: 1, price: 100, fee: 0 })
+  let disk = [trade('a'), trade('b'), { id: 'z' }]
+  const save = records => { disk = records; return true }
+  const add = item => list => [...list, item]
+  const drop = id => list => list.filter(item => item.id !== id)
+  const first = commitLedger(disk, [], add(trade('c')), () => false)
+  assert.deepEqual([first.saved, first.transactions.map(item => item.id), first.unsaved.length], [false, ['a', 'b', 'c'], 1])
+  disk = [trade('a'), trade('b'), trade('d'), { id: 'z' }]
+  const second = commitLedger(disk, first.unsaved, drop('a'), save)
+  assert.deepEqual([second.saved, second.unsaved.length], [true, 0])
+  assert.deepEqual(disk.map(item => item.id), ['b', 'd', 'c', 'z'])
+  assert.deepEqual(commitLedger(disk, []).transactions.map(item => item.id), ['b', 'd', 'c'])
 })

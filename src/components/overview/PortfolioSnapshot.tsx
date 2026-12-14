@@ -16,7 +16,7 @@ export function PortfolioSnapshot({ userId, live }: { userId?: string; live: boo
         const day = dayChange.find(item => item.currency === total.currency)
         const tone = (value: number) => value > 0 ? 'up' : value < 0 ? 'down' : 'flat'
         return <li key={total.currency} className="pnl-row">
-          <span>{total.currency === 'KRW' ? '원화 자산' : '달러 자산'}<small className="num">평가 {formatMoney(total.marketValue, total.currency)}</small></span>
+          <span>{total.currency === 'KRW' ? '원화 자산' : '달러 자산'}<small className="num">평가 {formatMoney(total.marketValue, total.currency)}{total.priced < total.open && ` · 시세 미확인 ${total.open - total.priced}종목 제외`}</small></span>
           <span className="pnl-values">
             {day && day.known > 0 ? <strong className={'num ' + tone(day.amount)}>{formatMoney(day.amount, total.currency, true)}</strong> : <strong className="num">—</strong>}
             <small className={'num ' + tone(total.unrealizedPnl)}>누적 {formatMoney(total.unrealizedPnl, total.currency, true)}{total.returnPercent !== null && ` (${financialPercent(total.returnPercent, true)})`}</small>
