@@ -1351,13 +1351,18 @@ export function createKrxProvider({
         stock.bars.push({ date, open, high, low, close, volume, turnover: cached.tradeData?.[stock.symbol]?.[0] ?? undefined })
       }
     }
-    // The same freshness rule as the stock screens: collection that fell behind is not the current result.
-    return { date: latest.date, stale: metadata(trades, target).status === 'stale', suspended, basisBreak,
+    return { date: latest.date, suspended, basisBreak,
       stocks: [...stocks.values()].map(({ symbol, name, bars }) => ({ symbol, name, bars: bars.reverse() })) }
   }
 
   return {
     screenerSeries,
+    // Freshness alone, from the saved state: checked often, without recalculating anything.
+    async screenerStale() {
+      const target = targetFor()
+      const stamps = await Promise.all(markets.map(market => load(endpoint[market].trades, target)))
+      return stamps.some(state => metadata(state, target).status === 'stale')
+    },
     // Changes only when a newer collection is saved, so the screener is not recalculated for the same data.
     async screenerVersion() {
       const target = targetFor()

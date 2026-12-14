@@ -228,9 +228,9 @@ test('KRX series come from saved files and stop at gaps and price-basis breaks',
   const length = Object.fromEntries(series.stocks.map(stock => [stock.symbol, stock.bars.length]))
   assert.deepEqual(length, { '000001': 30, '000002': 10, '000003': 4 })
   assert.equal(series.basisBreak, 1)
-  assert.equal(series.stale, false)
+  assert.equal(await provider.screenerStale(), false)
   const behind = createKrxProvider({ scheduledOnly: true, root: krx, key: 'fixture', clock: () => Date.parse('2026-12-14T03:00:00Z') })
-  assert.equal((await behind.screenerSeries('KOSPI')).stale, true)
+  assert.equal(await behind.screenerStale(), true)
   assert.equal(series.stocks[0].bars.at(-1).date, latest)
 })
 
@@ -307,7 +307,7 @@ test('undetermined stocks are counted, both boards share one day, and stale data
     return { date: day(length - 1), suspended: 0, basisBreak: 0, stocks: [{ symbol: market === 'KOSPI' ? '000001' : '000002', name: 'A', bars: series(length) }] }
   } }
   const memberUs = { screenerVersion: async () => 'a', async screenerSeries() {
-    return { failed: 0, index: [], stocks: [{ symbol: 'AAPL', name: 'AAPL', delayed: true, bars: bars([...flat(30), 108]) }] }
+    return { failed: 0, index: [], stocks: [{ symbol: 'AAPL', name: 'AAPL', staleAt: 0, bars: bars([...flat(30), 108]) }] }
   } }
   const snapshot = await createScreener({ krx, memberUs })()
   assert.deepEqual([snapshot.markets.KR.tradingDate, snapshot.markets.KR.analyzed, snapshot.markets.KR.delayed], [day(30), 1, 1])
@@ -316,4 +316,28 @@ test('undetermined stocks are counted, both boards share one day, and stale data
   const view = overviewView(snapshot)
   assert.equal(view.summary.US.fresh, 0)
   assert.equal(view.markets.KR.undetermined['strong-vs-index'], 1)
+})
+
+test('each market is recalculated only for its own new data, and turns stale without recalculation', async () => {
+  const reads = { KR: 0, US: 0 }
+  let krVersion = 'a', now = 1_000, behind = false
+  const series = bars([...flat(30), 108])
+  const krx = { screenerVersion: async () => krVersion, screenerStale: async () => behind,
+    async screenerSeries() { reads.KR++; return { date: day(30), suspended: 0, basisBreak: 0, stocks: [{ symbol: '000001', name: 'A', bars: series }] } } }
+  const memberUs = { screenerVersion: async () => 'u', async screenerSeries() {
+    reads.US++
+    return { failed: 0, index: [], stocks: [{ symbol: 'AAPL', name: 'AAPL', staleAt: 10_000_000, bars: series }] }
+  } }
+  const current = createScreener({ krx, memberUs, clock: () => now })
+  const settle = async () => { await current(); await new Promise(resolve => setTimeout(resolve, 30)); return current() }
+  const first = await current()
+  assert.deepEqual(reads, { KR: 2, US: 1 })
+  now = 20_000_000; behind = true
+  const aged = await settle()
+  assert.deepEqual(reads, { KR: 2, US: 1 })
+  assert.deepEqual([aged.markets.KR.status, aged.markets.US.status, aged.computedAt], ['stale', 'stale', first.computedAt])
+  now = 30_000_000; behind = false; krVersion = 'b'
+  const next = await settle()
+  assert.deepEqual(reads, { KR: 4, US: 1 })
+  assert.equal(next.markets.KR.status, 'available')
 })
