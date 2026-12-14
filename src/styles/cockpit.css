@@ -419,7 +419,6 @@ main { gap: 16px; padding-block: 20px 40px; }
 @media (max-width: 767.98px) {
   .chip-row-note { flex-basis: 100%; margin: 0; }
   .data-grid td { padding: 6px 8px; }
-  .krx-table .data-grid :is(th, td):nth-child(4) { display: none; } /* turnover: keep the phone table readable */
 }
 .chart-body:has(.price-chart) { height: auto; contain: none; padding: 8px 0 0; }
 .trade-form :is(input, select), .calculator input, .seed-field input { width: 100%; min-width: 0; }
@@ -726,9 +725,12 @@ details[open] > summary > .lucide-chevron-down { transform: rotate(180deg); }
 .technical-advanced[open] { padding-bottom: 12px; }
 .zone-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 8px; }
 .detail-invite { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; padding: 10px 12px; border: 1px dashed var(--border-strong); border-radius: var(--radius-control); }
-.scroll-top { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: 20px; z-index: 20; width: 44px; height: 44px; border-radius: 50%; background: var(--bg-surface); box-shadow: 0 4px 14px #0006; }
+.scroll-top { position: fixed; right: max(12px, env(safe-area-inset-right), calc((100vw - 1160px) / 2 - 48px)); bottom: 20px; z-index: 20; width: 36px; height: 36px; min-width: 36px; min-height: 36px; border-radius: 50%; border: 1px solid var(--border-subtle); background: color-mix(in srgb, var(--bg-surface) 72%, transparent); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); box-shadow: 0 2px 8px #0004; }
+/* The touch target stays 44px although the button is drawn at 36px. */
+.scroll-top::after { content: ""; position: absolute; inset: -5px; }
+html:has(dialog[open]) .scroll-top { display: none; }
 @media (max-width: 767.98px) {
-  .scroll-top { bottom: calc(52px + 12px + env(safe-area-inset-bottom)); }
+  .scroll-top { bottom: calc(56px + 12px + env(safe-area-inset-bottom)); }
   /* iOS zooms into a field below 16px. */
   input, select, textarea { font-size: max(16px, 1em); }
 }
@@ -838,3 +840,38 @@ details[open] > summary > .lucide-chevron-down { transform: rotate(180deg); }
 .screen-guide dd { margin: 0; overflow-wrap: anywhere; }
 .screen-guide article { padding-block: 8px; border-top: 1px solid var(--border-subtle); }
 @media (max-width: 480px) { .screen-guide dl { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- v3.16: one input size for every money form ---- */
+.trade-form :is(input, select), .calculator input, .seed-field input { box-sizing: border-box; height: 44px; min-width: 0; width: 100%; }
+/* iOS draws date inputs with its own intrinsic size; this makes them match the number fields. */
+.trade-form input[type="date"] { -webkit-appearance: none; appearance: none; display: block; line-height: 42px; }
+.trade-form input[type="date"]::-webkit-date-and-time-value { text-align: left; min-height: 1.2em; margin: 0; }
+.trade-grid { gap: 12px; align-items: end; }
+@media (max-width: 767.98px) { .trade-form :is(input, select), .calculator input, .seed-field input { font-size: 16px; } }
+.price-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted); font-size: .75rem; }
+.price-note button { min-height: 32px; }
+.quick-quantity { display: flex; flex-wrap: wrap; gap: 6px; }
+.quick-quantity .chip { min-height: 36px; }
+.trade-preview { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px 12px; margin: 0; font-size: .8125rem; }
+.trade-preview div { display: flex; justify-content: space-between; gap: 8px; }
+.trade-preview dt { color: var(--muted); }
+.trade-preview dd { margin: 0; white-space: nowrap; }
+.sheet-body:has(.sheet-footer) { padding-bottom: 0; scroll-padding-bottom: 120px; }
+.sheet-footer { position: sticky; bottom: 0; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; margin-inline: -16px; padding: 10px 16px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--panel); }
+.sheet-footer > .data-message { grid-column: 1 / -1; margin: 0; }
+
+/* Domestic market-cap table: name with its star, and on a phone only name, close and change. */
+.table-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.table-name .table-stock { min-width: 0; }
+.krx-table .table-cap { display: none; }
+@media (max-width: 639.98px) {
+  .krx-table .data-grid { table-layout: fixed; width: 100%; }
+  .krx-table .data-grid :is(th, td):nth-child(n+4) { display: none; }
+  .krx-table .data-grid thead th:nth-child(2) { width: 30%; }
+  .krx-table .data-grid thead th:nth-child(3) { width: 24%; }
+  .krx-table .data-grid :is(th, td) { padding-inline: 4px; }
+  .krx-table .data-grid .num-col { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .krx-table .table-stock b, .krx-table .table-stock small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .krx-table .table-stock { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .krx-table .table-cap { display: block; }
+}

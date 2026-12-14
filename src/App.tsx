@@ -651,7 +651,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
             {isApi ? <KrxHeatmap data={krxOverview?.display} message={krxOverview?.lastCheck.message} sectorBubbles={tossBoard} />
               : <MarketHeatmap market="KR" favorites={watchlist} />}
           </LazySection>
-          {isApi && <LazySection title="시총 테이블"><KrxTable data={krxOverview?.display} selected={watchlist} onToggle={watchlistProps.onToggle} blocked={watchlistProps.blocked} /></LazySection>}
+          {isApi && <LazySection title="시총 테이블"><KrxTable data={krxOverview?.display} /></LazySection>}
           {tossBoard && <LazySection title="장 상태 · 국고채 금리"><TossMarketStatus revision={request} /></LazySection>}
         </>}
         {market === 'US' && <>
