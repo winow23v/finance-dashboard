@@ -13,10 +13,10 @@ export type TossRanking = { rankedAt: string | null; rankings: TossRankRow[] }
 
 // TOP_GAINERS / TOP_LOSERS reject duration=realtime (openapi 1.2.32), so they are requested for one trading day.
 export const rankingViews = [
-  { key: 'gainers', label: '상승률', type: 'TOP_GAINERS', duration: '1d', basis: '1일 등락률' },
-  { key: 'losers', label: '하락률', type: 'TOP_LOSERS', duration: '1d', basis: '1일 등락률' },
   { key: 'turnover', label: '거래대금', type: 'MARKET_TRADING_AMOUNT', duration: 'realtime', basis: '시장 전체 거래대금' },
   { key: 'volume', label: '거래량', type: 'MARKET_TRADING_VOLUME', duration: 'realtime', basis: '시장 전체 거래량' },
+  { key: 'gainers', label: '상승률', type: 'TOP_GAINERS', duration: '1d', basis: '1일 등락률' },
+  { key: 'losers', label: '하락률', type: 'TOP_LOSERS', duration: '1d', basis: '1일 등락률' },
 ] as const
 export type RankingView = typeof rankingViews[number]
 export const rankingPath = (view: RankingView, count: number) => `/api/v1/toss/rankings?market=KR&type=${view.type}&duration=${view.duration}&count=${count}`

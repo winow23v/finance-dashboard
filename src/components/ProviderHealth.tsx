@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
 import { isRecord } from '../services/apiFinanceService'
 import { usePublicData } from '../services/usePublicData'
-import { AdminNav } from './AdminNav'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { codeReason } from '../services/insights'
 
@@ -176,7 +175,6 @@ export function ProviderHealth({ revision = 0 }: { revision?: number }) {
   return <section className="panel member-panel" aria-label="데이터 공급자 운영 상태">
     <div className="section-heading"><h2>데이터 공급자 운영 상태</h2>
       {result?.data?.generatedAt && <small className="provider-generated">조회 {formatTime(result.data.generatedAt)} KST</small>}</div>
-    <AdminNav current="providers" />
     {views ? <>
       <ul className="provider-summary" aria-label="상태 요약">
         {summaryGroups.map(group => <li key={group.label} data-tone={group.tone[0]}>

@@ -187,7 +187,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
     setPanel({ ...panel, [name]: next })
     // Closing a panel also clears what it filtered, so nothing stays hidden without a visible reason.
     if (!next && name === 'search') setFilter('')
-    if (!next && name === 'filters') { setRegion('all'); setMove('all') }
+    if (!next && name === 'filters') setMove('all')
   }
   const toolButton = (name: keyof typeof panel, label: string, Icon: typeof Search) => <button type="button" className="icon-button" aria-label={label} title={label}
     aria-expanded={panel[name]} onClick={() => toggle(name)}><Icon size={17} strokeWidth={1.75} aria-hidden="true" /></button>
@@ -195,6 +195,10 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
     <div className="ws-tools" role="toolbar" aria-label="목록 도구">
       {toolButton('search', '목록 검색', Search)}
       {toolButton('filters', '필터·정렬', SlidersHorizontal)}
+    </div>
+    <div className="segmented segmented-sm ws-region" role="group" aria-label="시장 필터">
+      {([['all', '전체'], ['KR', '국내'], ['US', '해외']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={region === id}
+        onClick={() => { setRegion(id); track('filter_change', { feature_name: 'watchlist_filter' }) }}>{label}</button>)}
     </div>
     <div className="segmented segmented-sm ws-views" role="group" aria-label="묶어 보기">
       {watchViews.map(name => <button key={name} type="button" aria-pressed={view === name} disabled={!viewAvailable(name, counts)} onClick={() => chooseView(name)}>{viewNames[name]}</button>)}
@@ -206,7 +210,6 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
     {(panel.search || panel.filters) && <div className="ws-filters terminal-filters">
       {panel.search && <label className="ws-search">검색 <input type="search" autoFocus value={filter} maxLength={40} placeholder="종목·코드·사업·메모" onChange={event => setFilter(event.target.value)} /></label>}
       {panel.filters && <>
-        <label>시장 <select value={region} onChange={event => { setRegion(event.target.value as typeof region); track('filter_change', { feature_name: 'watchlist_filter' }) }}><option value="all">전체</option><option value="KR">국내</option><option value="US">해외</option></select></label>
         <label>등락 <select value={move} onChange={event => { setMove(event.target.value as typeof move); track('filter_change', { feature_name: 'watchlist_filter' }) }}><option value="all">전체</option><option value="up">상승</option><option value="down">하락</option></select></label>
         <label>정렬 <select value={sort} onChange={event => { setSort(event.target.value as Sort); track('filter_change', { feature_name: 'watchlist_sort' }) }}>
           <option value="custom">등록 순</option><option value="change-desc">등락률 높은 순</option><option value="change-asc">등락률 낮은 순</option>

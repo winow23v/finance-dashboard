@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type
 import { createPortal } from 'react-dom'
 import { Dialog } from './Dialog'
 
-const phoneQuery = '(max-width: 780px)'
+const phoneQuery = '(max-width: 767.98px)'
 const subscribe = (change: () => void) => {
   const media = matchMedia(phoneQuery)
   media.addEventListener('change', change)

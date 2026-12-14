@@ -23,7 +23,7 @@ export function krxOverviewReason(reason: KrxOverview['reason']) {
 
 const state = (data?: KrxOverview | null) => data === undefined ? 'KRX 시장 데이터를 불러오는 중입니다.'
   : data === null ? 'KRX 조회 실패' : krxOverviewReason(data.reason) ?? 'KRX 자료 미확인'
-const mobileHeatmap = '(max-width: 780px)'
+const mobileHeatmap = '(max-width: 767.98px)'
 function subscribeMobileHeatmap(onChange: () => void) {
   const query = matchMedia(mobileHeatmap)
   query.addEventListener('change', onChange)
@@ -43,11 +43,11 @@ function MarketBasis({ data }: { data: KrxOverview }) {
 }
 
 const rankings = [
-  { key: 'advances', label: '상승률 상위', format: rate },
-  { key: 'declines', label: '하락률 상위', format: rate },
-  { key: 'volume', label: '거래량 상위', format: (row: KrxMarketRow) => shareVolume(row.volume) },
   { key: 'turnover', label: '거래대금 상위', format: (row: KrxMarketRow) =>
     formatWon(row.turnover) },
+  { key: 'volume', label: '거래량 상위', format: (row: KrxMarketRow) => shareVolume(row.volume) },
+  { key: 'advances', label: '상승률 상위', format: rate },
+  { key: 'declines', label: '하락률 상위', format: rate },
 ] as const
 
 export function KrxMovers({ data, message, summary }: { data?: KrxOverview | null; message?: string; summary?: boolean }) {
