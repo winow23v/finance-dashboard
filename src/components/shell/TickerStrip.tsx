@@ -5,7 +5,7 @@ import { href } from '../../services/routes'
 
 // `live` (owner Toss value) replaces the KRX close when it is at least as recent; `note` marks the basis (장중, 전일, MM-DD).
 export type TickerItem = { id: string; label: string; href: string; quote?: MarketIndex | null
-  live?: { price: number; changePercent: number | null }; note?: string }
+  live?: { price: number; changePercent: number | null }; note?: string; basis?: string }
 type FxItem = { rate: number | null; observationDate: string | null } | null | undefined
 
 function Delta({ percent }: { percent: number | null | undefined }) {
@@ -15,11 +15,14 @@ function Delta({ percent }: { percent: number | null | undefined }) {
 }
 
 /** Five core prices in one line; each links to its detail. Missing values show an em dash, never a reason. */
-export function TickerStrip({ items, fx, loading }: { items: TickerItem[]; fx: FxItem; loading: boolean }) {
+export function TickerStrip({ items, fx, loading, onPick }: { items: TickerItem[]; fx: FxItem; loading: boolean
+  /** Returns true when the current page can show this index itself, so the link is not followed. */
+  onPick?: (id: string) => boolean }) {
   return <nav className="ticker-strip" aria-label="핵심 지표">
-    {items.map(({ id, label, href, quote, live, note }) => {
+    {items.map(({ id, label, href, quote, live, note, basis }) => {
       const value = live ?? (quote && quote.status !== 'unavailable' ? quote : undefined)
-      return <a key={id} className="ticker-item" href={href} aria-busy={loading && !quote && !live ? true : undefined}>
+      return <a key={id} className="ticker-item" href={href} title={basis} aria-busy={loading && !quote && !live ? true : undefined}
+        onClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && onPick?.(id)) event.preventDefault() }}>
         <span className="ticker-label">{label}{note && <small className="ticker-note">{note}</small>}</span>
         <span className="ticker-price num">{value ? financialNumber(value.price) : '—'}</span>
         <Delta percent={value?.changePercent} />

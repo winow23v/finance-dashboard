@@ -1,3 +1,4 @@
+import { WatchStar } from './watch/WatchStar'
 import { useEffect, useState, type ReactNode } from 'react'
 import { financialNumber, financialPercent, shareVolume } from '../services/financialNumbers'
 import { formatWon } from '../services/formatWon'
@@ -112,8 +113,10 @@ function Indices({ revision, closes }: { revision: number; closes: MarketIndex[]
 }
 
 function Row({ row, view }: { row: TossRankRow; view: typeof rankingViews[number]['key'] }) {
-  return <li>
-    <a className="stock-detail-link" href={stockHref({ market: 'KR', exchange: 'XKRX', symbol: row.symbol })}>
+  const listing = { market: 'KR', exchange: 'XKRX', symbol: row.symbol } as const
+  return <li className="has-watch">
+    <WatchStar item={listing} name={row.name ?? row.symbol} />
+    <a className="stock-detail-link" href={stockHref(listing)}>
       {/* Toss's own name first, then a name learned from KRX/DART; a bare code is never shown alone. */}
       <span className="mover-name">{row.rank}. {row.name ?? cachedName({ market: 'KR', symbol: row.symbol }) ?? pendingNameLabel(row.symbol)}</span>
       <small>{[row.listedMarket, row.symbol].filter(Boolean).join(' · ')}</small>

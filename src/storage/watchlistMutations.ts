@@ -61,6 +61,93 @@ export function createChangeQueue<T extends Keyed>(send: (change: Change, item: 
   }
 }
 
+type ChangeSession<T> = {
+  /** The list on screen right now, including optimistic changes. */
+  read: () => readonly T[] | undefined
+  write: (list: T[]) => void
+  /** True while a bulk import or a failed read stops single changes. */
+  blocked: () => boolean
+  send: (change: Change, item: T) => Promise<void>
+  load: () => Promise<T[]>
+  pending: (keys: Set<string>) => void
+  report: (result: { change: Change; ok: boolean; retry?: () => void }) => void
+}
+
+/**
+ * Optimistic single changes with their retry and the silent server re-read after a failure.
+ * A failed request may still have reached the server, so a retry repeats the original change and never toggles.
+ */
+export function createWatchlistChanges<T extends Keyed>(session: ChangeSession<T>) {
+  const queue = createChangeQueue<T>(session.send)
+  const latest = new Map<string, number>() // per item: the number of the user's newest change
+  let revision = 0 // moves with every change to the list, so an older server read can be recognised
+  let stale = false
+  let closed = false
+
+  async function resync() {
+    const at = revision
+    try {
+      const items = await session.load()
+      // A read that started before a newer change may not contain it; that change's own settling reads again.
+      if (closed || revision !== at || queue.size) return
+      stale = false
+      session.write(items)
+    } catch { /* The reverted list stays and the next settled change reads again. */ }
+  }
+
+  /** Applies and sends one change. False when nothing was sent. */
+  function request(change: Change, item: T): boolean {
+    const list = session.read()
+    if (closed || !list || session.blocked() || queue.isPending(item)) return false // one unfinished change per item
+    const applied = applyChange(list, change, item)
+    if (!applied.revert) return false
+    const revert = applied.revert
+    const key = keyOf(item)
+    const ticket = ++revision
+    latest.set(key, ticket)
+    session.write(applied.list)
+    queue.enqueue(change, item, (ok, error) => {
+      session.pending(queue.pendingKeys())
+      if (!ok && isCancellation(error)) return // account switch or page close: keep the screen as it is
+      if (ok) session.report({ change, ok })
+      else {
+        stale = true
+        session.write(revertChange(session.read() ?? [], revert))
+        session.report({ change, ok, retry: () => retry(change, item, ticket) })
+      }
+      if (stale && !queue.size) void resync() // silent: no loading state, only replaces the list with the server's truth
+    })
+    session.pending(queue.pendingKeys())
+    return true
+  }
+
+  function retry(change: Change, item: T, ticket: number) {
+    const key = keyOf(item)
+    // The user has changed this item again since the failure: that newer choice stands.
+    if (closed || latest.get(key) !== ticket || queue.isPending(item)) return
+    const present = session.read()?.some(entry => keyOf(entry) === key)
+    if (present === (change === 'add')) session.report({ change, ok: true }) // the server already has it
+    else request(change, item)
+  }
+
+  return {
+    request,
+    /** A change made some other way (bulk import) replaces the older intent for these items. */
+    supersede(items: readonly T[]) {
+      revision++
+      for (const item of items) latest.set(keyOf(item), revision)
+    },
+    mark: () => revision,
+    /** Call after writing a full server read that began at `mark`: reads again if a change crossed it. */
+    loaded(mark: number) {
+      stale = revision !== mark || queue.size > 0
+      revision++
+      if (stale && !queue.size) void resync()
+    },
+    close() { closed = true; queue.close() },
+  }
+}
+
 /** True for the abort raised when the page, the account or the request itself was cancelled (not a server answer). */
 export function isCancellation(error: unknown) {
   return error instanceof DOMException && error.name === 'AbortError'

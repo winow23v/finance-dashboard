@@ -109,7 +109,8 @@ export function sampleResponse(path: string, method: string): Response | undefin
   const q = url.searchParams
 
   if (route === '/api/v1/market/snapshot') return json({ source: { label: 'SAMPLE', simulated: false }, quotes: indices.map(index => {
-    const bars = makeBars('ix' + index.id, index.price, 60, index.vola, 1, false)
+    // US indices share the series their history route draws, as in production.
+    const bars = index.market === 'US' ? makeBars('us' + index.id, index.price, 520, index.vola, 1, false) : makeBars('ix' + index.id, index.price, 60, index.vola, 1, false)
     const { last, change, percent } = withChange(bars)
     return { id: index.id, symbol: index.symbol, name: index.name, market: index.market, status: 'available', price: last.close, change, changePercent: percent,
       observedAt: now(), tradingDate: last.tradingDate, collectedAt: now(), source: 'SAMPLE' }
@@ -270,7 +271,9 @@ export function makeIntraday(currency: 'KRW' | 'USD', interval: number) {
   return Array.from({ length: Math.floor(length / interval) }, (_, index) => {
     price *= 1 + (random() - 0.5) * 0.002 * Math.sqrt(interval)
     const minute = start + index * interval
-    return { time: String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0'),
+    // ISO instants like the Toss candles; the sample session is written in the market's standard offset.
+    const clockTime = String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0')
+    return { time: `${iso(lastSession())}T${clockTime}:00${currency === 'KRW' ? '+09:00' : '-05:00'}`,
       close: currency === 'KRW' ? Math.round(price / 100) * 100 : Math.round(price * 100) / 100, volume: Math.round(random() * 1e5) }
   })
 }

@@ -3,6 +3,7 @@ import { useTossLastTrade, useTossLive } from '../services/useTossOwner'
 import { useTossIndices } from '../services/tossIndicesShared'
 import { usSession } from '../services/usSession'
 import { Change } from './QuoteDisplay'
+import { InfoTip } from './InfoTip'
 
 // Owner-only integrated trade price from the backend's single Toss WebSocket. Nothing is rendered when the owner API is not
 // available, so ordinary members and un-activated deployments see no placeholder.
@@ -31,7 +32,7 @@ export function LiveTossQuote({ symbol, reference, market = 'KR' }: {
   const fromStream = chosen?.via === 'stream'
   const connected = fromStream && Boolean(quote?.live)
   const move = trade?.observedAt && market === 'KR' ? integratedChange(trade.price, trade.observedAt, reference) : null
-  return <p className="live-quote" role="status" data-live={connected} aria-live="off">
+  return <div className="live-quote" role="status" data-live={connected} aria-live="off">
     <strong>{trade ? `${trade.price.toLocaleString('ko-KR')} ${trade.currency ?? ''}` : closedLabel ?? '체결 대기'}</strong>
     {move?.percent != null && move.change != null && <Change market="KR" quote={{ change: move.change, percent: move.percent }} detailed />}
     <span> · 통합 체결가 · {chosen && !fromStream ? '마지막 가격(REST 조회)' : live ? '웹소켓 ' + (phaseText[live.phase] ?? live.phase) : '대기'}</span>
@@ -40,6 +41,6 @@ export function LiveTossQuote({ symbol, reference, market = 'KR' }: {
     {move?.referencePrice != null && <span> · 등락 기준 {move.referenceKind === 'previous-close' ? '전일 종가' : `${move.referenceDate} KRX 종가`} {move.referencePrice.toLocaleString('ko-KR')}원</span>}
     {trade && move && move.percent == null && <span> · 확정 종가 기준일을 확인할 수 없어 등락률은 표시하지 않습니다</span>}
     {live?.resyncRequired && <span> · 재연결 후 REST 재확인 필요</span>}
-    <small> · 토스증권 통합 시세(KRX+NXT, 거래소·세션은 체결 단건에서 구분되지 않음). 정규장 확정 종가가 아닙니다.</small>
-  </p>
+    <InfoTip label="통합 체결가 안내"><p>토스증권 통합 시세(KRX+NXT)이며 체결 한 건에서는 거래소·세션이 구분되지 않습니다. 정규장 확정 종가가 아닙니다.</p></InfoTip>
+  </div>
 }

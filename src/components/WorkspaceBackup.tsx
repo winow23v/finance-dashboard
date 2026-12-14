@@ -18,14 +18,14 @@ export function WorkspaceBackup({ userId }: { userId?: string }) {
     toast.success('메모를 파일로 내보냈습니다.')
   }
   const importFile = async (file: File | undefined) => {
-    if (!file || file.size > 512 * 1024) { toast.error('가져올 수 없는 파일입니다.'); return }
+    if (!file || file.size > 512 * 1024) { toast.error('가져올 수 없는 파일입니다.', { duration: 8000 }); return }
     let parsed: unknown
-    try { parsed = JSON.parse(await file.text()) } catch { toast.error('JSON 형식이 아닙니다.'); return }
+    try { parsed = JSON.parse(await file.text()) } catch { toast.error('JSON 형식이 아닙니다.', { duration: 8000 }); return }
     const workspace = parseWorkspace(parsed)
-    if (!workspace) { toast.error('형식이 맞지 않아 가져오지 않았습니다.'); return }
+    if (!workspace) { toast.error('형식이 맞지 않아 가져오지 않았습니다.', { duration: 8000 }); return }
     if (!await confirm('현재 메모(저장된 그룹 포함)를 파일 내용으로 바꿀까요? 관심종목 목록 자체는 바뀌지 않습니다.', { title: '메모 가져오기', confirmLabel: '바꾸기' })) return
     if (guestPreferences.save(workspaceKey(userId), workspace)) toast.success('메모를 가져왔습니다.')
-    else toast.error('이 브라우저에 저장하지 못했습니다.')
+    else toast.error('이 브라우저에 저장하지 못했습니다.', { duration: 8000 })
   }
   return <section className="panel settings-panel settings-backup" aria-labelledby="backup-title">
     <div className="panel-heading"><h2 id="backup-title">데이터 저장 위치 · 백업</h2></div>

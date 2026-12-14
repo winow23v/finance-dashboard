@@ -2,7 +2,7 @@ import { track } from '../services/analytics'
 import { navigate } from '../services/routes'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { SparklineSvg } from './watch/Sparkline'
-import { ChevronDown, ChevronRight, NotebookPen, Search, Shapes, SlidersHorizontal, Star } from 'lucide-react'
+import { ChevronDown, ChevronRight, NotebookPen, Search, SlidersHorizontal, Star } from 'lucide-react'
 import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { favoriteKey } from '../services/watchlist'
 import { marketSymbolKey, type MarketSymbol } from '../types/marketSymbol'
@@ -13,8 +13,10 @@ import { toast } from 'sonner'
 import { loadCompanyComments, type CompanyComment } from '../services/companyComments'
 import { ksicDivision } from '../services/ksic'
 import { cachedName, pendingNameLabel, useSymbolNames } from '../services/symbolNames'
-import { categorize, categoryNames } from '../services/autoCategory'
+import { categorize, categoryNames, PENDING } from '../services/autoCategory'
 import { loadIndustries, type Industry } from '../services/industries'
+import { defaultView, groupByNames, viewAvailable, watchViews, type WatchView } from '../services/watchlistViews'
+import { guestPreferences } from '../storage/guestStorage'
 import { useWorkspace } from '../storage/useWorkspace'
 import type { TossLive } from '../services/useTossOwner'
 import { useConfirm } from './ui/ConfirmDialog'
@@ -28,6 +30,8 @@ type Props = {
 }
 const dateTime = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 const liveSession = { premarket: '프리마켓', regular: '장중', afterhours: '애프터마켓' } as const
+const viewKey = 'finance.watchlist-view'
+const viewNames: Record<WatchView, string> = { all: '전체', theme: '테마별', category: '대표 업종', official: '공식 업종' }
 const etTime = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value))
 const direction = (value: number | null | undefined) => value === null || value === undefined ? undefined : value > 0 ? 'up' : value < 0 ? 'down' : 'flat'
 
@@ -48,11 +52,13 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
   const [profileState, setProfileState] = useState<'idle' | 'loading' | 'error'>('idle')
   const [comments, setComments] = useState(new Map<string, CompanyComment>())
   const [commentState, setCommentState] = useState<'idle' | 'loading' | 'error'>('idle')
+  const [commentsFor, setCommentsFor] = useState<string>()
   // Search and filters start folded so the list is the first thing on screen.
   const [panel, setPanel] = useState({ search: false, filters: false })
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
-  const [byIndustry, setByIndustry] = useState(false)
+  const [savedView, setSavedView] = useState<unknown>(() => guestPreferences.load(viewKey))
   const [industries, setIndustries] = useState(new Map<string, Industry>())
+  const [industriesFor, setIndustriesFor] = useState<string>()
 
   // Official industry codes, for every member. A failed read leaves those names unclassified.
   const industryKeys = watchedKeys.slice().sort().join(',')
@@ -60,7 +66,8 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
     if (!live || !industryKeys) return
     let active = true
     void loadIndustries(industryKeys.split(',').map(key => listingOf.get(key)).filter((item): item is MarketSymbol => !!item))
-      .then(map => { if (active) setIndustries(map) }, () => {})
+      .then(map => { if (active) { setIndustries(map); setIndustriesFor(industryKeys) } },
+        () => { if (active) setIndustriesFor(industryKeys) })
     return () => { active = false }
     // listingOf follows industryKeys
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -79,7 +86,8 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
       if (!active) return
       setComments(new Map(maps.flatMap(map => [...map])))
       setCommentState('idle')
-    }, () => { if (active) setCommentState('error') })
+      setCommentsFor(commentKeys)
+    }, () => { if (active) { setCommentState('error'); setCommentsFor(commentKeys) } })
     return () => { active = false }
     // listingOf follows commentKeys
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -146,11 +154,22 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
     const official = officialOf(key)
     return official?.system === 'KSIC' ? ksicDivision(official.code) : official ? official.name ?? 'SIC ' + official.code : null
   }
-  const primaryOf = new Map(watchedKeys.map(key => [key, byIndustry ? industryOf(key) ?? '업종 미확인' : categoryOf(key).primary as string]))
-  const sectionNames = byIndustry
-    ? [...new Set(primaryOf.values())].sort((a, b) => Number(a === '업종 미확인') - Number(b === '업종 미확인') || a.localeCompare(b, 'ko-KR'))
-    : categoryNames.filter(name => [...primaryOf.values()].includes(name))
-  const sections = sectionNames.map(name => ({ id: (byIndustry ? 'ksic:' : 'auto:') + name, name: name as string, keys: watchedKeys.filter(key => primaryOf.get(key) === name) }))
+  const namesFor: Record<Exclude<WatchView, 'all'>, (key: string) => string[]> = {
+    theme: key => categoryOf(key).themes,
+    category: key => { const name = categoryOf(key).primary; return name === PENDING ? [] : [name] },
+    official: key => { const name = industryOf(key); return name ? [name] : [] },
+  }
+  const counts = { theme: 0, category: 0, official: 0 }
+  for (const key of watchedKeys) for (const name of ['theme', 'category', 'official'] as const) if (namesFor[name](key).length) counts[name]++
+  // Until the classification data has answered (or failed), keep the saved choice instead of jumping between views.
+  const settled = !live || industriesFor !== undefined && (!owner || commentsFor !== undefined)
+  const view = settled ? defaultView(counts, savedView) : watchViews.find(name => name === savedView) ?? 'all'
+  const chooseView = (next: WatchView) => { setSavedView(next); guestPreferences.save(viewKey, next); setFocus('all'); track('filter_change', { feature_name: 'watchlist_group' }) }
+  const grouped = view === 'all' ? { groups: [{ name: '전체 관심종목', keys: watchedKeys }], unclassified: 0 } : groupByNames(watchedKeys, namesFor[view])
+  const rank = (name: string) => view === 'category' ? (categoryNames as readonly string[]).indexOf(name) : 0
+  const sections = [...grouped.groups].sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name, 'ko-KR'))
+    .map(group => ({ id: view + ':' + group.name, name: group.name, keys: group.keys }))
+  const unverifiedSummaries = [...comments.values()].some(comment => comment.verification === 'model-knowledge')
   const focused = sections.some(section => section.id === focus) ? focus : 'all'
   const statsFor = (keys: string[]) => groupStats(keys.flatMap(key => {
     const item = listingOf.get(key), quote = quoteOf(key)
@@ -176,11 +195,12 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
     <div className="ws-tools" role="toolbar" aria-label="목록 도구">
       {toolButton('search', '목록 검색', Search)}
       {toolButton('filters', '필터·정렬', SlidersHorizontal)}
-      {live && <button type="button" className="button button-sm" aria-pressed={byIndustry} onClick={() => { setByIndustry(value => !value); setFocus('all') }}>
-        <Shapes size={15} aria-hidden="true" /> 공식 업종별</button>}
     </div>
-    {sections.length > 1 && <nav className="ws-chips" aria-label="분류 선택">
-      <button type="button" aria-pressed={focused === 'all'} onClick={() => setFocus('all')}>전체 <small>{watchedKeys.length}</small></button>
+    <div className="segmented segmented-sm ws-views" role="group" aria-label="묶어 보기">
+      {watchViews.map(name => <button key={name} type="button" aria-pressed={view === name} disabled={!viewAvailable(name, counts)} onClick={() => chooseView(name)}>{viewNames[name]}</button>)}
+    </div>
+    {view !== 'all' && sections.length > 1 && <nav className="ws-chips" aria-label="분류 선택">
+      <button type="button" aria-pressed={focused === 'all'} onClick={() => setFocus('all')}>모든 그룹 <small>{sections.length}</small></button>
       {sections.map(section => <button type="button" key={section.id} aria-pressed={focused === section.id} onClick={() => setFocus(section.id)}>{section.name} <small>{section.keys.length}</small></button>)}
     </nav>}
     {(panel.search || panel.filters) && <div className="ws-filters terminal-filters">
@@ -193,8 +213,11 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
           <option value="turnover">거래대금 순</option><option value="name">종목명</option></select></label>
       </>}
     </div>}
-    <p className="heatmap-meta">{byIndustry ? '공식 업종: 국내는 DART 공시의 표준산업분류(KSIC) 중분류, 미국은 SEC 신고의 SIC 분류입니다. 코드가 없으면 업종 미확인입니다.'
-      : '대표 업종은 공시 업종코드(DART·SEC)를 먼저 따르며, 관련 테마는 따로 표시합니다. 근거가 없으면 분류 확인 중입니다.'}</p>
+    <p className="heatmap-meta">{view === 'official' ? '국내는 DART 표준산업분류(KSIC) 중분류, 미국은 SEC SIC 분류입니다.'
+      : view === 'theme' ? '관련 테마별로 묶으며 한 종목이 여러 테마에 나올 수 있습니다.'
+      : view === 'category' ? '공시 업종코드를 먼저 따르는 대표 업종입니다.' : ''}
+      {grouped.unclassified > 0 && <> {view === 'theme' ? '테마 없음' : '미분류'} {grouped.unclassified}개는 표시하지 않습니다. <button type="button" className="text-link" onClick={() => chooseView('all')}>전체에서 보기</button></>}
+      {unverifiedSummaries && ' 핵심 사업 요약 일부는 공시 원문과 대조하지 않은 요약입니다.'}</p>
     {saveFailed && <p className="heatmap-meta ws-sync" data-state="error" role="alert"><strong>메모를 저장하지 못했습니다.</strong></p>}
   </div>
 
@@ -223,7 +246,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
             const quote = quoteOf(key)
             const profile = item.market === 'KR' ? profiles.get(item.symbol) : undefined
             const note = workspace.notes[key]
-            const expanded = open === key
+            const expanded = open === section.id + key
             const currency = item.market === 'KR' ? 'KRW' : 'USD'
             const price = quote ? (currency === 'USD' ? '$' + financialNumber(quote.price, 2) : financialNumber(quote.price, 0) + '원') : '—'
             const themes = categoryOf(key).themes
@@ -256,7 +279,9 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
                 : <BusinessLine comment={comments.get(key)} profile={profile} loading={commentState === 'loading'} />}</td>
               <td data-label="메모" className="ws-note">{note ? <span title={note.text}>{note.text}</span> : null}</td>
               <td className="ws-row-actions">
-                <button type="button" className="icon-button" aria-expanded={expanded} aria-label={nameOf(key) + ' 상세·메모'} onClick={() => setOpen(expanded ? undefined : key)}><NotebookPen size={15} aria-hidden="true" /></button>
+                <button type="button" className="icon-button" aria-expanded={expanded} aria-label={nameOf(key) + ' 상세·메모'} onClick={() => setOpen(expanded ? undefined : section.id + key)}><NotebookPen size={15} aria-hidden="true" /></button>
+                {/* The whole row is the link; the arrow only says so (the name is the keyboard target). */}
+                <ChevronRight className="ws-go" size={18} aria-hidden="true" />
               </td>
             </tr>
             {expanded && <tr className="ws-detail"><td colSpan={8}>
@@ -345,6 +370,5 @@ function BusinessLine({ comment, profile, loading }: { comment?: CompanyComment;
   if (!comment) return <div className="ws-comment"><small>{loading ? '확인 중' : '사업 요약 없음'}</small></div>
   return <div className="ws-comment">
     <strong>{comment.kind === 'etf' && comment.etf ? `${comment.etf.index} 추종` : comment.businessSummary}</strong>
-    {comment.verification === 'model-knowledge' && <small>원문 대조 전 요약</small>}
   </div>
 }

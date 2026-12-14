@@ -1,3 +1,4 @@
+import { WatchStar } from './watch/WatchStar'
 import { track } from '../services/analytics'
 import { financialNumber, financialPercent, shareVolume } from '../services/financialNumbers'
 import { ClientPages } from './ClientPages'
@@ -59,7 +60,8 @@ export function KrxMovers({ data, message, summary }: { data?: KrxOverview | nul
           const rows = leaders[key]
           if (!rows) return []
           return [{ label, content: rows.length ? <ol className="stock-list ranking-list">
-              {(summary ? rows.slice(0, 3) : rows).map(row => <li key={row.market + ':' + row.symbol}>
+              {(summary ? rows.slice(0, 3) : rows).map(row => <li key={row.market + ':' + row.symbol} className={summary ? undefined : 'has-watch'}>
+                {!summary && <WatchStar item={{ market: 'KR', exchange: 'XKRX', symbol: row.symbol }} name={row.shortName} />}
                 <a className="stock-detail-link" href={link(row)}>
                   <span className="mover-name" title={row.shortName}>
                     {row.shortName}

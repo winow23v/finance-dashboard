@@ -67,6 +67,6 @@ export function tossIndexFor(data: TossIndices | null | undefined, id: 'kospi' |
   const row = data?.indices.find(index => index.symbol === id.toUpperCase())
   if (!row || row.value === null || !row.tradingDate) return null
   if (krxTradingDate && row.tradingDate <= krxTradingDate) return null
-  return { price: row.value, changePercent: row.changePercent, tradingDate: row.tradingDate,
+  return { price: row.value, changePercent: row.changePercent, tradingDate: row.tradingDate, observedAt: row.observedAt ?? null,
     live: !!data?.session && liveTossPhases.includes(data.session.phase) }
 }

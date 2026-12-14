@@ -19,7 +19,7 @@ export default function EcosHistoryChart({ id, name, points, unit, onClose }: {
       <button type="button" className="button" onClick={onClose}>차트 닫기</button>
     </div>
     <div className="chart-body">
-      <PriceChart label={name + ' 추이'} mode="line" height={280} bars={bars} formatPrice={format} />
+      <PriceChart readout="value" label={name + ' 추이'} mode="line" height={280} bars={bars} formatPrice={format} />
     </div>
     <details className="chart-note chart-data">
       <summary>관측값 표</summary>

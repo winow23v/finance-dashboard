@@ -28,4 +28,9 @@ test('one page_view per screen, without symbols, exchanges or queries', () => {
   assert.equal(names.filter(name => name === 'stock_detail_view').length, 2)
   assert.doesNotMatch(JSON.stringify(sent), /005930|AAPL|XKRX|XNAS|USD|members/)
   assert.equal(sent.find(args => args[0] === 'config')[2].send_page_view, false)
+  // Consent, the made-up address and "no automatic page_view" must all be queued before 'js' starts the Google tag.
+  const at = name => sent.findIndex(args => args[0] === name)
+  assert.ok(at('consent') < at('js') && at('set') < at('js') && at('js') < at('config'))
+  assert.equal(sent[at('set')][1].send_page_view, false)
+  assert.equal(sent[at('set')][1].page_location.endsWith('/other'), true)
 })

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { applyChange, createChangeQueue, isCancellation, revertChange, type Change, type Revert } from './watchlistMutations'
+import { createWatchlistChanges, type Change } from './watchlistMutations'
 import { favoriteKey, isWatchlistSymbol } from '../services/watchlist'
 import type { MarketSymbol } from '../types/marketSymbol'
 import { cloudFavorites } from './cloudStorage'
@@ -8,7 +8,7 @@ import { guestPreferences, guestStorage } from './guestStorage'
 
 type Operation = { type: 'load' } | { type: 'import'; items: MarketSymbol[] }
 type Status = 'loading' | 'ready' | 'saving' | 'saved' | 'error'
-export type WatchlistNotice = { seq: number; message: string; failed: boolean }
+export type WatchlistNotice = { seq: number; message: string; failed: boolean; retry?: () => void }
 const importedKey = 'finance.watchlist-imported'
 const empty: MarketSymbol[] = []
 
@@ -32,10 +32,10 @@ export function useWatchlist(userId?: string) {
   const [notice, setNotice] = useState<WatchlistNotice>()
   const noticeSeq = useRef(0)
   const clearNotice = useCallback(() => setNotice(undefined), [])
-  const lifetime = useRef<AbortController>(new AbortController())
   const listRef = useRef<MarketSymbol[] | undefined>(undefined)
-  const queue = useRef<ReturnType<typeof createChangeQueue<MarketSymbol>> | undefined>(undefined)
-  const say = (message: string, failed: boolean) => setNotice({ seq: ++noticeSeq.current, message, failed })
+  const changes = useRef<ReturnType<typeof createWatchlistChanges<MarketSymbol>> | undefined>(undefined)
+  const blockedRef = useRef(false) // read by a retry button that outlives the render that created it
+  const say = (message: string, failed: boolean, retry?: () => void) => setNotice({ seq: ++noticeSeq.current, message, failed, retry })
 
   function remember(items: MarketSymbol[], adopted = false) {
     if (!items.length) return
@@ -56,12 +56,16 @@ export function useWatchlist(userId?: string) {
     setStatus(operation.type === 'load' ? 'loading' : 'saving')
     let remaining = operation.type === 'import' ? operation.items : []
     let reading = operation.type === 'load'
+    const session = changes.current
+    if (operation.type === 'import') session?.supersede(operation.items)
+    let mark = session?.mark() ?? 0
     const confirmed: MarketSymbol[] = []
     try {
       if (operation.type === 'load') {
         const items = await cloudFavorites.load(userId, signal)
         if (signal.aborted) return
         setRemote(items)
+        session?.loaded(mark)
         remember(items.filter(item => local.some(entry => favoriteKey(entry) === favoriteKey(item))))
       } else {
         while (remaining.length && !signal.aborted) {
@@ -74,9 +78,11 @@ export function useWatchlist(userId?: string) {
       }
       if (operation.type !== 'load' && !signal.aborted) {
         reading = true
+        mark = session?.mark() ?? 0
         const items = await cloudFavorites.load(userId, signal)
         if (signal.aborted) return
         setRemote(items)
+        session?.loaded(mark)
       }
       if (!signal.aborted) setStatus(operation.type === 'load' ? 'ready' : 'saved')
     } catch {
@@ -93,13 +99,22 @@ export function useWatchlist(userId?: string) {
   useEffect(() => {
     // Created per mount (not per render) so a development double-mount does not leave a closed queue behind.
     const own = new AbortController()
-    lifetime.current = own
-    queue.current = createChangeQueue<MarketSymbol>((change, item) => change === 'add'
-      ? cloudFavorites.add(userId!, [item], own.signal)
-      : cloudFavorites.remove(userId!, item, own.signal))
+    changes.current = createWatchlistChanges<MarketSymbol>({
+      read: () => listRef.current,
+      write: list => { listRef.current = list; setRemote(list) },
+      blocked: () => blockedRef.current,
+      send: (change, item) => change === 'add'
+        ? cloudFavorites.add(userId!, [item], own.signal)
+        : cloudFavorites.remove(userId!, item, own.signal),
+      load: () => cloudFavorites.load(userId!, own.signal),
+      pending: setPendingKeys,
+      report: ({ change, ok, retry }) => say(ok
+        ? (change === 'add' ? '관심종목에 추가했습니다.' : '관심종목에서 삭제했습니다.')
+        : (change === 'add' ? '관심종목을 추가하지 못했습니다.' : '관심종목을 삭제하지 못했습니다.') + ' 이전 상태로 되돌렸습니다.', !ok, retry),
+    })
     void run({ type: 'load' })
     return () => {
-      queue.current?.close()
+      changes.current?.close()
       own.abort()
       active.current?.abort()
       active.current = null
@@ -116,6 +131,7 @@ export function useWatchlist(userId?: string) {
   const importable = missing.filter(isWatchlistSymbol)
   // Only the initial read, a bulk import or a failed read block the star buttons. A single add/remove never does.
   const blocked = !!userId && (!remote || status === 'saving' || status === 'loading' || !!failure)
+  blockedRef.current = blocked
 
   function toggle(item: MarketSymbol) {
     const existing = selected.find(entry => favoriteKey(entry) === favoriteKey(item))
@@ -125,38 +141,10 @@ export function useWatchlist(userId?: string) {
       return
     }
     const base = listRef.current // the newest list, also between two clicks that happen before React re-renders
-    if (blocked || !isWatchlistSymbol(item) || !base || !queue.current) return
+    if (!isWatchlistSymbol(item) || !base) return
     const current = base.find(entry => favoriteKey(entry) === favoriteKey(item))
     const change: Change = current ? 'remove' : 'add'
-    const target = current ?? item
-    if (queue.current?.isPending(target)) return // one unfinished change per item: a second click is ignored
-    const applied = applyChange(base, change, target)
-    if (!applied.revert) return
-    const revert: Revert<MarketSymbol> = applied.revert
-    setRemote(applied.list)
-    listRef.current = applied.list
-    const accepted = queue.current?.enqueue(change, target, (ok, error) => {
-      setPendingKeys(queue.current?.pendingKeys() ?? new Set())
-      if (ok) {
-        say(change === 'add' ? '관심종목에 추가했습니다.' : '관심종목에서 삭제했습니다.', false)
-        return
-      }
-      if (isCancellation(error)) return // account switch or page close: keep the screen as it is
-      const reverted = revertChange(listRef.current ?? [], revert)
-      listRef.current = reverted
-      setRemote(reverted)
-      say((change === 'add' ? '관심종목을 추가하지 못했습니다.' : '관심종목을 삭제하지 못했습니다.') + ' 이전 상태로 되돌렸습니다.', true)
-      if (!queue.current?.size) void resync() // silent: no loading state, only replaces the list with the server's truth
-    })
-    if (accepted) setPendingKeys(queue.current?.pendingKeys() ?? new Set())
-  }
-
-  async function resync() {
-    if (!userId) return
-    try {
-      const items = await cloudFavorites.load(userId, lifetime.current.signal)
-      if (!lifetime.current.signal.aborted && !queue.current?.size) { listRef.current = items; setRemote(items) }
-    } catch { /* The reverted list stays; the next explicit reload or the status panel handles a persistent failure. */ }
+    changes.current?.request(change, current ?? item)
   }
 
   useEffect(() => {
