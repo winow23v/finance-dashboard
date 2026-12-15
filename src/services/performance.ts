@@ -168,3 +168,15 @@ export function indexReturn(points: readonly { at: string; value: number }[], st
   if (!to || to.date <= from.date) return { percent: null, reason: '지수의 종료 시점 값을 확인하지 못했습니다.' }
   return { percent: round((to.close / from.close - 1) * 100), from, to }
 }
+
+const dayOf = (iso: string) => new Date(Date.parse(iso) + 9 * 3_600_000).toISOString().slice(0, 10)
+/**
+ * The last day a finished challenge was valued on: the later of its end (or give-up) day and the last close the settlement used.
+ * The moment the server finished processing the settlement (settledAt) is bookkeeping, not a price date, and is never used.
+ */
+export function challengeValuationDay(challenge: { status: string; endsAt: string; abandonedAt?: string; result?: { positions: { tradingDate: string }[] } | null }): string {
+  const ended = dayOf(challenge.status === 'abandoned' ? challenge.abandonedAt ?? challenge.endsAt : challenge.endsAt)
+  const closes = (challenge.result?.positions ?? []).map(item => item.tradingDate).filter(Boolean).sort()
+  const last = closes.at(-1)
+  return last && last > ended ? last : ended
+}

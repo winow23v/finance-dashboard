@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { loadPortfolio, portfolioView, principalOf, subscribePortfolio } from '../services/portfolioApi'
-import { challengeView, loadChallenge, subscribeChallenge } from '../services/challengeApi'
+import { challengeView, loadChallenge, readChallengeDetail, subscribeChallenge } from '../services/challengeApi'
 import { financeService } from '../services/financeService'
-import { accountResult, fxSplit, indexReturn, replayLedger, tradeStats, type ClosedTrade, type IndexReturn } from '../services/performance'
+import { accountResult, challengeValuationDay, fxSplit, indexReturn, replayLedger, tradeStats, type ClosedTrade, type IndexReturn } from '../services/performance'
 import { usePortfolio } from '../storage/usePortfolio'
 import { kstText } from '../services/challenge'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { formatMoney } from '../services/money'
 import type { Transaction } from '../services/portfolio'
+import type { Challenge } from '../services/challenge'
 
 type Pick = 'real' | 'paper' | string // a challenge id
 const benchmarks = [['kospi', 'KOSPI', '지수 포인트(원화 지수)'], ['kosdaq', 'KOSDAQ', '지수 포인트(원화 지수)'], ['spx', 'S&P 500', '달러 지수, 환율 미적용'], ['nasdaq', 'NASDAQ', '달러 지수, 환율 미적용']] as const
@@ -37,37 +38,72 @@ function useIndexReturns(live: boolean, start: string | null, end: string) {
   return state
 }
 
+type Detail = { key: string; trades?: Challenge['trades']; failed?: boolean }
+/** A finished challenge arrives as a summary; its trades are read when it is picked (and only then). A failed read is not "no trades". */
+function useChallengeTrades(userId: string, target: Challenge | undefined, retry: number) {
+  const [detail, setDetail] = useState<Detail>()
+  const need = !!target && target.trades.length === 0 && target.tradeCount > 0
+  const key = `${userId}:${target?.id}`
+  useEffect(() => {
+    if (!need || !target) return
+    let active = true
+    readChallengeDetail(userId, target.id).then(item => { if (active) setDetail({ key, trades: item.trades }) }, () => { if (active) setDetail({ key, failed: true }) })
+    return () => { active = false }
+  }, [userId, target?.id, need, key, retry])
+  const own = detail?.key === key ? detail : undefined
+  if (!target || !need) return { trades: target?.trades ?? [], state: 'ready' as const }
+  return own?.trades ? { trades: own.trades, state: 'ready' as const } : { trades: [], state: own?.failed ? 'failed' as const : 'loading' as const }
+}
+
 export function Scorecard({ userId, live, usdKrw }: { userId: string; live: boolean; usdKrw: number | null }) {
   const portfolio = useSyncExternalStore(subscribePortfolio, portfolioView)
   const challenge = useSyncExternalStore(subscribeChallenge, challengeView)
   const [pick, setPick] = useState<Pick>('paper')
+  const [retry, setRetry] = useState(0)
   useEffect(() => { void loadPortfolio(userId); void loadChallenge(userId) }, [userId])
 
-  const challenges = useMemo(() => [...(challenge.data?.current ? [challenge.data.current] : []), ...(challenge.data?.history ?? [])], [challenge.data])
+  // Only what belongs to this member: a store still holding the previous member's data is treated as not loaded.
+  const challengeData = challenge.userId === userId ? challenge.data : undefined
+  const portfolioData = portfolio.userId === userId ? portfolio.data : undefined
+  const challenges = useMemo(() => [...(challengeData?.current ? [challengeData.current] : []), ...(challengeData?.history ?? [])], [challengeData])
   const chosenChallenge = pick === 'real' || pick === 'paper' ? undefined : challenges.find(item => item.id === pick)
-  const account = pick === 'real' || pick === 'paper' ? portfolio.data?.[pick] : undefined
-  const transactions: Transaction[] = useMemo(() => chosenChallenge?.trades ?? account?.transactions ?? [], [chosenChallenge, account])
+  const account = pick === 'real' || pick === 'paper' ? portfolioData?.[pick] : undefined
+  const detail = useChallengeTrades(userId, chosenChallenge, retry)
+  const transactions: Transaction[] = useMemo(() => chosenChallenge ? detail.trades : account?.transactions ?? [], [chosenChallenge, detail.trades, account])
   const ordered = !!chosenChallenge
-  const { prices } = usePortfolio({ transactions, live, preview: false, ordered })
+  const finished = !!chosenChallenge && (chosenChallenge.status === 'completed' || chosenChallenge.status === 'abandoned')
+  // A finished challenge is valued by what the server settled with, never by today's quotes or exchange rate.
+  const live_ = usePortfolio({ transactions: finished ? [] : transactions, live, preview: false, ordered })
+  const settledPrices = useMemo(() => {
+    if (!finished) return live_.prices
+    const out: Record<string, number | null> = {}
+    for (const position of replayLedger(transactions, true).open) {
+      out[position.key] = chosenChallenge?.result?.positions.find(item => item.market === position.market && item.symbol === position.symbol)?.price ?? null
+    }
+    return out
+  }, [finished, live_.prices, transactions, chosenChallenge])
+  const prices = settledPrices
+  const fxRate = finished ? chosenChallenge?.result?.fx?.rate ?? null : usdKrw
   const ledger = useMemo(() => replayLedger(transactions, ordered), [transactions, ordered])
   const principal = chosenChallenge ? chosenChallenge.principal : account?.kind === 'paper' ? principalOf(account.cash) : null
-  const result = useMemo(() => accountResult(ledger, prices, usdKrw, principal !== null && principal > 0 ? { kind: 'principal', amount: principal } : { kind: 'bought' }), [ledger, prices, usdKrw, principal])
+  const result = useMemo(() => accountResult(ledger, prices, fxRate, principal !== null && principal > 0 ? { kind: 'principal', amount: principal } : { kind: 'bought' }), [ledger, prices, fxRate, principal])
   const krwStats = useMemo(() => tradeStats(ledger.closed, trade => trade.pnlKrw), [ledger])
-  const split = useMemo(() => fxSplit(ledger.closed, ledger.open, prices, usdKrw), [ledger, prices, usdKrw])
+  const split = useMemo(() => fxSplit(ledger.closed, ledger.open, prices, fxRate), [ledger, prices, fxRate])
 
   const first = transactions.map(trade => trade.date ?? '').filter(Boolean).sort()[0] ?? (chosenChallenge ? kstDay(chosenChallenge.startedAt) : null)
   const start = chosenChallenge ? kstDay(chosenChallenge.startedAt) : account?.kind === 'paper' ? (account.cash.map(entry => entry.date).concat(first ?? []).sort()[0] ?? null) : first
-  const finished = chosenChallenge && chosenChallenge.status !== 'active'
-  const endIso = chosenChallenge ? (chosenChallenge.settledAt ?? chosenChallenge.abandonedAt ?? chosenChallenge.endsAt) : null
-  const end = endIso && finished ? kstDay(endIso) : kstDay(new Date().toISOString())
+  // The valuation day is the last price day the settlement used, not the moment the server finished processing it (settledAt).
+  const end = finished ? challengeValuationDay(chosenChallenge!) : kstDay(new Date().toISOString())
   const indexes = useIndexReturns(live, start, end)
   // A settled challenge has the server's own final figures; they are what the member sees as the result.
   const settled = finished && chosenChallenge?.returnPercent !== undefined
-  const accountReturn = settled ? chosenChallenge!.returnPercent! : result.returnPercent
+  const accountReturn = settled ? chosenChallenge!.returnPercent! : finished ? null : result.returnPercent
+  const totalKrw = settled ? chosenChallenge!.pnl ?? null : finished ? null : result.totalKrw
   const returnBasis = chosenChallenge ? '참가 원금 대비' : account?.kind === 'paper' ? '충전금 합계 대비 (충전은 수익이 아님)' : '총 매수 원가 대비 (입금 기록이 없어 기간 가중이 아님)'
 
-  const loading = portfolio.loading && !portfolio.data || challenge.loading && !challenge.data
-  const failed = pick === 'real' || pick === 'paper' ? portfolio.failed && !portfolio.data : challenge.failed && !challenge.data
+  const loading = pick === 'real' || pick === 'paper' ? !portfolioData && !portfolio.failed : (!challengeData && !challenge.failed) || detail.state === 'loading'
+  const failed = pick === 'real' || pick === 'paper' ? portfolio.failed && !portfolioData : (challenge.failed && !challengeData) || detail.state === 'failed'
+  const unknownChoice = !loading && !failed && !(pick === 'real' || pick === 'paper') && !chosenChallenge
   const markets = (['KR', 'US'] as const).map(market => ({ market, stats: tradeStats(ledger.closed.filter(trade => trade.market === market), trade => trade.pnl) }))
   const usdClosed = ledger.closed.filter(trade => trade.currency === 'USD')
 
@@ -78,20 +114,23 @@ export function Scorecard({ userId, live, usdKrw }: { userId: string; live: bool
       <option value="paper">내 모의 계좌</option><option value="real">실전 계좌</option>
       {challenges.map(item => <option key={item.id} value={item.id}>챌린지 · {kstText(item.startedAt).slice(0, 10)} 시작 · {item.weeks}주</option>)}</select></label>
     {loading && <LoadingSkeleton message="성적표를 계산하는 중…" />}
-    {failed && <p className="data-message" data-state="error" role="alert">기록을 불러오지 못해 성적표를 만들 수 없습니다.</p>}
-    {!loading && !failed && (ledger.applied === 0 ? <p className="state" role="status">아직 거래 기록이 없어 계산할 수 없습니다.</p> : <>
+    {failed && <p className="data-message" data-state="error" role="alert">기록을 불러오지 못해 성적표를 만들 수 없습니다. 거래가 없다는 뜻이 아닙니다.
+      <button type="button" className="button button-sm" onClick={() => { void loadPortfolio(userId, true); void loadChallenge(userId, true); setRetry(value => value + 1) }}>다시 불러오기</button></p>}
+    {unknownChoice && <p className="state" role="status">선택한 챌린지를 찾을 수 없습니다. 다른 계좌를 선택해 주세요.</p>}
+    {!loading && !failed && !unknownChoice && (ledger.applied === 0 ? <p className="state" role="status">아직 거래 기록이 없어 계산할 수 없습니다.</p> : <>
       {ledger.refused.length > 0 && <p className="data-message" data-state="info" role="status">계산에서 제외된 기록 {ledger.refused.length}건이 있습니다(중복·보유 초과 매도·형식 오류).</p>}
       <h3>계좌 성과</h3>
       <dl className="trade-preview scorecard-grid">
         <Row label="투자 수익률" value={accountReturn === null ? '—' : financialPercent(accountReturn, true)} state={tone(accountReturn)}
           note={`${returnBasis}${settled ? ' · 서버가 확정한 최종 결과' : ''}`} />
-        <Row label="총 손익(원화)" value={won(settled ? chosenChallenge!.pnl ?? null : result.totalKrw)} state={tone(settled ? chosenChallenge!.pnl ?? null : result.totalKrw)} />
+        <Row label="총 손익(원화)" value={won(totalKrw)} state={tone(totalKrw)} />
         <Row label="실현손익" value={won(result.realizedKrw)} state={tone(result.realizedKrw)} note="매도로 확정된 손익(수수료·세금 반영)" />
-        <Row label="평가손익" value={settled ? '종료됨' : won(result.unrealizedKrw)} state={settled ? undefined : tone(result.unrealizedKrw)} note={settled ? '종료된 챌린지는 보유 종목을 마감 가격으로 평가해 확정합니다' : '보유 종목 현재 시세 기준'} />
+        <Row label="평가손익" value={settled ? '종료됨' : won(result.unrealizedKrw)} state={settled ? undefined : tone(result.unrealizedKrw)} note={settled ? '종료된 챌린지는 정산 때 확정한 가격으로 평가한 결과이며, 현재 시세로 바뀌지 않습니다' : '보유 종목 현재 시세 기준'} />
         <Row label="누적 거래 횟수" value={`${financialNumber(ledger.applied, 0)}회`} />
         <Row label="매도 완료 거래" value={`${financialNumber(krwStats.count + krwStats.excluded, 0)}건`} note={krwStats.excluded ? `원화 환산 불가 ${krwStats.excluded}건은 아래 통계에서 제외` : undefined} />
       </dl>
-      {result.gaps.map(gap => <p key={gap} className="data-message" data-state="info" role="status">{gap}</p>)}
+      {finished && !settled && <p className="data-message" data-state="info" role="status">정산이 아직 확정되지 않아 최종 수익률과 손익은 표시하지 않습니다. 현재 시세로 대신 계산하지 않습니다.</p>}
+      {!finished && result.gaps.map(gap => <p key={gap} className="data-message" data-state="info" role="status">{gap}</p>)}
 
       <h3>매도 완료 거래 통계 <small>(원화 환산 기준)</small></h3>
       {krwStats.count === 0 ? <p className="state" role="status">매도로 마무리된 거래가 아직 없어 승률·손익비를 계산할 수 없습니다.</p> : <dl className="trade-preview scorecard-grid">
@@ -117,7 +156,7 @@ export function Scorecard({ userId, live, usdKrw }: { userId: string; live: bool
           <Row label="주식 손익(원화)" value={won(split.stockKrw)} state={tone(split.stockKrw)} note="현지 통화 손익 × 취득 환율" />
           <Row label="환차손익(원화)" value={won(split.fxKrw)} state={tone(split.fxKrw)} note="평가·매도 환율 − 취득 환율" />
           <Row label="미국 주식 원화 손익 합계" value={won(split.totalKrw)} state={tone(split.totalKrw)} note="주식 손익 + 환차손익 (검증: 두 값의 합과 같음)" />
-          <Row label="현재 환율" value={usdKrw ? `${financialNumber(usdKrw, 2)}원/USD` : '—'} />
+          <Row label={finished ? '정산 환율' : '현재 환율'} value={fxRate ? `${financialNumber(fxRate, 2)}원/USD` : '—'} />
         </dl>}
         {split.unknown > 0 && <p className="data-message" data-state="info" role="status">환율 기록이나 현재 시세가 없는 {split.unknown}건은 제외했습니다. 현재 환율로 대체하지 않습니다.</p>}
       </>}
@@ -128,13 +167,15 @@ export function Scorecard({ userId, live, usdKrw }: { userId: string; live: bool
         {benchmarks.map(([id, name, basis]) => {
           const value = indexes[id]
           const known = value && value !== 'loading' && value.percent !== null ? value : null
-          const excess = known && accountReturn !== null ? accountReturn - known.percent! : null
+          // A dollar index and a won account are different currencies: no excess return is made from them.
+          const sameCurrency = id === 'kospi' || id === 'kosdaq'
+          const excess = sameCurrency && known && accountReturn !== null ? accountReturn - known.percent! : null
           return <tr key={id}><td>{name}<small>{basis}</small></td>
             <td className="num">{!value || value === 'loading' ? (live ? '조회 중' : '—') : known ? financialPercent(known.percent, true) : '미확인'}
               {value && value !== 'loading' && value.percent === null && <small>{value.reason}</small>}</td>
-            <td className="num" data-tone={tone(excess)}>{excess === null ? '—' : `${financialPercent(excess, true)}p`}</td></tr>
+            <td className="num" data-tone={tone(excess)}>{excess === null ? '—' : `${financialPercent(excess, true)}p`}{!sameCurrency && <small>통화가 달라 초과수익률 미계산</small>}</td></tr>
         })}</tbody></table>
-      <p className="price-note">초과수익률 = 내 수익률 − 지수 수익률(%p). 수익률이 확정되지 않았거나 지수를 확인하지 못하면 표시하지 않습니다.</p>
+      <p className="price-note">초과수익률 = 내 수익률(원화) − 지수 수익률(%p)이며 원화 지수(KOSPI·KOSDAQ)에만 계산합니다. S&P 500·NASDAQ은 달러 지수라 환율 변동을 반영한 비교가 아니므로 지수 수익률만 표시합니다. 수익률이 확정되지 않았거나 지수를 확인하지 못하면 표시하지 않습니다.</p>
     </>)}
   </section>
 }

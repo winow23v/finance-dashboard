@@ -93,3 +93,10 @@ test('index return uses the last close on or before each date and says when the 
   assert.equal(perf.indexReturn([], '2026-12-02', '2026-12-10').percent, null)
   assert.equal(perf.indexReturn(points, '2026-12-10', '2026-12-10').percent, null, 'a zero-length period is not a comparison')
 })
+
+test('a finished challenge is compared up to its valuation day, never the settlement processing time', () => {
+  const base = { endsAt: '2026-12-14T14:00:00Z', result: { positions: [{ tradingDate: '2026-12-15' }] }, settledAt: '2027-01-20T00:00:00Z' }
+  assert.equal(perf.challengeValuationDay({ ...base, status: 'completed' }), '2026-12-15')
+  assert.equal(perf.challengeValuationDay({ ...base, status: 'abandoned', abandonedAt: '2026-12-10T03:00:00Z', result: null }), '2026-12-10')
+  assert.equal(perf.challengeValuationDay({ ...base, status: 'completed', result: null }), '2026-12-14')
+})
