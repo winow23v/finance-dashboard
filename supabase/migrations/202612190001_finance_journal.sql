@@ -26,6 +26,8 @@ create table public.finance_journal_entries (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.finance_members(user_id) on delete cascade,
   request_id uuid not null,
+  -- Fingerprint of what the create request carried: the same request id with other content is refused, never answered with the old entry.
+  request_hash text not null check (request_hash ~ '^[0-9a-f]{32}$'),
   account_kind text not null check (account_kind in ('real', 'paper', 'challenge')),
   -- The day the note is about (not the day it was written, which is created_at).
   basis_date date not null check (basis_date >= date '1990-01-01'),
@@ -91,6 +93,7 @@ declare
   v_market text; v_exchange text; v_symbol text; v_name text;
   v_old public.finance_journal_entries;
   v_row public.finance_journal_entries;
+  v_hash text;
 begin
   if action not in ('create', 'update') or entry is null or jsonb_typeof(entry) <> 'object' then
     return jsonb_build_object('error', 'INVALID_ENTRY');
@@ -148,6 +151,12 @@ begin
       if v_old.deleted_at is not null then
         return jsonb_build_object('error', 'REQUEST_REUSED');
       end if;
+      -- A retry of the same request returns what it made; changed content under the same id is not "saved" by answering with the old entry.
+      v_hash := md5(jsonb_build_object('t', v_text, 'k', v_kind, 'd', v_date, 'g', v_tags, 'r', v_trade, 'm', nullif(entry ->> 'market', ''),
+        'x', nullif(entry ->> 'exchange', ''), 's', nullif(entry ->> 'symbol', ''), 'n', nullif(btrim(entry ->> 'stockName'), ''))::text);
+      if v_hash <> v_old.request_hash then
+        return jsonb_build_object('error', 'REQUEST_CHANGED');
+      end if;
       return jsonb_build_object('entry', public.finance_journal_json(v_old.id));
     end if;
     if (select count(*) from public.finance_journal_entries e where e.user_id = member_id and e.deleted_at is null) >= 2000 then
@@ -186,9 +195,11 @@ begin
   end if;
 
   if action = 'create' then
-    insert into public.finance_journal_entries (user_id, request_id, account_kind, basis_date, title, trade_id, market, exchange, symbol, stock_name,
+    v_hash := md5(jsonb_build_object('t', v_text, 'k', v_kind, 'd', v_date, 'g', v_tags, 'r', v_trade, 'm', nullif(entry ->> 'market', ''),
+      'x', nullif(entry ->> 'exchange', ''), 's', nullif(entry ->> 'symbol', ''), 'n', nullif(btrim(entry ->> 'stockName'), ''))::text);
+    insert into public.finance_journal_entries (user_id, request_id, request_hash, account_kind, basis_date, title, trade_id, market, exchange, symbol, stock_name,
       reason, strategy, plan, review, signal_basis, note, tags)
-    values (member_id, request, v_kind, v_date, v_text ->> 'title', v_trade, v_market, v_exchange, v_symbol, v_name,
+    values (member_id, request, v_hash, v_kind, v_date, v_text ->> 'title', v_trade, v_market, v_exchange, v_symbol, v_name,
       v_text ->> 'reason', v_text ->> 'strategy', v_text ->> 'plan', v_text ->> 'review', v_text ->> 'signalBasis', v_text ->> 'note', v_tags)
     returning * into v_row;
   else

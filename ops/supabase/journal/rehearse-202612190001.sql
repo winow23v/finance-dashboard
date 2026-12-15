@@ -11,7 +11,7 @@ set role service_role;
 \set a '\'00000000-0000-4000-8000-000000000002\''
 \set b '\'00000000-0000-4000-8000-000000000003\''
 select 'create standalone', public.finance_journal_save(:a,'create',null,null,'11111111-1111-4111-8111-111111111111','{"accountKind":"real","title":"한 줄","tags":["a","b"]}');
-select 'repeat same req', public.finance_journal_save(:a,'create',null,null,'11111111-1111-4111-8111-111111111111','{"accountKind":"real","title":"다른"}')->'entry'->>'title';
+select 'repeat same req, other content (expect REQUEST_CHANGED)', public.finance_journal_save(:a,'create',null,null,'11111111-1111-4111-8111-111111111111','{"accountKind":"real","title":"다른"}')->>'error';
 select 'empty', public.finance_journal_save(:a,'create',null,null,gen_random_uuid(),'{"accountKind":"real","title":"  "}');
 select 'future', public.finance_journal_save(:a,'create',null,null,gen_random_uuid(),'{"accountKind":"real","title":"x","basisDate":"2999-01-01"}');
 select 'badkind', public.finance_journal_save(:a,'create',null,null,gen_random_uuid(),'{"accountKind":"x","title":"x"}');

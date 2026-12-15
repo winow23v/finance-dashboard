@@ -6,7 +6,7 @@ import { uuidPattern } from './membership-provider.mjs'
 const unavailable = () => new ProviderError(503, 'JOURNAL_UNAVAILABLE')
 const refusalStatus = {
   ENTRY_NOT_FOUND: 404, TRADE_NOT_FOUND: 404,
-  REVISION_CONFLICT: 409, REQUEST_REUSED: 409, JOURNAL_LIMIT: 409,
+  REVISION_CONFLICT: 409, REQUEST_REUSED: 409, REQUEST_CHANGED: 409, JOURNAL_LIMIT: 409,
   INVALID_ENTRY: 400, EMPTY_ENTRY: 400, FUTURE_DATE: 400,
 }
 const uuid = { type: 'string', pattern: uuidPattern }
