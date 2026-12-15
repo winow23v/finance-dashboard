@@ -190,6 +190,12 @@ export function paperSummary(transactions: readonly Transaction[], principal: nu
   return { cash: round(cash), holdingsValue, total, pnl: round(total - principal), returnPercent: principal > 0 ? round((total - principal) / principal * 100) : null, missingRates, unpriced }
 }
 
+/** Stock and cash shares of the practice account's total assets, in percent. Null when there is nothing to divide. */
+export function assetShares(holdingsValue: number, cash: number) {
+  const total = holdingsValue + Math.max(cash, 0)
+  return total > 0 ? { stock: holdingsValue / total * 100, cash: Math.max(cash, 0) / total * 100 } : null
+}
+
 /** Reference rate published on the date or up to 10 days before it (weekends and holidays); null outside the history. */
 export function rateOn(rates: readonly { observationDate: string; rate: number }[], date: string): number | null {
   let found: { observationDate: string; rate: number } | undefined

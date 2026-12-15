@@ -150,7 +150,7 @@ main { gap: 16px; padding-block: 20px 40px; }
 @container dashboard (min-width: 640px) { .account-summaries { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .account-summary { display: grid; gap: 8px; align-content: start; min-width: 0; }
 .account-summary h3 { margin: 0; font-size: .875rem; color: var(--muted); }
-.account-summary small b { font-weight: 650; }
+.account-summary small :is(b, span) { font-weight: 650; white-space: nowrap; }
 .account-figures { display: grid; margin: 0; }
 .account-figures div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border-subtle); }
 .account-figures dt { color: var(--muted); font-size: .8125rem; }
@@ -201,6 +201,24 @@ main { gap: 16px; padding-block: 20px 40px; }
 .currency-totals dt { color: var(--muted); font-size: .8125rem; padding-top: 4px; }
 .currency-totals dd { display: grid; gap: 2px; margin: 0; }
 .currency-totals strong { font-size: 1.25rem; }
+.account-return { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; margin: 0; }
+/* Amounts and percentages move to the next line whole; they never break inside. */
+.hero-card :is(.num, .num span), .holdings-table td, .weight-legend :is(small, b), .account-figures dd, .transaction-list .num { white-space: nowrap; }
+.hero-card > small.num, .currency-totals small.num, .holdings-table td small { white-space: normal; }
+.asset-shares { display: grid; gap: 6px; }
+.asset-shares .weight-bar { height: 10px; }
+.asset-shares ul { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; font-size: .8125rem; }
+.asset-shares li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.asset-shares i { width: 10px; height: 10px; border-radius: 3px; }
+.asset-shares [data-asset="stock"] { background: var(--accent); }
+.asset-shares [data-asset="cash"] { background: var(--muted); }
+.asset-areas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 16px 24px; margin-top: 4px; }
+.asset-areas > section { display: grid; gap: 8px; align-content: start; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.asset-areas h3 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: .875rem; color: var(--muted); }
+.asset-figures { display: grid; gap: 6px; margin: 0; }
+.asset-figures > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+.asset-figures dt { color: var(--muted); font-size: .8125rem; }
+.asset-figures dd { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 10px; margin: 0 0 0 auto; font-weight: 700; }
 .account-dialog { display: grid; gap: 12px; }
 .topup-amounts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .topup-amounts button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 700; }
@@ -243,10 +261,10 @@ main { gap: 16px; padding-block: 20px 40px; }
   .holdings-table td[data-label="수량"] { grid-column: 2; grid-row: 1; align-self: start; }
   /* Average and current price side by side, then principal and market value, then profit and loss. */
   .holdings-table td[data-label]:not([data-label="수량"])::before { content: attr(data-label); display: block; color: var(--muted); font-size: .72rem; }
-  .holdings-table td[data-label="평균단가"], .holdings-table td[data-label="매수 원금"] { grid-column: 1; text-align: left; }
+  .holdings-table td[data-label="평균단가"], .holdings-table td[data-label="매입금액"] { grid-column: 1; text-align: left; }
   .holdings-table td[data-label="현재가"], .holdings-table td[data-label="평가금액"] { grid-column: 2; text-align: right; }
   .holdings-table td[data-label="평가금액"] { font-weight: 650; }
-  .holdings-table td[data-label="손익"] { grid-column: 1 / -1; text-align: right; }
+  .holdings-table td[data-label="평가손익"] { grid-column: 1 / -1; text-align: right; }
   .holdings-table .row-actions { grid-column: 1 / -1; justify-content: flex-start; margin-top: 6px; }
 }
 .transaction-list { display: grid; margin: 0; padding: 0; list-style: none; }
