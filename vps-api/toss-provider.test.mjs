@@ -96,6 +96,13 @@ test('candles paginate with nextBefore, dedupe, validate, sort ascending and pas
   await assert.rejects(toss.candles('../orders'), { code: 'TOSS_INVALID_SYMBOL' })
 })
 
+test('candles can start from a past instant, and only an ISO instant is accepted', async () => {
+  const { toss, calls } = harness({ api: () => ok({ candles: [{ timestamp: '2026-12-23T10:00:00Z', openPrice: '1', highPrice: '1', lowPrice: '1', closePrice: '1', volume: '1' }], nextBefore: null }) })
+  await toss.candles('005930', { interval: '1m', count: 30, before: '2026-12-23T21:01:00.000Z' })
+  assert.equal(calls.find(call => call.path === '/api/v1/candles').query.before, '2026-12-23T21:01:00.000Z')
+  await assert.rejects(toss.candles('005930', { interval: '1m', before: 'yesterday' }), { code: 'TOSS_INVALID_SYMBOL' })
+})
+
 test('minute aggregation anchors to each session open, sums volume and marks the open bucket provisional', () => {
   const minute = (hhmm, price, volume = 10) => ({ time: `2026-12-07T${hhmm}:00.000Z`, open: price, high: price + 1, low: price - 1, close: price + 0.5, volume })
   // US-style session opening at :30 -> 60-minute buckets must start at :30, not on the hour.

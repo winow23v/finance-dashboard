@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { StockPicker, type PickedStock } from '../StockPicker'
-import { challengeMessage, type Challenge } from '../../services/challenge'
+import { challengeMessage, sessionLine, type Challenge, type ChallengeSessions } from '../../services/challenge'
 import { holdingKey, buildHoldings, type Side } from '../../services/portfolio'
 import { readKrxStockHistory, readUsStockHistory } from '../../services/stockHistoryCache'
 import { financialNumber } from '../../services/financialNumbers'
@@ -18,13 +18,13 @@ async function referencePrice(stock: PickedStock): Promise<Omit<Reference, 'key'
 }
 
 type Props = {
-  challenge: Challenge; initial: { stock: PickedStock | null; side: Side }; live: boolean; usdKrw: number | null
+  challenge: Challenge; sessions: ChallengeSessions | null; now: number; initial: { stock: PickedStock | null; side: Side }; live: boolean; usdKrw: number | null
   onSave: (trade: { market: 'KR' | 'US'; exchange: string; symbol: string; name: string; side: Side; quantity: number; memo?: string }, requestId: string) => Promise<void>
   onCancel: () => void
 }
 
 /** A market order. There is no price field: the server fills at the quote it observes when the order arrives. */
-export function ChallengeTradeForm({ challenge, initial, live, usdKrw, onSave, onCancel }: Props) {
+export function ChallengeTradeForm({ challenge, sessions, now, initial, live, usdKrw, onSave, onCancel }: Props) {
   const [side, setSide] = useState<Side>(initial.side)
   const [stock, setStock] = useState<PickedStock | null>(initial.stock)
   const [quantity, setQuantity] = useState('')
@@ -80,7 +80,8 @@ export function ChallengeTradeForm({ challenge, initial, live, usdKrw, onSave, o
         onChange={event => { setQuantity(event.target.value); setMessage('') }} /></label>
     </div>
     <p className="price-note" role="status">시장가 주문입니다. 체결 가격은 주문이 서버에 도착한 시점의 최근 체결 시세로 정해지며 직접 입력할 수 없습니다.
-      정규장 시간에만 거래할 수 있고, 시세를 확인하지 못하면 체결되지 않습니다.</p>
+      프리마켓·정규장·애프터마켓 중 해당 종목이 실제로 거래되는 시간에만 체결되며, 그 세션 안에서 체결된 유효한 시세를 확인하지 못하면 체결되지 않습니다. 국내 프리마켓(오전 8시대)은 지원하지 않습니다.</p>
+    {stock && <p className="price-note" role="status" data-market-session={stock.market}>{sessionLine(stock.market, sessions?.[stock.market], now)}</p>}
     <dl className="trade-preview" aria-live="polite">
       <div><dt>주문 가능 현금</dt><dd className="num">{formatMoney(challenge.cash, 'KRW')}</dd></div>
       {stock && <div><dt>{side === 'sell' ? '매도 가능 수량' : '보유 수량'}</dt><dd className="num">{financialNumber(held, 0)}주</dd></div>}

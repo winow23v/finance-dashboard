@@ -14,7 +14,10 @@ const call = (operation, args) => membership.challenge(operation, args)
 const inHours = hours => new Date(Date.now() + hours * 3_600_000).toISOString()
 const joinArgs = (member, extra = {}) => ({ member_id: member, request: randomUUID(), weeks: 1, markets: 'KR_US', amount: 1_000_000, first_week: '2026-12-14', ends: inHours(48), ...extra })
 const fillOf = (extra = {}) => ({ market: 'KR', exchange: 'XKRX', symbol: '005930', side: 'buy', quantity: 10, price: 70_000, currency: 'KRW',
-  priceObservedAt: new Date().toISOString(), priceSource: 'test', ...extra })
+  priceObservedAt: new Date().toISOString(), priceSource: 'test',
+  // The window the API judged; the database checks it against its own clock.
+  windowOpen: new Date(Date.now() - 3_600_000).toISOString(), windowClose: new Date(Date.now() + 3_600_000).toISOString(),
+  priceNotBefore: new Date(Date.now() - 3_600_000).toISOString(), ...extra })
 const usFill = (extra = {}) => fillOf({ market: 'US', exchange: 'XNAS', symbol: 'AAPL', currency: 'USD', price: 200, fxRate: 1400, fxDate: '2026-12-14', fxSource: 'ECB', ...extra })
 const trade = (member, target, fill, request = randomUUID()) => call('trade', { member_id: member, target, request, fill })
 const started = async (member = alice, extra) => (await call('join', joinArgs(member, extra))).challenge
@@ -36,7 +39,7 @@ before(async () => {
     create function auth.uid() returns uuid language sql stable as $$ select (auth.jwt()->>'sub')::uuid $$;
     grant usage on schema auth to authenticated, anon;
   `)
-  for (const file of ['202611210001_finance_members.sql', '202611210002_finance_member_service_grants.sql', '202612160001_finance_portfolio.sql', '202612170001_finance_challenge.sql']) {
+  for (const file of ['202611210001_finance_members.sql', '202611210002_finance_member_service_grants.sql', '202612160001_finance_portfolio.sql', '202612170001_finance_challenge.sql', '202612180001_finance_challenge_session_guard.sql']) {
     await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'))
   }
   for (const [name, id] of [['alice', alice], ['bob', bob]]) {
@@ -273,4 +276,87 @@ test('a trade stamps its own execution time and keeps the price observation sepa
   const row = answer.challenge.trades[0]
   assert.ok(Date.parse(row.executedAt) - Date.parse(row.priceObservedAt) >= 29_000)
   assert.ok(Math.abs(Date.parse(row.executedAt) - Date.now()) < 5000)
+})
+
+// ---- v3.20.3 session guard (202612180001) ----
+const cashOf = async id => (await call('detail', { member_id: alice, target: id })).cash
+const tradeCount = async id => (await call('detail', { member_id: alice, target: id })).trades.length
+
+test('a fill without the server\'s window, or with an impossible one, is refused and changes nothing', async () => {
+  await cleanup()
+  const { id } = await started()
+  const before = await cashOf(id)
+  for (const missing of ['windowOpen', 'windowClose', 'priceNotBefore']) {
+    assert.equal((await trade(alice, id, fillOf({ [missing]: undefined }))).error, 'INVALID_TRADE', missing)
+  }
+  assert.equal((await trade(alice, id, fillOf({ windowClose: inHours(-2) }))).error, 'INVALID_TRADE') // closes before it opens
+  assert.equal((await trade(alice, id, fillOf({ windowOpen: inHours(-20) }))).error, 'INVALID_TRADE') // longer than any session
+  assert.equal((await trade(alice, id, fillOf({ priceNotBefore: inHours(-3) }))).error, 'INVALID_TRADE') // earlier than the window itself
+  assert.equal(await cashOf(id), before)
+  assert.equal(await tradeCount(id), 0)
+})
+
+test('a session that has ended, or not begun, is MARKET_CLOSED; cash and holdings stay as they were', async () => {
+  await cleanup()
+  const { id } = await started()
+  assert.ok((await trade(alice, id, fillOf({ quantity: 1 }))).challenge)
+  const cash = await cashOf(id), trades = await tradeCount(id)
+  assert.equal((await trade(alice, id, fillOf({ windowOpen: inHours(-2), windowClose: new Date(Date.now() - 1000).toISOString(), priceNotBefore: inHours(-2) }))).error, 'MARKET_CLOSED')
+  assert.equal((await trade(alice, id, fillOf({ windowOpen: new Date(Date.now() + 60_000).toISOString(), windowClose: inHours(2), priceNotBefore: inHours(1) }))).error, 'MARKET_CLOSED')
+  assert.equal((await trade(alice, id, fillOf({ side: 'sell', quantity: 1, windowClose: new Date(Date.now() - 1).toISOString(), windowOpen: inHours(-1), priceNotBefore: inHours(-1) }))).error, 'MARKET_CLOSED')
+  assert.equal(await cashOf(id), cash)
+  assert.equal(await tradeCount(id), trades)
+})
+
+test('the window is cut off by the challenge end; the quote must be 120 s old at most and inside the window', async () => {
+  await cleanup()
+  const ended = (await started()).id
+  await endNow(ended)
+  assert.equal((await trade(alice, ended, fillOf())).error, 'CHALLENGE_ENDED') // the end check stays first, with a window still open
+  await cleanup()
+  const running = (await started()).id
+  const secondsAgo = seconds => new Date(Date.now() - seconds * 1000).toISOString()
+  assert.equal((await trade(alice, running, fillOf({ priceObservedAt: secondsAgo(121) }))).error, 'STALE_QUOTE')
+  assert.equal((await trade(alice, running, fillOf({ priceObservedAt: secondsAgo(150) }))).error, 'STALE_QUOTE') // used to pass the 5-minute rule
+  // a fresh print from BEFORE the window's price floor is not this session's price
+  assert.equal((await trade(alice, running, fillOf({ priceObservedAt: secondsAgo(30), priceNotBefore: new Date(Date.now() - 5000).toISOString() }))).error, 'STALE_QUOTE')
+  assert.ok((await trade(alice, running, fillOf({ quantity: 1, priceObservedAt: secondsAgo(100) }))).challenge)
+})
+
+test('a request that waited for the row lock is judged at the moment it gets the lock', async () => {
+  await cleanup()
+  const { id } = await started()
+  // The window closes 1.5 s from now; the trade is accepted before, refused after, from the same payload shape.
+  const soon = () => ({ windowClose: new Date(Date.now() + 1500).toISOString() })
+  assert.ok((await trade(alice, id, fillOf({ quantity: 1, ...soon() }))).challenge)
+  const closing = fillOf({ quantity: 1, ...soon() })
+  await new Promise(resolve => setTimeout(resolve, 1700))
+  const cash = await cashOf(id)
+  assert.equal((await trade(alice, id, closing)).error, 'MARKET_CLOSED')
+  assert.equal(await cashOf(id), cash)
+})
+
+test('a repeat of an accepted request stays idempotent even after its window has closed', async () => {
+  await cleanup()
+  const { id } = await started()
+  const request = randomUUID()
+  const first = await trade(alice, id, fillOf({ quantity: 2, windowClose: new Date(Date.now() + 1200).toISOString() }), request)
+  assert.ok(first.challenge)
+  await new Promise(resolve => setTimeout(resolve, 1500))
+  const again = await trade(alice, id, fillOf({ quantity: 2, windowClose: new Date(Date.now() + 1200).toISOString() }), request)
+  assert.equal(again.tradeId, first.tradeId)
+  assert.equal(await tradeCount(id), 1)
+})
+
+test('positions carry the time of the latest buy, for the settlement price rule', async () => {
+  await cleanup()
+  const { id } = await started()
+  assert.ok((await trade(alice, id, fillOf({ quantity: 2 }))).challenge)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.ok((await trade(alice, id, fillOf({ quantity: 1 }))).challenge)
+  assert.ok((await trade(alice, id, fillOf({ side: 'sell', quantity: 1 }))).challenge)
+  const [position] = JSON.parse(JSON.stringify((await db.query('select public.finance_challenge_positions($1) as p', [id])).rows[0].p))
+  const last = (await db.query("select max(executed_at) as t from public.finance_challenge_trades where challenge_id = $1 and side = 'buy'", [id])).rows[0].t
+  assert.equal(position.quantity, 2)
+  assert.equal(Date.parse(position.lastBuyAt), new Date(last).getTime())
 })
