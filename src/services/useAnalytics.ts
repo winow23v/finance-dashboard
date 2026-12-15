@@ -55,9 +55,9 @@ function forget() {
 }
 
 const path = '/api/v1/consent/analytics'
-const stored = (key: string) => { try { return localStorage.getItem(key) !== null } catch { return false } }
-const keep = (key: string, value: boolean) => {
-  try { if (value) localStorage.setItem(key, '1'); else localStorage.removeItem(key) } catch { /* Lasts for this page only. */ }
+const stored = (key: string) => { try { return localStorage.getItem(key) } catch { return null } }
+const keep = (key: string, value: string | null) => {
+  try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value) } catch { /* Lasts for this page only. */ }
 }
 async function ask(choice?: { granted: boolean; revision: number }): Promise<ConsentAnswer> {
   try {

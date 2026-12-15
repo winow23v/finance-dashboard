@@ -5,11 +5,13 @@ import { checkEveryMs, createConsentSession, recheckMs, withdrawFailed } from '.
 const tick = () => new Promise(done => setImmediate(done))
 
 // A server holding one record, and answers that can be held back to force an order.
-function setup(stored = { granted: null, revision: 0 }, { flag = false, readOnly = false, writeFails = false } = {}) {
-  const server = { ...stored }
+function setup(stored = { granted: null, revision: 0 }, { flag = false, readOnly = false, writeFails = false, shared } = {}) {
+  // `shared` puts a second tab on the same server and browser storage.
+  const world = shared ?? { server: { ...stored }, mark: flag ? 'earlier' : null }
+  const { server } = world
   const answer = () => ({ state: server.granted === null ? 'unanswered' : server.granted ? 'granted' : 'denied', revision: server.revision })
   const log = []
-  let time = 1_000_000, held = null, offline = false, withdrawn = flag, view
+  let time = 1_000_000, held = null, offline = false, view
   let collecting = false, refusesWrites = writeFails
   const apply = choice => {
     if (choice && (!choice.granted || choice.revision === server.revision)) Object.assign(server, { granted: choice.granted, revision: server.revision + 1 })
@@ -30,13 +32,13 @@ function setup(stored = { granted: null, revision: 0 }, { flag = false, readOnly
       page: page => { if (collecting) log.push(page) },
       forget: () => log.push('forget'),
     },
-    withdrawn: { get: () => withdrawn, set: value => { if (!readOnly) withdrawn = value } },
+    withdrawn: { get: () => world.mark, set: value => { if (!readOnly) world.mark = value } },
     now: () => time,
     change: next => { view = next },
   })
-  return { session, server, log, writable: () => { refusesWrites = false }, settledElsewhere: () => { withdrawn = false }, hold: () => (held = []), release: async () => { const run = held; held = null; run.forEach(go => go()); await tick() },
+  return { session, server, log, writable: () => { refusesWrites = false }, settledElsewhere: () => { world.mark = null }, world, hold: () => (held = []), release: async () => { const run = held; held = null; run.forEach(go => go()); await tick() },
     later: () => { time += recheckMs }, offline: value => { offline = value },
-    get view() { return view }, get collecting() { return collecting }, get withdrawn() { return withdrawn } }
+    get view() { return view }, get collecting() { return collecting }, get withdrawn() { return world.mark !== null } }
 }
 
 test('nothing is collected before the stored answer, and only "granted" starts it', async () => {
@@ -182,4 +184,30 @@ test('an old withdrawal is not sent again once another tab has stored it and the
   assert.deepEqual(t.server, { granted: true, revision: 3 })
   assert.equal(t.view.state, 'granted')
   assert.equal(t.view.error, '')
+})
+
+test('a late answer to an earlier withdrawal does not discard a newer one that is still unsaved', async () => {
+  const a = setup({ granted: true, revision: 1 }, { writeFails: true })
+  await a.session.load()
+  const b = setup(undefined, { shared: a.world })
+  await b.session.load()
+  // B stores a withdrawal, but its answer is held back.
+  b.hold()
+  const earlier = b.session.choose(false)
+  // Meanwhile the member agrees elsewhere, then withdraws in A and that save fails.
+  Object.assign(a.server, { granted: true, revision: 5 })
+  a.world.mark = null
+  await a.session.load()
+  await a.session.choose(false)
+  const pending = a.world.mark
+  await b.release()
+  await earlier
+  assert.equal(a.world.mark, pending, 'B cleared only its own mark')
+  Object.assign(a.server, { granted: true, revision: 7 })
+  a.writable()
+  a.later()
+  a.session.check()
+  await tick()
+  assert.equal(a.server.granted, false)
+  assert.equal(a.collecting, false)
 })

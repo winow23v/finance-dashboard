@@ -14,8 +14,8 @@ type Ports = {
   /** Reads the stored answer, or saves a choice. A failure is `unavailable`, never a rejection. */
   ask: (choice?: { granted: boolean; revision: number }) => Promise<ConsentAnswer>
   ga: { start: () => void; pause: () => void; stop: () => void; page: (page: string) => void; forget: () => void }
-  /** A withdrawal that has not reached the server keeps this browser off. */
-  withdrawn: { get: () => boolean; set: (value: boolean) => void }
+  /** A withdrawal that has not reached the server keeps this browser off. The mark names that one withdrawal. */
+  withdrawn: { get: () => string | null; set: (mark: string | null) => void }
   now: () => number
   change: (view: ConsentView) => void
 }
@@ -33,13 +33,15 @@ export function createConsentSession({ ask, ga, withdrawn, now, change }: Ports)
   let refused = false
   // A withdrawal the server has not stored yet; it is sent again until it is.
   let unsaved = false
-  // Whether browser storage took the pending withdrawal, so that its disappearance means another tab settled it.
-  let marked = false
+  // The mark of the pending withdrawal as browser storage holds it (null if storage refused it). Once it is gone or
+  // replaced, another tab has settled it or made a later choice.
+  let mark: string | null = null
+  const settle = () => { if (mark !== null && withdrawn.get() === mark) withdrawn.set(null) }
   const update = (patch: Partial<ConsentView>) => { view = { ...view, ...patch }; change(view) }
   const stale = () => now() - checked >= recheckMs
 
   function apply(answer: ConsentAnswer) {
-    const state = refused || withdrawn.get() ? 'denied' : answer.state
+    const state = refused || withdrawn.get() !== null ? 'denied' : answer.state
     revision = answer.revision
     if (state === 'granted') {
       checked = now()
@@ -56,8 +58,9 @@ export function createConsentSession({ ask, ga, withdrawn, now, change }: Ports)
     checked = now()
     const request = sequence
     // Another tab has stored this withdrawal, or a later choice: sending the old one again could undo that choice.
-    if (marked && !withdrawn.get()) {
-      unsaved = refused = marked = false
+    if (mark !== null && withdrawn.get() !== mark) {
+      unsaved = refused = false
+      mark = null
       update({ error: '' })
       const current = await ask()
       if (request === sequence) apply(current)
@@ -66,7 +69,7 @@ export function createConsentSession({ ask, ga, withdrawn, now, change }: Ports)
     const answer = await ask({ granted: false, revision })
     if (request !== sequence || answer.state !== 'denied') return
     unsaved = false
-    withdrawn.set(false)
+    settle()
     revision = answer.revision
     update({ error: '' })
   }
@@ -88,8 +91,9 @@ export function createConsentSession({ ask, ga, withdrawn, now, change }: Ports)
       const answer = await ask()
       if (request !== sequence) return
       apply(answer)
-      if (answer.state === 'granted' && withdrawn.get()) {
-        unsaved = marked = true
+      if (answer.state === 'granted' && withdrawn.get() !== null) {
+        unsaved = true
+        mark = withdrawn.get()
         await resend()
       }
     },
@@ -110,7 +114,14 @@ export function createConsentSession({ ask, ga, withdrawn, now, change }: Ports)
       const request = ++sequence
       update({ saving: true, error: '' })
       // Withdrawal takes effect before the server is told; agreement only after it is stored.
-      if (!granted) { refused = true; withdrawn.set(true); marked = withdrawn.get(); ga.stop(); ga.forget(); update({ state: 'denied' }) }
+      if (!granted) {
+        refused = true
+        withdrawn.set(now() + '-' + Math.random().toString(36).slice(2))
+        mark = withdrawn.get()
+        ga.stop()
+        ga.forget()
+        update({ state: 'denied' })
+      }
       const wanted = granted ? 'granted' : 'denied'
       let answer = await ask({ granted, revision })
       const saved = answer.state === wanted
@@ -122,7 +133,9 @@ export function createConsentSession({ ask, ga, withdrawn, now, change }: Ports)
       unsaved = !granted && !stored
       if (stored) {
         refused = false
-        withdrawn.set(false)
+        // An agreement is the latest choice and clears any mark; a withdrawal clears only its own.
+        if (granted) withdrawn.set(null)
+        else settle()
       }
       update({ saving: false })
       apply(answer)
