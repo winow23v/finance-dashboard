@@ -502,6 +502,15 @@ test('concurrent stock histories share a daily read and preserve partial contigu
   await reusing.stockHistory(symbols[0])
   assert.equal(cachedReads, 2)
 
+  // A day that cannot be read yet must be tried again, not remembered as the end of the history.
+  let repaired = false
+  const retrying = createKrxProvider({ root, key: 'fixture-key', scheduledOnly: true, historyCacheMs: 60_000, clock: () => now,
+    fetchImpl: () => assert.fail('a history read never contacts KRX'),
+    readHistoryFile: async () => { if (!repaired) throw Object.assign(new Error('Missing fixture'), { code: 'ENOENT' }); return bytes } })
+  assert.equal((await retrying.stockHistory(symbols[0])).history.bars.length, 1)
+  repaired = true
+  assert.equal((await retrying.stockHistory(symbols[0])).history.bars.length, 2)
+
   const missing = createKrxProvider({
     root, key: '', scheduledOnly: true, clock: () => Date.parse(date + 'T12:15Z'),
     readHistoryFile: async () => { throw Object.assign(new Error('Missing fixture'), { code: 'ENOENT' }) },

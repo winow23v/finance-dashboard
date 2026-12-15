@@ -1383,8 +1383,9 @@ export function createKrxProvider({
       // Stocks first; a code absent from the KOSPI/KOSDAQ catalogs is looked up among ETF/ETN trades.
       if (!historyPending.has(symbol)) historyPending.set(symbol, stockHistory(symbol)
         .then(result => result ?? etpHistory(symbol)).then(result => {
-          // Only an answer that reached the latest session without a problem: anything else is judged again next time.
-          if (historyCacheMs > 0 && result && !result.reason && result.latestDate === targetFor().date) {
+          // Only an answer that reached the latest session with nothing missing behind it: a gap may be repaired
+          // by a backfill or a re-read at any moment. A short history of a new listing has no stop reason.
+          if (historyCacheMs > 0 && result && !result.reason && !result.stoppedReason && result.latestDate === targetFor().date) {
             historyDone.delete(key)
             historyDone.set(key, { value: result, expires: clock() + historyCacheMs })
             if (historyDone.size > 64) historyDone.delete(historyDone.keys().next().value)
