@@ -8,7 +8,7 @@ import { rateForDate } from './portfolio-provider.mjs'
 import {
   challengeAmounts, challengePeriod, challengeWeeks, challengeMarkets, krRegular, lastSessionDay, marketsOf, newYorkDay, openSession, remainingTradingDays,
   seoulDay, usRegular,
-} from './challenge-schedule.mjs'
+} from './challenge-schedule-provider.mjs'
 
 const unavailable = () => new ProviderError(503, 'CHALLENGE_UNAVAILABLE')
 const refusalStatus = {

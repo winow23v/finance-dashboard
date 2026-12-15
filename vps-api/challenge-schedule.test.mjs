@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { createKrxCalendar } from './krx-calendar-provider.mjs'
 import {
   challengePeriod, instantAt, lastSessionDay, openSession, remainingTradingDays, usEarlyCloses, usHolidays, usRegular,
-} from './challenge-schedule.mjs'
+} from './challenge-schedule-provider.mjs'
 
 const kst = text => Date.parse(text + '+09:00')
 const seoul = time => new Date(time + 9 * 3_600_000).toISOString().slice(0, 16).replace('T', ' ')
