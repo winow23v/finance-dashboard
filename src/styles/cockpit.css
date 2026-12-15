@@ -896,10 +896,9 @@ html:has(dialog[open]) .scroll-top { display: none; }
 /* Challenge order sheet only: a 2-column info grid whose cells never overlap (long names and big amounts wrap). */
 .challenge-trade-info { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .challenge-trade-info > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; align-content: start; }
-.challenge-trade-info .wide { grid-column: 1 / -1; }
 .challenge-trade-info dd { white-space: normal; overflow-wrap: anywhere; min-width: 0; font-weight: 600; }
 .challenge-trade-info small { color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
-@media (min-width: 720px) { .challenge-trade-info .wide { grid-column: auto; } .challenge-trade-info { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 720px) { .challenge-trade-info { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .challenge-trade { min-width: 0; }
 .challenge-trade-status { overflow-wrap: anywhere; }
 .challenge-trade .sheet-footer .button[disabled] { opacity: .6; cursor: not-allowed; }
@@ -1048,3 +1047,4 @@ input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), se
 .scorecard-table { width: 100%; border-collapse: collapse; font-size: .8125rem; }
 .scorecard-table th, .scorecard-table td { padding: 6px 4px; text-align: right; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .scorecard-table th:first-child, .scorecard-table td:first-child { text-align: left; }
+.journal-filters input, .journal-filters select { width: 100%; min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface, transparent); color: inherit; font: inherit; }

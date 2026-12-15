@@ -14,7 +14,8 @@ export function sampleChallenge(route: string, method: string, body?: string): u
   const input = body ? JSON.parse(body) as Row : {}
   const state = () => structuredClone(current)
   if (route === '/api/v1/challenge' && method === 'GET') {
-    return { serverTime: iso(Date.now()), amounts: [100_000, 300_000, 500_000, 1_000_000, 5_000_000, 10_000_000, 30_000_000, 50_000_000, 100_000_000],
+    return { serverTime: iso(Date.now()), sessions: { KR: { phase: 'regular', known: true, closesAt: iso(Date.now() + 2 * 3_600_000), nextOpen: null },
+      US: { phase: null, known: true, closesAt: null, nextOpen: iso(Date.now() + 10 * 3_600_000) } }, amounts: [100_000, 300_000, 500_000, 1_000_000, 5_000_000, 10_000_000, 30_000_000, 50_000_000, 100_000_000],
       defaultAmount: 1_000_000, defaultWeeks: 2, offers: [1, 2, 4].map(offer), trading: { quotes: true },
       remaining: current ? { KR: 7, US: 7 } : null, current: state(), history: structuredClone(history) }
   }
