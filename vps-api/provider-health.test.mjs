@@ -378,8 +378,11 @@ test('KRX shows the next morning slot only while the latest session is missing; 
   let now = Date.parse('2026-12-14T23:11:00Z') // Tue 08:11 KST
   const health = createProviderHealth({ clock: () => now })
   const next = name => health.snapshot().providers.find(item => item.provider === name).nextRefreshAt
-  const collected = latestDate => health.krx({ event: 'krx-collection', endpoint: 'sto/stk_bydd_trd', at: new Date(now).toISOString(),
-    result: latestDate === '2026-12-14' ? 'available' : 'empty', latestDate, collectedAt: new Date(now).toISOString(), pendingPublication: true })
+  const collected = (latestDate, endpoints = krxCollectionEndpoints) => endpoints.forEach(endpoint => health.krx({ event: 'krx-collection', endpoint,
+    at: new Date(now).toISOString(), result: latestDate === '2026-12-14' ? 'available' : 'empty', latestDate, collectedAt: new Date(now).toISOString(), pendingPublication: true }))
+  // One current dataset does not complete a session whose other datasets have no record.
+  collected('2026-12-14', ['sto/stk_bydd_trd'])
+  assert.equal(next('krx'), '2026-12-14T23:40:00.000Z')
   collected('2026-12-11')
   assert.equal(next('krx'), '2026-12-14T23:40:00.000Z')
   collected('2026-12-14')

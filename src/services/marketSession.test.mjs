@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { holidays } from '../../vps-api/krx-calendar-provider.mjs'
-import { focusMarket, krSession, krxHolidays, marketClock } from './marketSession.ts'
+import { clockKey, focusMarket, krSession, krxHolidays, marketClock } from './marketSession.ts'
 
 const kst = text => new Date(text + '+09:00')
 const focus = text => marketClock(kst(text)).focus
@@ -35,4 +35,9 @@ test('the leading market follows the day across both markets and US daylight sav
   assert.equal(focus('2026-12-13T12:00'), 'holiday')
   assert.equal(focusMarket('kr-before'), 'US')
   assert.equal(focusMarket('kr-close'), 'KR')
+})
+
+test('a label that changes within one session id still re-renders', () => {
+  // Monday 14:00 KST: the US goes from the weekend closure to "before the open", both closed.
+  assert.notEqual(clockKey(marketClock(kst('2026-12-14T13:59'))), clockKey(marketClock(kst('2026-12-14T14:00'))))
 })

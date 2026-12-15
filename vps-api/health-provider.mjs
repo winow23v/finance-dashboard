@@ -244,7 +244,8 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
       const now = clock()
       // Morning catch-up slots call KRX only while the latest session is still missing from some dataset.
       const expected = krxCollectionSession(now, calendar).date
-      const incomplete = krxEndpoints.size === 0 || [...krxEndpoints.values()].some(value => !(value.entry.latestDate >= expected))
+      // An endpoint with no record at all is missing too, not complete.
+      const incomplete = krxCollectionEndpoints.some(path => !(krxEndpoints.get(path)?.entry.latestDate >= expected))
       const schedule = row => {
         const plan = refresh[row.provider] ?? { mode: 'scheduled' }
         const retry = row.retryAfterAt && Date.parse(row.retryAfterAt) > now ? row.retryAfterAt : null

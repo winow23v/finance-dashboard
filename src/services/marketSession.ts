@@ -65,6 +65,8 @@ export function briefingFocus(kr: KrClock, us: UsSession): Focus {
 export const focusMarket = (focus: Focus) => focus.startsWith('us-') || focus === 'kr-before' ? 'US' as const : 'KR' as const
 
 export type MarketClock = { kr: KrClock; us: UsSession; focus: Focus }
+/** Everything the screen words from the clock; a change in any of it must re-render. */
+export const clockKey = ({ kr, us, focus }: MarketClock) => [focus, kr.id, us.id, us.label, us.reason ?? ''].join('|')
 export function marketClock(at = new Date()): MarketClock {
   const kr = krSession(at), us = usSession(at)
   return { kr, us, focus: briefingFocus(kr, us) }
