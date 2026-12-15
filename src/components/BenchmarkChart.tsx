@@ -37,6 +37,7 @@ export default function BenchmarkChart({ storageKey, current, day, holds }: { st
   const rateDate = rows.at(-1)?.usdKrwDate
   return <section className="panel benchmark" aria-labelledby="benchmark-title">
     <div className="panel-heading compact"><h2 id="benchmark-title">KOSPI 대비 누적 수익률 <small>일별 근사</small></h2></div>
+    {points.length >= 2 && last && <p className="benchmark-summary num">{points[0].date} ~ {last.date} · 내 계좌 {financialPercent(last.account, true)} · KOSPI {financialPercent(last.kospi, true)} · <strong>초과 {(last.account - last.kospi > 0 ? '+' : '') + (last.account - last.kospi).toFixed(2)}%p</strong></p>}
     {points.length < 2 || !last || !shown ? <p className="state" role="status">기록을 쌓는 중입니다 ({points.length}일). 다음 거래일에 다시 열면 비교가 시작됩니다.</p> : <>
       <ul className="benchmark-legend">
         <li data-series="account"><i aria-hidden="true" />내 계좌 <b className="num">{financialPercent(shown.account, true)}</b></li>
@@ -60,6 +61,8 @@ export default function BenchmarkChart({ storageKey, current, day, holds }: { st
     {gap && <p className="data-message" data-state="info" role="status">{gap.from} ~ {gap.to} 구간은 당시 환율 기록이 없어 수익률을 계산할 수 없습니다. {gap.to}부터 다시 비교합니다.</p>}
     {!current && day && !waiting && holds.length > 0 && rows.at(-1)?.date !== day && <p className="heatmap-meta" role="status">{day} 기록 보류: {holds.map(hold => (hold.name ? hold.name + ' ' : '') + holdText[hold.reason]).join(', ')}</p>}
     {approximate && <p className="heatmap-meta">일부 달러 매매 금액은 거래일 환율이 없어 기록일 환율로 환산했습니다.</p>}
-    <p className="heatmap-meta">이 기기에서 계좌를 열어 본 거래일만 저장합니다. 추가 매수·매도 금액은 수익에서 제외하며, 거래를 삭제·수정하면 오차가 생길 수 있습니다. 매수·매도 금액만 자금 유출입으로 보며 현금·배당·세금은 반영하지 않으므로 정확한 시간가중수익률이 아닙니다. 달러 매매 금액은 거래일 ECB 기준환율(Frankfurter, 휴일은 직전 공시), 평가금액은 기록일 환율{rateDate ? ` (${rateDate} 공시)` : ''}을 씁니다. 거래정지 종목은 KRX 일별 자료에 그날 종가가 있을 때만 기록합니다.</p>
+    <details className="heatmap-meta"><summary>자세히 · 계산 방법과 한계</summary>
+      <p>이 기기에서 계좌를 열어 본 거래일만 저장합니다. 추가 매수·매도 금액은 수익에서 제외하며, 거래를 삭제·수정하면 오차가 생길 수 있습니다. 매수·매도 금액만 자금 유출입으로 보며 현금·배당·세금은 반영하지 않으므로 정확한 시간가중수익률이 아닙니다. 달러 매매 금액은 거래일 ECB 기준환율(Frankfurter, 휴일은 직전 공시), 평가금액은 기록일 환율{rateDate ? ` (${rateDate} 공시)` : ''}을 씁니다. 거래정지 종목은 KRX 일별 자료에 그날 종가가 있을 때만 기록합니다.</p>
+    </details>
   </section>
 }

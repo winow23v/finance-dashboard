@@ -32,19 +32,19 @@ export function MacroThermometer({ usdKrw, tenYear, admin }: {
           </svg>
           <strong className="num">{financialNumber(vix.value)} <small>{vixZone(vix.value)}</small></strong>
           <small>{vix.source} 일 종가 · 기준일 {vix.tradingDate}{vix.changePercent !== null && ` · ${financialPercent(vix.changePercent, true)}`} · 20·30 구간은 참고용</small>
-        </> : <><strong>미제공</strong><small>{vix === 'error' ? 'VIX를 불러오지 못했습니다.' : admin ? 'VIX 공급이 꺼져 있습니다.' : 'VIX는 회원에게 제공하지 않습니다.'}</small></>}
+        </> : <><strong>데이터 없음</strong><small>{vix === 'error' ? 'VIX를 불러오지 못했습니다.' : admin ? '현재 VIX를 제공하지 않습니다.' : 'VIX는 회원에게 제공하지 않습니다.'}</small></>}
       </div>
       <div className="gauge-card">
         <h3>원/달러 환율</h3>
         {usdKrw?.rate ? <><strong className="num">{financialRate(usdKrw.rate, 'KRW')}원</strong>
           <small><FxBasis basis={usdKrw} /></small></>
-          : <><strong>미제공</strong><small>환율을 확인하지 못했습니다.</small></>}
+          : <><strong>데이터 없음</strong><small>환율을 확인하지 못했습니다.</small></>}
       </div>
       <div className="gauge-card">
         <h3>미국 10년물 금리</h3>
         {tenYear && tenYear.value !== null ? <><strong className="num">{financialNumber(tenYear.value)}%</strong>
           <small>FRED DGS10{tenYear.observationDate && ` · ${tenYear.observationDate} 기준`}</small></>
-          : <><strong>미제공</strong><small>FRED 지표를 확인하지 못했습니다.</small></>}
+          : <><strong>데이터 없음</strong><small>FRED 지표를 확인하지 못했습니다.</small></>}
       </div>
     </div>
   </section>

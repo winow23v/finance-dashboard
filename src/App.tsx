@@ -16,6 +16,7 @@ import { Dialog } from './components/Dialog'
 import { KoreaEconomy } from './components/KoreaEconomy'
 import { DataStatus } from './components/DataStatus'
 import { Economics } from './components/Economics'
+import { AnalyticsConsent } from './components/AnalyticsConsent'
 import { informationPages, SiteInformation, type InformationPage } from './components/SiteInformation'
 import { UsAnalysis } from './components/UsAnalysis'
 import { marketListings, parseStockPage, stockHref } from './services/marketListings'
@@ -51,10 +52,11 @@ import { SectionNav } from './components/SectionNav'
 import { LazySection } from './components/LazySection'
 import { bottomMenu, mainMenu, type NavItem } from './services/navigation'
 import { PortfolioSnapshot } from './components/overview/PortfolioSnapshot'
+import { EconomySummary } from './components/overview/EconomySummary'
 import { MarketBriefing, type Mover } from './components/overview/MarketBriefing'
 import { usSession } from './services/usSession'
 import type { Observation } from './services/watchlistMetadata'
-import { cachedName, pendingNameLabel, useSymbolNames } from './services/symbolNames'
+import { cachedName, defaultUsNames, koreanAliases, pendingNameLabel, useSymbolNames } from './services/symbolNames'
 import { searchKrxListings } from './services/krxSearch'
 import { tossIndexFor, useTossIndices } from './services/tossIndicesShared'
 import type { MarketSymbol } from './types/marketSymbol'
@@ -217,7 +219,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const [settings, setSettings] = useState(guestStorage.loadSettings)
   const [tab, setTab] = useState<Page>(() => routePage(settings.market) ?? settings.market)
   const [information, setInformation] = useState(informationHash)
-  const analytics = useAnalytics(tab)
+  const analytics = useAnalytics(tab, member?.userId)
   const { selected: watchlist, toggle, localError, blocked, pending: pendingFavorites, sync } = useWatchlist(member?.userId)
   const [settingsFailure, setSettingsFailure] = useState(false)
   const [snapshot, setSnapshot] = useState<FinanceSnapshot>()
@@ -492,11 +494,15 @@ export function App({ member, signOut, accountBusy, accountError }: {
     ...marketTabs.map(({ id, label }) => ({ label: label + ' 시장', href: href(id), detail: '시장', group: '메뉴' })),
     ...marketIndices.map(item => ({ label: item.name, href: href('index/' + item.id), detail: marketNames[item.market] + ' 지수', keywords: item.id + item.short, group: '지수·환율' })),
     ...['USD/KRW', 'JPY/KRW', 'EUR/KRW', 'USD/JPY'].map(pair => ({ label: pair, href: href('economy/fx/' + pair), detail: '환율', keywords: pair.replace('/', ''), group: '지수·환율' })),
-    ...marketListings.map(({ listing, name }) => ({ label: name, href: stockHref(listing), detail: listing.symbol + ' · ' + marketNames[listing.market], keywords: listing.symbol, group: '종목' })),
+    ...marketListings.map(({ listing, name }) => ({ label: name, href: stockHref(listing), detail: listing.symbol + ' · ' + marketNames[listing.market],
+      keywords: [listing.symbol, listing.market === 'US' && koreanAliases[listing.symbol]].filter(Boolean).join(' '), group: '종목' })),
+    ...defaultUsNames.filter(({ symbol }) => ![...marketListings.map(entry => entry.listing), ...watchlist].some(item => item.market === 'US' && item.symbol === symbol))
+      .map(({ symbol, name }) => ({ label: name, href: stockHref({ market: 'US', exchange: 'XNAS', symbol }), detail: symbol + ' · ' + marketNames.US,
+        keywords: symbol + ' ' + koreanAliases[symbol], group: '종목' })),
     ...watchlist.filter(listing => !marketListings.some(entry => favoriteKey(entry.listing) === favoriteKey(listing)))
       .map(listing => {
         const name = cachedName(listing)
-        return { label: name ?? pendingNameLabel(listing.symbol), href: stockHref(listing), detail: listing.symbol + ' · ' + marketNames[listing.market] + ' 관심종목', keywords: listing.symbol, group: '종목' }
+        return { label: name ?? pendingNameLabel(listing.symbol), href: stockHref(listing), detail: listing.symbol + ' · ' + marketNames[listing.market] + ' 관심종목', keywords: [listing.symbol, listing.market === 'US' && koreanAliases[listing.symbol]].filter(Boolean).join(' '), group: '종목' }
       }),
   ]
   const demoIndex = (id: typeof tickerIndices[number]): MarketIndex | undefined => {
@@ -519,10 +525,10 @@ export function App({ member, signOut, accountBusy, accountError }: {
     // KRX closes arrive after the evening collection, so every close names its trading day and is not read as live.
     // The two KR indices also name the provider, as either one can be shown.
     const note = close && [korean ? 'KRX ' + close.tradingDate.slice(5) : close.tradingDate.slice(5) + ' 종가',
-      close.status === 'stale' && '이전 값', tossMissing && '· 토스 미수신'].filter(Boolean).join(' ')
+      close.status === 'stale' && '이전 값', tossMissing && '확정'].filter(Boolean).join(' ')
     return { id, label: item.short, href: href('index/' + id), quote,
       ...(toss ? { live: toss, ...tossNote(toss, !!tossIndices?.failed) }
-        : close ? { note: note!, basis: `${close.tradingDate} 확정 종가 · ${korean ? 'KRX' : close.source} · 전일 종가 대비${tossMissing ? ' · 토스 지수를 받지 못해 KRX 종가를 표시' : ''}` } : {}) }
+        : close ? { note: note!, basis: `${close.tradingDate} 확정 종가 · ${korean ? 'KRX' : close.source} · 전일 종가 대비${tossMissing ? ' · 실시간 지수 대신 최근 확정 종가를 표시' : ''}` } : {}) }
   })
   // Home briefing: states worth knowing only; normal operation adds no line.
   const briefingNotes = !isApi ? [] : [
@@ -544,7 +550,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
     {/* Outside .app: the toaster renders an empty <section>, which would take a row of the app grid. */}
     <Toaster position="bottom-center" theme={resolvedTheme} closeButton duration={2000} offset={{ bottom: 24 }} mobileOffset={{ bottom: 120 }}
       toastOptions={{ className: 'fd-toast' }} containerAriaLabel="알림" />
-    <div className={['app', collapsed && 'rail-collapsed', !(overview && !stock) && 'ticker-slim'].filter(Boolean).join(' ')}>
+    <div className={['app', 'ticker-slim', collapsed && 'rail-collapsed'].filter(Boolean).join(' ')}>
     {notice && <ActivityNotice key={notice.message} {...notice} onClose={clearNotice} />}
     <ScrollTop />
     <a className="skip-link" href="#main-content" onClick={event => {
@@ -560,7 +566,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           {sampleMode && <small className="brand-demo">SAMPLE</small>}
         </span>
       </a>
-      <TickerStrip loading={isApi ? indices.loading : pending} slim={!(overview && !stock)}
+      <TickerStrip loading={isApi ? indices.loading : pending}
         fx={isApi ? usdKrw : fx ? { rate: fx.price, observationDate: null } : undefined}
         items={tickerItems} />
       <div className="top-actions">
@@ -576,8 +582,9 @@ export function App({ member, signOut, accountBusy, accountError }: {
             {member?.admin && <p><a className="text-link" href={href('providers')}>공급자 운영 상태 보기</a></p>}
           </>}
         </StatusDot>
-        {!stock && <button className="icon-button" onClick={refresh} disabled={refreshDisabled}
-          aria-label={refreshLabel} title={refreshLabel}><RefreshCw className={refreshing ? 'refresh-spin' : undefined} size={17} strokeWidth={1.75} /></button>}
+        {/* Kept in place on stock pages (they have their own), so the header never reflows. */}
+        <button className={stock ? 'icon-button is-hidden' : 'icon-button'} onClick={refresh} disabled={refreshDisabled}
+          aria-label={refreshLabel} title={refreshLabel}><RefreshCw className={refreshing ? 'refresh-spin' : undefined} size={17} strokeWidth={1.75} /></button>
         <button className="icon-button" aria-label={themeLabel} title={themeLabel}
           onClick={() => setSettings(previous => ({ ...previous, theme: themeCycle[previous.theme] }))}>
           <ThemeIcon size={18} strokeWidth={1.75} aria-hidden="true" />
@@ -634,8 +641,9 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {overview && <div className="home-flow">
           <MarketBriefing krx={isApi ? krxOverview?.display : null} movers={movers} notes={briefingNotes} sectors={tossBoard} />
           <LazySection title="오늘의 투자 신호"><SignalWidget live={isApi} signedIn={!!member || sampleMode} /></LazySection>
-          <Watchlist {...watchlistProps} summary onObservations={onWatchObservations} />
           <PortfolioSnapshot userId={member?.userId} live={isApi} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />
+          <Watchlist {...watchlistProps} summary onObservations={onWatchObservations} />
+          <EconomySummary revision={request} live={isApi} />
         </div>}
         {market === 'KR' && <>
           <p className="heatmap-meta index-basis-line">{indexBasis}</p>
@@ -651,7 +659,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
             {isApi ? <KrxHeatmap data={krxOverview?.display} message={krxOverview?.lastCheck.message} sectorBubbles={tossBoard} />
               : <MarketHeatmap market="KR" favorites={watchlist} />}
           </LazySection>
-          {isApi && <LazySection title="시총 테이블"><KrxTable data={krxOverview?.display} selected={watchlist} onToggle={watchlistProps.onToggle} blocked={watchlistProps.blocked} /></LazySection>}
+          {isApi && <LazySection title="시총 테이블"><KrxTable data={krxOverview?.display} /></LazySection>}
           {tossBoard && <LazySection title="장 상태 · 국고채 금리"><TossMarketStatus revision={request} /></LazySection>}
         </>}
         {market === 'US' && <>
@@ -713,14 +721,20 @@ export function App({ member, signOut, accountBusy, accountError }: {
             <Suspense fallback={<LoadingSkeleton message="환율 설정을 불러오는 중입니다." shape="rows" />}><FxSettings /></Suspense>
           </section>}
           {analytics.available && <section className="panel settings-panel" aria-labelledby="analytics-title">
-            <div className="panel-heading"><h2 id="analytics-title">이용 통계</h2></div>
-            <label className="setting"><strong>선택적 이용 통계 허용</strong>
-              <input type="checkbox" checked={analytics.enabled} onChange={event => analytics.setConsent(event.target.checked)} /></label>
+            <div className="panel-heading"><h2 id="analytics-title">개인정보 및 데이터 수집</h2></div>
+            <label className="setting"><strong>서비스 이용 통계 수집</strong>
+              <span className="consent-setting"><span role="status">{analytics.state === 'granted' ? '동의함' : analytics.state === 'denied' ? '동의하지 않음'
+                : analytics.state === 'unanswered' ? '선택 전' : analytics.state === 'unknown' ? '확인 중' : '확인 불가 · 수집 안 함'}</span>
+                <input type="checkbox" checked={analytics.enabled} disabled={analytics.saving || analytics.state === 'unknown'}
+                  onChange={event => void analytics.setConsent(event.target.checked)} /></span></label>
+            {analytics.error && <p className="data-message" data-state="error" role="alert">{analytics.error}</p>}
             <p className="heatmap-meta">동의한 동안에만 Google Analytics에 화면 종류와 사용한 기능을 보냅니다. 종목코드·검색어·포트폴리오 내용은 보내지 않습니다. <a href="#privacy">개인정보처리방침</a></p>
           </section>}
           <WorkspaceBackup userId={member?.userId} />
         </>}
       </main>
+      {/* Hidden while the privacy page it links to is being read. */}
+      {analytics.state === 'unanswered' && information !== 'privacy' && <AnalyticsConsent saving={analytics.saving} onAnswer={granted => void analytics.setConsent(granted)} />}
       <footer className="app-footer">
         <nav className="footer-links" aria-label="안내">
           {Object.entries(informationPages).map(([id, label]) =>

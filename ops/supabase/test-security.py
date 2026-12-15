@@ -30,7 +30,10 @@ DENY_SHA256 = '61c99a2104c29780a43e5770d90a1b505c2e1d4972835ac630a670f8413d1289'
 WORKSPACE = MIGRATIONS / '202612100001_finance_member_workspace.sql'
 WORKSPACE_TABLE = 'finance_member_workspace'
 WORKSPACE_FUNCTIONS = ['finance_read_workspace(uuid)', 'finance_write_workspace(uuid,integer,jsonb)', 'finance_read_watchlist_dates(uuid)']
-AFTER_DENY = [WORKSPACE]
+CONSENT = MIGRATIONS / '202612150001_finance_member_analytics_consent.sql'
+CONSENT_TABLES = ['finance_member_analytics_consent', 'finance_member_analytics_consent_history']
+CONSENT_FUNCTIONS = ['finance_read_analytics_consent(uuid)', 'finance_write_analytics_consent(uuid,boolean,text,integer)']
+AFTER_DENY = [WORKSPACE, CONSENT]
 
 
 def migration_order():
@@ -201,6 +204,65 @@ def workspace_runtime_sql():
         sql += denied(f"select public.finance_read_watchlist_dates('{uid}')")
         sql += 'reset role; set local role postgres;\n'
     sql += check(f"(select revision=2 from public.{WORKSPACE_TABLE} where user_id='{uid}')", 'client attempts changed nothing')
+    return sql + 'rollback;\n'
+
+
+def consent_catalog_sql():
+    # Migration 202612150001: RLS on, restrictive deny, least privilege for service_role, invoker functions only.
+    sql = ''
+    for table, grants in zip(CONSENT_TABLES, [['INSERT', 'SELECT', 'UPDATE'], ['INSERT', 'SELECT']]):
+        t = 'public.' + table
+        acl = f"aclexplode((select relacl from pg_class where oid='{t}'::regclass)) a"
+        sql += check(f"(select relrowsecurity from pg_class where oid='{t}'::regclass)", table + ' RLS on')
+        for role in ['public', 'anon', 'authenticated']:
+            sql += check(f"not exists (select 1 from {acl} where a.grantee=" + ("0" if role == 'public' else f"'{role}'::regrole") + ")",
+                         'no grant on ' + table + ' to ' + role)
+        sql += check(f"(select array_agg(a.privilege_type::text order by a.privilege_type) from {acl} where a.grantee='service_role'::regrole)="
+                     "array[" + ','.join(f"'{g}'" for g in grants) + "]", table + ' service_role privileges')
+        sql += check(f"not exists (select 1 from pg_attribute where attrelid='{t}'::regclass and attacl is not null)", 'no column grants on ' + table)
+    for fn in CONSENT_FUNCTIONS:
+        f = f"'public.{fn}'::regprocedure"
+        sql += check(f"(select not prosecdef and proconfig=array['search_path=\"\"'] from pg_proc where oid={f})", fn + ' invoker, empty search_path')
+        sql += check(f"(select array_agg(distinct a.grantee::regrole::text) from aclexplode((select proacl from pg_proc where oid={f})) a"
+                     " where a.grantee<>(select proowner from pg_proc where oid=" + f + "))=array['service_role']", fn + ' executable by service_role only')
+    return sql
+
+
+def consent_runtime_sql():
+    # service_role stores one current choice per member with its history; clients reach nothing.
+    uid = '99999999-0000-4000-8000-000000000003'
+    table, history = CONSENT_TABLES
+    sql = 'begin; set local role postgres;\n'
+    sql += f"insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data,is_anonymous) values ('{uid}','consent@example.test',now(),'{{\"provider\":\"google\"}}',false);\n"
+    sql += 'set local role service_role;\n'
+    sql += f"insert into public.finance_members(user_id,email,status) values ('{uid}','consent@example.test','approved');\n"
+    write = f"public.finance_write_analytics_consent('{uid}',%s,'2026-12-15',%d)"
+    rows = f"(select count(*) from public.{history} where user_id='{uid}')"
+    sql += check(f"public.finance_read_analytics_consent('{uid}') is null", 'unanswered reads null')
+    sql += check('(' + write % ('true', 0) + "->>'granted')='true'", 'agreement stored')
+    sql += check(write % ('true', 0) + ' is null', 'second first answer refused')
+    sql += check('(' + write % ('true', 1) + "->>'revision')='2'", 'repeat accepted at current revision')
+    sql += check(rows + '=1', 'repeat adds no history')
+    sql += check('(' + write % ('false', 0) + "->>'granted')='false'", 'withdrawal needs no revision')
+    sql += check(write % ('true', 2) + ' is null', 'late agreement refused after withdrawal')
+    sql += check(f"(public.finance_read_analytics_consent('{uid}')->>'granted')='false'", 'withdrawal stands')
+    sql += check(rows + '=2', 'change recorded')
+    sql += f"do $c$ begin begin perform public.finance_write_analytics_consent('{uid}',false,'v1',0); raise exception 'bad version accepted'; exception when check_violation then null; end; end $c$;\n"
+    sql += denied(f'delete from public.{table}')
+    sql += denied(f'update public.{history} set analytics_consent=true')
+    sql += denied(f'delete from public.{history}')
+    sql += 'reset role; set local role postgres;\n'
+    claims = literal(json.dumps(dict(sub=uid, role='authenticated', app_metadata=dict(provider='google'))))
+    for role in ['anon', 'authenticated']:
+        sql += f'set local role {role};\n'
+        sql += "select set_config('request.jwt.claims'," + claims + ',true);\n'
+        sql += denied(f'select * from public.{table}')
+        sql += denied(f'select * from public.{history}')
+        sql += denied(f'update public.{table} set analytics_consent=true')
+        sql += denied(f"select public.finance_read_analytics_consent('{uid}')")
+        sql += denied('select ' + write % ('true', 3))
+        sql += 'reset role; set local role postgres;\n'
+    sql += check(f"(select not analytics_consent from public.{table} where user_id='{uid}')", 'client attempts changed nothing')
     return sql + 'rollback;\n'
 
 
@@ -397,6 +459,26 @@ where c.relkind='r' and (n.nspname in ('auth','supabase_migrations') or (n.nspna
         assert schema() == before_ws and fingerprint() == before_ws_data and sql(acl) == before_ws_acl
         summary['workspaceMigrationSha256'] = hashlib.sha256(WORKSPACE.read_bytes()).hexdigest()
         summary['workspaceMigrationRlsGrantsDenyCompatibleRollback'] = 'PASS'
+        # Consent migration 202612150001 (prepared, never applied to production) on top of the deny state.
+        before_c, before_c_data, before_c_acl = schema(), fingerprint(), sql(acl)
+        failure = re.sub(r'\ncommit;\s*$', '\nselect 1/0;\ncommit;\n', CONSENT.read_text())
+        sql('set role postgres;\n' + failure, 'division by zero')
+        assert schema() == before_c and fingerprint() == before_c_data
+        sql('set role postgres;\n' + CONSENT.read_text())
+        c_print = fingerprint().splitlines()
+        assert [x for x in c_print if 'finance_member_analytics_consent' not in x] == before_c_data.splitlines()
+        sql(deny_result_sql(DENY_TABLES + CONSENT_TABLES, 'eight existing deny policies plus consent'))
+        sql(consent_catalog_sql())
+        sql(consent_runtime_sql())
+        sql(deny_policy_sql(CONSENT_TABLES))
+        sql(runtime_sql())
+        after_c, after_c_data = schema(), fingerprint()
+        sql('set role postgres;\n' + CONSENT.read_text(), 'finance_member_analytics_consent already exists')
+        assert schema() == after_c and fingerprint() == after_c_data
+        sql('set role postgres;\n' + (HERE / 'consent/rollback-202612150001.sql').read_text())
+        assert schema() == before_c and fingerprint() == before_c_data and sql(acl) == before_c_acl
+        summary['consentMigrationSha256'] = hashlib.sha256(CONSENT.read_bytes()).hexdigest()
+        summary['consentMigrationRlsGrantsDenyCompatibleRollback'] = 'PASS'
         summary['status'] = 'PASS'
     finally:
         if started or (data / 'postmaster.pid').exists():

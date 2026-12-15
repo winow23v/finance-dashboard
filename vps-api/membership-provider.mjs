@@ -6,6 +6,13 @@ const uuid = new RegExp(uuidPattern)
 const columns = 'user_id,email,status,created_at,reviewed_at,reviewed_by'
 const pageSize = 25
 
+// null (no row) means the member has not answered.
+function consentAnswer(row) {
+  if (row === null) return { granted: null, revision: 0 }
+  if (typeof row?.granted !== 'boolean' || !Number.isSafeInteger(row.revision)) throw new ProviderError(503, 'CONSENT_UNAVAILABLE')
+  return { granted: row.granted, revision: row.revision, policyVersion: row.policyVersion, consentAt: row.consentAt, updatedAt: row.updatedAt }
+}
+
 export function createMembership({
   url = process.env.SUPABASE_URL,
   publicKey = process.env.SUPABASE_PUBLISHABLE_KEY,
@@ -125,6 +132,23 @@ export function createMembership({
       await rest('finance_member_watchlist', {
         user_id: 'eq.' + id, market: 'eq.' + market, exchange: 'eq.' + exchange, symbol: 'eq.' + symbol,
       }, { method: 'DELETE', prefer: 'return=minimal' })
+    },
+    // Usage-statistics consent. The id is always the verified requester's; a missing table or function reads as
+    // "unavailable", never as "not answered", so nothing is collected and nobody is asked again by mistake.
+    async analyticsConsent(id) {
+      return consentAnswer(await rest('rpc/finance_read_analytics_consent', {}, {
+        method: 'POST', body: { member_id: id }, failureCode: 'CONSENT_UNAVAILABLE',
+      }))
+    },
+    async saveAnalyticsConsent(id, granted, policyVersion, revision) {
+      const row = await rest('rpc/finance_write_analytics_consent', {}, {
+        method: 'POST', body: { member_id: id, granted, version: policyVersion, expected: revision }, failureCode: 'CONSENT_UNAVAILABLE',
+      })
+      // An agreement based on an older answer is refused; the screen reads the stored one again.
+      if (row === null) throw new ProviderError(409, 'CONSENT_CONFLICT')
+      const saved = consentAnswer(row)
+      if (saved.granted !== granted) throw new ProviderError(503, 'CONSENT_UNAVAILABLE')
+      return saved
     },
     read,
     isAdmin: id => id === adminId,

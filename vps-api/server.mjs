@@ -268,6 +268,15 @@ export async function buildApp({
       await membership.deleteFavorite(request.memberUser.id, request.params)
       return reply.code(204).send()
     })
+    app.get('/api/v1/consent/analytics', { schema: { querystring: noQuery } }, async request =>
+      membership.analyticsConsent(request.memberUser.id))
+    app.post('/api/v1/consent/analytics', { schema: { querystring: noQuery, body: {
+      type: 'object', additionalProperties: false, required: ['granted', 'policyVersion', 'revision'],
+      // enum without a type: Ajv would otherwise turn 1, "true" or null into a recorded choice.
+      properties: { granted: { enum: [true, false] }, policyVersion: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+        revision: { type: 'integer', minimum: 0, maximum: 2147483647 } },
+    } } }, async request =>
+      membership.saveAnalyticsConsent(request.memberUser.id, request.body.granted, request.body.policyVersion, request.body.revision))
     app.get('/api/v1/session', {
       config: { access: 'session' }, schema: { querystring: noQuery },
     }, async request => {

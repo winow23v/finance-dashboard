@@ -344,6 +344,8 @@ function meta(snapshot, owner) {
   return { computedAt: snapshot.computedAt, computeMs: snapshot.computeMs, markets }
 }
 
+const stocks = (rows, keep) => new Set(rows.filter(keep).map(row => row.s)).size
+
 /** Counts, the first rows of every signal, and the rows of the asked watchlist symbols (`KR:005930`). */
 export function overviewView(snapshot, { owner = false, watch = [], top = 10 } = {}) {
   const { rows, decorate } = visible(snapshot, owner)
@@ -362,7 +364,10 @@ export function overviewView(snapshot, { owner = false, watch = [], top = 10 } =
       fresh: snapshot.markets[m]?.status === 'stale' ? 0 : own.filter(row => row.st === 'confirmed' && row.age === 0 && !isRisk(row)).length,
       approach: own.filter(row => row.st === 'approach' && !isRisk(row)).length,
       held: own.filter(row => row.st === 'held' && !isRisk(row)).length,
-      risk: own.filter(isRisk).length }
+      risk: own.filter(isRisk).length,
+      // Stocks, not hits: one stock with several signals counts once in its group (it can be in more than one group).
+      unique: { up: stocks(own, row => !isRisk(row) && (row.st === 'confirmed' || row.st === 'held')),
+        down: stocks(own, isRisk), watch: stocks(own, row => !isRisk(row) && row.st === 'approach') } }
   }
   const wanted = new Set(watch)
   return { ...meta(snapshot, owner), summary, counts, top: lists,

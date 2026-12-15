@@ -1,3 +1,5 @@
+import { WatchStar } from './watch/WatchStar'
+import { marketListings } from '../services/marketListings'
 import { SectorBars } from './SectorBars'
 import { useEffect, useState } from 'react'
 import { Clock, Compass, LayoutGrid, Zap } from 'lucide-react'
@@ -59,6 +61,8 @@ function useTossLast(symbols: string[], enabled: boolean) {
   }, [key, enabled])
   return quotes
 }
+const listingOf = (symbol: string) => marketListings.find(item => item.listing.market === 'US' && item.listing.symbol === symbol)?.listing
+  ?? { market: 'US' as const, exchange: 'US', symbol }
 const sessionWord = { premarket: '프리마켓', regular: '정규장', afterhours: '애프터마켓', closed: '' } as const
 
 export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: boolean; vixEnabled?: boolean }) {
@@ -109,7 +113,8 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
       <thead><tr><th scope="col">종목</th><th scope="col" className="num-col">가격(USD)</th><th scope="col" className="num-col">등락률</th>
         {toss.size > 0 && <th scope="col" className="num-col">토스 최근 체결가 <small>(참고)</small></th>}</tr></thead>
       <tbody>{data.movers.map(row => <tr key={row.symbol}>
-        <th scope="row"><a className="table-stock" href={stockHref({ market: 'US', exchange: 'XNAS', symbol: row.symbol })}><b>{row.name}</b><small>{row.symbol}</small></a></th>
+        <th scope="row"><span className="table-name"><WatchStar item={listingOf(row.symbol)} name={row.name} />
+          <a className="table-stock" href={stockHref(listingOf(row.symbol))}><b>{row.name}</b><small>{row.symbol}</small></a></span></th>
         <td className="num-col">{financialNumber(row.price, 2)}{data.live && !row.live && <small className="muted"> 일 종가</small>}{row.delayed && <small className="muted"> {row.tradingDate} · 공급 지연</small>}</td>
         <td className="num-col"><span className="change-text" data-tone={row.changePercent > 0 ? 'up' : row.changePercent < 0 ? 'down' : 'flat'}>{financialPercent(row.changePercent, true)}</span></td>
         {toss.size > 0 && <td className="num-col">{(() => {
@@ -144,7 +149,7 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
     {!result ? <LoadingSkeleton message="미국 시장 지표를 불러오는 중입니다." shape="rows" />
       : !data ? <div className="panel state insight-unconnected" role="status" data-state="unavailable">
         <p>업종별 동향·주요 종목 데이터를 아직 불러오지 못합니다.</p>
-        <small>{codeReason(result.errorCode, '미국 시장 요약 API 미배포')}. 지수·종목 일봉은 종목 상세에서 확인하세요.</small>
+        <small>{codeReason(result.errorCode, '미국 시장 요약을 아직 제공하지 않습니다')}. 지수·종목 일봉은 종목 상세에서 확인하세요.</small>
         {sessions}</div>
       : <>
         {/* Movers first, then the map, sector ETFs and the sessions. */}
@@ -152,7 +157,7 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
         <div className="market-grid">{sectors}{sessions}</div>
       </>}
     {vix !== null && <div className="us-market-strip" role="group" aria-label="미국 시장 상태">
-      <span className="us-vix"><span>VIX</span>{vix === 'error' ? <small>불러오지 못함</small> : <>
+      <span className="us-vix"><span>VIX</span>{vix === 'error' ? <small>데이터 없음</small> : <>
         <strong className="num">{financialNumber(vix.value)}</strong>
         {vix.change !== null && <small className={vix.change > 0 ? 'rise' : 'fall'}>{financialNumber(vix.change, 2, true)}{vix.changePercent !== null && ` (${financialPercent(vix.changePercent, true)})`}</small>}
         <small className="muted">{vixClose?.label} · {vix.source} · 기준일 {vix.tradingDate}{vixClose?.stale ? ' · 갱신 지연' : ''}</small>

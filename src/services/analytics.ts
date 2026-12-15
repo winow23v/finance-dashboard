@@ -1,7 +1,19 @@
 // Consent-gated GA4. Every event goes through track(): only the names and the fixed values below can leave the browser,
 // so no account, holding, symbol, search text or real URL can be passed along by a caller. (Reuses the approach of PR #15.)
 const measurementIdPattern = /^G-[A-Z0-9]{4,20}$/
-export const consentKey = 'finance.analytics-consent.v1'
+/** The wording shown when a choice is made; stored with the choice. */
+export const policyVersion = '2026-12-15'
+/** The earlier per-browser choice. It is removed, never read: the account's stored answer is the only source. */
+export const legacyConsentKey = 'finance.analytics-consent.v1'
+/** Set while a withdrawal has not reached the server, so this browser stays off and other tabs stop at once. */
+export const withdrawnKey = (userId: string) => 'finance.analytics-withdrawn.' + userId
+export type ConsentState = 'unknown' | 'unanswered' | 'granted' | 'denied' | 'unavailable'
+
+/** A server answer turned into a state. Anything unexpected is "unavailable": nothing is collected, nobody is asked. */
+export function consentState(status: number, body: unknown): ConsentState {
+  const granted = status === 200 && body && typeof body === 'object' ? (body as { granted?: unknown }).granted : undefined
+  return granted === true ? 'granted' : granted === false ? 'denied' : granted === null ? 'unanswered' : 'unavailable'
+}
 
 const values = {
   tab_name: ['overview', 'market', 'watchlist', 'portfolio', 'economy', 'compare', 'settings', 'stock_detail', 'index_detail', 'other'],
@@ -57,7 +69,9 @@ export function createAnalytics({ measurementId, origin, command }: { measuremen
     command('event', name, { ...cleanParams(name, params), page_location: location, page_title: title, page_referrer: '' })
   return {
     configure() {
-      command('consent', 'default', { analytics_storage: 'granted', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' })
+      // Denied by default, then granted: the client is only ever created after the account has agreed.
+      command('consent', 'default', { analytics_storage: 'denied', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' })
+      command('consent', 'update', { analytics_storage: 'granted' })
       // Order matters: the Google tag sends its own page_view while 'js' is processed. Anything not set by then is
       // taken from the browser (real address and title, no consent state), and send_page_view in 'config' is too late.
       command('set', { send_page_view: false, page_location: location, page_referrer: '', page_title: title })
@@ -79,19 +93,9 @@ export function createAnalytics({ measurementId, origin, command }: { measuremen
       if (kind.tab_name === 'economy') send('indicator_view', { feature_name: page.startsWith('economy/fx/') ? 'fx' : 'economy' })
     },
     event: send,
+    consent(granted: boolean) { command('consent', 'update', { analytics_storage: granted ? 'granted' : 'denied' }) },
     reset() { lastPage = undefined },
   }
-}
-
-export function readConsent() {
-  try { return localStorage.getItem(consentKey) === 'granted' } catch { return false }
-}
-
-export function saveConsent(granted: boolean) {
-  try {
-    if (granted) localStorage.setItem(consentKey, 'granted')
-    else localStorage.removeItem(consentKey)
-  } catch { /* The choice then lasts for this page only. */ }
 }
 
 // The one live client. It exists only after consent, in a build with analytics on, for a non-owner account.

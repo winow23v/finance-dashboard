@@ -70,6 +70,8 @@ export interface MarketDailyHistory {
   volumeAdjustmentVerification?: 'verified' | 'provider-declared' | 'unknown'
   completeness: 'complete' | 'missing-observations'
   bars: readonly DailyOhlcvBar[]
+  /** Unadjusted close per day, sent when `bars` are adjusted. */
+  rawCloses?: readonly [string, number][]
 }
 
 export type MarketDataLicense =

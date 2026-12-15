@@ -2,7 +2,12 @@ import { Command } from 'cmdk'
 import { ArrowUpRight, Search, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { krxSearchScopes, type KrxSearchEntry, type KrxSearchScope } from '../services/krxSearch'
-import { navigate, pageOfPath } from '../services/routes'
+import { href, navigate, pageOfPath } from '../services/routes'
+import { parseStockPage, stockHref } from '../services/marketListings'
+import { queueTrade } from '../storage/usePortfolio'
+import { followViewport } from '../services/viewport'
+import { WatchStar } from './watch/WatchStar'
+import type { MarketSymbol } from '../types/marketSymbol'
 import { track } from '../services/analytics'
 
 export type PaletteEntry = { label: string; detail: string; href: string; keywords?: string; group: string }
@@ -58,7 +63,12 @@ export function CommandPalette({ entries, searchListings }: { entries: PaletteEn
   const current = remote?.key === remoteKey ? remote : undefined
   // Server results already matched the query; the query is added to their keywords so the local ranking keeps them.
   const listings = (current?.entries ?? []).filter(entry => !known.has(entry.href)).map(entry => ({ ...entry, keywords: entry.keywords + ' ' + term }))
-  const all = [...entries, ...listings]
+  // A US ticker outside the built-in list can still be opened, starred and traded by typing it.
+  const ticker = term.toUpperCase().replace('.', '-')
+  const typed: PaletteEntry[] = /^[A-Z][A-Z-]{0,5}$/.test(ticker) && !entries.some(entry => entry.group === '종목' && (entry.keywords?.split(' ')[0] === ticker || entry.label.toUpperCase() === ticker))
+    ? [{ label: ticker, detail: '미국 · 티커로 열기', href: stockHref({ market: 'US', exchange: 'US', symbol: ticker }), keywords: ticker + ' ' + term, group: '미국 티커' }] : []
+  const all = [...entries, ...listings, ...typed]
+  const unfollow = useRef<() => void>(undefined)
   const groups = [...new Set(all.map(entry => entry.group))]
   const open = () => {
     const element = dialog.current
@@ -68,6 +78,7 @@ export function CommandPalette({ entries, searchListings }: { entries: PaletteEn
     setRemote(undefined)
     element.showModal()
     document.documentElement.classList.add('sheet-open')
+    unfollow.current = followViewport(element)
     input.current?.focus()
   }
   const choose = (href: string) => {
@@ -75,6 +86,12 @@ export function CommandPalette({ entries, searchListings }: { entries: PaletteEn
     if (pageOfPath(href)?.startsWith('stock/')) track('stock_search', { feature_name: 'command_palette' })
     if (location.pathname === href) window.scrollTo(0, 0)
     else navigate(href)
+  }
+  const trade = (stock: MarketSymbol, name: string, side: 'buy' | 'sell') => {
+    dialog.current?.close()
+    queueTrade({ market: stock.market, exchange: stock.exchange, symbol: stock.symbol, name,
+      currency: stock.market === 'KR' ? 'KRW' : 'USD', account: 'paper', side })
+    navigate(href('portfolio'))
   }
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
@@ -98,6 +115,7 @@ export function CommandPalette({ entries, searchListings }: { entries: PaletteEn
     <dialog className="command-dialog" ref={dialog} aria-label="통합 검색"
       onClose={() => {
         document.documentElement.classList.remove('sheet-open')
+        unfollow.current?.()
         previousFocus.current?.focus({ preventScroll: true })
       }}
       onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close() }}>
@@ -115,12 +133,21 @@ export function CommandPalette({ entries, searchListings }: { entries: PaletteEn
           {current?.failed && <p className="heatmap-meta command-note" role="status">일부 KRX 종목 검색에 실패했습니다.</p>}
           <Command.Empty className="command-empty">{remoteKey && !current ? 'KRX 종목 검색 중…' : '검색 결과가 없습니다.'}</Command.Empty>
           {groups.map(group => <Command.Group key={group} heading={group}>
-            {all.filter(entry => entry.group === group).map(entry =>
-              <Command.Item key={entry.href} value={entry.href} keywords={[entry.label, entry.keywords ?? '', entry.detail]} onSelect={() => choose(entry.href)}>
+            {all.filter(entry => entry.group === group).map(entry => {
+              const stock = parseStockPage(pageOfPath(entry.href) ?? '')
+              return <Command.Item key={entry.href} value={entry.href} keywords={[entry.label, entry.keywords ?? '', entry.detail]} onSelect={() => choose(entry.href)}
+                data-stock={stock ? true : undefined}>
                 <span className="command-item-label">{entry.label}</span>
                 <small>{entry.detail}</small>
                 <ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" />
-              </Command.Item>)}
+                {/* These act on their own: neither the click nor Enter may also open the stock. */}
+                {stock && <span className="command-actions" onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+                  <WatchStar item={stock} name={entry.label} />
+                  <button type="button" className="button button-sm" aria-label={entry.label + ' 모의 매수'} onClick={() => trade(stock, entry.label, 'buy')}>모의 매수</button>
+                  <button type="button" className="button button-sm" aria-label={entry.label + ' 모의 매도'} onClick={() => trade(stock, entry.label, 'sell')}>모의 매도</button>
+                </span>}
+              </Command.Item>
+            })}
           </Command.Group>)}
         </Command.List>
       </Command>

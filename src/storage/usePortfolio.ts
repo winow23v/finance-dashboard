@@ -109,9 +109,13 @@ export function usePortfolio({ account = 'real', userId, live, preview, asOf }: 
 
 // "+ 거래 기록" on a stock page hands the stock to the portfolio's trade sheet through session storage.
 const prefillKey = 'finance.portfolio.prefill'
-export type QueuedTrade = { market: 'KR' | 'US'; exchange: string; symbol: string; name: string; currency: 'KRW' | 'USD' }
+export type QueuedTrade = { market: 'KR' | 'US'; exchange: string; symbol: string; name: string; currency: 'KRW' | 'USD'
+  account?: PortfolioAccount; side?: 'buy' | 'sell' }
+export const tradeQueuedEvent = 'finance:trade-queued'
 export function queueTrade(stock: QueuedTrade) {
   try { sessionStorage.setItem(prefillKey, JSON.stringify(stock)) } catch { /* the sheet simply opens empty */ }
+  // A portfolio screen that is already open does not mount again, so it is told.
+  window.dispatchEvent(new Event(tradeQueuedEvent))
 }
 export function takeQueuedTrade(): QueuedTrade | null {
   try {

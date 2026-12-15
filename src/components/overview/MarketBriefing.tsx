@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from 'react'
+import { ArrowUpRight } from 'lucide-react'
+import { href } from '../../services/routes'
 import type { KrxMarket, KrxOverview } from '../../types/finance'
 import { financialPercent } from '../../services/financialNumbers'
 import { formatWon } from '../../services/formatWon'
@@ -37,11 +39,12 @@ export function MarketBriefing({ krx, movers, notes, sectors }: {
   // All states share one line after the summaries: they are always seen and never push a summary out of view.
   const shown = notes.length ? [...lines.slice(0, visible), { key: 'status', label: '데이터 상태', body: notes.join(' · ') }] : lines.slice(0, visible)
   return <section className="panel market-briefing" aria-labelledby="market-briefing-title">
-    <header className="side-card-head"><h2 id="market-briefing-title">시장 브리핑</h2></header>
+    <header className="side-card-head"><h2 id="market-briefing-title">시장 브리핑</h2>
+      <a className="text-link" href={href('market')}>더 보기<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a></header>
     {shown.length ? <BriefingList lines={shown} />
       : <p className="side-empty" role="status">{krx === undefined ? '시장 데이터를 불러오는 중입니다.' : '요약할 시장 자료가 없습니다.'}</p>}
     {(rest.length > 0 || sectors) && <details className="briefing-more" onToggle={event => { if (event.currentTarget.open) setOpened(true) }}>
-      <summary>{sectors ? '업종 강약 등 더 보기' : '더 보기'}</summary>
+      <summary>{sectors ? '업종 강약 펼치기' : '지표 더 펼치기'}</summary>
       {rest.length > 0 && <BriefingList lines={rest} />}
       {sectors && opened && <SectorLines />}
     </details>}

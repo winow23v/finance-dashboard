@@ -47,7 +47,6 @@ function Category({ id, name, data, markets }: { id: string; name: string; data:
   const active = picked ?? list.find(signal => count(signal.id) > 0)?.id ?? list[0].id
   const met = (row: ScreenRow) => metStates.includes(row.st)
   const rows = interleave(markets.map(market => (data.top[active]?.[market] ?? []).filter(met)))
-  const flowless = id === 'flow'
   // Stocks the rule could not decide are never reported as "no match".
   const sumOf = (read: (meta: MarketMeta) => number | undefined) => markets.reduce((sum, market) => sum + (read(data.markets[market]) ?? 0), 0)
   const analyzed = sumOf(meta => meta.analyzed)
@@ -57,14 +56,13 @@ function Category({ id, name, data, markets }: { id: string; name: string; data:
     <div className="panel-heading"><h2>{name}</h2></div>
     <div className="screen-chips" role="group" aria-label={name + ' 신호'}>
       {list.map(signal => <button key={signal.id} type="button" className="chip" aria-pressed={active === signal.id}
-        onClick={() => { setPicked(signal.id); setAll(false) }}>{signal.name} <b>{flowless || analyzed && unjudged(signal.id) >= analyzed ? '—' : count(signal.id)}</b></button>)}
+        onClick={() => { setPicked(signal.id); setAll(false) }}>{signal.name} <b>{analyzed && unjudged(signal.id) >= analyzed ? '—' : count(signal.id)}</b></button>)}
     </div>
-    {flowless ? <p className="state" role="status">개별 종목의 투자자별 수급을 수집하지 않아 판정하지 않습니다(미지원).</p>
-      : all ? <FullList key={active} path={'/api/v1/screener/signals/' + active} markets={markets} showAll states={metStates} expected={count(active)} />
+    {all ? <FullList key={active} path={'/api/v1/screener/signals/' + active} markets={markets} showAll states={metStates} expected={count(active)} />
         : !count(active) ? <p className="state" role="status">{nothing ? '판정에 필요한 데이터가 없어 판정하지 못했습니다(조건 충족 0건이 아닙니다).'
           : '조건을 충족한 종목이 없습니다.' + (unjudged(active) ? ` 데이터가 부족한 ${unjudged(active).toLocaleString('ko-KR')}종목은 미판정입니다.` : '')}</p>
           : <ul className="screen-list">{rows.slice(0, preview).map(row => <ScreenerRow key={row.m + row.s} row={row} />)}</ul>}
-    {!flowless && count(active) > preview && <button type="button" className="button button-sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? '접기' : `전체 보기 (${count(active)})`}</button>}
+    {count(active) > preview && <button type="button" className="button button-sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? '접기' : `전체 보기 (${count(active)})`}</button>}
   </section>
 }
 
@@ -108,7 +106,10 @@ export function Screener({ live, signedIn }: { live: boolean; signedIn: boolean 
                 <p>갱신 {new Date(data.computedAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })} KST · 신호 {total!.hits.toLocaleString('ko-KR')}건 · 종목 {total!.symbols.toLocaleString('ko-KR')}개</p>
               </div>
               {prefs.view === 'state' ? <States data={data} markets={markets} />
-                : categories.map(category => <Category key={category.id + prefs.market} id={category.id} name={category.name} data={data} markets={markets} />)}
+                : categories.map(category => category.id !== 'flow'
+                  ? <Category key={category.id + prefs.market} id={category.id} name={category.name} data={data} markets={markets} />
+                  // Investor flows exist for the domestic market only and are not collected: one line, not an empty card.
+                  : markets.includes('KR') && <p key={category.id} className="heatmap-meta screen-unsupported">{category.name}{prefs.market === 'all' && ' (국내 전용)'} · 투자자별 수급을 수집하지 않아 판정하지 않습니다(미지원).</p>)}
             </>}
     {guide && <SignalGuide onClose={() => setGuide(false)} />}
   </div>

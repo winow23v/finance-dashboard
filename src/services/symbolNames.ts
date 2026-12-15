@@ -53,13 +53,25 @@ export function rememberNames(entries: Iterable<[Listing, string | null | undefi
   for (const listener of listeners) listener()
 }
 
+// Well-known US listings, so they are named before any provider answer has been seen.
+const defaultNames: Record<string, string> = {
+  'US:TSLA': 'Tesla', 'US:NVDA': 'NVIDIA', 'US:AAPL': 'Apple', 'US:MSFT': 'Microsoft', 'US:GOOGL': 'Alphabet Class A',
+  'US:GOOG': 'Alphabet Class C', 'US:AMZN': 'Amazon', 'US:DELL': 'Dell Technologies',
+}
+export const defaultUsNames = Object.entries(defaultNames).map(([key, name]) => ({ symbol: key.slice(3), name }))
+/** Korean spellings, so these are found by the name a Korean reader types. */
+export const koreanAliases: Record<string, string> = {
+  TSLA: '테슬라', NVDA: '엔비디아', AAPL: '애플', MSFT: '마이크로소프트', GOOGL: '알파벳 구글', GOOG: '알파벳 구글', AMZN: '아마존', DELL: '델',
+}
+
 export function cachedName(listing: Listing) {
-  return store().get(keyOf(listing))
+  const key = keyOf(listing)
+  return store().get(key) ?? defaultNames[key]
 }
 
 /** Label for a listing whose name is still unknown: the code is never shown on its own. */
 export function pendingNameLabel(symbol: string) {
-  return `${symbol} (종목명 확인 중)`
+  return symbol
 }
 
 /** Re-renders the caller whenever a new name is learned. */

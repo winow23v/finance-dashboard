@@ -341,6 +341,8 @@ export async function getUsAnalysis(symbol: string, signal: AbortSignal, request
     quote: { ...quote, change: quote.change as number | null, changePercent: quote.changePercent as number | null },
     history: { currency: history.currency, timeZone: history.timeZone, adjustment: indexId ? 'unadjusted' : 'total-return-adjusted',
       completeness: history.completeness, bars: history.bars,
+      ...(Array.isArray(history.rawCloses) && history.rawCloses.every(row => Array.isArray(row) && isDate(row[0]) && isNumber(row[1]))
+        ? { rawCloses: history.rawCloses as [string, number][] } : {}),
       ...(history.corporateActions ? { corporateActions: history.corporateActions as MarketDailyHistory['corporateActions'] } : {}),
       ...(history.adjustmentVerification ? { adjustmentVerification: history.adjustmentVerification as MarketDailyHistory['adjustmentVerification'] } : {}),
       ...(history.volumeAdjustment ? { volumeAdjustment: history.volumeAdjustment as MarketDailyHistory['volumeAdjustment'] } : {}),

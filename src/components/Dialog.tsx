@@ -1,4 +1,5 @@
 import { X } from 'lucide-react'
+import { followViewport } from '../services/viewport'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 
 // Shared dialog: centered modal on desktop, bottom sheet on phones (see .sheet in styles/motion.css).
@@ -16,7 +17,9 @@ export function Dialog({ title, onClose, children, variant }: { title: string; o
     if (!element.open) element.showModal()
     const scrollY = window.scrollY
     document.documentElement.classList.add('sheet-open')
+    const unfollow = followViewport(element)
     return () => {
+      unfollow()
       document.documentElement.classList.remove('sheet-open')
       window.scrollTo(0, scrollY)
       if (element.open) element.close()

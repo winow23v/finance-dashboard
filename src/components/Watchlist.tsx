@@ -154,7 +154,7 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
   const saved = new Set(selected.map(favoriteKey))
   const inMarket = (listing: MarketSymbol) => !market || market === listing.market
   const marketRows = selected.filter(inMarket)
-  const rows = summary ? marketRows.slice(0, 5) : marketRows
+  const rows = summary ? marketRows.slice(0, 4) : marketRows
   // Owner-only Toss last trades, merged once here so the list, the summary, sorting and group figures use one price.
   const liveTrades = useLiveTrades(live ? marketRows.map(item => item.symbol) : [])
   const quoted = useMemo(() => {
@@ -331,7 +331,7 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
     {!standalone && (rows.length ? renderRows(rows, title)
       : !loading && <div className="state watch-empty" data-state="empty"><strong>등록된 관심종목이 없습니다.</strong>
         <QuickAdd market={market} onToggle={onToggle} blocked={blocked} /></div>)}
-    {summary && marketRows.length > 0 && <a className="text-link overview-watch-link" href={href('watchlist')}>전체 보기<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a>}
+    {summary && marketRows.length > 0 && <a className="text-link overview-watch-link" href={href('watchlist')}>더 보기<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a>}
     <dialog className="stock-search-dialog" ref={editor} aria-labelledby={titleId} onClose={() => { resetSearch() }} onClick={event => {
       if (event.target instanceof Element && event.target.closest('a')) editor.current?.close()
     }}>

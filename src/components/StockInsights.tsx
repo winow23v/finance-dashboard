@@ -11,13 +11,17 @@ import { formatKrxCollectionTime } from './KrxAfterHoursStatus'
 const InsightCharts = lazy(() => import('./InsightCharts'))
 const flowCache = createRequestCache<InvestorFlows>(12, 5 * 60_000)
 const analysisCache = createRequestCache<CompanyAnalysis>(12, 10 * 60_000)
+/** One cached answer per stock, shared by the key figures on the chart tab and the finance tab. */
+export function useCompanyAnalysis(symbol: string | undefined, market: 'KR' | 'US') {
+  return usePublicData(symbol ? `/api/v1/financials/${market.toLowerCase()}/${encodeURIComponent(symbol)}/analysis` : undefined, 0, parseAnalysis, 15_000, false, analysisCache)
+}
 const filingCache = createRequestCache<UsFilings>(12, 5 * 60_000)
 
 // Separates screen implementation from live data connection so a missing provider never hides the layout.
 export function Unconnected({ what, reason }: { what: string; reason: string }) {
   return <div className="state insight-unconnected" role="status" data-state="unavailable">
     <p>{what} 데이터를 아직 불러오지 못합니다.</p>
-    <small>화면 구현: 완료 · 실데이터 연동: 대기 — {reason}</small>
+    <small>{reason}</small>
   </div>
 }
 
@@ -114,10 +118,10 @@ export function SegmentBars({ segments }: { segments: SegmentRevenue }) {
 
 // `owner`: the Toss-based question 8 diagnosis (and its requests) exists only for the owner; other accounts see items 1–7.
 function Analysis({ symbol, market, owner }: { symbol: string; market: 'KR' | 'US'; owner: boolean }) {
-  const result = usePublicData(`/api/v1/financials/${market.toLowerCase()}/${encodeURIComponent(symbol)}/analysis`, 0, parseAnalysis, 15_000, false, analysisCache)
+  const result = useCompanyAnalysis(symbol, market)
   if (!result) return <LoadingSkeleton message="기업 분석을 불러오는 중입니다." shape="detail" />
   if (!result.data) return <>
-    <Unconnected what="기업 재무·투자 분석" reason={codeReason(result.errorCode, market === 'KR' ? '재무 분석 API 미배포 또는 공시 재무 자료 미수집' : '미국 재무 공급원(SEC XBRL) 미연결')} />
+    <Unconnected what="기업 재무·투자 분석" reason={codeReason(result.errorCode, market === 'KR' ? '공시 재무 자료가 아직 없습니다' : '미국 재무 자료를 아직 제공하지 않습니다')} />
     {market === 'KR' && owner && <section aria-label="8. 포지션 청산·수급 충격"><h4>8. 포지션 청산·수급 충격 진단</h4><FlowShockPanel symbol={symbol} /></section>}
   </>
   const data = result.data
@@ -150,7 +154,7 @@ function Analysis({ symbol, market, owner }: { symbol: string; market: 'KR' | 'U
 export function UsFilingsPanel({ symbol }: { symbol: string }) {
   const result = usePublicData(`/api/v1/disclosures/us?symbol=${encodeURIComponent(symbol)}`, 0, parseUsFilings, 15_000, false, filingCache)
   if (!result) return <LoadingSkeleton message="SEC 공시를 불러오는 중입니다." shape="rows" />
-  if (!result.data) return <Unconnected what="미국 기업 공시 (SEC EDGAR)" reason={codeReason(result.errorCode, "SEC 공시 API 미배포")} />
+  if (!result.data) return <Unconnected what="미국 기업 공시 (SEC EDGAR)" reason={codeReason(result.errorCode, "SEC 공시를 아직 제공하지 않습니다")} />
   return <>
     {result.data.stale && <p className="state data-message" data-state="stale" role="status">이전에 수집한 공시 목록입니다(수집 <time dateTime={result.data.collectedAt}>{result.data.collectedAt}</time>). {codeReason(result.data.staleReason, 'SEC 요청이 일시 제한되었습니다')}</p>}
     <p className="heatmap-meta">출처 {result.data.source}{result.data.nextEarnings && <> · 다음 실적 발표 예정 <time dateTime={result.data.nextEarnings}>{result.data.nextEarnings}</time></>}</p>
