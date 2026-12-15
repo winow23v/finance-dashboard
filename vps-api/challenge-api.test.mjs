@@ -14,7 +14,7 @@ let now = kst('2026-12-15T10:00:00')
 let calls = []
 let answers = {}
 const challengeId = randomUUID()
-const state = (extra = {}) => ({ id: challengeId, revision: 1, trades: [], status: 'active', ...extra })
+const state = (extra = {}) => ({ id: challengeId, revision: 1, trades: [], status: 'active', endsAt: '2027-02-01T00:00:00.000Z', ...extra })
 
 let quotes = []
 let candles = {}
@@ -22,7 +22,7 @@ let tossOn = true
 const toss = { get enabled() { return tossOn }, configured: true,
   async quotes(symbols) { if (!quotes) throw new Error('down'); return quotes.filter(row => symbols.includes(row.symbol)) },
   async candles(symbol) { if (!candles[symbol]) throw new Error('none'); return { bars: candles[symbol] } } }
-const fx = { async history() { return { points: [{ observationDate: '2026-12-14', rate: 1450 }], source: { name: 'Frankfurter v2' } } } }
+const fx = { async history() { return { points: [{ observationDate: '2026-12-14', rate: 1450 }, { observationDate: '2026-12-24', rate: 1450 }], source: { name: 'Frankfurter v2' } } } }
 
 let app
 let membership
@@ -34,7 +34,8 @@ before(async () => {
       if (url.pathname === '/rest/v1/finance_members') return Response.json([{ user_id: alice, email: 'a@example.test', status: 'approved' }])
       const operation = /^\/rest\/v1\/rpc\/finance_challenge_(\w+)$/.exec(url.pathname)?.[1]
       assert.ok(operation, url.pathname)
-      calls.push({ operation, args: JSON.parse(request.body) })
+      // The trade route reads the stored end first; that read is not a ledger write and stays out of the call log.
+      if (operation !== 'detail') calls.push({ operation, args: JSON.parse(request.body) })
       const answer = answers[operation]
       return Response.json(typeof answer === 'function' ? answer(JSON.parse(request.body)) : answer ?? {})
     },
@@ -42,8 +43,10 @@ before(async () => {
   app = await buildApp({ logger: false, membership, fx, toss, memberRateLimit: 10_000, challengeClock: () => now, challengeFills: true })
 })
 after(async () => { await app?.close() })
-const reset = () => { calls = []; answers = {}; quotes = []; candles = {}; tossOn = true }
-const send = (method, url, payload) => app.inject({ method, url, headers: auth, ...(payload && { payload }) })
+const reset = () => { calls = []; answers = { detail: state() }; quotes = []; candles = {}; tossOn = true }
+// Each request comes from its own address so the per-IP allowance (60/min) of the boundary tests below is not shared.
+let sender = 0
+const send = (method, url, payload) => app.inject({ method, url, headers: auth, remoteAddress: `10.1.${(++sender >> 8) & 255}.${sender & 255}`, ...(payload && { payload }) })
 const join = (extra = {}) => send('POST', '/api/v1/challenge', { requestId: randomUUID(), weeks: 2, markets: 'KR_US', amount: 1_000_000, ...extra })
 const buy = (extra = {}) => send('POST', `/api/v1/challenge/${challengeId}/trades`, { requestId: randomUUID(), market: 'KR', symbol: '005930', side: 'buy', quantity: 3, ...extra })
 const quote = (symbol, price, observedAt, currency = 'KRW') => [{ symbol, price, observedAt: new Date(observedAt).toISOString(), currency }]
@@ -125,7 +128,9 @@ test('no fill when the market is closed, the price is old, from before the open,
   now = kst('2026-12-19T11:00:00') // Saturday
   quotes = quote('005930', 71_200, now - 1000)
   assert.equal((await buy()).json().code, 'MARKET_CLOSED')
-  now = kst('2026-12-15T08:30:00') // before the 09:00 open
+  now = kst('2026-12-15T07:30:00') // before the NXT pre-market (08:00)
+  assert.equal((await buy()).json().code, 'MARKET_CLOSED')
+  now = kst('2026-12-15T08:55:00') // between the pre-market and the regular open: nothing fills
   assert.equal((await buy()).json().code, 'MARKET_CLOSED')
   now = kst('2026-12-15T10:00:00')
   quotes = quote('005930', 71_200, now - 10 * 60_000)
@@ -163,8 +168,8 @@ test('US fill carries the reference rate it was converted at; holiday and early 
   assert.equal((await buy({ market: 'US', symbol: 'AAPL' })).statusCode, 200)
   assert.equal(calls[0].args.fill.fxRate, 1450)
   assert.equal(calls[0].args.fill.fxSource, 'Frankfurter v2')
-  // 2026-12-24 closes at 13:00 ET (03:00 KST on the 25th); the 25th is a holiday
-  now = kst('2026-12-25T03:30:00'); quotes = quote('AAPL', 250.5, now - 1000, 'USD')
+  // 2026-12-24 closes at 13:00 ET (03:00 KST on the 25th); its after-market is short (to 17:00 ET = 07:00 KST) and the 25th is a holiday
+  now = kst('2026-12-25T07:30:00'); quotes = quote('AAPL', 250.5, now - 1000, 'USD')
   assert.equal((await buy({ market: 'US', symbol: 'AAPL' })).json().code, 'MARKET_CLOSED')
   now = kst('2026-12-25T23:40:00')
   assert.equal((await buy({ market: 'US', symbol: 'AAPL' })).json().code, 'MARKET_CLOSED')
@@ -245,6 +250,13 @@ test('the session is judged when the quote arrives, not when the request did', a
   toss.quotes = async () => { now = kst('2026-12-15T15:30:02'); return slow }
   assert.equal((await buy()).json().code, 'MARKET_CLOSED')
   assert.equal(calls.length, 0)
+  // the session CHANGES while the quote is fetched (regular close -> after-market): that fill is refused too
+  now = kst('2026-12-16T03:59:59') // 13:59:59 ET is not it: use the US close 16:00 ET = 06:00 KST next day
+  now = kst('2026-12-16T05:59:59')
+  const us = [...quote('AAPL', 250.5, now - 1000, 'USD')]
+  toss.quotes = async () => { now = kst('2026-12-16T06:00:02'); return us }
+  assert.equal((await buy({ market: 'US', symbol: 'AAPL' })).json().code, 'MARKET_CLOSED')
+  assert.equal(calls.length, 0)
   toss.quotes = async symbols => { if (!quotes) throw new Error('down'); return quotes.filter(row => symbols.includes(row.symbol)) }
 })
 
@@ -277,4 +289,120 @@ test('without the licence confirmation only the owner fills orders on Toss price
     const view = (await closed.inject({ method: 'GET', url: '/api/v1/challenge', headers: auth })).json()
     assert.deepEqual(view.trading, { quotes: false, reason: 'not-permitted' })
   } finally { await closed.close() }
+})
+
+// ---- v3.20.3 tradable windows ----
+const fillAt = async (when, { market = 'KR', symbol = market === 'KR' ? '005930' : 'AAPL', age = 1000, observedAt, endsAt } = {}) => {
+  reset()
+  if (endsAt) answers.detail = state({ endsAt })
+  answers.trade = { challenge: state() }
+  now = kst(when)
+  const currency = market === 'KR' ? 'KRW' : 'USD'
+  quotes = quote(symbol, 100, observedAt ?? now - age, currency)
+  const response = await buy({ market, symbol })
+  return response.statusCode === 200 ? 'filled' : response.json().code
+}
+
+test('Korea: NXT pre-market, regular and KRX/NXT after-market fill; the gaps and the night do not', async () => {
+  assert.equal(await fillAt('2026-12-15T08:00:30'), 'filled')   // pre-market
+  assert.equal(await fillAt('2026-12-15T08:49:59'), 'filled')
+  assert.equal(await fillAt('2026-12-15T07:59:59'), 'MARKET_CLOSED')
+  assert.equal(await fillAt('2026-12-15T08:50:00'), 'MARKET_CLOSED') // opening auction: no fills
+  assert.equal(await fillAt('2026-12-15T08:59:59'), 'MARKET_CLOSED')
+  assert.equal(await fillAt('2026-12-15T09:00:30'), 'filled')   // regular
+  assert.equal(await fillAt('2026-12-15T15:29:59'), 'filled')
+  assert.equal(await fillAt('2026-12-15T15:30:00'), 'MARKET_CLOSED')
+  assert.equal(await fillAt('2026-12-15T15:59:59'), 'MARKET_CLOSED') // rest + closing-price session
+  assert.equal(await fillAt('2026-12-15T16:00:30'), 'filled')   // after-market
+  assert.equal(await fillAt('2026-12-15T19:59:59'), 'filled')
+  assert.equal(await fillAt('2026-12-15T20:00:00'), 'MARKET_CLOSED') // nothing after 20:00
+  assert.equal(await fillAt('2026-12-15T22:30:00'), 'MARKET_CLOSED')
+  assert.equal(await fillAt('2026-12-19T10:00:00'), 'MARKET_CLOSED') // weekend
+  assert.equal(await fillAt('2026-12-25T10:00:00'), 'MARKET_CLOSED') // holiday: no extended session either
+  assert.equal(await fillAt('2026-12-25T17:00:00'), 'MARKET_CLOSED')
+})
+
+test('Korea: a stock with no trade inside the window (not on NXT, or a stale print) is never filled from an older price', async () => {
+  // not traded on NXT: its last trade is yesterday's / the regular close
+  assert.equal(await fillAt('2026-12-15T08:20:00', { observedAt: kst('2026-12-14T15:30:00') }), 'STALE_QUOTE')
+  assert.equal(await fillAt('2026-12-15T08:20:00', { observedAt: kst('2026-12-15T07:59:59') }), 'STALE_QUOTE')
+  // after-market: the regular closing print is not an after-market fill, even when it is only 3 minutes old
+  assert.equal(await fillAt('2026-12-15T16:02:00', { observedAt: kst('2026-12-15T15:59:00') }), 'STALE_QUOTE')
+  assert.equal(await fillAt('2026-12-15T16:02:00', { observedAt: kst('2026-12-15T16:00:00') }), 'STALE_QUOTE') // exactly the open: strictly after
+  assert.equal(await fillAt('2026-12-15T16:02:00', { observedAt: kst('2026-12-15T16:01:00') }), 'filled')
+  // 120 s freshness stays
+  assert.equal(await fillAt('2026-12-15T16:10:00', { age: 121_000 }), 'STALE_QUOTE')
+  assert.equal(await fillAt('2026-12-15T16:10:00', { age: 119_000 }), 'filled')
+})
+
+test('Korea: a day with shifted hours has the regular session only; an unpublished year is refused', async () => {
+  assert.equal(await fillAt('2026-11-19T08:30:00'), 'MARKET_CLOSED') // exam day: pre-market not assumed
+  assert.equal(await fillAt('2026-11-19T16:20:00'), 'filled')        // the regular session itself runs to 16:30 there
+  assert.equal(await fillAt('2026-11-19T16:40:00'), 'MARKET_CLOSED') // after-market not assumed on a shifted day
+  assert.equal(await fillAt('2027-01-05T08:30:00'), 'CALENDAR_UNAVAILABLE')
+})
+
+test('US: pre-market, regular and after-market fill in New York time, before and after the daylight-saving change', async () => {
+  const us = when => fillAt(when, { market: 'US' })
+  // 2026-12-15 EST (UTC-5): 04:00 ET = 18:00 KST, 09:30 = 23:30 KST, 16:00 = 06:00 KST+1, 20:00 = 10:00 KST+1
+  assert.equal(await us('2026-12-15T17:59:59'), 'MARKET_CLOSED')
+  assert.equal(await us('2026-12-15T18:00:30'), 'filled')
+  assert.equal(await us('2026-12-15T23:29:59'), 'filled')
+  assert.equal(await us('2026-12-15T23:30:30'), 'filled')
+  assert.equal(await us('2026-12-16T05:59:59'), 'filled')
+  assert.equal(await us('2026-12-16T06:00:30'), 'filled') // after-market
+  assert.equal(await us('2026-12-16T09:59:59'), 'filled')
+  assert.equal(await us('2026-12-16T10:00:00'), 'MARKET_CLOSED')
+})
+
+test('US: the regular close is not an after-market fill, the day/overnight sessions are closed, early close shortens the after-market', async () => {
+  const us = (when, extra) => fillAt(when, { market: 'US', ...extra })
+  assert.equal(await us('2026-12-16T06:02:00', { observedAt: kst('2026-12-16T05:59:50') }), 'STALE_QUOTE')
+  assert.equal(await us('2026-12-16T06:02:00', { observedAt: kst('2026-12-16T06:01:00') }), 'filled')
+  assert.equal(await us('2026-12-16T11:00:00'), 'MARKET_CLOSED') // 21:00 ET: overnight
+  assert.equal(await us('2026-12-16T14:00:00'), 'MARKET_CLOSED') // daytime session (00:00 ET): not offered
+  // Dec 24 early close 13:00 ET: after-market 13:00-17:00 ET = 03:00-07:00 KST on the 25th
+  assert.equal(await us('2026-12-25T03:30:00'), 'filled')
+  assert.equal(await us('2026-12-25T07:00:00'), 'MARKET_CLOSED')
+  // Dec 25 holiday and Saturday: closed all day
+  assert.equal(await us('2026-12-25T23:40:00'), 'MARKET_CLOSED')
+  assert.equal(await us('2026-12-20T00:00:00'), 'MARKET_CLOSED')
+})
+
+test('nothing fills at or after the challenge end, even while an extended session is still open; a stored end state refuses first', async () => {
+  const ends = '2026-12-24T18:00:00.000Z' // Dec 24 13:00 ET early close
+  assert.equal(await fillAt('2026-12-25T02:59:30', { market: 'US', endsAt: ends }), 'filled')
+  assert.equal(await fillAt('2026-12-25T03:00:00', { market: 'US', endsAt: ends }), 'CHALLENGE_ENDED') // the after-market is open but the challenge is over
+  assert.equal(await fillAt('2026-12-25T03:30:00', { market: 'US', endsAt: ends }), 'CHALLENGE_ENDED')
+  reset(); now = kst('2026-12-15T10:00:00'); quotes = quote('005930', 100, now - 1000)
+  answers.detail = state({ status: 'abandoned' }); assert.equal((await buy()).json().code, 'CHALLENGE_ABANDONED')
+  answers.detail = state({ status: 'finalizing' }); assert.equal((await buy()).json().code, 'CHALLENGE_ENDED')
+  answers.detail = {}; assert.equal((await buy()).json().code, 'CHALLENGE_UNAVAILABLE') // an unreadable record never trades
+  assert.equal(calls.filter(call => call.operation === 'trade').length, 0)
+  // the end passes while the quote is being fetched
+  reset(); answers.detail = state({ endsAt: new Date(kst('2026-12-15T10:00:01')).toISOString() }); answers.trade = { challenge: state() }
+  now = kst('2026-12-15T10:00:00'); const held = quote('005930', 100, now - 500)
+  toss.quotes = async () => { now = kst('2026-12-15T10:00:02'); return held }
+  assert.equal((await buy()).json().code, 'MARKET_CLOSED')
+  toss.quotes = async symbols => { if (!quotes) throw new Error('down'); return quotes.filter(row => symbols.includes(row.symbol)) }
+})
+
+test('the read shows each market\'s window now and the next opening only where the calendar knows it', async () => {
+  reset()
+  answers.read = { current: null, history: [] }
+  const read = async when => { now = kst(when); return (await send('GET', '/api/v1/challenge')).json().sessions }
+  let sessions = await read('2026-12-15T16:30:00')
+  assert.deepEqual([sessions.KR.phase, sessions.KR.closesAt, sessions.KR.nextOpen], ['after', new Date(kst('2026-12-15T20:00:00')).toISOString(), null])
+  assert.equal(sessions.US.phase, null) // 02:30 ET
+  assert.equal(sessions.US.nextOpen, new Date(kst('2026-12-15T18:00:00')).toISOString())
+  sessions = await read('2026-12-15T21:00:00') // KR closed for the night, US pre-market open (07:00 ET)
+  assert.equal(sessions.KR.phase, null)
+  assert.equal(sessions.US.phase, 'pre')
+  assert.equal(sessions.KR.nextOpen, new Date(kst('2026-12-16T08:00:00')).toISOString())
+  sessions = await read('2026-12-18T21:00:00') // Friday night in Seoul: next Korean opening is Monday
+  assert.equal(sessions.KR.nextOpen, new Date(kst('2026-12-21T08:00:00')).toISOString())
+  sessions = await read('2026-12-30T21:00:00') // after the last known KRX day of 2026: no claim
+  assert.equal(sessions.KR.nextOpen, null)
+  sessions = await read('2027-01-05T10:00:00')
+  assert.deepEqual([sessions.KR.phase, sessions.KR.known, sessions.KR.nextOpen], [null, false, null])
 })

@@ -14,7 +14,10 @@ export type Challenge = {
 }
 export type Offer = { weeks: 1 | 2 | 4; available: boolean; startsAt?: string; endsAt?: string; firstWeek?: string
   remainingDays?: { KR: number | null; US: number | null }; markets: Record<ChallengeMarkets, boolean> }
-export type ChallengeView = { serverTime: string; amounts: number[]; defaultAmount: number; defaultWeeks: number; offers: Offer[]
+/** Where one market stands for the challenge, as the server judged it when the view was read. */
+export type MarketWindow = { phase: 'pre' | 'regular' | 'after' | null; known: boolean; closesAt: string | null; nextOpen: string | null }
+export type ChallengeSessions = { KR: MarketWindow; US: MarketWindow }
+export type ChallengeView = { serverTime: string; sessions: ChallengeSessions | null; amounts: number[]; defaultAmount: number; defaultWeeks: number; offers: Offer[]
   trading: { quotes: boolean; reason?: 'not-permitted' | 'unavailable' | null }; remaining: { KR: number | null; US: number | null } | null; current: Challenge | null; history: Challenge[] }
 
 export const marketLabels: Record<ChallengeMarkets, string> = { KR: '국내', US: '미국', KR_US: '국내·미국' }
@@ -63,6 +66,21 @@ export function remainingText(endsAt: string, now: number): string {
 
 const pad = (value: number) => String(value).padStart(2, '0')
 /** Korean wall-clock text of an instant: `2026-12-25 03:00 (KST)`. */
+export const phaseLabels = { pre: '프리마켓', regular: '정규장', after: '애프터마켓' } as const
+
+/**
+ * One line on whether a market can be traded now. Judged against `now` (the server clock carried forward), so a window that
+ * has ended since the read is not shown as open; the next opening appears only when the server's calendar could place it.
+ */
+export function sessionLine(market: 'KR' | 'US', window: MarketWindow | null | undefined, now: number): string {
+  const name = market === 'KR' ? '국내' : '미국'
+  if (!window) return `${name} 거래 가능 여부를 확인하지 못했습니다.`
+  if (window.phase && window.closesAt && now < Date.parse(window.closesAt)) return `${name} ${phaseLabels[window.phase]} 거래 가능 · ${kstText(window.closesAt)}(KST)까지`
+  if (!window.phase && window.nextOpen && now < Date.parse(window.nextOpen)) return `${name} 지금은 거래 불가 · 다음 거래 시작 ${kstText(window.nextOpen)}(KST)`
+  if (window.phase || window.nextOpen) return `${name} 거래 상태가 바뀌었을 수 있습니다. 새로고침해 확인해 주세요.`
+  return `${name} 지금은 거래 불가 · ${window.known ? '다음 거래 시각은 공식 일정이 확인되면 안내됩니다.' : '공식 거래 일정이 확정되지 않았습니다.'}`
+}
+
 export function kstText(iso: string): string {
   const time = new Date(Date.parse(iso) + 9 * 3_600_000)
   return `${time.getUTCFullYear()}-${pad(time.getUTCMonth() + 1)}-${pad(time.getUTCDate())} ${pad(time.getUTCHours())}:${pad(time.getUTCMinutes())}`
@@ -91,10 +109,10 @@ const errorMessages: Record<string, string> = {
   ALREADY_RUNNING: '이미 참가 중인 챌린지가 있습니다. 한 번에 하나만 참가할 수 있습니다.',
   CALENDAR_UNAVAILABLE: '공식 거래일 일정이 확정되지 않은 기간이 포함되어 참가할 수 없습니다. 다른 기간이나 시장을 선택해 주세요.',
   PERIOD_UNAVAILABLE: '선택한 기간으로는 시작할 수 없습니다. 최신 일정을 다시 불러와 주세요.',
-  MARKET_CLOSED: '지금은 해당 시장의 거래시간이 아닙니다. 정규장 시간에만 모의 매매할 수 있습니다.',
+  MARKET_CLOSED: '현재 해당 종목의 거래 가능 시간이 아닙니다. 지원되는 프리마켓·정규장·애프터마켓 시간에만 모의 매매할 수 있습니다.',
   MARKET_NOT_ALLOWED: '이 챌린지에서 선택하지 않은 시장입니다.',
-  STALE_QUOTE: '최근 체결 시세를 확인하지 못해 거래하지 않았습니다. 잠시 후 다시 시도해 주세요.',
-  QUOTE_UNAVAILABLE: '체결에 쓸 시세를 확인하지 못해 거래하지 않았습니다. 잠시 후 다시 시도해 주세요.',
+  STALE_QUOTE: '현재 거래시간이지만 체결에 필요한 유효한 시세를 확인하지 못했습니다.',
+  QUOTE_UNAVAILABLE: '현재 거래시간이지만 체결에 필요한 유효한 시세를 확인하지 못했습니다.',
   FX_UNAVAILABLE: '적용할 환율을 확인하지 못해 거래하지 않았습니다. 잠시 후 다시 시도해 주세요.',
   INSUFFICIENT_CASH: '주문 가능 현금이 부족합니다.',
   OVERSELL: '보유 수량보다 많이 매도할 수 없습니다.',

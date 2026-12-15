@@ -994,6 +994,7 @@ input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), se
 .challenge-join-actions .button { width: 100%; min-height: 48px; justify-content: center; text-align: center; white-space: normal; }
 .challenge-join-actions .button:disabled { border: 1px solid var(--border-strong); background: var(--control); color: var(--muted); opacity: 1; }
 .challenge-period dd, .challenge-records dd { white-space: nowrap; }
+.challenge-sessions { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 2px; color: var(--muted); font-size: .8125rem; }
 .challenge-records { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
 .challenge-records > li { display: grid; gap: 10px; justify-items: start; padding-bottom: 16px; border-bottom: 1px solid var(--border-subtle); }
 .challenge-record-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }

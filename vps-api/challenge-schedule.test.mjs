@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { createKrxCalendar } from './krx-calendar-provider.mjs'
 import {
-  challengePeriod, instantAt, lastSessionDay, openSession, remainingTradingDays, usEarlyCloses, usHolidays, usRegular,
+  challengePeriod, instantAt, lastSessionDay, nextTradingOpen, openSession, remainingTradingDays, tradingWindow, tradingWindows, usEarlyCloses, usHolidays, usRegular,
 } from './challenge-schedule-provider.mjs'
 
 const kst = text => Date.parse(text + '+09:00')
@@ -95,4 +95,70 @@ test('final valuation day: the market\'s last session that had closed by the end
   assert.equal(lastSessionDay('US', holidayEnd, calendar), '2026-12-24')
   assert.equal(lastSessionDay('KR', holidayEnd, calendar), '2026-12-24')
   assert.equal(lastSessionDay('KR', kst('2027-01-09T06:00:00'), calendar), null)
+})
+
+// ---- v3.20.3 tradable windows ----
+const phaseAt = (market, time, endsAt) => tradingWindow(market, time, calendar, endsAt)?.phase ?? null
+
+test('US windows follow New York time across the daylight-saving change (winter and summer)', () => {
+  const winter = tradingWindows('US', '2026-12-15', calendar).map(w => [w.phase, seoul(w.open), seoul(w.close)])
+  assert.deepEqual(winter, [['pre', '2026-12-15 18:00', '2026-12-15 23:30'], ['regular', '2026-12-15 23:30', '2026-12-16 06:00'], ['after', '2026-12-16 06:00', '2026-12-16 10:00']])
+  const summer = tradingWindows('US', '2026-07-14', calendar).map(w => [w.phase, seoul(w.open), seoul(w.close)])
+  assert.deepEqual(summer, [['pre', '2026-07-14 17:00', '2026-07-14 22:30'], ['regular', '2026-07-14 22:30', '2026-07-15 05:00'], ['after', '2026-07-15 05:00', '2026-07-15 09:00']])
+  // a day on each side of the March 2026 change (Mar 8): the same New York hours move by one hour in Seoul
+  assert.equal(seoul(tradingWindows('US', '2026-03-06', calendar)[0].open), '2026-03-06 18:00')
+  assert.equal(seoul(tradingWindows('US', '2026-03-09', calendar)[0].open), '2026-03-09 17:00')
+})
+
+test('US early close shortens the after-market; holidays, weekends and unpublished years have no window', () => {
+  const early = tradingWindows('US', '2026-12-24', calendar)
+  assert.deepEqual(early.map(w => [w.phase, seoul(w.open), seoul(w.close)]).slice(1), [['regular', '2026-12-24 23:30', '2026-12-25 03:00'], ['after', '2026-12-25 03:00', '2026-12-25 07:00']])
+  for (const day of ['2026-12-25', '2026-12-19', '2026-12-20', '2028-03-01', '2025-12-15']) assert.deepEqual(tradingWindows('US', day, calendar), [], day)
+})
+
+test('Korea: windows on a standard day, none on holidays, weekends, shifted days (regular only) or unpublished years', () => {
+  assert.deepEqual(tradingWindows('KR', '2026-12-15', calendar).map(w => [w.phase, seoul(w.open), seoul(w.close)]),
+    [['pre', '2026-12-15 08:00', '2026-12-15 08:50'], ['regular', '2026-12-15 09:00', '2026-12-15 15:30'], ['after', '2026-12-15 16:00', '2026-12-15 20:00']])
+  assert.deepEqual(tradingWindows('KR', '2026-11-19', calendar).map(w => [w.phase, seoul(w.close)]), [['regular', '2026-11-19 16:30']])
+  for (const day of ['2026-12-25', '2026-12-31', '2026-12-19', '2027-01-04']) assert.deepEqual(tradingWindows('KR', day, calendar), [], day)
+  // before the KRX after-market started (2026-09-14) it is not offered
+  assert.deepEqual(tradingWindows('KR', '2026-09-11', calendar).map(w => w.phase), ['pre', 'regular'])
+})
+
+test('boundaries are half-open: the open instant belongs to the new window, the close instant to none', () => {
+  assert.equal(phaseAt('KR', kst('2026-12-15T07:59:59')), null)
+  assert.equal(phaseAt('KR', kst('2026-12-15T08:00:00')), 'pre')
+  assert.equal(phaseAt('KR', kst('2026-12-15T08:50:00')), null)
+  assert.equal(phaseAt('KR', kst('2026-12-15T09:00:00')), 'regular')
+  assert.equal(phaseAt('KR', kst('2026-12-15T15:30:00')), null)
+  assert.equal(phaseAt('KR', kst('2026-12-15T16:00:00')), 'after')
+  assert.equal(phaseAt('KR', kst('2026-12-15T20:00:00')), null)
+  assert.equal(phaseAt('US', kst('2026-12-15T23:30:00')), 'regular')
+  assert.equal(phaseAt('US', kst('2026-12-16T06:00:00')), 'after')
+  assert.equal(phaseAt('US', kst('2026-12-16T10:00:00')), null)
+})
+
+test('the challenge end caps every window, including an extended session that is still open', () => {
+  const end = usRegular('2026-12-24').close // 13:00 ET early close; the after-market runs to 17:00 ET
+  assert.equal(phaseAt('US', end - 1, end), 'regular')
+  assert.equal(phaseAt('US', end, end), null)
+  assert.equal(phaseAt('US', end + 60_000, end), null)
+  assert.equal(phaseAt('US', end + 60_000), 'after') // without the end it would be open
+  assert.equal(tradingWindow('US', end - 1, calendar, end).close, end)
+  assert.equal(phaseAt('KR', Number.NaN), null)
+})
+
+test('the next opening is placed only from a published calendar', () => {
+  assert.equal(nextTradingOpen('KR', kst('2026-12-15T21:00:00'), calendar), kst('2026-12-16T08:00:00'))
+  assert.equal(nextTradingOpen('KR', kst('2026-12-18T21:00:00'), calendar), kst('2026-12-21T08:00:00'))
+  assert.equal(nextTradingOpen('KR', kst('2026-12-30T21:00:00'), calendar), null) // 12-31 closed, then 2027 unpublished
+  assert.equal(nextTradingOpen('KR', kst('2026-12-15T21:00:00'), calendar, kst('2026-12-16T07:00:00')), null) // the challenge ends first
+  assert.equal(nextTradingOpen('US', kst('2026-12-25T10:00:00'), calendar), instantAt('2026-12-28', '04:00', 'America/New_York'))
+})
+
+test('the regular helpers are unchanged: end, remaining days and settlement still use the regular session only', () => {
+  assert.equal(openSession('KR', kst('2026-12-15T08:30:00'), calendar), null)
+  assert.equal(openSession('KR', kst('2026-12-15T16:30:00'), calendar), null)
+  assert.equal(openSession('US', kst('2026-12-16T06:30:00'), calendar), null)
+  assert.equal(challengePeriod(kst('2026-12-15T10:00:00'), 2).endsAt, usRegular('2026-12-24').close)
 })

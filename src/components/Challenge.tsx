@@ -3,7 +3,7 @@ import { CircleCheck, Plus, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
 import { abandonChallenge, challengeView, joinChallenge, loadChallenge, readChallengeDetail, subscribeChallenge, tradeChallenge } from '../services/challengeApi'
 import {
-  challengeFigures, challengeMessage, kstText, marketLabels, realizedByCurrency, remainingText, statusLabels,
+  challengeFigures, challengeMessage, kstText, marketLabels, realizedByCurrency, remainingText, sessionLine, statusLabels,
   type Challenge as ChallengeData, type ChallengeMarkets, type ChallengeView, type Offer,
 } from '../services/challenge'
 import { assetShares, buildHoldings, charges, displayShares, type Side, type Valued } from '../services/portfolio'
@@ -146,7 +146,7 @@ function Join({ view, userId, now, onJoined }: { view: ChallengeView; userId: st
       </dl> : <p className="state" role="status">선택한 기간의 종료 시각을 확정할 수 없어 참가할 수 없습니다.</p>}
       {endNote && <p className="data-message" data-state="info" role="note">{endNote}</p>}
       <p className="heatmap-meta">참가한 주가 첫 번째 주입니다. 주중에 참가하면 그만큼 투자 기간이 짧아지며 연장이나 보상은 없습니다.
-        종료는 마지막 주 미국 정규장 마감 시각이고, 휴장일·조기 마감·서머타임을 반영합니다. 휴장 중에도 참가할 수 있지만 모의 매매는 해당 시장의 정규장 시간에만 가능합니다.</p></div>
+        종료는 마지막 주 미국 정규장 마감 시각이고, 휴장일·조기 마감·서머타임을 반영합니다. 휴장 중에도 참가할 수 있지만 모의 매매는 해당 종목의 프리마켓·정규장·애프터마켓 중 실제 체결 시세가 확인되는 시간에만 가능하며, 시간외 단일가·미국 주간 거래(데이마켓·오버나이트)는 지원하지 않습니다. 챌린지가 종료되면 애프터마켓이 열려 있어도 거래할 수 없습니다.</p></div>
     <label className="challenge-agree"><input type="checkbox" checked={agreed} onChange={event => setAgreed(event.target.checked)} />
       <span><b>참가 규칙을 확인했습니다.</b>
         <small>시작 후에는 투자금·기간·시장을 바꾸거나 추가 충전할 수 없고, 체결된 거래는 수정·삭제할 수 없습니다.</small></span></label>
@@ -201,6 +201,9 @@ function Running({ challenge, view, userId, live, usdKrw, now }: { challenge: Ch
         {remaining && challenge.markets !== 'KR' && <div><dt>미국 잔여 거래일</dt><dd className="num">{remaining.US === null ? '일정 미확정' : remaining.US + '거래일'}</dd></div>}
       </dl>
       {challenge.status === 'finalizing' && <p className="data-message" data-state="info" role="status">챌린지 기간이 끝났습니다. 마감 가격으로 최종 결과를 확정하는 중이며, 확정되면 지난 기록에 표시됩니다. 새 거래는 할 수 없습니다.</p>}
+      {trading && view.trading.quotes && <ul className="challenge-sessions" aria-label="현재 거래 가능 여부">
+        {(['KR', 'US'] as const).filter(market => challenge.markets === 'KR_US' || challenge.markets === market).map(market =>
+          <li key={market}>{sessionLine(market, view.sessions?.[market], now)}</li>)}</ul>}
       {trading && !view.trading.quotes && <p className="data-message" data-state="info" role="status">{view.trading.reason === 'not-permitted'
         ? '체결에 쓰는 시세의 이용 조건이 확인될 때까지 이 계정에서는 매매할 수 없습니다. 참가와 기존 보유 내역 조회는 그대로 가능합니다.'
         : '서버 시세가 연결되어 있지 않아 지금은 매매할 수 없습니다. 기존 보유 내역은 그대로 유지됩니다.'}</p>}
@@ -288,7 +291,7 @@ function Running({ challenge, view, userId, live, usdKrw, now }: { challenge: Ch
     </section>}
 
     {sheet && <Dialog title="챌린지 매매" onClose={() => setSheet(null)}>
-      <ChallengeTradeForm challenge={challenge} initial={sheet} live={live} usdKrw={usdKrw} onCancel={() => setSheet(null)} onSave={save} />
+      <ChallengeTradeForm challenge={challenge} sessions={view.sessions} now={now} initial={sheet} live={live} usdKrw={usdKrw} onCancel={() => setSheet(null)} onSave={save} />
     </Dialog>}
     {giveUp && <Dialog title="챌린지 중도 포기" onClose={() => setGiveUp(false)}>
       <ConfirmForm action="중도 포기" acknowledge="포기 후에는 이 챌린지에서 더 이상 거래할 수 없고 되돌릴 수 없음을 확인했습니다." messageOf={challengeMessage} onCancel={() => setGiveUp(false)}

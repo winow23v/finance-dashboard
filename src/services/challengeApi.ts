@@ -2,7 +2,7 @@
 // shown only after the server confirmed it, and a failed read is never presented as "no challenge".
 import { fetchForMember, memberDataEpoch } from './memberTransport.ts'
 import { onMemberDataReset } from './requestCache.ts'
-import { ChallengeError, parseChallenge, type Challenge, type ChallengeMarkets, type ChallengeView, type Offer } from './challenge.ts'
+import { ChallengeError, parseChallenge, type Challenge, type ChallengeMarkets, type ChallengeSessions, type ChallengeView, type MarketWindow, type Offer } from './challenge.ts'
 
 export type ChallengeState = { userId?: string; data?: ChallengeView; loading: boolean; failed: boolean; readAt: number }
 
@@ -23,9 +23,23 @@ async function refusal(response: Response) {
   return new ChallengeError(typeof body?.code === 'string' ? body.code : 'UNKNOWN', body?.symbol)
 }
 
+const phases = new Set(['pre', 'regular', 'after'])
+function parseWindow(value: unknown): MarketWindow | null {
+  const item = value as Partial<Record<keyof MarketWindow, unknown>> | null
+  if (!item || typeof item !== 'object') return null
+  const text = (entry: unknown) => typeof entry === 'string' && Number.isFinite(Date.parse(entry)) ? entry : null
+  return { phase: typeof item.phase === 'string' && phases.has(item.phase) ? item.phase as MarketWindow['phase'] : null, known: item.known === true,
+    closesAt: text(item.closesAt), nextOpen: text(item.nextOpen) }
+}
+function parseSessions(value: unknown): ChallengeSessions | null {
+  const item = value as { KR?: unknown; US?: unknown } | null
+  const kr = parseWindow(item?.KR), us = parseWindow(item?.US)
+  return kr && us ? { KR: kr, US: us } : null
+}
+
 function parseView(body: Record<string, unknown>): ChallengeView {
   if (!Array.isArray(body.amounts) || !Array.isArray(body.offers) || !Array.isArray(body.history) || typeof body.serverTime !== 'string') throw new Error('Invalid challenge view')
-  return { serverTime: body.serverTime, amounts: body.amounts as number[], defaultAmount: Number(body.defaultAmount) || 1_000_000, defaultWeeks: Number(body.defaultWeeks) || 2,
+  return { serverTime: body.serverTime, sessions: parseSessions(body.sessions), amounts: body.amounts as number[], defaultAmount: Number(body.defaultAmount) || 1_000_000, defaultWeeks: Number(body.defaultWeeks) || 2,
     offers: body.offers as Offer[], remaining: (body.remaining as ChallengeView['remaining']) ?? null, trading: { quotes: (body.trading as { quotes?: boolean } | undefined)?.quotes === true,
       reason: (body.trading as { reason?: string } | undefined)?.reason === 'not-permitted' ? 'not-permitted' : null },
     current: body.current ? parseChallenge(body.current) : null, history: (body.history as unknown[]).map(parseChallenge) }

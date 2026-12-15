@@ -51,13 +51,13 @@ test('remaining time and Korean clock text', () => {
   assert.equal(challenge.kstText(end), '2026-12-25 03:00')
 })
 
-test('realized profit is kept per currency and every refusal has its own wording', () => {
+test('realized profit is kept per currency and every refusal has its own wording (an old and a missing quote share the one wording the policy fixes)', () => {
   const parsed = challenge.parseChallenge(raw({ trades: [
     { ...raw().trades[0], id: 'a' }, { ...raw().trades[0], id: 'b', side: 'sell', quantity: 5, price: 80_000, executedAt: '2026-12-16T02:00:00Z', amountKrw: 400_000 }] }))
   assert.deepEqual(challenge.realizedByCurrency(parsed.trades), { KRW: 50_000, USD: 0 })
   const texts = new Set(['ALREADY_RUNNING', 'CALENDAR_UNAVAILABLE', 'MARKET_CLOSED', 'STALE_QUOTE', 'QUOTE_UNAVAILABLE', 'INSUFFICIENT_CASH', 'OVERSELL', 'CHALLENGE_ENDED',
     'CHALLENGE_ABANDONED', 'REVISION_CONFLICT'].map(code => challenge.challengeMessage(new challenge.ChallengeError(code))))
-  assert.equal(texts.size, 10)
+  assert.equal(texts.size, 9) // STALE_QUOTE and QUOTE_UNAVAILABLE read the same: in session, no valid quote
   assert.match(challenge.challengeMessage(new Error('x')), /확인하지 못했/)
 })
 
@@ -110,4 +110,30 @@ test('the challenge ledger is calculated in execution order, not buys-first with
   assert.equal(buildHoldings(ledger).holdings[0].averageCost, 200)
   // a sell that comes first in execution order really is an oversell
   assert.equal(buildHoldings([trade('x', 'sell', 100), trade('y', 'buy', 90)], true).errors[0].reason, 'oversell')
+})
+
+test('the session line says what the server judged, never claims an open or a next opening it cannot place', () => {
+  const at = Date.parse('2026-12-15T07:00:00Z') // 16:00 KST
+  const open = { phase: 'after', known: true, closesAt: '2026-12-15T11:00:00Z', nextOpen: null }
+  assert.match(challenge.sessionLine('KR', open, at), /국내 애프터마켓 거래 가능/)
+  assert.match(challenge.sessionLine('US', { ...open, phase: 'pre' }, at), /미국 프리마켓 거래 가능/)
+  // the window has ended since the read: no stale "tradable" claim
+  assert.match(challenge.sessionLine('KR', open, Date.parse('2026-12-15T11:00:01Z')), /새로고침/)
+  const shut = { phase: null, known: true, closesAt: null, nextOpen: '2026-12-15T23:00:00Z' }
+  assert.match(challenge.sessionLine('KR', shut, at), /지금은 거래 불가 · 다음 거래 시작 .*\(KST\)/)
+  assert.match(challenge.sessionLine('KR', { ...shut, nextOpen: null }, at), /공식 일정이 확인되면/)
+  assert.match(challenge.sessionLine('KR', { ...shut, nextOpen: null, known: false }, at), /확정되지 않았습니다/)
+  assert.match(challenge.sessionLine('KR', undefined, at), /확인하지 못했습니다/)
+})
+
+test('the read keeps the server sessions and drops anything it cannot read', async () => {
+  const good = { KR: { phase: 'pre', known: true, closesAt: '2026-12-14T23:50:00Z', nextOpen: null }, US: { phase: null, known: true, closesAt: null, nextOpen: '2026-12-15T09:00:00Z' } }
+  respond = async () => Response.json(view({ sessions: good }))
+  await api.loadChallenge('user-1', true)
+  assert.deepEqual(api.challengeView().data.sessions, good)
+  respond = async () => Response.json(view({ sessions: { KR: { phase: 'x' }, US: null } }))
+  await api.loadChallenge('user-1', true)
+  assert.equal(api.challengeView().data.sessions, null)
+  assert.equal(challenge.challengeMessage(new challenge.ChallengeError('MARKET_CLOSED')).includes('프리마켓·정규장·애프터마켓'), true)
+  assert.equal(challenge.challengeMessage(new challenge.ChallengeError('STALE_QUOTE')), '현재 거래시간이지만 체결에 필요한 유효한 시세를 확인하지 못했습니다.')
 })

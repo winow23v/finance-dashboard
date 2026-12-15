@@ -108,6 +108,65 @@ export function openSession(market, time, calendar) {
   return session && time >= session.open && time < session.close ? session : null
 }
 
+// ---- Tradable windows (pre-market, regular, after-market) ----
+// A window is a stretch in which orders of this challenge may FILL. The regular helpers above stay regular-only because the
+// challenge end, remaining days and final valuation are defined on regular sessions and must not move.
+//
+// US: Nasdaq/NYSE extended hours 04:00-09:30 and 16:00-20:00 ET; on a listed early-close day the after-market is 13:00-17:00 ET.
+// Not offered: daytime / overnight sessions (provider and venue support unverified).
+// KR: KRX regular 09:00-15:30. NXT pre-market 08:00-08:50 and the KRX/NXT after-market 16:00-20:00 (KRX after-market from 2026-09-14,
+// ETF/ETN excluded on KRX) only on a day with standard hours. Not offered: 08:50-09:00 and 15:30-16:00 (auctions / closing-price
+// session, nothing fills at a market price), the single-price after-hours session, and any day whose hours are shifted.
+// Which stocks trade in a window is not guessed from a list: a fill needs a trade observed INSIDE the window (see fillQuote).
+const krAfterMarketFrom = '2026-09-14'
+const krStandardClose = 15 * 60 + 30
+
+/** Tradable windows of one calendar day of a market, ordered by time; [] when closed or when the calendar is not published. */
+export function tradingWindows(market, day, calendar) {
+  if (market === 'US') {
+    const regular = usRegular(day)
+    if (!regular) return []
+    const zone = 'America/New_York'
+    return [
+      { phase: 'pre', open: instantAt(day, '04:00', zone), close: regular.open },
+      { phase: 'regular', open: regular.open, close: regular.close },
+      { phase: 'after', open: regular.close, close: instantAt(day, regular.early ? '17:00' : '20:00', zone) },
+    ]
+  }
+  const regular = krRegular(day, calendar)
+  if (!regular) return []
+  const list = [{ phase: 'regular', open: regular.open, close: regular.close }]
+  if (calendar.regular(day) === krStandardClose) {
+    const zone = 'Asia/Seoul'
+    list.unshift({ phase: 'pre', open: instantAt(day, '08:00', zone), close: instantAt(day, '08:50', zone) })
+    if (day >= krAfterMarketFrom && calendar.after(day) > 16 * 60) list.push({ phase: 'after', open: instantAt(day, '16:00', zone), close: instantAt(day, clockOf(calendar.after(day)), zone) })
+  }
+  return list
+}
+
+/**
+ * The tradable window that contains `time`, its close capped at the challenge end (nothing fills at or after `endsAt`, even in
+ * an extended session that is still open), or null. Fail closed: unknown calendar, holiday, gap between sessions -> null.
+ */
+export function tradingWindow(market, time, calendar, endsAt = Infinity) {
+  if (!Number.isFinite(time) || !(time < endsAt)) return null
+  const day = market === 'US' ? newYorkDay(time) : seoulDay(time)
+  const found = tradingWindows(market, day, calendar).find(window => time >= window.open && time < window.close)
+  return found ? { ...found, close: Math.min(found.close, endsAt) } : null
+}
+
+/** Opening instant of the next tradable window after `time` before `endsAt`; null when none is known (calendar gap, not published). */
+export function nextTradingOpen(market, time, calendar, endsAt = Infinity) {
+  const zoneDay = market === 'US' ? newYorkDay : seoulDay
+  const knownDay = market === 'US' ? usKnown : calendar.known
+  for (let day = zoneDay(time), guard = 0; guard < 10; day = addDays(day, 1), guard++) {
+    if (!knownDay(day)) return null
+    const next = tradingWindows(market, day, calendar).find(window => window.open > time)
+    if (next) return next.open < endsAt ? next.open : null
+  }
+  return null
+}
+
 /**
  * Trading days left for a market between `now` and `endsAt`, counting today while its session has not closed.
  * `known: false` when some day of the span has no published calendar, so no count is claimed.
