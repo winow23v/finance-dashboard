@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { allocation, buildHoldings, krwPositions, paperSummary, rateOn, totalsByCurrency, valueHoldings } from './portfolio.ts'
+import { allocation, assetShares, buildHoldings, combinedKrw, krwPositions, paperSummary, rateOn, totalsByCurrency, valueHoldings } from './portfolio.ts'
 
 const tx = (id, side, date, quantity, price, fee = 0, symbol = '005930') =>
   ({ id, market: 'KR', exchange: 'XKRX', symbol, side, date, quantity, price, fee, currency: 'KRW' })
@@ -194,4 +194,23 @@ test('a top-up is principal, not profit, and no principal means no return rate',
   assert.equal(paperSummary(ledger, 100_000, valued, [], null).pnl, 0)
   assert.equal(paperSummary(ledger, 600_000, valued, [], null).pnl, 0)
   assert.equal(paperSummary([], 0, [], [], null).returnPercent, null)
+})
+
+test('asset display: stock and cash add up to the total, and booked profit stays out of the unrealized figure', () => {
+  const ledger = [tx('1', 'buy', '2026-01-02', 10, 100), tx('2', 'sell', '2026-02-02', 4, 150)]
+  const { holdings } = buildHoldings(ledger)
+  const valued = valueHoldings(holdings, { [holdings[0].key]: 130 })
+  const summary = paperSummary(ledger, 10_000, valued, [], null)
+  assert.equal(summary.holdingsValue + summary.cash, summary.total)
+  const shares = assetShares(summary.holdingsValue, summary.cash)
+  assert.equal(shares.stock + shares.cash, 100)
+  assert.equal(shares.stock, 780 / 10_380 * 100)
+  const combined = combinedKrw(totalsByCurrency(valued), null)
+  assert.equal(combined.marketValue, summary.holdingsValue)
+  assert.equal(combined.costBasis, 600)
+  assert.equal(combined.unrealizedPnl, 180)
+  assert.equal(totalsByCurrency(valued)[0].realizedPnl, 200)
+  assert.equal(summary.pnl, 380)
+  assert.equal(assetShares(0, 0), null)
+  assert.deepEqual(assetShares(0, 500), { stock: 0, cash: 100 })
 })

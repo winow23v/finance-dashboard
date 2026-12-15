@@ -10,7 +10,7 @@ import { availableCash } from '../services/tradeEntry'
 import { ConfirmForm, TopupForm } from './portfolio/AccountDialogs'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { toast } from 'sonner'
-import { charges, totalsByCurrency, allocation, averageAfterBuy, buildHoldings, combinedKrw, paperSummary, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
+import { charges, totalsByCurrency, allocation, assetShares, averageAfterBuy, buildHoldings, combinedKrw, paperSummary, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
 import { liveLabel } from '../services/liveQuotes'
 import BenchmarkChart from './BenchmarkChart'
 import { dailySnapshot, fixTradeRates, holdReasons, netInvested, usdAtTradeRates } from '../services/benchmark'
@@ -107,11 +107,16 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
   // One request from the preview banner opens the sheet once; switching accounts later must not reopen it.
   useEffect(() => { if (startAdd && !preview) { setSheet({ stock: null, side: 'buy' }); onStarted?.() } }, [startAdd, preview, onStarted])
   const [calculator, setCalculator] = useState<Valued | null>(null)
-  const [dialog, setDialog] = useState<{ kind: 'topup' } | { kind: 'reset' } | { kind: 'delete'; trade: Transaction } | null>(null)
+  const [dialog, setDialog] = useState<{ kind: 'topup' } | { kind: 'deposits' } | { kind: 'reset' } | { kind: 'delete'; trade: Transaction } | null>(null)
   const [chart, setChart] = useState(false)
   const [view, setView] = useState<'krw' | 'split'>('krw')
   const open = valued.filter(row => row.quantity > 0)
   const combined = combinedKrw(totals, usdKrw)
+  // Exchange-rate controls and notes only matter while a dollar position is held.
+  const usdHeld = open.some(row => row.currency === 'USD')
+  const split = usdHeld && view === 'split'
+  // Booked profit stays in its own currency: it is never added to the unrealized figure or converted at today's rate.
+  const realized = totals.filter(total => transactions.some(tx => tx.side === 'sell' && tx.currency === total.currency))
   // Practice account: the topped-up won pays for both markets (never merged with the real account). Every stored dollar
   // trade carries its own rate, so the rate history is read only for a real trade recorded without one.
   const usdLedger = transactions.some(tx => tx.currency === 'USD')
@@ -145,6 +150,7 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
   const snapshot = preview ? null : dailySnapshot(day)
   const holds = preview || !kospi ? [] : holdReasons(day)
   const weights = useMemo(() => allocation(valued, usdKrw), [valued, usdKrw])
+  const shares = practice.total === null ? null : assetShares(practice.holdingsValue ?? 0, practice.cash ?? 0)
   // The dates the shown values are based on, and what is left out of them.
   const priceDates = [...new Set(open.flatMap(row => quoted[row.key]?.live ? [] : quoted[row.key]?.date ?? []))].sort()
   const liveTimes = open.flatMap(row => quoted[row.key]?.live ?? []).sort()
@@ -170,10 +176,16 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
         toast.success(formatMoney(amount, 'KRW') + '을 충전했습니다.')
       }} />
     </Dialog>}
+    {dialog?.kind === 'deposits' && <Dialog title="충전 내역" onClose={() => setDialog(null)}>
+      <ul className="transaction-list">{[...deposits].reverse().map(entry => <li key={entry.id}>
+        <div><span className="num">{entry.date}</span> {entry.kind === 'initial_topup' ? '최초 충전' : '추가 충전'}</div>
+        <b className="num">{formatMoney(entry.amount, 'KRW', true)}</b>
+      </li>)}</ul>
+    </Dialog>}
     {dialog?.kind === 'reset' && state && userId && <Dialog title="모의 계좌 초기화" onClose={() => setDialog(null)}>
       <ConfirmForm action="초기화" acknowledge="거래 내역과 충전 기록이 초기화되는 것을 확인했습니다." onCancel={() => setDialog(null)}
         onConfirm={async () => { await resetAccount(userId, state); setDialog(null); toast.success('모의 계좌를 초기화했습니다.') }}>
-        <p>지금 계좌를 종료하고 원금 0원의 새 모의 계좌를 만듭니다. 이전 거래와 충전 기록은 새 계좌의 자산과 손익에 합산되지 않으며 화면에서 되돌릴 수 없습니다. 실전 계좌에는 영향이 없습니다.</p>
+        <p>지금 계좌를 종료하고 누적 충전 금액 0원의 새 모의 계좌를 만듭니다. 이전 거래와 충전 기록은 새 계좌의 자산과 손익에 합산되지 않으며 화면에서 되돌릴 수 없습니다. 실전 계좌에는 영향이 없습니다.</p>
       </ConfirmForm>
     </Dialog>}
     {dialog?.kind === 'delete' && state && userId && <Dialog title="거래 삭제" onClose={() => setDialog(null)}>
@@ -193,8 +205,8 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
   const content = !preview && transactions.length === 0 && deposits.length === 0 ? <>
     <section className="panel portfolio-empty" aria-labelledby={account + '-empty'}>
       <Wallet size={28} strokeWidth={1.5} aria-hidden="true" />
-      <h2 id={account + '-empty'}>{paper ? '모의 계좌 원금 0원' : '아직 기록한 거래가 없습니다'}</h2>
-      <p>{paper ? '가상 자금을 충전한 뒤 매수·매도를 연습할 수 있습니다. 실제 결제는 발생하지 않습니다.' : '매수·매도 기록을 추가하면 보유 종목, 평가손익, 종목 비중을 자동으로 계산합니다.'}</p>
+      <h2 id={account + '-empty'}>{paper ? '모의 계좌 누적 충전 금액 0원' : '아직 기록한 거래가 없습니다'}</h2>
+      <p>{paper ? '가상 자금을 충전한 뒤 매수·매도를 연습할 수 있습니다. 실제 결제는 발생하지 않습니다.' : '매수·매도 기록을 추가하면 보유 종목, 평가손익, 보유 주식 내 비중을 자동으로 계산합니다.'}</p>
       <div className="member-actions">
         {paper ? topupButton : <button type="button" className="button button-primary" onClick={() => setSheet({ stock: null, side: 'buy' })}><Plus size={16} aria-hidden="true" /> 첫 거래 추가하기</button>}
         <button type="button" className="button" onClick={onPreview}>샘플 포트폴리오로 둘러보기</button>
@@ -205,43 +217,66 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
       <section className="panel hero-card" aria-labelledby={account + '-total'}>
         <header className="side-card-head">
           <h2 id={account + '-total'}><Wallet size={16} strokeWidth={1.75} aria-hidden="true" />{preview ? '샘플 평가금액' : paper ? '모의 계좌 총자산' : '총 평가금액'}</h2>
-          <div className="segmented segmented-sm" role="group" aria-label="통화 보기">
+          {usdHeld && <div className="segmented segmented-sm" role="group" aria-label="통화 보기">
             <button type="button" aria-pressed={view === 'krw'} onClick={() => setView('krw')}>원화 환산</button>
             <button type="button" aria-pressed={view === 'split'} onClick={() => setView('split')}>통화별</button>
-          </div>
+          </div>}
         </header>
-        {view === 'krw' ? (paper ? practice.total !== null : combined && open.length) ? <>
-          <strong className="hero-price num">{formatMoney((paper ? practice.total : combined?.marketValue) ?? 0, 'KRW')}</strong>
-          {paper ? <p className={'num ' + tone(practice.pnl)}>총손익 {formatMoney(practice.pnl ?? 0, 'KRW', true)}{practice.returnPercent !== null && ` (${financialPercent(practice.returnPercent, true)})`}</p>
-            : combined && <p className={'num ' + tone(combined.unrealizedPnl)}>평가손익(미실현) {formatMoney(combined.unrealizedPnl, 'KRW', true)}{combined.returnPercent !== null && ` (${financialPercent(combined.returnPercent, true)})`}</p>}
-          <small className="num">{combined?.rate ? `USD/KRW ${financialRate(combined.rate, 'KRW')} 기준 환산` : '원화 자산만 포함'}</small>
-          {paper && <dl className="paper-money">
-            <div><dt>누적 투자 원금</dt><dd className="num">{formatMoney(principal, 'KRW')}</dd></div>
-            <div><dt>주문 가능 금액</dt><dd className="num">{buyingPower === null ? '—' : formatMoney(buyingPower, 'KRW')}</dd></div>
-            <div><dt>보유 종목 평가금액</dt><dd className="num">{formatMoney(practice.holdingsValue ?? 0, 'KRW')}</dd></div>
-          </dl>}
-          {paper && <small>수익률은 총손익 ÷ 누적 투자 원금의 단순 누적 수익률입니다. 추가로 충전하면 원금이 늘어 수익률이 달라집니다.</small>}
-          {combined?.rate && fxBasis?.observationDate && <small><FxBasis basis={fxBasis} /> · 현재 평가용</small>}
-          {usdTrades && <small>달러 거래는 거래에 기록된 거래일 ECB 기준환율로 현금에 반영합니다. 환율 변동 손익이 총손익에 포함됩니다.</small>}
-        </> : <p className="side-empty">{live && open.some(row => !(row.key in prices)) ? '시세를 조회하는 중입니다.' : paper ? practice.missingRates ? (history ? `거래일 환율을 확인할 수 없는 달러 거래가 ${practice.missingRates}건 있어 총손익을 계산할 수 없습니다.` : '거래일 환율 조회 중') : practice.unpriced ? `시세 미확인 ${practice.unpriced}종목이 있어 총손익을 계산할 수 없습니다.` : '환율을 확인하지 못해 총손익을 계산할 수 없습니다.'
-          : open.length ? '환율을 확인하지 못해 원화 환산을 표시할 수 없습니다. 통화별 보기를 이용하세요.' : '보유 종목이 없습니다.'}</p>
-          : <dl className="currency-totals">{totals.map(total => <div key={total.currency}>
-            <dt>{total.currency === 'KRW' ? '원화' : '달러'}</dt>
-            <dd><strong className="num">{formatMoney(total.marketValue, total.currency)}</strong>
-              <small className={'num ' + tone(total.unrealizedPnl)}>{formatMoney(total.unrealizedPnl, total.currency, true)}{total.returnPercent !== null && ` (${financialPercent(total.returnPercent, true)})`}</small>
-              <small className="num">실현 {formatMoney(total.realizedPnl, total.currency, true)}{total.priced < total.open && ` · 시세 미확인 ${total.open - total.priced}종목 제외`}</small></dd>
-          </div>)}{!totals.length && <p className="side-empty">보유 종목이 없습니다.</p>}</dl>}
+        {split ? <dl className="currency-totals">{totals.map(total => <div key={total.currency}>
+          <dt>{total.currency === 'KRW' ? '원화' : '달러'}</dt>
+          <dd><strong className="num">{formatMoney(total.marketValue, total.currency)}</strong>
+            <small className="num">매입 <span>{formatMoney(total.costBasis, total.currency)}</span></small>
+            <small className={'num ' + tone(total.unrealizedPnl)}>평가손익 <span>{formatMoney(total.unrealizedPnl, total.currency, true)}</span>{total.returnPercent !== null && <> <span>({financialPercent(total.returnPercent, true)})</span></>}</small>
+            <small className="num">실현손익 <span>{formatMoney(total.realizedPnl, total.currency, true)}</span>{total.priced < total.open && ` · 시세 미확인 ${total.open - total.priced}종목 제외`}</small></dd>
+        </div>)}</dl>
+          : (paper ? practice.total !== null : combined && open.length) ? <>
+            <strong className="hero-price num">{formatMoney((paper ? practice.total : combined?.marketValue) ?? 0, 'KRW')}</strong>
+            {paper && <p className="account-return">계좌 전체 수익률{' '}
+              <span className={'num ' + tone(practice.pnl)}>{practice.returnPercent === null ? '—' : financialPercent(practice.returnPercent, true)}</span>
+              {' · '}총손익 <span className={'num ' + tone(practice.pnl)}>{formatMoney(practice.pnl ?? 0, 'KRW', true)}</span>
+              <InfoTip label="계좌 수익률 계산 기준"><p>총손익 ÷ 누적 충전 금액의 단순 누적 수익률입니다. 추가로 충전하면 누적 충전 금액이 늘어 수익률이 달라집니다.</p>
+                {usdLedger && <p>달러 거래는 거래에 기록된 거래일 ECB 기준환율로 현금에 반영하며, 환율 변동 손익이 총손익에 포함됩니다.</p>}</InfoTip></p>}
+            {paper && shares && <div className="asset-shares">
+              <div className="weight-bar" aria-hidden="true"><span data-asset="stock" style={{ flexGrow: shares.stock }} /><span data-asset="cash" style={{ flexGrow: shares.cash }} /></div>
+              <ul aria-label="전체 자산 비중">
+                <li><i data-asset="stock" aria-hidden="true" />주식 <b className="num">{financialPercent(shares.stock)}</b></li>
+                <li><i data-asset="cash" aria-hidden="true" />현금 <b className="num">{financialPercent(shares.cash)}</b></li>
+              </ul>
+            </div>}
+          </> : <p className="side-empty">{live && open.some(row => !(row.key in prices)) ? '시세를 조회하는 중입니다.' : paper ? practice.missingRates ? (history ? `거래일 환율을 확인할 수 없는 달러 거래가 ${practice.missingRates}건 있어 총자산을 계산할 수 없습니다.` : '거래일 환율 조회 중') : practice.unpriced ? `시세 미확인 ${practice.unpriced}종목이 있어 총자산을 계산할 수 없습니다.` : '환율을 확인하지 못해 총자산을 계산할 수 없습니다.'
+            : open.length ? '환율을 확인하지 못해 원화 환산을 표시할 수 없습니다. 통화별 보기를 이용하세요.' : '보유 종목이 없습니다.'}</p>}
+        {(!split || paper) && <div className="asset-areas">
+          {!split && <section aria-labelledby={account + '-stock'}>
+            <h3 id={account + '-stock'}>주식{usdHeld && <InfoTip label="원화 환산 기준"><p>달러 종목의 평가금액·매입금액·평가손익은 현재 환율로 환산합니다. 따라서 평가손익과 주식 평가수익률에는 환율 변동 손익이 들어가지 않습니다.</p></InfoTip>}</h3>
+            <dl className="asset-figures">
+              {paper && <div><dt>주식 평가금액</dt><dd className="num">{!open.length ? formatMoney(0, 'KRW') : combined && !unpriced ? formatMoney(combined.marketValue, 'KRW') : '—'}</dd></div>}
+              <div><dt>주식 매입금액</dt><dd className="num">{!open.length ? formatMoney(0, 'KRW') : combined && unpriced < open.length ? formatMoney(combined.costBasis, 'KRW') : '—'}</dd></div>
+              <div><dt>주식 평가손익</dt><dd className={'num ' + tone(combined?.unrealizedPnl)}>{combined && open.length > unpriced ? formatMoney(combined.unrealizedPnl, 'KRW', true) : '—'}</dd></div>
+              <div><dt>주식 평가수익률</dt><dd className={'num ' + tone(combined?.returnPercent)}>{combined && combined.returnPercent !== null ? financialPercent(combined.returnPercent, true) : '—'}</dd></div>
+              {realized.length > 0 && <div><dt>실현손익</dt><dd className="num">{realized.map(total => <span key={total.currency} className={tone(total.realizedPnl)}>{formatMoney(total.realizedPnl, total.currency, true)}</span>)}</dd></div>}
+            </dl>
+          </section>}
+          {paper && <section aria-labelledby={account + '-cash'}>
+            <h3 id={account + '-cash'}>현금</h3>
+            <dl className="asset-figures">
+              <div><dt>주문 가능 현금</dt><dd className="num">{buyingPower === null ? '—' : formatMoney(buyingPower, 'KRW')}</dd></div>
+              <div><dt>누적 충전 금액</dt><dd className="num">{formatMoney(principal, 'KRW')}</dd></div>
+            </dl>
+            <div className="member-actions">{topupButton}
+              {deposits.length > 0 && <button type="button" className="button" onClick={() => setDialog({ kind: 'deposits' })}>충전 내역 {deposits.length}건</button>}</div>
+          </section>}
+        </div>}
+        {usdHeld && combined?.rate && <small className="num">USD/KRW {financialRate(combined.rate, 'KRW')} 기준 환산{fxBasis?.observationDate && <> · <FxBasis basis={fxBasis} /> · 현재 평가용</>}</small>}
         {live && open.length > 0 && <p className="heatmap-meta" role="status">
           {liveTimes.length ? `${liveLabel(liveTimes.at(-1)!)} 기준 ${liveTimes.length}종목${priceDates.length ? ' · ' : ''}` : ''}{priceDates.length ? `시세 기준 ${priceDates[0]}${priceDates.length > 1 ? ` ~ ${priceDates.at(-1)}` : ''} 종가` : liveTimes.length ? '' : '시세 확인 전'}
           {unpriced > 0 && ` · 평가 불완전: ${unpriced}종목 시세 미확인(합계에서 제외)`}</p>}
-        {paper && <div className="member-actions">{topupButton}</div>}
       </section>
       <section className="panel hero-card" aria-labelledby={account + '-weights'}>
-        <header className="side-card-head"><h2 id={account + '-weights'}>종목 비중</h2>
+        <header className="side-card-head"><h2 id={account + '-weights'}>보유 주식 내 비중</h2>
           <InfoTip label="비중 계산 기준">원화 환산 평가금액 기준입니다. 시세를 확인하지 못한 종목{usdKrw ? '' : '과 달러 자산'}은 제외됩니다.</InfoTip></header>
         {weights.slices.length ? <div className="weights">
           {/* One 100% bar; the list below carries every name and value, so colour is never the only cue. */}
-          <div className="weight-bar" role="img" aria-label={'종목 비중: ' + weights.slices.map(slice => `${slice.name} ${financialPercent(slice.value / weights.total * 100)}`).join(', ')}>
+          <div className="weight-bar" role="img" aria-label={'보유 주식 내 비중: ' + weights.slices.map(slice => `${slice.name} ${financialPercent(slice.value / weights.total * 100)}`).join(', ')}>
             {weights.slices.map((slice, index) => <span key={slice.key} data-slice={slice.name === '기타' ? 'rest' : index} style={{ flexGrow: slice.value }}
               title={`${slice.name} ${financialPercent(slice.value / weights.total * 100)} · ${formatMoney(slice.value, 'KRW')}`} />)}
           </div>
@@ -261,7 +296,7 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
       </div>
       {open.length === 0 ? <p className="state" role="status">보유 종목이 없습니다. ‘거래 추가’로 첫 거래를 기록하세요.</p>
         : <table className="data-table holdings-table">
-          <thead><tr><th scope="col">종목</th><th scope="col">수량</th><th scope="col">평균단가</th><th scope="col">현재가</th><th scope="col">매수 원금</th><th scope="col">평가금액</th><th scope="col">손익</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
+          <thead><tr><th scope="col">종목</th><th scope="col">수량</th><th scope="col">평균단가</th><th scope="col">현재가</th><th scope="col">매입금액</th><th scope="col">평가금액</th><th scope="col">평가손익</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
           <tbody>{open.map(row => <tr key={row.key}>
             <th scope="row"><a href={stockHref(row)}>{row.name ?? row.symbol}</a><small>{row.market === 'KR' ? '국내' : '미국'} · {row.symbol} · {row.currency}</small></th>
             <td data-label="수량">{quantityText(row.quantity)}주</td>
@@ -269,9 +304,9 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
             <td data-label="현재가">{row.price === null ? (live && !(row.key in prices) ? '조회 중' : '—') : formatMoney(row.price, row.currency)}
               {row.price !== null && quoted[row.key]?.date && (quoted[row.key].live ? <small><time dateTime={quoted[row.key].live}>{liveLabel(quoted[row.key].live!)}</time></small>
                 : <small><time dateTime={quoted[row.key].date!}>{quoted[row.key].date}</time> 확정 종가{quoted[row.key].delayed && ' · 공급 지연'}</small>)}</td>
-            <td data-label="매수 원금">{formatMoney(row.costBasis, row.currency)}</td>
+            <td data-label="매입금액">{formatMoney(row.costBasis, row.currency)}</td>
             <td data-label="평가금액">{row.marketValue === null ? '—' : formatMoney(row.marketValue, row.currency)}</td>
-            <td data-label="손익" className={tone(row.unrealizedPnl)}>{row.unrealizedPnl === null ? '—' : <>{formatMoney(row.unrealizedPnl, row.currency, true)}
+            <td data-label="평가손익" className={tone(row.unrealizedPnl)}>{row.unrealizedPnl === null ? '—' : <>{formatMoney(row.unrealizedPnl, row.currency, true)}
               {row.returnPercent !== null && <small>{financialPercent(row.returnPercent, true)}</small>}</>}</td>
             <td className="row-actions">
               {!preview && <button type="button" className="button button-sm" onClick={() => setSheet({ stock: picked(row), side: 'buy' })}>추가 거래</button>}
@@ -308,13 +343,6 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
       <p className="heatmap-meta">{paper ? '배당과 환전 수수료는 반영하지 않는 연습용 계산입니다.' : '배당·환전 손익은 반영하지 않는 기록용 계산입니다.'}</p>
     </section>}
 
-    {paper && deposits.length > 0 && <section className="panel" aria-labelledby="paper-cash">
-      <div className="panel-heading"><h2 id="paper-cash">충전 내역</h2><p>{deposits.length}건</p></div>
-      <ul className="transaction-list">{[...deposits].reverse().map(entry => <li key={entry.id}>
-        <div><span className="num">{entry.date}</span> {entry.kind === 'initial_topup' ? '최초 충전' : '추가 충전'}</div>
-        <b className="num">{formatMoney(entry.amount, 'KRW', true)}</b>
-      </li>)}</ul>
-    </section>}
     {paper && <section className="panel account-manage" aria-labelledby="paper-manage">
       <div className="panel-heading"><h2 id="paper-manage">계좌 관리</h2></div>
       <button type="button" className="button" onClick={() => setDialog({ kind: 'reset' })}>모의 계좌 초기화</button>
