@@ -7,7 +7,7 @@ import { createKrxCalendar } from './krx-calendar-provider.mjs'
 import { rateForDate } from './portfolio-provider.mjs'
 import {
   challengeAmounts, challengePeriod, challengeWeeks, challengeMarkets, krRegular, lastSessionDay, marketsOf, newYorkDay, remainingTradingDays,
-  nextTradingOpen, seoulDay, tradingWindow, usRegular,
+  nextTradingOpen, seoulDay, tradingWindow, usKnown, usRegular,
 } from './challenge-schedule-provider.mjs'
 
 const unavailable = () => new ProviderError(503, 'CHALLENGE_UNAVAILABLE')
@@ -22,7 +22,7 @@ const refusalStatus = {
 
 // How old a fill price may be. A last-trade timestamp inside this window means the stock traded just now; a thinly traded
 // one that has not is refused rather than filled at an old price. Bounded so a setting can neither disable the check nor stall it.
-export const quoteMaxAgeMs = (env = process.env) => Math.min(Math.max(Number(env.CHALLENGE_QUOTE_MAX_AGE_SEC) || 120, 10), 300) * 1000
+export const quoteMaxAgeMs = (env = process.env) => Math.min(Math.max(Number(env.CHALLENGE_QUOTE_MAX_AGE_SEC) || 120, 10), 120) * 1000
 const symbolPattern = { KR: /^[0-9A-Z]{6}$/, US: /^[A-Z][A-Z0-9.-]{0,9}$/ }
 // The closing bar is trusted only this long after the close.
 const settleDelayMs = 10 * 60_000
@@ -194,6 +194,9 @@ export function registerChallenge(app, { membership, rateHistory, toss, calendar
     return written(reply, await call('trade', {
       member_id: request.memberUser.id, target: request.params.challenge, request: request.body.requestId,
       fill: { market, exchange: request.body.exchange ?? defaultExchange[market], symbol, name: request.body.name, side: request.body.side, quantity,
+        // The window the server judged; the database checks it again against its own clock under the row lock.
+        windowOpen: new Date(quote.window.open).toISOString(), windowClose: new Date(quote.window.close).toISOString(),
+        priceNotBefore: new Date(quote.window.phase === 'regular' ? quote.window.open : Math.max(quote.window.open + 1, quote.window.fillFrom ?? 0)).toISOString(),
         price: quote.price, currency: market === 'US' ? 'USD' : 'KRW', priceObservedAt: quote.observedAt, priceSource: quote.source, memo: request.body.memo, ...rate },
     }))
   })
@@ -212,21 +215,41 @@ export function registerChallenge(app, { membership, rateHistory, toss, calendar
 
   // ---- Settlement ----
   /**
-   * Closing price used to value a position. A challenge that ran to its end is valued at the market's last session on or
-   * before the end. An abandoned one is valued at the close of the day it was abandoned (the session it was abandoned in,
-   * once that has closed), or at the last close before it when it was abandoned outside a session. Never a provisional bar.
+   * Price used to value a position, or null (the challenge then simply waits). A challenge that ran to its end is valued at the
+   * market's last regular close on or before the end; an abandoned one at the close of the day it was abandoned (once closed),
+   * or of the last session before it. Never a provisional bar, and NEVER a close that came before the position's latest buy:
+   * pre-market and after-market fills can be bought after the close a plain end-of-day rule would pick, and that older close would
+   * book a profit or loss that no market move produced. For such a position:
+   *  - abandoned: the first regular close after the buy (the same "close of the abandonment day" idea; waits until it exists);
+   *  - ran to its end (a final-day Korean after-market buy): the last 1-minute bar that ended after the buy and before the end,
+   *    never anything after the end; waits when there is none.
    */
   async function priceOf(position, valueAt, abandoned) {
     const market = position.market
     const zoneDay = market === 'US' ? newYorkDay : seoulDay
     const session = market === 'US' ? usRegular : day => krRegular(day, calendar)
+    const knownDay = market === 'US' ? usKnown : calendar.known
+    if (!toss?.enabled || !toss.configured) return null
+    // Without the time of the latest buy nothing proves the close came after it: wait.
+    const acquired = Date.parse(position.lastBuyAt ?? '')
+    if (!Number.isFinite(acquired) || acquired > valueAt) return null
     const sameDay = abandoned ? session(zoneDay(valueAt)) : null
     const inSession = sameDay && valueAt >= sameDay.open && valueAt < sameDay.close
-    const day = inSession ? sameDay.day : lastSessionDay(market, valueAt, calendar)
-    if (!day) return null
-    const closes = session(day)?.close
-    if (!closes || clock() < closes + settleDelayMs) return null
-    if (!toss?.enabled || !toss.configured || typeof toss.candles !== 'function') return null
+    let day = inSession ? sameDay.day : lastSessionDay(market, valueAt, calendar)
+    let closes = day ? session(day)?.close : undefined
+    if (day && closes && closes < acquired) {
+      day = undefined
+      if (abandoned) {
+        for (let next = zoneDay(acquired), guard = 0; guard < 10; next = new Date(Date.parse(next + 'T12:00:00Z') + 86_400_000).toISOString().slice(0, 10), guard++) {
+          if (!knownDay(next)) return null
+          const regular = session(next)
+          if (regular && regular.close > acquired) { day = next; closes = regular.close; break }
+        }
+      } else {
+        return lastBarPrice(position, acquired, valueAt, zoneDay)
+      }
+    }
+    if (!day || !closes || clock() < closes + settleDelayMs || typeof toss.candles !== 'function') return null
     // Enough daily bars to reach back to that day, however long the sweep was away.
     const count = Math.min(1000, Math.ceil((clock() - Date.parse(day)) / 86_400_000) + 10)
     const result = await toss.candles(position.symbol, { interval: '1d', adjusted: false, count })
@@ -234,6 +257,22 @@ export function registerChallenge(app, { membership, rateHistory, toss, calendar
     const price = bar?.close
     if (!bar || !(price > 0) || (bar.currency && bar.currency !== position.currency)) return null
     return { ...position, price, currency: position.currency, tradingDate: day, source: 'Toss Securities Open API (1d close)', basis: 'close' }
+  }
+
+  /** Last 1-minute bar that closed after the position's latest buy and not after `valueAt`; null when the provider has none. */
+  async function lastBarPrice(position, acquired, valueAt, zoneDay) {
+    if (clock() < valueAt + settleDelayMs || typeof toss.candles !== 'function') return null
+    const count = Math.ceil((clock() - acquired) / 60_000) + 5
+    if (count > 1000) return null
+    const result = await toss.candles(position.symbol, { interval: '1m', adjusted: false, count })
+    const bar = (result?.bars ?? []).filter(item => {
+      const end = Date.parse(item.time) + 60_000
+      return end <= valueAt && end > acquired && item.close > 0 && (!item.currency || item.currency === position.currency)
+    }).at(-1)
+    if (!bar) return null
+    const ends = Date.parse(bar.time) + 60_000
+    return { ...position, price: bar.close, currency: position.currency, tradingDate: zoneDay(Date.parse(bar.time)), source: 'Toss Securities Open API (1m last bar)',
+      basis: 'last-bar', observedAt: new Date(ends).toISOString() }
   }
 
   async function valuationFor(item) {

@@ -193,7 +193,7 @@ test('sweep values each position at the close of the market\'s last session on o
   candles['005930'] = [{ tradingDate: '2026-12-18', close: 70_000, currency: 'KRW' }, { tradingDate: '2026-12-17', close: 69_000, currency: 'KRW' }]
   candles.AAPL = [{ tradingDate: '2026-12-18', close: 200, currency: 'USD' }, { tradingDate: '2026-12-17', close: 190, currency: 'USD' }]
   answers.due = [{ id: challengeId, status: 'finalizing', valueAt: new Date(endsAt).toISOString(), positions: [
-    { market: 'KR', exchange: 'XKRX', symbol: '005930', currency: 'KRW', quantity: 3 }, { market: 'US', exchange: 'XNAS', symbol: 'AAPL', currency: 'USD', quantity: 2 }] }]
+    { market: 'KR', exchange: 'XKRX', symbol: '005930', currency: 'KRW', quantity: 3, lastBuyAt: '2026-12-10T01:00:00.000Z' }, { market: 'US', exchange: 'XNAS', symbol: 'AAPL', currency: 'USD', quantity: 2, lastBuyAt: '2026-12-10T15:00:00.000Z' }] }]
   answers.settle = { challenge: state({ status: 'completed' }) }
   now = endsAt + 20 * 60_000
   const [one, two] = await Promise.all([app.challengeSweep(), app.challengeSweep()])
@@ -221,7 +221,7 @@ test('an abandoned challenge is valued at the close of the day it was abandoned,
   reset()
   const abandonedAt = kst('2026-12-15T11:00:00') // during the Korean session
   const item = { id: challengeId, status: 'abandoned', valueAt: new Date(abandonedAt).toISOString(), positions: [
-    { market: 'KR', exchange: 'XKRX', symbol: '005930', currency: 'KRW', quantity: 3 }] }
+    { market: 'KR', exchange: 'XKRX', symbol: '005930', currency: 'KRW', quantity: 3, lastBuyAt: '2026-12-10T01:00:00.000Z' }] }
   answers.due = [item]
   answers.settle = { challenge: state({ status: 'abandoned' }) }
   candles['005930'] = [{ tradingDate: '2026-12-14', close: 100, currency: 'KRW' }, { tradingDate: '2026-12-15', close: 50, currency: 'KRW' }]
@@ -263,7 +263,7 @@ test('the session is judged when the quote arrives, not when the request did', a
 test('abandoned before the session opens: the close before it, not the future close of that day', async () => {
   reset()
   const item = { id: challengeId, status: 'abandoned', valueAt: new Date(kst('2026-12-15T08:00:00')).toISOString(), positions: [
-    { market: 'KR', exchange: 'XKRX', symbol: '005930', currency: 'KRW', quantity: 3 }] }
+    { market: 'KR', exchange: 'XKRX', symbol: '005930', currency: 'KRW', quantity: 3, lastBuyAt: '2026-12-10T01:00:00.000Z' }] }
   answers.due = [item]
   answers.settle = { challenge: state({ status: 'abandoned' }) }
   candles['005930'] = [{ tradingDate: '2026-12-14', close: 100, currency: 'KRW' }, { tradingDate: '2026-12-15', close: 50, currency: 'KRW' }]
@@ -408,4 +408,99 @@ test('the read shows each market\'s window now and the next opening only where t
   assert.equal(sessions.KR.nextOpen, null)
   sessions = await read('2027-01-05T10:00:00')
   assert.deepEqual([sessions.KR.phase, sessions.KR.known, sessions.KR.nextOpen], [null, false, null])
+})
+
+// ---- v3.20.3 settlement of positions bought in extended sessions ----
+const dueItem = (status, valueAt, position) => ({ id: challengeId, status, valueAt: new Date(valueAt).toISOString(), positions: [position] })
+const usPosition = lastBuy => ({ market: 'US', exchange: 'XNAS', symbol: 'AAPL', currency: 'USD', quantity: 2, lastBuyAt: new Date(lastBuy).toISOString() })
+const krPosition = lastBuy => ({ market: 'KR', exchange: 'XKRX', symbol: '005930', currency: 'KRW', quantity: 3, lastBuyAt: new Date(lastBuy).toISOString() })
+const settled = () => calls.filter(call => call.operation === 'settle').at(-1)?.args.valuation.prices[0]
+const fxMany = { points: ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17'].map(observationDate => ({ observationDate, rate: 1450 })), source: { name: 'Frankfurter v2' } }
+
+test('US pre-market buy, abandoned before the open: never the previous close; the same day\'s close once it exists', async () => {
+  reset()
+  fx.history = async () => fxMany
+  const bought = kst('2026-12-16T19:00:00') // 05:00 ET on 12-16
+  answers.due = [dueItem('abandoned', kst('2026-12-16T21:00:00'), usPosition(bought))] // abandoned 07:00 ET, before the 09:30 open
+  answers.settle = { challenge: state({ status: 'abandoned' }) }
+  candles.AAPL = [{ tradingDate: '2026-12-15', close: 100, currency: 'USD' }, { tradingDate: '2026-12-16', close: 92, currency: 'USD' }]
+  now = kst('2026-12-16T22:00:00')
+  assert.equal((await app.challengeSweep()).settled, 0) // 12-15 close (100) predates the buy: not used
+  assert.equal(settled(), undefined)
+  now = kst('2026-12-17T06:05:00') // 12-16 closes 16:00 ET = 06:00 KST; delay not yet over
+  assert.equal((await app.challengeSweep()).settled, 0)
+  now = kst('2026-12-17T06:15:00')
+  assert.equal((await app.challengeSweep()).settled, 1)
+  assert.deepEqual([settled().price, settled().tradingDate], [92, '2026-12-16'])
+  fx.history = async () => ({ points: [{ observationDate: '2026-12-14', rate: 1450 }, { observationDate: '2026-12-24', rate: 1450 }], source: { name: 'Frankfurter v2' } })
+})
+
+test('after-market buy then abandoned: the first regular close after the buy, never the close before it', async () => {
+  reset()
+  fx.history = async () => fxMany
+  answers.settle = { challenge: state({ status: 'abandoned' }) }
+  candles.AAPL = [{ tradingDate: '2026-12-15', close: 100, currency: 'USD' }, { tradingDate: '2026-12-16', close: 95, currency: 'USD' }]
+  // US: bought 17:00 ET on 12-15 (after the 16:00 close), abandoned 17:30 ET
+  answers.due = [dueItem('abandoned', kst('2026-12-16T07:30:00'), usPosition(kst('2026-12-16T07:00:00')))]
+  now = kst('2026-12-16T08:00:00')
+  assert.equal((await app.challengeSweep()).settled, 0)
+  now = kst('2026-12-17T06:15:00')
+  assert.equal((await app.challengeSweep()).settled, 1)
+  assert.deepEqual([settled().price, settled().tradingDate], [95, '2026-12-16'])
+  // KR: bought 16:30 KST after the 15:30 close, abandoned 18:00
+  calls = []
+  candles['005930'] = [{ tradingDate: '2026-12-15', close: 100, currency: 'KRW' }, { tradingDate: '2026-12-16', close: 104, currency: 'KRW' }]
+  answers.due = [dueItem('abandoned', kst('2026-12-15T18:00:00'), krPosition(kst('2026-12-15T16:30:00')))]
+  now = kst('2026-12-15T20:00:00')
+  assert.equal((await app.challengeSweep()).settled, 0)
+  now = kst('2026-12-16T15:45:00')
+  assert.equal((await app.challengeSweep()).settled, 1)
+  assert.deepEqual([settled().price, settled().tradingDate], [104, '2026-12-16'])
+  // a position with no recorded buy time cannot be shown to precede its close: it waits
+  calls = []
+  answers.due = [dueItem('abandoned', kst('2026-12-15T18:00:00'), { ...krPosition(0), lastBuyAt: undefined })]
+  assert.equal((await app.challengeSweep()).settled, 0)
+  fx.history = async () => ({ points: [{ observationDate: '2026-12-14', rate: 1450 }, { observationDate: '2026-12-24', rate: 1450 }], source: { name: 'Frankfurter v2' } })
+})
+
+test('final-day Korean after-market buy at a normal end: the last 1-minute bar before the end, never a later one; no bar, no settlement', async () => {
+  reset()
+  const endsAt = kst('2026-12-24T06:00:00') // not a holiday week example: US close 16:00 ET on 12-23
+  const bought = kst('2026-12-23T16:30:00')
+  answers.due = [dueItem('finalizing', endsAt, krPosition(bought))]
+  answers.settle = { challenge: state({ status: 'completed' }) }
+  const bar = (at, close) => ({ time: new Date(kst(at)).toISOString(), close, currency: 'KRW' })
+  candles['005930'] = [bar('2026-12-23T15:20:00', 90), bar('2026-12-23T16:40:00', 101), bar('2026-12-23T19:58:00', 103), bar('2026-12-24T06:30:00', 150) /* after the end */]
+  now = kst('2026-12-24T06:05:00') // inside the 10-minute settle delay
+  assert.equal((await app.challengeSweep()).settled, 0)
+  now = kst('2026-12-24T06:11:00')
+  assert.equal((await app.challengeSweep()).settled, 1)
+  const price = settled()
+  assert.deepEqual([price.price, price.basis, price.observedAt], [103, 'last-bar', new Date(kst('2026-12-23T19:59:00')).toISOString()])
+  // the bar before the buy (15:20) is never used, and with no bar after the buy the challenge waits
+  calls = []
+  candles['005930'] = [bar('2026-12-23T15:20:00', 90)]
+  assert.equal((await app.challengeSweep()).settled, 0)
+  assert.equal(calls.filter(call => call.operation === 'settle').length, 0)
+  // a position bought before the final regular close still uses that close (existing rule)
+  answers.due = [dueItem('finalizing', endsAt, krPosition(kst('2026-12-23T10:00:00')))]
+  candles['005930'] = [{ tradingDate: '2026-12-23', close: 99, currency: 'KRW' }]
+  assert.equal((await app.challengeSweep()).settled, 1)
+  assert.deepEqual([settled().price, settled().basis], [99, 'close'])
+})
+
+test('the fill sent to the database carries the server\'s window and the earliest price time that belongs to it', async () => {
+  reset()
+  answers.trade = { challenge: state() }
+  now = kst('2026-12-16T06:02:00') // US after-market, 2 minutes after the close
+  quotes = quote('AAPL', 250, kst('2026-12-16T06:01:30'), 'USD')
+  assert.equal((await buy({ market: 'US', symbol: 'AAPL' })).statusCode, 200)
+  const fill = calls.at(-1).args.fill
+  assert.equal(fill.windowOpen, new Date(kst('2026-12-16T06:00:00')).toISOString())
+  assert.equal(fill.windowClose, new Date(kst('2026-12-16T10:00:00')).toISOString())
+  assert.equal(fill.priceNotBefore, new Date(kst('2026-12-16T06:01:00')).toISOString())
+  now = kst('2026-12-15T10:00:00'); quotes = quote('005930', 70_000, now - 1000)
+  await buy()
+  const regular = calls.at(-1).args.fill
+  assert.deepEqual([regular.windowOpen, regular.windowClose, regular.priceNotBefore], [new Date(kst('2026-12-15T09:00:00')).toISOString(), new Date(kst('2026-12-15T15:20:00')).toISOString(), new Date(kst('2026-12-15T09:00:00')).toISOString()])
 })

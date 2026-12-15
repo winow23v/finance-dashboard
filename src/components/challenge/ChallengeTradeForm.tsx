@@ -80,7 +80,7 @@ export function ChallengeTradeForm({ challenge, sessions, now, initial, live, us
         onChange={event => { setQuantity(event.target.value); setMessage('') }} /></label>
     </div>
     <p className="price-note" role="status">시장가 주문입니다. 체결 가격은 주문이 서버에 도착한 시점의 최근 체결 시세로 정해지며 직접 입력할 수 없습니다.
-      프리마켓·정규장·애프터마켓 중 해당 종목이 실제로 거래되는 시간에만 체결되며, 그 세션 안에서 체결된 유효한 시세를 확인하지 못하면 체결되지 않습니다.</p>
+      프리마켓·정규장·애프터마켓 중 해당 종목이 실제로 거래되는 시간에만 체결되며, 그 세션 안에서 체결된 유효한 시세를 확인하지 못하면 체결되지 않습니다. 국내 프리마켓(오전 8시대)은 지원하지 않습니다.</p>
     {stock && <p className="price-note" role="status" data-market-session={stock.market}>{sessionLine(stock.market, sessions?.[stock.market], now)}</p>}
     <dl className="trade-preview" aria-live="polite">
       <div><dt>주문 가능 현금</dt><dd className="num">{formatMoney(challenge.cash, 'KRW')}</dd></div>

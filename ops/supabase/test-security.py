@@ -50,7 +50,8 @@ PORTFOLIO_FUNCTIONS = ['finance_portfolio_state(uuid)', 'finance_portfolio_read(
                        'finance_portfolio_cash_shortfall(uuid)', 'finance_portfolio_trade(uuid,uuid,text,uuid,integer,uuid,jsonb)',
                        'finance_portfolio_topup(uuid,uuid,uuid,numeric)', 'finance_portfolio_reset(uuid,uuid,integer)']
 CHALLENGE = MIGRATIONS / '202612170001_finance_challenge.sql'
-AFTER_DENY = [WORKSPACE, CONSENT, PORTFOLIO, CHALLENGE]
+CHALLENGE_GUARD = MIGRATIONS / '202612180001_finance_challenge_session_guard.sql'
+AFTER_DENY = [WORKSPACE, CONSENT, PORTFOLIO, CHALLENGE, CHALLENGE_GUARD]
 
 
 def migration_order():
@@ -430,7 +431,9 @@ def challenge_join(request, uid=CHALLENGE_MEMBER, amount=1000000):
 
 def challenge_fill(side='buy', quantity=1, price=60000):
     fill = literal(json.dumps(dict(market='KR', exchange='XKRX', symbol='005930', side=side, quantity=quantity, price=price, currency='KRW', priceSource='test')))
-    return f"jsonb_set({fill}::jsonb,'{{priceObservedAt}}',to_jsonb(now()::text))"
+    # v3.20.3: the API's trading window, re-checked by the database against its own clock.
+    window = "jsonb_build_object('priceObservedAt',now()::text,'windowOpen',(now()-interval '1 hour')::text,'windowClose',(now()+interval '1 hour')::text,'priceNotBefore',(now()-interval '1 hour')::text)"
+    return f"({fill}::jsonb || {window})"
 
 
 def challenge_trade(target, request, side='buy', quantity=1, price=60000, uid=CHALLENGE_MEMBER):
@@ -449,6 +452,8 @@ def challenge_runtime_sql():
     sql += check(challenge_join(r(2)) + "->>'error'='ALREADY_RUNNING'", 'one running challenge')
     sql += check(challenge_join(r(3), uid=CHALLENGE_OTHER) + " ? 'challenge'", 'other member joins independently')
     sql += check(challenge_trade(challenge_current(), r(4), quantity=10) + " ? 'challenge'", 'buy')
+    sql += check(f"public.finance_challenge_trade('{CHALLENGE_MEMBER}',{challenge_current()},'{r(10)}',({challenge_fill()} || jsonb_build_object('windowClose',(now()-interval '1 second')::text)))->>'error'='MARKET_CLOSED'", 'closed session refused')
+    sql += check(f"public.finance_challenge_trade('{CHALLENGE_MEMBER}',{challenge_current()},'{r(11)}',{challenge_fill()} - 'windowClose')->>'error'='INVALID_TRADE'", 'fill without a window refused')
     sql += check(challenge_trade(challenge_current(), r(5), quantity=10) + "->>'error'='INSUFFICIENT_CASH'", 'overspend refused')
     sql += check(challenge_trade(challenge_current(), r(6), side='sell', quantity=11) + "->>'error'='OVERSELL'", 'oversell refused')
     sql += check(challenge_trade(challenge_current(), r(7), uid=CHALLENGE_OTHER) + "->>'error'='CHALLENGE_NOT_FOUND'", 'foreign trade refused')
@@ -740,6 +745,7 @@ where c.relkind='r' and (n.nspname in ('auth','supabase_migrations') or (n.nspna
         h_print = fingerprint().splitlines()
         assert [x for x in h_print if 'finance_challenge' not in x] == before_h_data.splitlines()
         sql(deny_result_sql(DENY_TABLES + CHALLENGE_TABLES, 'eight existing deny policies plus challenge'))
+        sql('set role postgres;\n' + CHALLENGE_GUARD.read_text())
         sql(challenge_catalog_sql())
         sql(challenge_runtime_sql())
         sql(deny_policy_sql(CHALLENGE_TABLES))
@@ -748,9 +754,13 @@ where c.relkind='r' and (n.nspname in ('auth','supabase_migrations') or (n.nspna
         after_h, after_h_data = schema(), fingerprint()
         sql('set role postgres;\n' + CHALLENGE.read_text(), 'finance_challenges already exists')
         assert schema() == after_h and fingerprint() == after_h_data
+        sql('set role postgres;\n' + CHALLENGE_GUARD.read_text())  # create or replace: applying twice changes nothing
+        assert schema() == after_h and fingerprint() == after_h_data
+        sql('set role postgres;\n' + (HERE / 'challenge/rollback-202612180001.sql').read_text())
         sql('set role postgres;\n' + (HERE / 'challenge/rollback-202612170001.sql').read_text())
         assert schema() == before_h and fingerprint() == before_h_data and sql(acl) == before_h_acl
         summary['challengeMigrationSha256'] = hashlib.sha256(CHALLENGE.read_bytes()).hexdigest()
+        summary['challengeGuardMigrationSha256'] = hashlib.sha256(CHALLENGE_GUARD.read_bytes()).hexdigest()
         summary['challengeMigrationRlsGrantsDenyConcurrencyRollback'] = 'PASS'
         summary['status'] = 'PASS'
     finally:
