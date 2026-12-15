@@ -103,7 +103,7 @@ export function registerChallenge(app, { membership, rateHistory, toss, calendar
     if (!current || current.open !== window.open) return closedAnswer(now)
     // Not from before this window opened (strictly after it for the extended sessions, so the regular closing print
     // cannot become an after-market fill), not older than the window, not from the future.
-    const beforeOpen = window.phase === 'regular' ? observed < window.open : observed <= window.open
+    const beforeOpen = window.phase === 'regular' ? observed < window.open : observed <= window.open || observed < (window.fillFrom ?? 0)
     if (beforeOpen || now - observed > quoteMaxAge || observed - now > 5000) return { error: 'STALE_QUOTE' }
     return { price: row.price, observedAt: new Date(observed).toISOString(), source: 'Toss Securities Open API (last trade)', window }
   }

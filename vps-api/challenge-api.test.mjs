@@ -128,9 +128,9 @@ test('no fill when the market is closed, the price is old, from before the open,
   now = kst('2026-12-19T11:00:00') // Saturday
   quotes = quote('005930', 71_200, now - 1000)
   assert.equal((await buy()).json().code, 'MARKET_CLOSED')
-  now = kst('2026-12-15T07:30:00') // before the NXT pre-market (08:00)
+  now = kst('2026-12-15T08:30:00') // before the regular open: Korean pre-market is not offered
   assert.equal((await buy()).json().code, 'MARKET_CLOSED')
-  now = kst('2026-12-15T08:55:00') // between the pre-market and the regular open: nothing fills
+  now = kst('2026-12-15T08:55:00') // opening auction: nothing fills
   assert.equal((await buy()).json().code, 'MARKET_CLOSED')
   now = kst('2026-12-15T10:00:00')
   quotes = quote('005930', 71_200, now - 10 * 60_000)
@@ -303,14 +303,15 @@ const fillAt = async (when, { market = 'KR', symbol = market === 'KR' ? '005930'
   return response.statusCode === 200 ? 'filled' : response.json().code
 }
 
-test('Korea: NXT pre-market, regular and KRX/NXT after-market fill; the gaps and the night do not', async () => {
-  assert.equal(await fillAt('2026-12-15T08:00:30'), 'filled')   // pre-market
-  assert.equal(await fillAt('2026-12-15T08:49:59'), 'filled')
-  assert.equal(await fillAt('2026-12-15T07:59:59'), 'MARKET_CLOSED')
-  assert.equal(await fillAt('2026-12-15T08:50:00'), 'MARKET_CLOSED') // opening auction: no fills
+test('Korea: continuous regular trading and the KRX/NXT after-market fill; pre-market, auctions, gaps and the night do not', async () => {
+  assert.equal(await fillAt('2026-12-15T08:00:30'), 'MARKET_CLOSED') // pre-market (NXT / pre-open closing price) not offered
+  assert.equal(await fillAt('2026-12-15T08:35:00'), 'MARKET_CLOSED')
+  assert.equal(await fillAt('2026-12-15T08:49:59'), 'MARKET_CLOSED')
   assert.equal(await fillAt('2026-12-15T08:59:59'), 'MARKET_CLOSED')
   assert.equal(await fillAt('2026-12-15T09:00:30'), 'filled')   // regular
-  assert.equal(await fillAt('2026-12-15T15:29:59'), 'filled')
+  assert.equal(await fillAt('2026-12-15T15:19:59'), 'filled')
+  assert.equal(await fillAt('2026-12-15T15:20:00'), 'MARKET_CLOSED') // closing auction: no market-price fills
+  assert.equal(await fillAt('2026-12-15T15:29:59'), 'MARKET_CLOSED')
   assert.equal(await fillAt('2026-12-15T15:30:00'), 'MARKET_CLOSED')
   assert.equal(await fillAt('2026-12-15T15:59:59'), 'MARKET_CLOSED') // rest + closing-price session
   assert.equal(await fillAt('2026-12-15T16:00:30'), 'filled')   // after-market
@@ -323,9 +324,8 @@ test('Korea: NXT pre-market, regular and KRX/NXT after-market fill; the gaps and
 })
 
 test('Korea: a stock with no trade inside the window (not on NXT, or a stale print) is never filled from an older price', async () => {
-  // not traded on NXT: its last trade is yesterday's / the regular close
-  assert.equal(await fillAt('2026-12-15T08:20:00', { observedAt: kst('2026-12-14T15:30:00') }), 'STALE_QUOTE')
-  assert.equal(await fillAt('2026-12-15T08:20:00', { observedAt: kst('2026-12-15T07:59:59') }), 'STALE_QUOTE')
+  assert.equal(await fillAt('2026-12-15T10:00:00', { observedAt: kst('2026-12-14T15:30:00') }), 'STALE_QUOTE')
+  assert.equal(await fillAt('2026-12-15T09:00:30', { observedAt: kst('2026-12-15T08:40:00') }), 'STALE_QUOTE') // a pre-open closing-price print is not a regular fill
   // after-market: the regular closing print is not an after-market fill, even when it is only 3 minutes old
   assert.equal(await fillAt('2026-12-15T16:02:00', { observedAt: kst('2026-12-15T15:59:00') }), 'STALE_QUOTE')
   assert.equal(await fillAt('2026-12-15T16:02:00', { observedAt: kst('2026-12-15T16:00:00') }), 'STALE_QUOTE') // exactly the open: strictly after
@@ -336,8 +336,8 @@ test('Korea: a stock with no trade inside the window (not on NXT, or a stale pri
 })
 
 test('Korea: a day with shifted hours has the regular session only; an unpublished year is refused', async () => {
-  assert.equal(await fillAt('2026-11-19T08:30:00'), 'MARKET_CLOSED') // exam day: pre-market not assumed
-  assert.equal(await fillAt('2026-11-19T16:20:00'), 'filled')        // the regular session itself runs to 16:30 there
+  assert.equal(await fillAt('2026-11-19T08:30:00'), 'MARKET_CLOSED') // exam day: regular session only
+  assert.equal(await fillAt('2026-11-19T16:20:00'), 'filled')        // the regular session itself runs to 16:30 there (no auction cut on a shifted day)
   assert.equal(await fillAt('2026-11-19T16:40:00'), 'MARKET_CLOSED') // after-market not assumed on a shifted day
   assert.equal(await fillAt('2027-01-05T08:30:00'), 'CALENDAR_UNAVAILABLE')
 })
@@ -350,7 +350,8 @@ test('US: pre-market, regular and after-market fill in New York time, before and
   assert.equal(await us('2026-12-15T23:29:59'), 'filled')
   assert.equal(await us('2026-12-15T23:30:30'), 'filled')
   assert.equal(await us('2026-12-16T05:59:59'), 'filled')
-  assert.equal(await us('2026-12-16T06:00:30'), 'filled') // after-market
+  assert.equal(await us('2026-12-16T06:00:30'), 'STALE_QUOTE') // first minute of the after-market: no trade yet that is clearly after the close
+  assert.equal(await us('2026-12-16T06:01:30'), 'filled') // after-market
   assert.equal(await us('2026-12-16T09:59:59'), 'filled')
   assert.equal(await us('2026-12-16T10:00:00'), 'MARKET_CLOSED')
 })
@@ -358,6 +359,8 @@ test('US: pre-market, regular and after-market fill in New York time, before and
 test('US: the regular close is not an after-market fill, the day/overnight sessions are closed, early close shortens the after-market', async () => {
   const us = (when, extra) => fillAt(when, { market: 'US', ...extra })
   assert.equal(await us('2026-12-16T06:02:00', { observedAt: kst('2026-12-16T05:59:50') }), 'STALE_QUOTE')
+  assert.equal(await us('2026-12-16T06:02:00', { observedAt: kst('2026-12-16T06:00:00') + 50 }), 'STALE_QUOTE') // closing cross stamped 16:00:00.050
+  assert.equal(await us('2026-12-16T06:02:00', { observedAt: kst('2026-12-16T06:00:59') }), 'STALE_QUOTE')
   assert.equal(await us('2026-12-16T06:02:00', { observedAt: kst('2026-12-16T06:01:00') }), 'filled')
   assert.equal(await us('2026-12-16T11:00:00'), 'MARKET_CLOSED') // 21:00 ET: overnight
   assert.equal(await us('2026-12-16T14:00:00'), 'MARKET_CLOSED') // daytime session (00:00 ET): not offered
@@ -398,9 +401,9 @@ test('the read shows each market\'s window now and the next opening only where t
   sessions = await read('2026-12-15T21:00:00') // KR closed for the night, US pre-market open (07:00 ET)
   assert.equal(sessions.KR.phase, null)
   assert.equal(sessions.US.phase, 'pre')
-  assert.equal(sessions.KR.nextOpen, new Date(kst('2026-12-16T08:00:00')).toISOString())
+  assert.equal(sessions.KR.nextOpen, new Date(kst('2026-12-16T09:00:00')).toISOString())
   sessions = await read('2026-12-18T21:00:00') // Friday night in Seoul: next Korean opening is Monday
-  assert.equal(sessions.KR.nextOpen, new Date(kst('2026-12-21T08:00:00')).toISOString())
+  assert.equal(sessions.KR.nextOpen, new Date(kst('2026-12-21T09:00:00')).toISOString())
   sessions = await read('2026-12-30T21:00:00') // after the last known KRX day of 2026: no claim
   assert.equal(sessions.KR.nextOpen, null)
   sessions = await read('2027-01-05T10:00:00')

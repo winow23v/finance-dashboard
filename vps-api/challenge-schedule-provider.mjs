@@ -114,12 +114,16 @@ export function openSession(market, time, calendar) {
 //
 // US: Nasdaq/NYSE extended hours 04:00-09:30 and 16:00-20:00 ET; on a listed early-close day the after-market is 13:00-17:00 ET.
 // Not offered: daytime / overnight sessions (provider and venue support unverified).
-// KR: KRX regular 09:00-15:30. NXT pre-market 08:00-08:50 and the KRX/NXT after-market 16:00-20:00 (KRX after-market from 2026-09-14,
-// ETF/ETN excluded on KRX) only on a day with standard hours. Not offered: 08:50-09:00 and 15:30-16:00 (auctions / closing-price
-// session, nothing fills at a market price), the single-price after-hours session, and any day whose hours are shifted.
-// Which stocks trade in a window is not guessed from a list: a fill needs a trade observed INSIDE the window (see fillQuote).
+// KR: continuous trading 09:00-15:20 (KRX and NXT main market; 15:20-15:30 is the KRX closing auction, nothing fills at a market
+// price) and the KRX/NXT after-market 16:00-20:00 (from 2026-09-14; the single-price after-hours session was replaced by it) on a day
+// with standard hours. Which stocks trade in a window is not guessed from a list: a fill needs a trade observed INSIDE the window.
+// Not offered: the NXT pre-market 08:00-08:50 (the KRX pre-open closing-price session 08:30-08:40 trades at yesterday's close and
+// Toss does not tag the venue, so a non-NXT stock could be filled at an old price; the KRX pre-market is postponed), 08:50-09:00,
+// 15:20-16:00, and any day whose hours are shifted (regular session only there).
+const usCloseGuardMs = 60_000
 const krAfterMarketFrom = '2026-09-14'
 const krStandardClose = 15 * 60 + 30
+const krClosingAuctionMs = 10 * 60_000
 
 /** Tradable windows of one calendar day of a market, ordered by time; [] when closed or when the calendar is not published. */
 export function tradingWindows(market, day, calendar) {
@@ -130,15 +134,17 @@ export function tradingWindows(market, day, calendar) {
     return [
       { phase: 'pre', open: instantAt(day, '04:00', zone), close: regular.open },
       { phase: 'regular', open: regular.open, close: regular.close },
-      { phase: 'after', open: regular.close, close: instantAt(day, regular.early ? '17:00' : '20:00', zone) },
+      // The closing cross can print stamped just after 16:00:00 (13:00 on an early close): after-market fills need a trade a minute later.
+      { phase: 'after', open: regular.close, close: instantAt(day, regular.early ? '17:00' : '20:00', zone), fillFrom: regular.close + usCloseGuardMs },
     ]
   }
   const regular = krRegular(day, calendar)
   if (!regular) return []
-  const list = [{ phase: 'regular', open: regular.open, close: regular.close }]
-  if (calendar.regular(day) === krStandardClose) {
+  const standard = calendar.regular(day) === krStandardClose
+  // The closing auction is part of the regular session for the end and settlement, but it is not a fill window.
+  const list = [{ phase: 'regular', open: regular.open, close: standard ? regular.close - krClosingAuctionMs : regular.close }]
+  if (standard) {
     const zone = 'Asia/Seoul'
-    list.unshift({ phase: 'pre', open: instantAt(day, '08:00', zone), close: instantAt(day, '08:50', zone) })
     if (day >= krAfterMarketFrom && calendar.after(day) > 16 * 60) list.push({ phase: 'after', open: instantAt(day, '16:00', zone), close: instantAt(day, clockOf(calendar.after(day)), zone) })
   }
   return list

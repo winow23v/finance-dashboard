@@ -118,19 +118,19 @@ test('US early close shortens the after-market; holidays, weekends and unpublish
 
 test('Korea: windows on a standard day, none on holidays, weekends, shifted days (regular only) or unpublished years', () => {
   assert.deepEqual(tradingWindows('KR', '2026-12-15', calendar).map(w => [w.phase, seoul(w.open), seoul(w.close)]),
-    [['pre', '2026-12-15 08:00', '2026-12-15 08:50'], ['regular', '2026-12-15 09:00', '2026-12-15 15:30'], ['after', '2026-12-15 16:00', '2026-12-15 20:00']])
+    [['regular', '2026-12-15 09:00', '2026-12-15 15:20'], ['after', '2026-12-15 16:00', '2026-12-15 20:00']])
   assert.deepEqual(tradingWindows('KR', '2026-11-19', calendar).map(w => [w.phase, seoul(w.close)]), [['regular', '2026-11-19 16:30']])
   for (const day of ['2026-12-25', '2026-12-31', '2026-12-19', '2027-01-04']) assert.deepEqual(tradingWindows('KR', day, calendar), [], day)
   // before the KRX after-market started (2026-09-14) it is not offered
-  assert.deepEqual(tradingWindows('KR', '2026-09-11', calendar).map(w => w.phase), ['pre', 'regular'])
+  assert.deepEqual(tradingWindows('KR', '2026-09-11', calendar).map(w => w.phase), ['regular'])
 })
 
 test('boundaries are half-open: the open instant belongs to the new window, the close instant to none', () => {
-  assert.equal(phaseAt('KR', kst('2026-12-15T07:59:59')), null)
-  assert.equal(phaseAt('KR', kst('2026-12-15T08:00:00')), 'pre')
-  assert.equal(phaseAt('KR', kst('2026-12-15T08:50:00')), null)
+  assert.equal(phaseAt('KR', kst('2026-12-15T08:00:00')), null)
+  assert.equal(phaseAt('KR', kst('2026-12-15T08:59:59')), null)
   assert.equal(phaseAt('KR', kst('2026-12-15T09:00:00')), 'regular')
-  assert.equal(phaseAt('KR', kst('2026-12-15T15:30:00')), null)
+  assert.equal(phaseAt('KR', kst('2026-12-15T15:19:59')), 'regular')
+  assert.equal(phaseAt('KR', kst('2026-12-15T15:20:00')), null)
   assert.equal(phaseAt('KR', kst('2026-12-15T16:00:00')), 'after')
   assert.equal(phaseAt('KR', kst('2026-12-15T20:00:00')), null)
   assert.equal(phaseAt('US', kst('2026-12-15T23:30:00')), 'regular')
@@ -149,10 +149,10 @@ test('the challenge end caps every window, including an extended session that is
 })
 
 test('the next opening is placed only from a published calendar', () => {
-  assert.equal(nextTradingOpen('KR', kst('2026-12-15T21:00:00'), calendar), kst('2026-12-16T08:00:00'))
-  assert.equal(nextTradingOpen('KR', kst('2026-12-18T21:00:00'), calendar), kst('2026-12-21T08:00:00'))
+  assert.equal(nextTradingOpen('KR', kst('2026-12-15T21:00:00'), calendar), kst('2026-12-16T09:00:00'))
+  assert.equal(nextTradingOpen('KR', kst('2026-12-18T21:00:00'), calendar), kst('2026-12-21T09:00:00'))
   assert.equal(nextTradingOpen('KR', kst('2026-12-30T21:00:00'), calendar), null) // 12-31 closed, then 2027 unpublished
-  assert.equal(nextTradingOpen('KR', kst('2026-12-15T21:00:00'), calendar, kst('2026-12-16T07:00:00')), null) // the challenge ends first
+  assert.equal(nextTradingOpen('KR', kst('2026-12-15T21:00:00'), calendar, kst('2026-12-16T08:00:00')), null) // the challenge ends first
   assert.equal(nextTradingOpen('US', kst('2026-12-25T10:00:00'), calendar), instantAt('2026-12-28', '04:00', 'America/New_York'))
 })
 
