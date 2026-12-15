@@ -26,6 +26,7 @@ import { verifyDartFinancialCache } from './dart-financials-provider.mjs'
 import { createMembership, memberStatuses, uuidPattern } from './membership-provider.mjs'
 import { registerPortfolio } from './portfolio-provider.mjs'
 import { registerChallenge } from './challenge-provider.mjs'
+import { registerJournal } from './journal-provider.mjs'
 import { ProviderError, withHealthMetadata } from './public-provider.mjs'
 import { createIndexSnapshot, marketIndices } from './market-index-provider.mjs'
 import { configureMemberUsMarket, usTickerSchema } from './us-market-provider.mjs'
@@ -290,6 +291,7 @@ export async function buildApp({
       membership.saveAnalyticsConsent(request.memberUser.id, request.body.granted, request.body.policyVersion, request.body.revision))
     registerPortfolio(app, { membership,
       rateHistory: () => providerHealth.observe('fx', () => fx.history('USD/KRW', '1Y')) })
+    registerJournal(app, { membership })
     registerChallenge(app, { membership, toss, clock: challengeClock, ...(challengeFills !== undefined && { fillsEnabled: challengeFills }), settleEveryMs: challengeSettleMs,
       rateHistory: () => providerHealth.observe('fx', () => fx.history('USD/KRW', '1Y')),
       log: entry => app.log.warn(entry) })
