@@ -4,7 +4,7 @@ const base: string = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_
 
 const paths: Record<string, string> = { domestic: 'market/kr', global: 'market/us' }
 const ids: Record<string, string> = { 'market/kr': 'domestic', 'market/us': 'global' }
-const plainIds = ['overview', 'market', 'domestic', 'global', 'watchlist', 'compare', 'compare/ab', 'portfolio', 'economy', 'settings',
+const plainIds = ['overview', 'market', 'domestic', 'global', 'watchlist', 'compare', 'compare/ab', 'portfolio', 'challenge', 'economy', 'settings',
   'settings/fx', 'economy/fx-settings', 'companies', 'companies/us', 'members', 'providers', 'trends']
 const plain = new RegExp(`^(${plainIds.join('|')})$`)
 /** Screens with a fixed address: the build writes a page for each, so the host answers them directly. */

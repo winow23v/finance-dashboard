@@ -10,7 +10,7 @@ import { availableCash } from '../services/tradeEntry'
 import { ConfirmForm, TopupForm } from './portfolio/AccountDialogs'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { toast } from 'sonner'
-import { charges, totalsByCurrency, allocation, assetShares, averageAfterBuy, buildHoldings, combinedKrw, paperSummary, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
+import { charges, totalsByCurrency, allocation, assetShares, averageAfterBuy, displayShares, displayWeights, buildHoldings, combinedKrw, paperSummary, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
 import { liveLabel } from '../services/liveQuotes'
 import BenchmarkChart from './BenchmarkChart'
 import { dailySnapshot, fixTradeRates, holdReasons, netInvested, usdAtTradeRates } from '../services/benchmark'
@@ -24,6 +24,9 @@ import { InfoTip } from './InfoTip'
 
 const tone = (value: number | null | undefined) => !value ? 'flat' : value > 0 ? 'up' : 'down'
 const quantityText = (value: number) => financialNumber(value, value % 1 ? 4 : 0)
+/** Where a row's price comes from, for the label line of the narrow card (the wide table keeps it under the price). */
+const priceSource = (quote: { date?: string | null; live?: string; delayed?: boolean } | undefined, price: number | null) =>
+  price === null || !quote?.date ? undefined : quote.live ? liveLabel(quote.live) : `${quote.date} 종가${quote.delayed ? ' · 지연' : ''}`
 const picked = (row: Valued): PickedStock => ({ market: row.market, exchange: row.exchange, symbol: row.symbol, name: row.name ?? row.symbol, currency: row.currency })
 
 // Read-only sample for '샘플 포트폴리오로 둘러보기': fictional trades, priced with the current quotes, never saved.
@@ -151,6 +154,8 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
   const holds = preview || !kospi ? [] : holdReasons(day)
   const weights = useMemo(() => allocation(valued, usdKrw), [valued, usdKrw])
   const shares = practice.total === null ? null : assetShares(practice.holdingsValue ?? 0, practice.cash ?? 0)
+  const shown = shares && displayShares(shares)
+  const weightPercents = displayWeights(weights.slices.map(slice => slice.value))
   // The dates the shown values are based on, and what is left out of them.
   const priceDates = [...new Set(open.flatMap(row => quoted[row.key]?.live ? [] : quoted[row.key]?.date ?? []))].sort()
   const liveTimes = open.flatMap(row => quoted[row.key]?.live ?? []).sort()
@@ -239,8 +244,8 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
             {paper && shares && <div className="asset-shares">
               <div className="weight-bar" aria-hidden="true"><span data-asset="stock" style={{ flexGrow: shares.stock }} /><span data-asset="cash" style={{ flexGrow: shares.cash }} /></div>
               <ul aria-label="전체 자산 비중">
-                <li><i data-asset="stock" aria-hidden="true" />주식 <b className="num">{financialPercent(shares.stock)}</b></li>
-                <li><i data-asset="cash" aria-hidden="true" />현금 <b className="num">{financialPercent(shares.cash)}</b></li>
+                <li><i data-asset="stock" aria-hidden="true" />주식 <b className="num">{shown && financialNumber(shown.stock, 2)}%</b></li>
+                <li><i data-asset="cash" aria-hidden="true" />현금 <b className="num">{shown && financialNumber(shown.cash, 2)}%</b></li>
               </ul>
             </div>}
           </> : <p className="side-empty">{live && open.some(row => !(row.key in prices)) ? '시세를 조회하는 중입니다.' : paper ? practice.missingRates ? (history ? `거래일 환율을 확인할 수 없는 달러 거래가 ${practice.missingRates}건 있어 총자산을 계산할 수 없습니다.` : '거래일 환율 조회 중') : practice.unpriced ? `시세 미확인 ${practice.unpriced}종목이 있어 총자산을 계산할 수 없습니다.` : '환율을 확인하지 못해 총자산을 계산할 수 없습니다.'
@@ -276,14 +281,14 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
           <InfoTip label="비중 계산 기준">원화 환산 평가금액 기준입니다. 시세를 확인하지 못한 종목{usdKrw ? '' : '과 달러 자산'}은 제외됩니다.</InfoTip></header>
         {weights.slices.length ? <div className="weights">
           {/* One 100% bar; the list below carries every name and value, so colour is never the only cue. */}
-          <div className="weight-bar" role="img" aria-label={'보유 주식 내 비중: ' + weights.slices.map(slice => `${slice.name} ${financialPercent(slice.value / weights.total * 100)}`).join(', ')}>
+          <div className="weight-bar" role="img" aria-label={'보유 주식 내 비중: ' + weights.slices.map((slice, index) => `${slice.name} ${financialPercent(weightPercents?.[index])}`).join(', ')}>
             {weights.slices.map((slice, index) => <span key={slice.key} data-slice={slice.name === '기타' ? 'rest' : index} style={{ flexGrow: slice.value }}
-              title={`${slice.name} ${financialPercent(slice.value / weights.total * 100)} · ${formatMoney(slice.value, 'KRW')}`} />)}
+              title={`${slice.name} ${financialPercent(weightPercents?.[index])} · ${formatMoney(slice.value, 'KRW')}`} />)}
           </div>
           <ul className="weight-legend">{weights.slices.map((slice, index) => <li key={slice.key}>
             <i data-slice={slice.name === '기타' ? 'rest' : index} aria-hidden="true" /><span>{slice.name}</span>
             <small className="num">{formatMoney(slice.value, 'KRW')}</small>
-            <b className="num">{financialPercent(slice.value / weights.total * 100)}</b></li>)}</ul>
+            <b className="num">{financialPercent(weightPercents?.[index])}</b></li>)}</ul>
         </div>: <p className="side-empty">시세가 확인된 보유 종목이 없습니다.</p>}
       </section>
     </div>
@@ -301,7 +306,7 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
             <th scope="row"><a href={stockHref(row)}>{row.name ?? row.symbol}</a><small>{row.market === 'KR' ? '국내' : '미국'} · {row.symbol} · {row.currency}</small></th>
             <td data-label="수량">{quantityText(row.quantity)}주</td>
             <td data-label="평균단가">{formatMoney(row.averageCost, row.currency)}</td>
-            <td data-label="현재가">{row.price === null ? (live && !(row.key in prices) ? '조회 중' : '—') : formatMoney(row.price, row.currency)}
+            <td data-label="현재가" data-source={priceSource(quoted[row.key], row.price)}>{row.price === null ? (live && !(row.key in prices) ? '조회 중' : '—') : formatMoney(row.price, row.currency)}
               {row.price !== null && quoted[row.key]?.date && (quoted[row.key].live ? <small><time dateTime={quoted[row.key].live}>{liveLabel(quoted[row.key].live!)}</time></small>
                 : <small><time dateTime={quoted[row.key].date!}>{quoted[row.key].date}</time> 확정 종가{quoted[row.key].delayed && ' · 공급 지연'}</small>)}</td>
             <td data-label="매입금액">{formatMoney(row.costBasis, row.currency)}</td>
@@ -309,9 +314,8 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
             <td data-label="평가손익" className={tone(row.unrealizedPnl)}>{row.unrealizedPnl === null ? '—' : <>{formatMoney(row.unrealizedPnl, row.currency, true)}
               {row.returnPercent !== null && <small>{financialPercent(row.returnPercent, true)}</small>}</>}</td>
             <td className="row-actions">
-              {!preview && <button type="button" className="button button-sm" onClick={() => setSheet({ stock: picked(row), side: 'buy' })}>추가 거래</button>}
-              <button type="button" className="icon-button" aria-label={(row.name ?? row.symbol) + ' 평균단가·목표가 계산'} title="평균단가·목표가 계산"
-                onClick={() => setCalculator(row)}><Calculator size={16} strokeWidth={1.75} aria-hidden="true" /></button>
+              <button type="button" className="button button-sm" onClick={() => setCalculator(row)}><Calculator size={15} strokeWidth={1.75} aria-hidden="true" />물타기 계산</button>
+              <a className="button button-sm" href={stockHref(row)}>차트 분석</a>
             </td>
           </tr>)}</tbody>
         </table>}
@@ -345,7 +349,7 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
 
     {paper && <section className="panel account-manage" aria-labelledby="paper-manage">
       <div className="panel-heading"><h2 id="paper-manage">계좌 관리</h2></div>
-      <button type="button" className="button" onClick={() => setDialog({ kind: 'reset' })}>모의 계좌 초기화</button>
+      <button type="button" className="button button-sm" onClick={() => setDialog({ kind: 'reset' })}>모의 계좌 초기화</button>
     </section>}
   </>
   return <>{content}{dialogs}</>

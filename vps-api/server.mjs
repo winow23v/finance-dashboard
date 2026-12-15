@@ -25,6 +25,7 @@ import { createDartProvider, dartPeriods } from './dart-provider.mjs'
 import { verifyDartFinancialCache } from './dart-financials-provider.mjs'
 import { createMembership, memberStatuses, uuidPattern } from './membership-provider.mjs'
 import { registerPortfolio } from './portfolio-provider.mjs'
+import { registerChallenge } from './challenge-provider.mjs'
 import { ProviderError, withHealthMetadata } from './public-provider.mjs'
 import { createIndexSnapshot, marketIndices } from './market-index-provider.mjs'
 import { configureMemberUsMarket, usTickerSchema } from './us-market-provider.mjs'
@@ -104,6 +105,9 @@ export async function buildApp({
   memberFred,
   financialStorageEnabled = false,
   memberRateLimit = 60,
+  challengeClock,
+  challengeSettleMs = 0,
+  challengeFills,
   consentRateLimit = 20,
   fx = createFxProvider(),
   ecos = createEcosProvider(),
@@ -286,6 +290,9 @@ export async function buildApp({
       membership.saveAnalyticsConsent(request.memberUser.id, request.body.granted, request.body.policyVersion, request.body.revision))
     registerPortfolio(app, { membership,
       rateHistory: () => providerHealth.observe('fx', () => fx.history('USD/KRW', '1Y')) })
+    registerChallenge(app, { membership, toss, clock: challengeClock, ...(challengeFills !== undefined && { fillsEnabled: challengeFills }), settleEveryMs: challengeSettleMs,
+      rateHistory: () => providerHealth.observe('fx', () => fx.history('USD/KRW', '1Y')),
+      log: entry => app.log.warn(entry) })
     app.get('/api/v1/session', {
       config: { access: 'session' }, schema: { querystring: noQuery },
     }, async request => {
@@ -956,6 +963,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       localKrx: krx,
       memberKrx,
       memberUs,
+      challengeSettleMs: 60_000,
       // Opt-in (US_INTRADAY_QUOTES=1 or FINNHUB_API_KEY); without either the US screens keep the daily close.
       usIntraday: memberUs ? configureUsIntraday() : undefined,
       // Opt-in (CBOE_VIX_DAILY=1, off by default pending Cboe consent): admin-only VIX daily close, memory cache only.

@@ -76,6 +76,7 @@ const Screener = lazy(() => import('./components/screener/Screener').then(module
 const SignalWidget = lazy(() => import('./components/screener/SignalWidget').then(module => ({ default: module.SignalWidget })))
 const Compare = lazy(() => import('./components/Compare').then(module => ({ default: module.Compare })))
 const Portfolio = lazy(() => import('./components/Portfolio').then(module => ({ default: module.Portfolio })))
+const Challenge = lazy(() => import('./components/Challenge').then(module => ({ default: module.Challenge })))
 const HistoryChart = lazy(() => import('./components/HistoryChart'))
 const KrIndexHistory = lazy(() => import('./components/KrIndexHistory'))
 const isApi = apiBacked
@@ -685,6 +686,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {tab === 'compare' && <Screener live={isApi} signedIn={!!member || sampleMode} />}
         {tab === 'compare/ab' && <Compare live={isApi} access={member?.admin ? 'admin' : member ? 'member' : 'guest'} />}
         {tab === 'portfolio' && <Portfolio kospi={kospiClose} live={isApi} userId={member?.userId} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} usdKrwDate={isApi ? usdKrw?.observationDate ?? undefined : undefined} fxBasis={usdKrwBasis} />}
+        {tab === 'challenge' && <Challenge live={isApi} userId={member?.userId} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />}
         {tab === 'watchlist' && <Watchlist {...watchlistProps} standalone storage={member ? 'account' : 'browser'} owner={!!member?.admin} userId={member?.userId} />}
         {tab === 'trends' && isApi && <HistoryChart simulated={false} items={trendKeywords.map(name => ({ id: name, name }))} revision={revision} />}
         {snapshot && tab === 'trends' && <HistoryChart simulated items={snapshot.trendTopics.map(name => ({ id: name, name }))} revision={revision} />}

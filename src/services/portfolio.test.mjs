@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { allocation, assetShares, buildHoldings, combinedKrw, krwPositions, paperSummary, rateOn, totalsByCurrency, valueHoldings } from './portfolio.ts'
+import { allocation, assetShares, buildHoldings, combinedKrw, displayShares, displayWeights, krwPositions, paperSummary, rateOn, totalsByCurrency, valueHoldings } from './portfolio.ts'
 
 const tx = (id, side, date, quantity, price, fee = 0, symbol = '005930') =>
   ({ id, market: 'KR', exchange: 'XKRX', symbol, side, date, quantity, price, fee, currency: 'KRW' })
@@ -213,4 +213,40 @@ test('asset display: stock and cash add up to the total, and booked profit stays
   assert.equal(summary.pnl, 380)
   assert.equal(assetShares(0, 0), null)
   assert.deepEqual(assetShares(0, 500), { stock: 0, cash: 100 })
+})
+
+test('displayed asset shares have two decimals and always add up to exactly 100.00 without touching the real shares', () => {
+  for (const [stock, cash] of [[33.333, 66.667], [66.66, 33.34], [0.004, 99.996], [99.996, 0.004], [50.005, 49.995], [12.3456, 87.6544], [100, 0], [0, 100]]) {
+    const shown = displayShares({ stock, cash })
+    assert.equal(Math.round((shown.stock + shown.cash) * 100), 10_000, JSON.stringify({ stock, cash }))
+    assert.ok(Math.abs(shown.stock - stock) <= 0.005 + 1e-9)
+  }
+  const real = { stock: 780 / 10_380 * 100, cash: 9_600 / 10_380 * 100 }
+  const before = JSON.stringify(real)
+  displayShares(real)
+  assert.equal(JSON.stringify(real), before)
+})
+
+test('printed weights of any list add up to exactly 100.00; an empty or unpriced list prints nothing', () => {
+  for (const values of [[1, 1, 1], [3, 3, 3, 1], [0.001, 99.999], [5], [1, 2, 3, 4, 5, 6, 7], [10, 0, 10]]) {
+    const shown = displayWeights(values)
+    assert.equal(Math.round(shown.reduce((sum, value) => sum + value, 0) * 100), 10_000, JSON.stringify(values))
+    shown.forEach((value, index) => { assert.ok(values[index] > 0 || value === 0); assert.ok(Math.abs(value - values[index] / values.reduce((a, b) => a + b) * 100) < 0.01 + 1e-9) })
+  }
+  assert.deepEqual(displayWeights([1, 1, 1]), [33.34, 33.33, 33.33])
+  assert.equal(displayWeights([]), null)
+  assert.equal(displayWeights([0, 0]), null)
+  assert.equal(displayWeights([NaN]), null)
+})
+
+test('the summary and the rows of one valuation always agree: totals are the sum of the priced rows', () => {
+  const { holdings } = buildHoldings([tx('1', 'buy', '2026-12-15', 6, 71_700), tx('2', 'buy', '2026-12-15', 4, 10_000, 0, '000660')])
+  for (const prices of [{ 'KR:XKRX:005930': 72_800 }, { 'KR:XKRX:005930': 72_700 }, { 'KR:XKRX:005930': 73_000, 'KR:XKRX:000660': 9_000 }]) {
+    const valued = valueHoldings(holdings, Object.fromEntries(Object.entries(prices).map(([key, price]) => [key, price])))
+    const [total] = totalsByCurrency(valued)
+    const priced = valued.filter(row => row.marketValue !== null)
+    assert.equal(total.marketValue, priced.reduce((sum, row) => sum + row.marketValue, 0))
+    assert.equal(total.unrealizedPnl, priced.reduce((sum, row) => sum + row.unrealizedPnl, 0))
+    assert.equal(total.priced, priced.length)
+  }
 })

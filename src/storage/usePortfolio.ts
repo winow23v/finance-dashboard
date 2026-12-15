@@ -30,9 +30,9 @@ type Quote = { price: number | null; change: number | null; date: string | null;
 const noQuote: Quote = { price: null, change: null, date: null }
 
 /** Prices for one ledger: quantities and costs come from the trades alone. */
-export function usePortfolio({ transactions, live, preview, asOf }: { transactions: Transaction[]; live: boolean; preview?: boolean; asOf?: string }) {
+export function usePortfolio({ transactions, live, preview, asOf, ordered }: { transactions: Transaction[]; live: boolean; preview?: boolean; asOf?: string; ordered?: boolean }) {
   const [quotes, setQuotes] = useState<Record<string, Quote>>({})
-  const { holdings, errors } = useMemo(() => buildHoldings(transactions), [transactions])
+  const { holdings, errors } = useMemo(() => buildHoldings(transactions, ordered), [transactions, ordered])
 
   const openKeys = holdings.filter(item => item.quantity > 0).map(item => item.key).join('|')
   useEffect(() => {
