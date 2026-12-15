@@ -160,7 +160,7 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
   }
   const dialogs = <>
     {sheet && <Dialog title={(paper ? '모의 거래 ' : '거래 ') + (sheet.trade ? '수정' : '추가')} onClose={() => setSheet(null)}>
-      <TradeForm initial={sheet} live={live} transactions={sheet.trade ? transactions.filter(tx => tx.id !== sheet.trade!.id) : transactions}
+      <TradeForm initial={sheet} live={live} transactions={transactions}
         usdKrw={usdKrw} deposits={paper ? deposits : undefined} onCancel={() => setSheet(null)} onSave={save} />
     </Dialog>}
     {dialog?.kind === 'topup' && state && userId && <Dialog title="가상 자금 충전" onClose={() => setDialog(null)}>

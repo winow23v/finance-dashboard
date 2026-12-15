@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { StockPicker, type PickedStock } from '../StockPicker'
 import { portfolioMessage, principalOf, type CashEntry, type TradeInput } from '../../services/portfolioApi'
 import { buildHoldings, charges, paperSummary, parseTags, rateOn, holdingKey, type Side, type Transaction } from '../../services/portfolio'
-import { autoPrice, availableCash, maxBuyQuantity, newLedgerErrors, quickQuantity, sellableQuantity, type PricePoint, practiceBuyRefusal } from '../../services/tradeEntry'
+import { autoPrice, availableCash, maxBuyQuantity, newLedgerErrors, quickQuantity, sellableQuantity, type PricePoint, practiceBuyRefusal, editRefusal } from '../../services/tradeEntry'
 import { readKrxStockHistory, readUsStockHistory } from '../../services/stockHistoryCache'
 import { liveLabel, useLiveTrades } from '../../services/liveQuotes'
 import { selectQuote } from '../../services/priceBasis'
@@ -31,7 +31,7 @@ async function readCloses(stock: PickedStock): Promise<Omit<Closes, 'key'>> {
 }
 
 type Props = {
-  /** `trade` is the record being changed; `transactions` is the ledger without it. */
+  /** `trade` is the record being changed; `transactions` is the whole ledger, that record included. */
   initial: { stock: PickedStock | null; side: Side; trade?: Transaction }; live: boolean; transactions: Transaction[]; usdKrw: number | null
   /** Top-ups of the practice account; absent for the real ledger, which has no cash. */
   deposits?: readonly CashEntry[]
@@ -84,10 +84,18 @@ export function TradeForm({ initial, live, transactions, usdKrw, deposits, onSav
   const costs = charges({ fee, tax })
   const valid = form.quantity !== '' && priceText !== '' && quantity > 0 && price >= 0 && fee >= 0 && tax >= 0
   const amount = valid ? quantity * price + (form.side === 'buy' ? costs : -costs) : null
-  const cash = paper ? availableCash(transactions, deposits, rates, form.date) : null
+  const others = original ? transactions.filter(tx => tx.id !== original.id) : transactions
+  const cash = paper ? availableCash(transactions, deposits, rates, form.date, original?.id) : null
   const balance = paper ? paperSummary(transactions, principalOf(deposits), [], rates, usdKrw).cash : null
-  const sellable = stock ? sellableQuantity(transactions, stock, form.date) : 0
-  const held = stock ? buildHoldings(transactions).holdings.find(item => item.key === key)?.quantity ?? 0 : 0
+  const sellable = stock ? sellableQuantity(others, stock, form.date) : 0
+  const ledger = buildHoldings(transactions)
+  const held = stock ? ledger.holdings.find(item => item.key === key)?.quantity ?? 0 : 0
+  // What the record being edited does now, to show the result of replacing it.
+  const replaced = original && ledger.applied.some(tx => tx.id === original.id) ? original : undefined
+  const sign = replaced?.side === 'buy' ? 1 : -1
+  const replacedShares = replaced && holdingKey(replaced) === key ? sign * replaced.quantity : 0
+  const replacedRate = replaced?.currency === 'USD' ? replaced.fxRate ?? rateOn(rates, replaced.date) ?? 0 : 1
+  const replacedCash = replaced ? -sign * (replaced.quantity * replaced.price + sign * charges(replaced)) * replacedRate : 0
   const quickMax = !stock ? 0 : form.side === 'sell' ? sellable
     : paper && cash !== null && rate && price > 0 ? maxBuyQuantity(cash, price * rate, costs * rate) : 0
 
@@ -97,8 +105,8 @@ export function TradeForm({ initial, live, transactions, usdKrw, deposits, onSav
     if (!stock) { setMessage('종목을 검색해 선택해 주세요.'); return }
     if (form.date > today) { setMessage('미래 거래일은 기록할 수 없습니다.'); return }
     if (!valid || paper && !(price > 0)) { setMessage('수량·단가·수수료·세금을 확인해 주세요.'); return }
-    if (form.side === 'sell' && quantity > sellable + 1e-9) { setMessage('보유 수량보다 많이 매도할 수 없습니다.'); return }
-    if (paper && form.side === 'buy') {
+    if (!original && form.side === 'sell' && quantity > sellable + 1e-9) { setMessage('보유 수량보다 많이 매도할 수 없습니다.'); return }
+    if (!original && paper && form.side === 'buy') {
       const refusal = practiceBuyRefusal(amount!, rate, cash)
       if (refusal) { setMessage(refusal); return }
     }
@@ -106,7 +114,17 @@ export function TradeForm({ initial, live, transactions, usdKrw, deposits, onSav
     const trade: TradeInput = { market: stock.market, exchange: stock.exchange, symbol: stock.symbol, name: stock.name.slice(0, 120),
       side: form.side, date: form.date, quantity, price, fee, tax,
       ...(form.memo.trim() ? { memo: form.memo.trim().slice(0, 120) } : {}), ...(tags.length ? { tags } : {}) }
-    const errors = newLedgerErrors(transactions, { ...trade, id: original?.id ?? 'new', currency: stock.currency })
+    if (original) {
+      const reason = editRefusal(transactions, { ...trade, id: original.id, currency: stock.currency,
+        ...(stock.currency === 'USD' && rate ? { fxRate: rate } : {}) }, deposits, rates)
+      if (reason) {
+        setMessage(reason === 'oversell' ? '보유 수량이 모자라게 됩니다. 관련 매수·매도 기록을 확인해 주세요.'
+          : reason === 'cash' ? '매수 가능 현금을 초과하거나, 이후 거래에 쓸 현금이 모자라게 됩니다.'
+            : reason === 'fx' ? '환율을 확인하지 못해 매수 가능 현금을 계산할 수 없습니다. 잠시 후 다시 시도해 주세요.' : '수량·가격·수수료·날짜를 확인해 주세요.')
+        return
+      }
+    }
+    const errors = original ? [] : newLedgerErrors(transactions, { ...trade, id: 'new', currency: stock.currency })
     if (errors.length) {
       setMessage(errors.some(error => error.reason === 'oversell') ? '보유 수량이 모자라게 됩니다. 이후 날짜의 매도 기록을 확인해 주세요.' : '수량·가격·수수료·날짜를 확인해 주세요.')
       return
@@ -152,8 +170,8 @@ export function TradeForm({ initial, live, transactions, usdKrw, deposits, onSav
       {paper && form.side === 'buy' && deposits.length > 0 && deposits.every(entry => entry.date > form.date) && <div><dt>첫 충전일</dt><dd className="num">{deposits[0].date}</dd></div>}
       {stock && <div><dt>{form.side === 'sell' ? '매도 가능 수량' : '보유 수량'}</dt><dd className="num">{quantityText(form.side === 'sell' ? sellable : held)}주</dd></div>}
       <div><dt>거래 금액</dt><dd className="num">{amount === null ? '—' : formatMoney(amount, stock?.currency ?? 'KRW')}</dd></div>
-      {stock && amount !== null && <div><dt>거래 후 보유</dt><dd className="num">{quantityText(Math.round((held + direction * quantity) * 1e8) / 1e8)}주</dd></div>}
-      {paper && amount !== null && balance !== null && rate && <div><dt>거래 후 현금</dt><dd className="num">{won(balance - direction * amount * rate)}</dd></div>}
+      {stock && amount !== null && <div><dt>거래 후 보유</dt><dd className="num">{quantityText(Math.round((held - replacedShares + direction * quantity) * 1e8) / 1e8)}주</dd></div>}
+      {paper && amount !== null && balance !== null && rate && <div><dt>거래 후 현금</dt><dd className="num">{won(balance - replacedCash - direction * amount * rate)}</dd></div>}
     </dl>
     <label>한 줄 복기<input type="text" maxLength={120} placeholder={form.side === 'buy' ? '왜 샀는지 한 줄로' : '왜 팔았는지 한 줄로'} {...field('memo')} /></label>
     <label>태그<input type="text" placeholder="#저평가 #실적 #분할매수" {...field('tags')} /></label>

@@ -34,13 +34,22 @@ type Rates = readonly { observationDate: string; rate: number }[]
 
 /**
  * The KRW a practice buy dated `date` may spend without taking the cash below zero on that day or on any later one.
- * Null when a dollar trade has no reference rate, so the balance cannot be known.
+ * Null when a dollar trade has no reference rate, so the balance cannot be known. `without` leaves out the record being
+ * edited only after the ledger was replayed, so the sales it supported still count.
  */
-export function availableCash(transactions: readonly Transaction[], deposits: readonly { date: string; amount: number }[], rates: Rates, date: string): number | null {
+export function availableCash(transactions: readonly Transaction[], deposits: Deposits, rates: Rates, date: string, without?: string): number | null {
+  const lowest = lowestBalance(buildHoldings(transactions).applied.filter(tx => tx.id !== without), deposits, rates, date)
+  return lowest === null ? null : Math.max(0, lowest)
+}
+
+type Deposits = readonly { date: string; amount: number }[]
+
+/** The lowest end-of-day cash from `date` on; below zero when the trades spend more than was there. */
+function lowestBalance(applied: readonly Transaction[], deposits: Deposits, rates: Rates, date: string): number | null {
   const flows = new Map<string, number>()
   // A top-up can be spent from its own day on, never before.
   for (const deposit of deposits) flows.set(deposit.date, (flows.get(deposit.date) ?? 0) + deposit.amount)
-  for (const tx of buildHoldings(transactions).applied) {
+  for (const tx of applied) {
     const amount = tx.side === 'buy' ? -(tx.quantity * tx.price + charges(tx)) : tx.quantity * tx.price - charges(tx)
     const rate = tx.currency === 'KRW' ? 1 : tx.fxRate ?? rateOn(rates, tx.date)
     if (rate === null) return null
@@ -53,7 +62,28 @@ export function availableCash(transactions: readonly Transaction[], deposits: re
     balance += flows.get(day)!
     if (day >= date) lowest = Math.min(lowest ?? balance, balance)
   }
-  return Math.max(0, lowest ?? balance)
+  return lowest ?? balance
+}
+
+/**
+ * Why changing a recorded trade would be refused, judged on the whole ledger as it would be saved (as the server does);
+ * null when it can be saved. `deposits` is given for the practice account only.
+ */
+export function editRefusal(transactions: readonly Transaction[], next: Transaction, deposits?: Deposits, rates: Rates = []): 'oversell' | 'invalid' | 'cash' | 'fx' | null {
+  const previous = transactions.find(tx => tx.id === next.id)
+  const sameShares = !!previous && holdingKey(previous) === holdingKey(next) && previous.side === next.side
+    && previous.date === next.date && previous.quantity === next.quantity
+  // A memo or a tag changes neither shares nor money, whatever state the rest of the ledger is in.
+  if (sameShares && previous.price === next.price && charges(previous) === charges(next)) return null
+  const candidate = transactions.map(tx => tx.id === next.id ? next : tx)
+  if (!sameShares) {
+    const known = new Set(buildHoldings(transactions).errors.map(error => error.id))
+    const error = buildHoldings(candidate).errors.find(item => item.id === next.id || !known.has(item.id))
+    if (error) return error.reason === 'oversell' ? 'oversell' : 'invalid'
+  }
+  if (!deposits) return null
+  const lowest = lowestBalance(buildHoldings(candidate).applied, deposits, rates, '')
+  return lowest === null ? 'fx' : lowest < -0.5 ? 'cash' : null
 }
 
 /** Why a practice buy of `amount` (in the stock's currency) cannot be recorded; null when the cash covers it. */
