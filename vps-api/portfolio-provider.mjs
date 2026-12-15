@@ -64,6 +64,13 @@ const tradeSchema = {
 const params = (...names) => ({ type: 'object', required: names, properties: Object.fromEntries(names.map(name => [name, uuid])) })
 const body = (required, properties) => ({ type: 'object', additionalProperties: false, required, properties })
 
+// Request validation would turn true into 1, "1" into 1 and null into 0. In a ledger that changes what was entered.
+async function numbersOnly(request, reply) {
+  const trade = request.body?.trade
+  const values = [request.body?.revision, ...['quantity', 'price', 'fee', 'tax'].map(key => trade?.[key])]
+  if (values.some(value => value !== undefined && typeof value !== 'number')) return reply.code(400).send({ code: 'INVALID_TRADE' })
+}
+
 export function registerPortfolio(app, { membership, rateHistory }) {
   const call = (operation, args) => membership.portfolio(operation, args)
 
@@ -78,14 +85,14 @@ export function registerPortfolio(app, { membership, rateHistory }) {
   })
 
   app.post('/api/v1/portfolio/:account/transactions', {
-    schema: { querystring: noQuery, params: params('account'), body: body(['requestId', 'trade'], { requestId: uuid, trade: tradeSchema }) },
+    preValidation: numbersOnly, schema: { querystring: noQuery, params: params('account'), body: body(['requestId', 'trade'], { requestId: uuid, trade: tradeSchema }) },
   }, async (request, reply) => written(reply, await call('trade', {
     member_id: request.memberUser.id, account: request.params.account, action: 'create', target: null, expected: null,
     request: request.body.requestId, trade: await prepared(request.body.trade),
   })))
 
   app.patch('/api/v1/portfolio/:account/transactions/:transaction', {
-    schema: { querystring: noQuery, params: params('account', 'transaction'), body: body(['revision', 'trade'], { revision, trade: tradeSchema }) },
+    preValidation: numbersOnly, schema: { querystring: noQuery, params: params('account', 'transaction'), body: body(['revision', 'trade'], { revision, trade: tradeSchema }) },
   }, async (request, reply) => written(reply, await call('trade', {
     member_id: request.memberUser.id, account: request.params.account, action: 'update', target: request.params.transaction,
     expected: request.body.revision, request: null, trade: await prepared(request.body.trade),
@@ -106,7 +113,7 @@ export function registerPortfolio(app, { membership, rateHistory }) {
   })))
 
   app.post('/api/v1/portfolio/:account/reset', {
-    schema: { querystring: noQuery, params: params('account'), body: body(['revision'], { revision }) },
+    preValidation: numbersOnly, schema: { querystring: noQuery, params: params('account'), body: body(['revision'], { revision }) },
   }, async (request, reply) => written(reply, await call('reset', {
     member_id: request.memberUser.id, account: request.params.account, expected: request.body.revision,
   })))

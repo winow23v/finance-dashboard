@@ -243,6 +243,39 @@ test('the real ledger has no cash limit, refuses new short sales and lets a reco
   assert.equal((await add('bob', real.id, kr('buy', 1, 1000, { symbol: '000660' }))).statusCode, 200)
 })
 
+test('a short left by a removed record cannot be used to sell shares that are not held', async () => {
+  const { real } = await read('admin')
+  const stock = { symbol: '035720' }
+  await add('admin', real.id, kr('buy', 10, 1000, { ...stock, date: day(-9) }))
+  await add('admin', real.id, kr('sell', 10, 1000, { ...stock, date: day(-8) }))
+  let account = (await add('admin', real.id, kr('buy', 10, 1000, { ...stock, date: day(-7) }))).json().account
+  account = (await drop('admin', real.id, account.transactions[0].id, account.revision)).json().account
+  // The books now read -10, then 0: nothing is held, so nothing can be sold.
+  assert.deepEqual(code(await add('admin', real.id, kr('sell', 10, 1000, { ...stock, date: day(-6) }))), [409, 'OVERSELL'])
+  assert.deepEqual(code(await add('admin', real.id, kr('sell', 1, 1000, { ...stock, date: day(-8) }))), [409, 'OVERSELL'])
+  // Restoring the missing purchase is still possible.
+  assert.equal((await add('admin', real.id, kr('buy', 10, 1000, { ...stock, date: day(-9) }))).statusCode, 200)
+})
+
+test('a request repeated after a reset never brings the closed account back', async () => {
+  const paper = await fresh('alice')
+  const [money, order] = [randomUUID(), randomUUID()]
+  await topup('alice', paper.id, 100_000, money)
+  const filled = (await add('alice', paper.id, kr('buy', 1, 1000), order)).json().account
+  await reset('alice', paper.id, filled.revision)
+  assert.deepEqual(code(await topup('alice', paper.id, 100_000, money)), [409, 'ACCOUNT_CLOSED'])
+  assert.deepEqual(code(await add('alice', paper.id, kr('buy', 1, 1000), order)), [409, 'ACCOUNT_CLOSED'])
+  assert.deepEqual(code(await drop('alice', paper.id, filled.transactions[0].id, filled.revision)), [409, 'ACCOUNT_CLOSED'])
+})
+
+test('numbers sent as something else are refused, not converted', async () => {
+  const { real } = await read('bob')
+  for (const bad of [{ quantity: true }, { quantity: '1' }, { price: null }, { price: '10' }, { fee: null }, { tax: false }]) {
+    assert.deepEqual(code(await add('bob', real.id, { ...kr('buy', 1, 1000), ...bad })), [400, 'INVALID_TRADE'], JSON.stringify(bad))
+  }
+  assert.equal((await request('bob', 'POST', `/api/v1/portfolio/${real.id}/reset`, { revision: '1' })).statusCode, 400)
+})
+
 test('reset opens an empty paper account, keeps the old one and touches nothing else', async () => {
   const paper = await fresh('alice')
   await topup('alice', paper.id)

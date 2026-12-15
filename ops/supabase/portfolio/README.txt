@@ -3,7 +3,7 @@ Portfolio migration 202612160001 (prepared 2026-12-15, NOT applied)
 Purpose: keep each member's real and practice ledgers in the database, with virtual top-ups instead
 of a browser-stored seed amount. Browser records are not imported.
 
-Safety: three new tables and seven functions only; no existing table, row or policy is changed. RLS on,
+Safety: three new tables and eight functions only; no existing table, row or policy is changed. RLS on,
 restrictive deny for anon/authenticated, service_role via functions, members reach their own accounts
 only through the API (the user id comes from the verified token, never from the request).
 

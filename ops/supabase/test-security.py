@@ -39,7 +39,7 @@ PORTFOLIO_TABLES = ['finance_portfolio_accounts', 'finance_portfolio_transaction
 PORTFOLIO_GRANTS = dict(finance_portfolio_accounts="array['INSERT','SELECT','UPDATE']",
                         finance_portfolio_transactions="array['INSERT','SELECT','UPDATE']",
                         finance_portfolio_cash_ledger="array['INSERT','SELECT']")
-PORTFOLIO_FUNCTIONS = ['finance_portfolio_state(uuid)', 'finance_portfolio_read(uuid)', 'finance_portfolio_lowest_held(uuid,text,text,text)',
+PORTFOLIO_FUNCTIONS = ['finance_portfolio_state(uuid)', 'finance_portfolio_read(uuid)', 'finance_portfolio_held(uuid,text,text,text)', 'finance_portfolio_newly_short(jsonb,jsonb)',
                        'finance_portfolio_cash_shortfall(uuid)', 'finance_portfolio_trade(uuid,uuid,text,uuid,integer,uuid,jsonb)',
                        'finance_portfolio_topup(uuid,uuid,uuid,numeric)', 'finance_portfolio_reset(uuid,uuid,integer)']
 AFTER_DENY = [WORKSPACE, CONSENT, PORTFOLIO]

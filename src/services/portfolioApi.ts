@@ -16,7 +16,7 @@ export const principalOf = (cash: readonly CashEntry[]) => cash.reduce((sum, ent
 
 export function parseAccount(value: unknown, kind?: AccountKind): AccountState {
   const item = value as Record<string, unknown> | null
-  if (!item || typeof item !== 'object' || typeof item.id !== 'string' || (item.kind !== 'real' && item.kind !== 'paper') || (kind && item.kind !== kind)
+  if (!item || typeof item !== 'object' || typeof item.id !== 'string' || (item.status !== undefined && item.status !== 'active') || (item.kind !== 'real' && item.kind !== 'paper') || (kind && item.kind !== kind)
     || !Number.isSafeInteger(item.revision) || !Array.isArray(item.transactions) || !Array.isArray(item.cash)) throw new Error('Invalid portfolio')
   const transactions = parseTransactions(item.transactions.map(row => Object.fromEntries(Object.entries(row as object).filter(([, field]) => field !== null))))
   // A record that cannot be read would silently change every total, so the whole answer is refused.
@@ -121,10 +121,14 @@ async function write(userId: string, account: AccountState, method: string, path
     const next = parseAccount((await response.json() as Record<string, unknown>).account, account.kind)
     if (epoch !== memberDataEpoch() || view.userId !== userId || !view.data) return
     writes++
+    // Answers can arrive out of order: one for an account the screen has since replaced, or older than what it shows, is dropped.
+    const shown = view.data[account.kind]
+    if (shown.id !== account.id || (shown.id === next.id && next.revision < shown.revision)) return
     publish({ ...view, data: { ...view.data, [account.kind]: next } })
   } catch (error) {
     // Refused, or unknown whether it arrived: read what is stored before the member decides anything.
-    if (epoch === memberDataEpoch()) void loadPortfolio(userId, true)
+    // A read already on its way may be older than this write, so it is not waited for.
+    if (epoch === memberDataEpoch()) { pending = undefined; void loadPortfolio(userId, true) }
     throw error instanceof PortfolioError ? error : new PortfolioError('UNKNOWN')
   }
 }

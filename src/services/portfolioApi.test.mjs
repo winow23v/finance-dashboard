@@ -60,6 +60,50 @@ test('a write changes the screen only when confirmed, and another member sees no
   assert.equal(api.portfolioView().data, undefined)
 })
 
+test('a late answer never puts an older ledger, or a closed account, back on screen', async () => {
+  respond = answer
+  await api.loadPortfolio('user-1', true)
+  const paper = api.portfolioView().data.paper
+  const held = []
+  respond = () => new Promise(resolve => held.push(state => resolve(Response.json({ account: state }))))
+  const first = api.topUp('user-1', paper, 'r1', 100_000)
+  const second = api.topUp('user-1', paper, 'r2', 100_000)
+  held[1](account('paper', { revision: 3 }))
+  await second
+  held[0](account('paper', { revision: 2 }))
+  await first
+  assert.equal(api.portfolioView().data.paper.revision, 3)
+  const current = api.portfolioView().data.paper
+  const late = api.topUp('user-1', current, 'r3', 100_000)
+  const restart = api.resetAccount('user-1', current)
+  held[3](account('paper', { id: 'paper-2' }))
+  await restart
+  held[2](account('paper', { revision: 4 }))
+  await late
+  assert.equal(api.portfolioView().data.paper.id, 'paper-2')
+  assert.throws(() => api.parseAccount(account('paper', { status: 'closed' })))
+})
+
+test('after an unanswered write the ledger is read again, not taken from a read already on its way', async () => {
+  respond = answer
+  await api.loadPortfolio('user-1', true)
+  const paper = api.portfolioView().data.paper
+  const reads = []
+  respond = (url, options) => {
+    if (options.method === 'POST') throw new TypeError('connection lost')
+    return new Promise(resolve => reads.push(revision => resolve(Response.json({ real: account('real'), paper: account('paper', { revision }) }))))
+  }
+  const early = api.loadPortfolio('user-1', true)
+  await assert.rejects(api.topUp('user-1', paper, 'r1', 100_000))
+  await new Promise(resolve => setTimeout(resolve))
+  assert.equal(reads.length, 2, 'a new read starts')
+  reads[1](2)
+  reads[0](1)
+  await early
+  await api.loadPortfolio('user-1')
+  assert.equal(api.portfolioView().data.paper.revision, 2)
+})
+
 test('an unreadable record refuses the whole answer instead of changing the totals', () => {
   assert.throws(() => api.parseAccount(account('paper', { transactions: [{ id: 'z' }] })))
   const trade = { id: 't', market: 'KR', exchange: 'XKRX', symbol: '005930', name: null, side: 'buy', date: '2026-12-15', quantity: 1, price: 100, fee: 0, tax: 0,

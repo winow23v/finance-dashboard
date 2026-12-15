@@ -132,16 +132,36 @@ begin
 end;
 $$;
 
--- The lowest number of shares of one stock held at the end of any day (0 when never traded).
-create function public.finance_portfolio_lowest_held(target uuid, stock_market text, stock_exchange text, stock_symbol text, out held numeric, out day date)
+-- Shares of one stock held at the end of every day it was traded, as {"YYYY-MM-DD": shares}.
+create function public.finance_portfolio_held(target uuid, stock_market text, stock_exchange text, stock_symbol text)
+returns jsonb
 language sql stable security invoker
 set search_path = ''
 as $$
-  select coalesce(min(d.held), 0), (array_agg(d.day order by d.held, d.day))[1]
+  select coalesce(jsonb_object_agg(to_char(d.day, 'YYYY-MM-DD'), d.held), '{}'::jsonb)
   from (select t.trade_date as day, sum(sum(case when t.side = 'buy' then t.quantity else -t.quantity end)) over (order by t.trade_date) as held
     from public.finance_portfolio_transactions t
     where t.account_id = target and t.deleted_at is null and t.market = stock_market and t.exchange = stock_exchange and t.symbol = stock_symbol
     group by t.trade_date) d;
+$$;
+
+-- The first day whose balance is short, and shorter than it was before the change. Days are compared one by one, so a
+-- short left by a removed record never covers for a new one on another day.
+create function public.finance_portfolio_newly_short(before jsonb, after jsonb)
+returns date
+language sql immutable security invoker
+set search_path = ''
+as $$
+  with days as (
+    select e.key as day, e.value::numeric as was, null::numeric as now from jsonb_each_text(before) e
+    union all
+    select e.key, null::numeric, e.value::numeric from jsonb_each_text(after) e),
+  merged as (select d.day, max(d.was) as was, max(d.now) as now from days d group by d.day),
+  -- A day without a row carries the balance of the day before it.
+  grouped as (select m.*, count(m.was) over (order by m.day) as was_group, count(m.now) over (order by m.day) as now_group from merged m),
+  filled as (select g.day, coalesce(max(g.was) over (partition by g.was_group), 0) as was,
+    coalesce(max(g.now) over (partition by g.now_group), 0) as now from grouped g)
+  select f.day::date from filled f where f.now < least(f.was, 0) order by f.day limit 1;
 $$;
 
 -- The first day a practice account's cash would end below zero; null when it never does. A top-up counts from its own day.
@@ -173,9 +193,8 @@ declare
   previous public.finance_portfolio_transactions;
   next_row public.finance_portfolio_transactions;
   today date := (now() at time zone 'Asia/Seoul')::date;
-  before_old numeric := 0;
-  before_new numeric := 0;
-  low numeric;
+  before_old jsonb := '{}';
+  before_new jsonb := '{}';
   low_day date;
   short_day date;
   refusal jsonb;
@@ -215,6 +234,9 @@ begin
     end if;
   end if;
 
+  if owned.status <> 'active' then
+    return jsonb_build_object('error', 'ACCOUNT_CLOSED');
+  end if;
   if action = 'create' then
     if request is null then
       return jsonb_build_object('error', 'INVALID_TRADE');
@@ -228,9 +250,6 @@ begin
       end if;
       return jsonb_build_object('account', public.finance_portfolio_state(account));
     end if;
-  end if;
-  if owned.status <> 'active' then
-    return jsonb_build_object('error', 'ACCOUNT_CLOSED');
   end if;
 
   if action <> 'create' then
@@ -271,10 +290,10 @@ begin
     if action = 'create' and (select count(*) from public.finance_portfolio_transactions t where t.account_id = account) >= 5000 then
       return jsonb_build_object('error', 'TRADE_LIMIT');
     end if;
-    select held into before_new from public.finance_portfolio_lowest_held(account, next_row.market, next_row.exchange, next_row.symbol);
+    before_new := public.finance_portfolio_held(account, next_row.market, next_row.exchange, next_row.symbol);
   end if;
   if action <> 'create' then
-    select held into before_old from public.finance_portfolio_lowest_held(account, previous.market, previous.exchange, previous.symbol);
+    before_old := public.finance_portfolio_held(account, previous.market, previous.exchange, previous.symbol);
   end if;
 
   begin
@@ -298,14 +317,16 @@ begin
     -- removing a record is always allowed there, and the screen then lists what no longer adds up.
     if owned.kind = 'paper' or action <> 'delete' then
       if action <> 'delete' then
-        select held, day into low, low_day from public.finance_portfolio_lowest_held(account, next_row.market, next_row.exchange, next_row.symbol);
-        if low < least(before_new, 0) then
+        low_day := public.finance_portfolio_newly_short(before_new,
+          public.finance_portfolio_held(account, next_row.market, next_row.exchange, next_row.symbol));
+        if low_day is not null then
           refusal := jsonb_build_object('error', 'OVERSELL', 'date', low_day, 'symbol', next_row.symbol);
         end if;
       end if;
       if refusal is null and action <> 'create' then
-        select held, day into low, low_day from public.finance_portfolio_lowest_held(account, previous.market, previous.exchange, previous.symbol);
-        if low < least(before_old, 0) then
+        low_day := public.finance_portfolio_newly_short(before_old,
+          public.finance_portfolio_held(account, previous.market, previous.exchange, previous.symbol));
+        if low_day is not null then
           refusal := jsonb_build_object('error', 'OVERSELL', 'date', low_day, 'symbol', previous.symbol);
         end if;
       end if;
@@ -353,15 +374,15 @@ begin
   if request is null or amount is null or amount not in (100000, 300000, 500000, 1000000, 5000000, 10000000) then
     return jsonb_build_object('error', 'INVALID_AMOUNT');
   end if;
+  if owned.status <> 'active' then
+    return jsonb_build_object('error', 'ACCOUNT_CLOSED');
+  end if;
   select c.amount into previous from public.finance_portfolio_cash_ledger c where c.account_id = account and c.request_id = request;
   if found then
     if previous <> amount then
       return jsonb_build_object('error', 'REQUEST_REUSED');
     end if;
     return jsonb_build_object('account', public.finance_portfolio_state(account));
-  end if;
-  if owned.status <> 'active' then
-    return jsonb_build_object('error', 'ACCOUNT_CLOSED');
   end if;
   select coalesce(sum(c.amount), 0), count(*) into total, entries from public.finance_portfolio_cash_ledger c where c.account_id = account;
   if total + amount > 1000000000000 or entries >= 1000 then
@@ -411,14 +432,16 @@ $$;
 
 revoke all on function public.finance_portfolio_state(uuid) from public, anon, authenticated, service_role;
 revoke all on function public.finance_portfolio_read(uuid) from public, anon, authenticated, service_role;
-revoke all on function public.finance_portfolio_lowest_held(uuid, text, text, text) from public, anon, authenticated, service_role;
+revoke all on function public.finance_portfolio_held(uuid, text, text, text) from public, anon, authenticated, service_role;
+revoke all on function public.finance_portfolio_newly_short(jsonb, jsonb) from public, anon, authenticated, service_role;
 revoke all on function public.finance_portfolio_cash_shortfall(uuid) from public, anon, authenticated, service_role;
 revoke all on function public.finance_portfolio_trade(uuid, uuid, text, uuid, integer, uuid, jsonb) from public, anon, authenticated, service_role;
 revoke all on function public.finance_portfolio_topup(uuid, uuid, uuid, numeric) from public, anon, authenticated, service_role;
 revoke all on function public.finance_portfolio_reset(uuid, uuid, integer) from public, anon, authenticated, service_role;
 grant execute on function public.finance_portfolio_state(uuid) to service_role;
 grant execute on function public.finance_portfolio_read(uuid) to service_role;
-grant execute on function public.finance_portfolio_lowest_held(uuid, text, text, text) to service_role;
+grant execute on function public.finance_portfolio_held(uuid, text, text, text) to service_role;
+grant execute on function public.finance_portfolio_newly_short(jsonb, jsonb) to service_role;
 grant execute on function public.finance_portfolio_cash_shortfall(uuid) to service_role;
 grant execute on function public.finance_portfolio_trade(uuid, uuid, text, uuid, integer, uuid, jsonb) to service_role;
 grant execute on function public.finance_portfolio_topup(uuid, uuid, uuid, numeric) to service_role;
