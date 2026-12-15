@@ -15,7 +15,7 @@ const refusalStatus = {
   CHALLENGE_NOT_FOUND: 404,
   REVISION_CONFLICT: 409, ALREADY_RUNNING: 409, REQUEST_REUSED: 409, CHALLENGE_ENDED: 409, CHALLENGE_ABANDONED: 409, MARKET_NOT_ALLOWED: 409,
   INSUFFICIENT_CASH: 409, OVERSELL: 409, TRADE_LIMIT: 409, PERIOD_UNAVAILABLE: 409, NOT_ENDED: 409,
-  CALENDAR_UNAVAILABLE: 409, MARKET_CLOSED: 409,
+  CALENDAR_UNAVAILABLE: 409, MARKET_CLOSED: 409, QUOTES_NOT_PERMITTED: 403,
   INVALID_CHALLENGE: 400, INVALID_TRADE: 400,
   STALE_QUOTE: 503, QUOTE_UNAVAILABLE: 503, FX_UNAVAILABLE: 503, VALUATION_INCOMPLETE: 503,
 }
@@ -57,9 +57,12 @@ async function numbersOnly(request, reply) {
  * @param {object} deps membership (finance RPC), rateHistory (USD/KRW history), toss (read-only quotes and candles),
  *   calendar (KRX), clock, settleEveryMs (0 = no background sweep), log
  */
-export function registerChallenge(app, { membership, rateHistory, toss, calendar = createKrxCalendar(), clock = Date.now, settleEveryMs = 0, quoteMaxAge = quoteMaxAgeMs(), log = () => {} }) {
+export function registerChallenge(app, { membership, rateHistory, toss, calendar = createKrxCalendar(), clock = Date.now, settleEveryMs = 0, fillsEnabled = process.env.CHALLENGE_TOSS_FILLS === '1', quoteMaxAge = quoteMaxAgeMs(), log = () => {} }) {
   const call = (operation, args) => membership.challenge(operation, args)
   const quotesReady = () => Boolean(toss?.enabled && toss.configured && typeof toss.quotes === 'function')
+  // The Toss market data is licensed for the owner's personal use. Until that is confirmed to cover filling other members'
+  // orders (CHALLENGE_TOSS_FILLS=1), only the owner's challenge trades on it; everyone else can join and see the account.
+  const mayTrade = memberId => fillsEnabled || Boolean(membership.isAdmin?.(memberId))
 
   /** What a join would look like right now: end, remaining trading days per market, and whether the calendar covers it. */
   function offers(now) {
@@ -110,7 +113,7 @@ export function registerChallenge(app, { membership, rateHistory, toss, calendar
     const result = await call('read', { member_id: request.memberUser.id })
     return {
       serverTime: new Date(now).toISOString(), amounts: challengeAmounts, defaultAmount: 1_000_000, defaultWeeks: 2, offers: offers(now),
-      trading: { quotes: quotesReady() },
+      trading: { quotes: quotesReady() && mayTrade(request.memberUser.id), reason: !mayTrade(request.memberUser.id) ? 'not-permitted' : quotesReady() ? null : 'unavailable' },
       current: result?.current ? challengeState(result.current) : null,
       // Trading days left in each market until the end; null where no published calendar covers the span.
       remaining: result?.current ? Object.fromEntries(['KR', 'US'].map(market =>
@@ -152,6 +155,7 @@ export function registerChallenge(app, { membership, rateHistory, toss, calendar
     const { market, symbol, quantity } = request.body
     // Whole shares only, in both markets.
     if (!symbolPattern[market].test(symbol) || !Number.isInteger(quantity)) return refuse(reply, 'INVALID_TRADE')
+    if (!mayTrade(request.memberUser.id)) return refuse(reply, 'QUOTES_NOT_PERMITTED')
     const now = clock()
     const quote = await fillQuote(market, symbol, now)
     if (quote.error) return refuse(reply, quote.error)
@@ -188,7 +192,7 @@ export function registerChallenge(app, { membership, rateHistory, toss, calendar
     const zoneDay = market === 'US' ? newYorkDay : seoulDay
     const session = market === 'US' ? usRegular : day => krRegular(day, calendar)
     const sameDay = abandoned ? session(zoneDay(valueAt)) : null
-    const inSession = sameDay && valueAt < sameDay.close
+    const inSession = sameDay && valueAt >= sameDay.open && valueAt < sameDay.close
     const day = inSession ? sameDay.day : lastSessionDay(market, valueAt, calendar)
     if (!day) return null
     const closes = session(day)?.close

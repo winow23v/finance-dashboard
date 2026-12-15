@@ -29,7 +29,11 @@ export function validTransaction(tx: Transaction) {
 const recordKey = (tx: Transaction) => [tx.id, holdingKey(tx), tx.side, tx.date, tx.quantity, tx.price, tx.fee, tx.tax ?? 0, tx.currency].join('|')
 
 /** `applied` is the trades that count: every screen derives holdings and cash from this one list. */
-export function buildHoldings(transactions: readonly Transaction[]): { holdings: Holding[]; errors: LedgerError[]; applied: Transaction[] } {
+/**
+ * `ordered` keeps the given order as the order of execution (the challenge ledger, where the server fixes it): the daily
+ * buys-before-sells rule below belongs to the date-only real and practice ledgers and is not applied to it.
+ */
+export function buildHoldings(transactions: readonly Transaction[], ordered = false): { holdings: Holding[]; errors: LedgerError[]; applied: Transaction[] } {
   const seen = new Set<string>()
   const applied: Transaction[] = []
   const errors: LedgerError[] = []
@@ -39,9 +43,9 @@ export function buildHoldings(transactions: readonly Transaction[]): { holdings:
     errors.push({ id: tx.id, reason: 'duplicate' })
     return false
   })
-  const ordered = unique.sort((a, b) => a.date.localeCompare(b.date) || (a.side === b.side ? 0 : a.side === 'buy' ? -1 : 1))
+  const sequence = ordered ? unique : unique.sort((a, b) => a.date.localeCompare(b.date) || (a.side === b.side ? 0 : a.side === 'buy' ? -1 : 1))
   const map = new Map<string, Holding>()
-  for (const tx of ordered) {
+  for (const tx of sequence) {
     if (!validTransaction(tx)) { errors.push({ id: tx.id, reason: 'invalid' }); continue }
     const key = holdingKey(tx)
     const holding = map.get(key) ?? { key, market: tx.market, exchange: tx.exchange, symbol: tx.symbol, name: tx.name, currency: tx.currency,
@@ -197,12 +201,28 @@ export function assetShares(holdingsValue: number, cash: number) {
 }
 
 /**
- * The two shares as shown on screen: stock rounded to one decimal and cash as the remainder, so what is printed always adds up
- * to 100.0%. Only the printed figures change; the shares given in (and every amount behind them) are never touched.
+ * The two shares as shown on screen: stock rounded to two decimals and cash as the remainder, so what is printed always adds up
+ * to exactly 100.00%. Only the printed figures change; the shares given in (and every amount behind them) are never touched.
  */
 export function displayShares(shares: { stock: number; cash: number }) {
-  const stock = Math.min(100, Math.max(0, Math.round(shares.stock * 10) / 10))
-  return { stock, cash: Math.round((100 - stock) * 10) / 10 }
+  const stock = Math.min(10_000, Math.max(0, Math.round(shares.stock * 100)))
+  return { stock: stock / 100, cash: (10_000 - stock) / 100 }
+}
+
+/**
+ * Printed percentages of a list of amounts that add up to exactly 100.00 (largest remainder, in hundredths of a percent).
+ * Null when there is nothing to divide, so an empty or unpriced list never prints a made-up 100%.
+ */
+export function displayWeights(values: readonly number[]): number[] | null {
+  const amounts = values.map(value => Number.isFinite(value) && value > 0 ? value : 0)
+  const total = amounts.reduce((sum, value) => sum + value, 0)
+  if (!(total > 0)) return null
+  const exact = amounts.map(value => value / total * 10_000)
+  const parts = exact.map(Math.floor)
+  let left = 10_000 - parts.reduce((sum, value) => sum + value, 0)
+  exact.map((value, index) => ({ index, rest: value - parts[index] })).sort((a, b) => b.rest - a.rest || a.index - b.index)
+    .forEach(({ index }) => { if (left > 0 && amounts[index] > 0) { parts[index]++; left-- } })
+  return parts.map(value => value / 100)
 }
 
 /** Reference rate published on the date or up to 10 days before it (weekends and holidays); null outside the history. */

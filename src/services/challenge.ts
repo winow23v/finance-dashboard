@@ -15,7 +15,7 @@ export type Challenge = {
 export type Offer = { weeks: 1 | 2 | 4; available: boolean; startsAt?: string; endsAt?: string; firstWeek?: string
   remainingDays?: { KR: number | null; US: number | null }; markets: Record<ChallengeMarkets, boolean> }
 export type ChallengeView = { serverTime: string; amounts: number[]; defaultAmount: number; defaultWeeks: number; offers: Offer[]
-  trading: { quotes: boolean }; remaining: { KR: number | null; US: number | null } | null; current: Challenge | null; history: Challenge[] }
+  trading: { quotes: boolean; reason?: 'not-permitted' | 'unavailable' | null }; remaining: { KR: number | null; US: number | null } | null; current: Challenge | null; history: Challenge[] }
 
 export const marketLabels: Record<ChallengeMarkets, string> = { KR: '국내', US: '미국', KR_US: '국내·미국' }
 export const statusLabels: Record<ChallengeStatus, string> = { active: '진행 중', finalizing: '종료 처리 중', completed: '정상 종료', abandoned: '중도 포기' }
@@ -82,11 +82,12 @@ export function challengeFigures(challenge: Challenge, valued: readonly { quanti
 /** Realized profit per currency from the ledger (average-cost method, as the portfolio screen does). */
 export function realizedByCurrency(trades: readonly Transaction[]) {
   const out: Record<'KRW' | 'USD', number> = { KRW: 0, USD: 0 }
-  for (const holding of buildHoldings([...trades]).holdings) out[holding.currency] += holding.realizedPnl
+  for (const holding of buildHoldings([...trades], true).holdings) out[holding.currency] += holding.realizedPnl
   return out
 }
 
 const errorMessages: Record<string, string> = {
+  QUOTES_NOT_PERMITTED: '시세 제공 조건이 확인될 때까지 이 계정에서는 챌린지 매매를 할 수 없습니다. 참가와 조회는 가능합니다.',
   ALREADY_RUNNING: '이미 참가 중인 챌린지가 있습니다. 한 번에 하나만 참가할 수 있습니다.',
   CALENDAR_UNAVAILABLE: '공식 거래일 일정이 확정되지 않은 기간이 포함되어 참가할 수 없습니다. 다른 기간이나 시장을 선택해 주세요.',
   PERIOD_UNAVAILABLE: '선택한 기간으로는 시작할 수 없습니다. 최신 일정을 다시 불러와 주세요.',

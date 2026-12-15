@@ -111,6 +111,14 @@ export function sampleResponse(path: string, method: string, body?: string): Res
   const route = url.pathname
   const q = url.searchParams
 
+  // Preview only: lets a test change last-trade prices while the screen is open (localStorage 'finance-sample-prices' = '{"005930":72800}').
+  // They are stamped one day ahead so they count as newer than the sample's confirmed close.
+  if (route === '/api/v1/toss/stream/latest') return json({ stream: { phase: 'not-enabled' }, quotes: [] })
+  if (route === '/api/v1/toss/quotes') {
+    const prices = JSON.parse(localStorage.getItem('finance-sample-prices') ?? '{}') as Record<string, number>
+    return json({ quotes: (q.get('symbols') ?? '').split(',').filter(symbol => prices[symbol]).map(symbol => ({
+      symbol, price: prices[symbol], observedAt: new Date(Date.now() + 86_400_000).toISOString() })) })
+  }
   if (route.startsWith('/api/v1/challenge')) { const result = sampleChallenge(route, method, body); if (result) return json(result) }
   if (route.startsWith('/api/v1/portfolio')) { const result = samplePortfolio(route, method, body); if (result) return json(result) }
   if (route.startsWith('/api/v1/screener')) { const body = sampleScreener(route, q); if (body) return json(body) }

@@ -25,8 +25,9 @@ const toss = { get enabled() { return tossOn }, configured: true,
 const fx = { async history() { return { points: [{ observationDate: '2026-12-14', rate: 1450 }], source: { name: 'Frankfurter v2' } } } }
 
 let app
+let membership
 before(async () => {
-  const membership = createMembership({
+  membership = createMembership({
     url: 'https://example.supabase.co', publicKey: 'sb_publishable_fixture-public', secretKey: 'sb_secret_fixture-server', adminId: randomUUID(),
     fetchImpl: async (url, request) => {
       if (url.pathname === '/auth/v1/user') return Response.json({ id: alice, email: 'a@example.test', email_confirmed_at: '2026-01-01', app_metadata: { provider: 'google' } })
@@ -38,7 +39,7 @@ before(async () => {
       return Response.json(typeof answer === 'function' ? answer(JSON.parse(request.body)) : answer ?? {})
     },
   })
-  app = await buildApp({ logger: false, membership, fx, toss, memberRateLimit: 10_000, challengeClock: () => now })
+  app = await buildApp({ logger: false, membership, fx, toss, memberRateLimit: 10_000, challengeClock: () => now, challengeFills: true })
 })
 after(async () => { await app?.close() })
 const reset = () => { calls = []; answers = {}; quotes = []; candles = {}; tossOn = true }
@@ -245,4 +246,35 @@ test('the session is judged when the quote arrives, not when the request did', a
   assert.equal((await buy()).json().code, 'MARKET_CLOSED')
   assert.equal(calls.length, 0)
   toss.quotes = async symbols => { if (!quotes) throw new Error('down'); return quotes.filter(row => symbols.includes(row.symbol)) }
+})
+
+test('abandoned before the session opens: the close before it, not the future close of that day', async () => {
+  reset()
+  const item = { id: challengeId, status: 'abandoned', valueAt: new Date(kst('2026-12-15T08:00:00')).toISOString(), positions: [
+    { market: 'KR', exchange: 'XKRX', symbol: '005930', currency: 'KRW', quantity: 3 }] }
+  answers.due = [item]
+  answers.settle = { challenge: state({ status: 'abandoned' }) }
+  candles['005930'] = [{ tradingDate: '2026-12-14', close: 100, currency: 'KRW' }, { tradingDate: '2026-12-15', close: 50, currency: 'KRW' }]
+  now = kst('2026-12-15T16:00:00') // the 15th has closed and is available, but it is after the abandonment
+  assert.equal((await app.challengeSweep()).settled, 1)
+  const price = calls.find(call => call.operation === 'settle').args.valuation.prices[0]
+  assert.deepEqual([price.price, price.tradingDate], [100, '2026-12-14'])
+})
+
+test('without the licence confirmation only the owner fills orders on Toss prices; others can still read their challenge', async () => {
+  reset()
+  const closed = await buildApp({ logger: false, membership, fx, toss, memberRateLimit: 10_000, challengeClock: () => now, challengeFills: false })
+  try {
+    answers.trade = { challenge: state() }
+    answers.read = { current: null, history: [] }
+    now = kst('2026-12-15T10:00:00')
+    quotes = quote('005930', 71_200, now - 1000)
+    const response = await closed.inject({ method: 'POST', url: `/api/v1/challenge/${challengeId}/trades`, headers: auth,
+      payload: { requestId: randomUUID(), market: 'KR', symbol: '005930', side: 'buy', quantity: 3 } })
+    assert.equal(response.statusCode, 403)
+    assert.equal(response.json().code, 'QUOTES_NOT_PERMITTED')
+    assert.equal(calls.length, 0)
+    const view = (await closed.inject({ method: 'GET', url: '/api/v1/challenge', headers: auth })).json()
+    assert.deepEqual(view.trading, { quotes: false, reason: 'not-permitted' })
+  } finally { await closed.close() }
 })

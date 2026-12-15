@@ -96,3 +96,18 @@ test('a failed or unreadable answer is a failed read, never an empty challenge',
     assert.equal(api.challengeView().data, undefined)
   }
 })
+
+test('the challenge ledger is calculated in execution order, not buys-first within a day', async () => {
+  const { buildHoldings } = await server.ssrLoadModule('/src/services/portfolio.ts')
+  const { realizedByCurrency } = challenge
+  const trade = (id, side, price) => ({ id, market: 'KR', exchange: 'XKRX', symbol: '005930', side, date: '2026-12-15', quantity: 1, price, fee: 0, currency: 'KRW' })
+  const ledger = [trade('a', 'buy', 100), trade('b', 'sell', 200), trade('c', 'buy', 300)]
+  const ordered = buildHoldings(ledger, true)
+  assert.equal(ordered.holdings[0].averageCost, 300)
+  assert.equal(ordered.holdings[0].realizedPnl, 100)
+  assert.equal(realizedByCurrency(ledger).KRW, 100)
+  // date-only ledgers (real and practice accounts) keep their rule
+  assert.equal(buildHoldings(ledger).holdings[0].averageCost, 200)
+  // a sell that comes first in execution order really is an oversell
+  assert.equal(buildHoldings([trade('x', 'sell', 100), trade('y', 'buy', 90)], true).errors[0].reason, 'oversell')
+})

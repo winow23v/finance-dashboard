@@ -10,6 +10,14 @@ const today = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 
 const priced = (trade: Row) => ({ ...trade, currency: trade.market === 'US' ? 'USD' : 'KRW',
   ...(trade.market === 'US' && { fxRate: 1400, fxDate: trade.date, fxSource: 'SAMPLE' }) })
 
+// Preview only: localStorage 'finance-sample-seed' = '1' opens the paper account with 1,000,000 won and six Samsung shares,
+// so screens that need a priced position can be checked.
+if (typeof localStorage !== 'undefined' && localStorage.getItem('finance-sample-seed') === '1') {
+  accounts.paper.cash.push({ id: 'cash-seed', kind: 'initial_topup', amount: 1_000_000, currency: 'KRW', date: today(), createdAt: new Date().toISOString() })
+  accounts.paper.transactions.push({ id: 'trade-seed', market: 'KR', exchange: 'XKRX', symbol: '005930', name: '삼성전자', side: 'buy', date: today(),
+    quantity: 6, price: 71_700, fee: 0, tax: 0, currency: 'KRW' })
+}
+
 export function samplePortfolio(route: string, method: string, body?: string): unknown {
   if (route === '/api/v1/portfolio') return structuredClone(accounts)
   const [, id, resource, record] = /^\/api\/v1\/portfolio\/([^/]+)\/(transactions|topups|reset)(?:\/([^/]+))?$/.exec(route) ?? []

@@ -14,8 +14,9 @@ a { color: inherit; }
   gap: 12px;
   padding-right: 16px;
   border-bottom: 1px solid var(--border-subtle);
-  background: color-mix(in srgb, var(--bg-canvas) 88%, transparent);
-  backdrop-filter: blur(14px);
+  /* Opaque: page text must never show through the fixed header while scrolling. */
+  background: var(--bg-canvas);
+  z-index: 20;
 }
 .brand { gap: 10px; font-size: .9375rem; font-weight: 750; letter-spacing: -.01em; }
 .brand-icon { width: 28px; height: 28px; border: 0; background: none; }
@@ -224,7 +225,8 @@ main { gap: 16px; padding-block: 20px 40px; }
 .topup-amounts button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 700; }
 .acknowledge { display: flex; align-items: flex-start; gap: 8px; font-size: .875rem; }
 .transaction-list .row-actions { display: flex; gap: 4px; }
-.account-manage { display: grid; justify-items: start; }
+.account-manage { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 10px; }
+.account-manage .panel-heading { margin: 0; }
 .weights { display: grid; gap: 12px; --w0: #257de0; --w1: #f47230; --w2: #00b894; --w3: #f2a600; --w4: #ee7fac; --w5: #008a17; }
 :root:not([data-theme="light"]) .weights { --w0: #338ced; --w1: #e76624; --w2: #00a888; --w3: #d28e05; --w4: #e24d8b; --w5: #0aac23; }
 .weight-bar { display: flex; gap: 2px; height: 22px; }
@@ -251,6 +253,7 @@ main { gap: 16px; padding-block: 20px 40px; }
 .holdings-table td small { display: block; }
 .holdings-table td.row-actions { text-align: right; white-space: nowrap; vertical-align: middle; width: 1%; }
 .holdings-table td.row-actions > * { vertical-align: middle; margin-left: 4px; }
+.holdings-table td.row-actions :is(button, a) { display: inline-flex; align-items: center; gap: 4px; }
 /* Below the wide layout every holding becomes a card, so no column is pushed off the screen. */
 @media (max-width: 1023.98px) {
   .holdings-table, .holdings-table tbody { display: block; }
@@ -268,6 +271,10 @@ main { gap: 16px; padding-block: 20px 40px; }
   .holdings-table td[data-label="평가손익"] { grid-column: 1 / -1; text-align: right; }
   .holdings-table td.row-actions { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-start; gap: 4px; margin-top: 6px; width: auto; text-align: left; }
   .holdings-table td.row-actions > * { margin-left: 0; }
+  .holdings-table td.row-actions :is(button, a) { flex: 1 1 0; min-width: 0; justify-content: center; white-space: nowrap; }
+  /* The price source moves up beside the label, so the price keeps the height of the average cost beside it. */
+  .holdings-table td[data-label="현재가"] small { display: none; }
+  .holdings-table td[data-label="현재가"][data-source]::before { content: attr(data-label) " · " attr(data-source); }
 }
 .transaction-list { display: grid; margin: 0; padding: 0; list-style: none; }
 .transaction-list li { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border-subtle); font-size: .875rem; }
@@ -984,3 +991,7 @@ input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), se
 .challenge-done h2, .challenge-done p { margin: 0; color: var(--foreground, inherit); }
 @keyframes challenge-confirm { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .challenge-done { animation: none; } }
+
+/* Quick pick of the account's own holdings at the top of the trade sheet. */
+.held-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.held-chips .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 700; }

@@ -154,7 +154,7 @@ type Sheet = { stock: PickedStock | null; side: Side }
 const picked = (row: Valued): PickedStock => ({ market: row.market, exchange: row.exchange, symbol: row.symbol, name: row.name ?? row.symbol, currency: row.currency })
 
 function Running({ challenge, view, userId, live, usdKrw, now }: { challenge: ChallengeData; view: ChallengeView; userId: string; live: boolean; usdKrw: number | null; now: number }) {
-  const { valued, totals, prices, quoted } = usePortfolio({ transactions: challenge.trades, live, preview: false })
+  const { valued, totals, prices, quoted } = usePortfolio({ transactions: challenge.trades, live, preview: false, ordered: true })
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [giveUp, setGiveUp] = useState(false)
   const trading = challenge.status === 'active' && Date.parse(challenge.endsAt) > now
@@ -169,7 +169,7 @@ function Running({ challenge, view, userId, live, usdKrw, now }: { challenge: Ch
   const hasRealized = challenge.trades.some(tx => tx.side === 'sell')
   const shares = figures.total === null ? null : assetShares(figures.stock ?? 0, challenge.cash)
   const shown = shares && displayShares(shares)
-  const { errors } = useMemo(() => buildHoldings(challenge.trades), [challenge.trades])
+  const { errors } = useMemo(() => buildHoldings(challenge.trades, true), [challenge.trades])
   const remaining = view.remaining
   const openSheet = useCallback((next: Sheet) => setSheet(next), [])
   const save = async (trade: Parameters<typeof tradeChallenge>[3], requestId: string) => {
@@ -192,7 +192,9 @@ function Running({ challenge, view, userId, live, usdKrw, now }: { challenge: Ch
         {remaining && challenge.markets !== 'KR' && <div><dt>미국 잔여 거래일</dt><dd className="num">{remaining.US === null ? '일정 미확정' : remaining.US + '거래일'}</dd></div>}
       </dl>
       {challenge.status === 'finalizing' && <p className="data-message" data-state="info" role="status">챌린지 기간이 끝났습니다. 마감 가격으로 최종 결과를 확정하는 중이며, 확정되면 지난 기록에 표시됩니다. 새 거래는 할 수 없습니다.</p>}
-      {trading && !view.trading.quotes && <p className="data-message" data-state="info" role="status">서버 시세가 연결되어 있지 않아 지금은 매매할 수 없습니다. 기존 보유 내역은 그대로 유지됩니다.</p>}
+      {trading && !view.trading.quotes && <p className="data-message" data-state="info" role="status">{view.trading.reason === 'not-permitted'
+        ? '체결에 쓰는 시세의 이용 조건이 확인될 때까지 이 계정에서는 매매할 수 없습니다. 참가와 기존 보유 내역 조회는 그대로 가능합니다.'
+        : '서버 시세가 연결되어 있지 않아 지금은 매매할 수 없습니다. 기존 보유 내역은 그대로 유지됩니다.'}</p>}
     </section>
 
     <div className="portfolio-hero">
@@ -207,8 +209,8 @@ function Running({ challenge, view, userId, live, usdKrw, now }: { challenge: Ch
           {shares && shown && <div className="asset-shares">
             <div className="weight-bar" aria-hidden="true"><span data-asset="stock" style={{ flexGrow: shares.stock }} /><span data-asset="cash" style={{ flexGrow: shares.cash }} /></div>
             <ul aria-label="전체 자산 비중">
-              <li><i data-asset="stock" aria-hidden="true" />주식 <b className="num">{financialNumber(shown.stock, 1)}%</b></li>
-              <li><i data-asset="cash" aria-hidden="true" />현금 <b className="num">{financialNumber(shown.cash, 1)}%</b></li>
+              <li><i data-asset="stock" aria-hidden="true" />주식 <b className="num">{financialNumber(shown.stock, 2)}%</b></li>
+              <li><i data-asset="cash" aria-hidden="true" />현금 <b className="num">{financialNumber(shown.cash, 2)}%</b></li>
             </ul>
           </div>}
         </> : <p className="side-empty">{live && open.some(row => !(row.key in prices)) ? '시세를 조회하는 중입니다.'
@@ -237,6 +239,9 @@ function Running({ challenge, view, userId, live, usdKrw, now }: { challenge: Ch
           <li>시장가 체결. 가격은 서버가 체결 시점의 시세로 정합니다.</li>
           <li>체결된 거래는 수정·삭제할 수 없습니다.</li>
           <li>추가 충전·계좌 간 이전은 없습니다.</li>
+          <li>수수료·세금은 0원으로 계산하고, 주식 분할·병합은 반영하지 않습니다.</li>
+          <li>미국 주식은 체결일의 ECB 기준환율(원/달러)로 환산하며 실시간 환율이 아닙니다.</li>
+          <li>국내 거래일은 공식 일정이 확정된 기간만 제공합니다(2027년 KRX 일정은 아직 없음). 일정이 없는 기간의 국내 포함 챌린지는 참가할 수 없습니다.</li>
           <li>종료 시 보유 종목은 마감 가격으로 평가되며 매도 거래는 만들어지지 않습니다.</li>
         </ul></section>
     </div>

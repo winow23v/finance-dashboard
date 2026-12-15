@@ -89,6 +89,9 @@ export function TradeForm({ initial, live, transactions, usdKrw, deposits, onSav
   const balance = paper ? paperSummary(transactions, principalOf(deposits), [], rates, usdKrw).cash : null
   const sellable = stock ? sellableQuantity(others, stock, form.date) : 0
   const ledger = buildHoldings(transactions)
+  // Only this account's own open positions: the ledger given is the account's, never another's.
+  const heldStocks: PickedStock[] = ledger.holdings.filter(item => item.quantity > 0)
+    .map(item => ({ market: item.market, exchange: item.exchange, symbol: item.symbol, name: item.name ?? item.symbol, currency: item.currency }))
   const held = stock ? ledger.holdings.find(item => item.key === key)?.quantity ?? 0 : 0
   // What the record being edited does now, to show the result of replacing it.
   const replaced = original && ledger.applied.some(tx => tx.id === original.id) ? original : undefined
@@ -146,6 +149,10 @@ export function TradeForm({ initial, live, transactions, usdKrw, deposits, onSav
       <button type="button" data-side="buy" aria-pressed={form.side === 'buy'} onClick={() => set({ side: 'buy' })}>매수</button>
       <button type="button" data-side="sell" aria-pressed={form.side === 'sell'} onClick={() => set({ side: 'sell' })}>매도</button>
     </div>
+    {!original && heldStocks.length > 0 && <div className="held-chips" role="group" aria-label="보유 종목 빠른 선택">
+      {heldStocks.map(item => <button type="button" key={holdingKey(item)} className="chip" aria-pressed={key === holdingKey(item)}
+        onClick={() => { setStock(item); setEdited(false); set({ price: '', quantity: '' }) }}>{item.name}</button>)}
+    </div>}
     <StockPicker value={stock} onPick={next => { setStock(next); setEdited(false); set({ price: '', quantity: '' }) }} live={live} />
     <div className="trade-grid">
       <label>거래일<input type="date" required max={today} value={form.date} onChange={event => { setEdited(false); set({ date: event.target.value }) }} /></label>

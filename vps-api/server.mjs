@@ -107,6 +107,7 @@ export async function buildApp({
   memberRateLimit = 60,
   challengeClock,
   challengeSettleMs = 0,
+  challengeFills,
   consentRateLimit = 20,
   fx = createFxProvider(),
   ecos = createEcosProvider(),
@@ -289,7 +290,7 @@ export async function buildApp({
       membership.saveAnalyticsConsent(request.memberUser.id, request.body.granted, request.body.policyVersion, request.body.revision))
     registerPortfolio(app, { membership,
       rateHistory: () => providerHealth.observe('fx', () => fx.history('USD/KRW', '1Y')) })
-    registerChallenge(app, { membership, toss, clock: challengeClock, settleEveryMs: challengeSettleMs,
+    registerChallenge(app, { membership, toss, clock: challengeClock, ...(challengeFills !== undefined && { fillsEnabled: challengeFills }), settleEveryMs: challengeSettleMs,
       rateHistory: () => providerHealth.observe('fx', () => fx.history('USD/KRW', '1Y')),
       log: entry => app.log.warn(entry) })
     app.get('/api/v1/session', {

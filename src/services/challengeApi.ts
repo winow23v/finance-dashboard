@@ -26,7 +26,8 @@ async function refusal(response: Response) {
 function parseView(body: Record<string, unknown>): ChallengeView {
   if (!Array.isArray(body.amounts) || !Array.isArray(body.offers) || !Array.isArray(body.history) || typeof body.serverTime !== 'string') throw new Error('Invalid challenge view')
   return { serverTime: body.serverTime, amounts: body.amounts as number[], defaultAmount: Number(body.defaultAmount) || 1_000_000, defaultWeeks: Number(body.defaultWeeks) || 2,
-    offers: body.offers as Offer[], remaining: (body.remaining as ChallengeView['remaining']) ?? null, trading: { quotes: (body.trading as { quotes?: boolean } | undefined)?.quotes === true },
+    offers: body.offers as Offer[], remaining: (body.remaining as ChallengeView['remaining']) ?? null, trading: { quotes: (body.trading as { quotes?: boolean } | undefined)?.quotes === true,
+      reason: (body.trading as { reason?: string } | undefined)?.reason === 'not-permitted' ? 'not-permitted' : null },
     current: body.current ? parseChallenge(body.current) : null, history: (body.history as unknown[]).map(parseChallenge) }
 }
 
