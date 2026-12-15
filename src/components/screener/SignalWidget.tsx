@@ -4,6 +4,7 @@ import { href } from '../../services/routes'
 import { interleave, isRisk, marketName, selectedMarkets, useScreenOverview, type ScreenRow } from '../../services/screener'
 import { WatchContext } from '../watch/WatchStar'
 import { ScreenerRow } from './ScreenerRow'
+import { pickSignalRows } from '../../services/signalPick'
 
 const shown = 4
 const markets = selectedMarkets('all')
@@ -20,17 +21,13 @@ export function SignalWidget({ live, signedIn }: { live: boolean; signedIn: bool
   // Watchlist stocks with a new signal, then other new ones, then continuing ones, then approaching ones.
   const weight = (row: ScreenRow) => (watched.has(key(row)) && row.st === 'confirmed' ? 0 : row.st === 'confirmed' ? 1 : row.st === 'held' ? 2 : 3) * 10 + (watched.has(key(row)) ? 0 : 1)
   const rows = data ? [...data.watch, ...Object.values(data.top).flatMap(top => markets.flatMap(market => top[market] ?? []))] : []
-  const seen = new Set<string>()
   const pick = (risk: boolean) => {
     const own = (market: ScreenRow['m']) => rows.filter(row => row.m === market && isRisk(row) === risk)
       .sort((a, b) => weight(a) - weight(b) || a.age - b.age || b.money - a.money)
-      .filter(row => !seen.has(key(row)) && seen.add(key(row)))
     // Each market keeps its own turnover order; the priority still decides across markets.
     return interleave(markets.map(own)).sort((a, b) => weight(a) - weight(b) || a.age - b.age)
   }
-  const rising = pick(false), falling = pick(true)
-  // One place is kept for a risk signal, so a list of rises never hides them all.
-  const list = [...rising.slice(0, shown - Math.min(1, falling.length)), ...falling].slice(0, shown)
+  const list = pickSignalRows(pick(false), pick(true), key, shown)
   const total = (read: (summary: NonNullable<typeof data>['summary']['KR']) => number) => markets.reduce((sum, market) => sum + read(data!.summary[market]), 0)
   const judged = !!data && markets.some(market => data.markets[market].tradingDate && data.markets[market].status !== 'failed')
   const unique = !!data && markets.every(market => data.summary[market].unique)

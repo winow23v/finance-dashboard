@@ -211,3 +211,17 @@ test('a late answer to an earlier withdrawal does not discard a newer one that i
   assert.equal(a.server.granted, false)
   assert.equal(a.collecting, false)
 })
+
+test('a leftover withdrawal is still sent after the first read fails', async () => {
+  const t = setup({ granted: true, revision: 1 }, { flag: true })
+  t.offline(true)
+  await t.session.load()
+  assert.equal(t.collecting, false)
+  t.offline(false)
+  t.later()
+  t.session.check()
+  await tick()
+  assert.equal(t.server.granted, false)
+  assert.equal(t.withdrawn, false)
+  assert.equal(t.collecting, false)
+})

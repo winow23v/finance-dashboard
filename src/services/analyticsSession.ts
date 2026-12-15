@@ -91,11 +91,14 @@ export function createConsentSession({ ask, ga, withdrawn, now, change }: Ports)
       const answer = await ask()
       if (request !== sequence) return
       apply(answer)
-      if (answer.state === 'granted' && withdrawn.get() !== null) {
-        unsaved = true
-        mark = withdrawn.get()
-        await resend()
-      }
+      const pending = withdrawn.get()
+      if (pending === null) return
+      mark = pending
+      // Already stored: nothing left to send. Otherwise send it now, or on a later check if the store is unreachable.
+      if (answer.state === 'denied') { settle(); return }
+      unsaved = true
+      if (answer.state === 'unavailable') checked = now()
+      else await resend()
     },
     page(next: string) {
       page = next
