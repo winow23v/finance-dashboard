@@ -980,6 +980,19 @@ input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), se
 .challenge-step { display: grid; gap: 8px; padding-block: 12px; border-top: 1px solid var(--border-subtle); }
 .challenge-step h3 { margin: 0; font-size: .875rem; color: var(--muted); }
 .challenge-step .segmented { justify-self: start; max-width: 100%; }
+.challenge-join > .challenge-step:first-of-type { border-top: 0; padding-top: 0; }
+.challenge-amounts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.challenge-amounts button { min-height: 44px; padding-inline: 4px; white-space: nowrap; }
+.challenge-amounts button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); font-weight: 700; box-shadow: inset 0 0 0 1px var(--accent); }
+.challenge-join > .challenge-agree { display: flex; align-items: flex-start; gap: 12px; margin: 4px 0 0; padding: 14px 16px; border: 1px solid var(--border-strong); border-radius: 12px; cursor: pointer; }
+.challenge-agree:has(input:checked) { border-color: var(--accent); background: var(--accent-bg); }
+.challenge-agree:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.challenge-agree input { flex: 0 0 22px; width: 22px; height: 22px; margin: 0; accent-color: var(--accent-strong); }
+.challenge-agree span { display: grid; gap: 4px; min-width: 0; }
+.challenge-agree small { color: var(--muted); font-size: .8125rem; line-height: 1.55; }
+.challenge-join-actions { display: grid; gap: 8px; margin-top: 12px; }
+.challenge-join-actions .button { width: 100%; min-height: 48px; justify-content: center; text-align: center; white-space: normal; }
+.challenge-join-actions .button:disabled { border: 1px solid var(--border-strong); background: var(--control); color: var(--muted); opacity: 1; }
 .challenge-period dd, .challenge-records dd { white-space: nowrap; }
 .challenge-records { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
 .challenge-records > li { display: grid; gap: 10px; justify-items: start; padding-bottom: 16px; border-bottom: 1px solid var(--border-subtle); }

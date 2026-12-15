@@ -59,3 +59,19 @@ export function usDailyCloseLabel(tradingDate: string, date = new Date()): { lab
   const label = tradingDate === today ? '당일 종가' : isTradingDay(today) && tradingDate === previousUsTradingDay(today) ? '전일 종가' : '최근 거래일 종가'
   return { label, stale: tradingDate < expected }
 }
+
+/**
+ * Why a US-linked challenge ends earlier than a plain Friday close, from the same exchange calendar the server uses.
+ * Daylight saving is not a reason: only a listed early-close day or a holiday on the expected final Friday is reported.
+ * Returns null whenever the calendar cannot show the reason, so the generic schedule text stays.
+ */
+export function usEndNote(endsAt: string, firstWeek: string | undefined, weeks: number): string | null {
+  if (!firstWeek || !/^\d{4}-\d{2}-\d{2}$/.test(firstWeek)) return null
+  const ny = parts(new Date(endsAt), 'America/New_York')
+  const endDay = `${ny.year}-${ny.month}-${ny.day}`
+  if (earlyCloses.has(endDay)) return '이 날은 미국 증시 조기 마감일(13:00 ET)이라 종료 시각이 앞당겨졌습니다.'
+  const finalFriday = shiftDay(firstWeek, weeks * 7 - 3)
+  const holiday = holidays[finalFriday]
+  if (holiday && endDay < finalFriday) return `마지막 주 금요일(${finalFriday})이 미국 증시 휴장일(${holiday})이라 직전 거래일에 종료됩니다.`
+  return null
+}
