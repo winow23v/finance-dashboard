@@ -17,11 +17,18 @@ import { InfoTip } from './InfoTip'
 import { financialNumber, financialPercent, financialRate } from '../services/financialNumbers'
 import { formatMoney } from '../services/money'
 import { stockHref } from '../services/marketListings'
+import { usEndNote } from '../services/usSession'
 
 type Tab = 'running' | 'join' | 'history'
 const tone = (value: number | null | undefined) => !value ? 'flat' : value > 0 ? 'up' : 'down'
 const quantityText = (value: number) => financialNumber(value, 0)
 const won = (value: number) => formatMoney(value, 'KRW')
+/** Compact preset label: 10만 원, 1,000만 원, 1억 원. The value sent to the API is never the label. */
+const amountLabel = (value: number) => {
+  if (value >= 100_000_000 && value % 100_000_000 === 0) return `${financialNumber(value / 100_000_000, 0)}억 원`
+  if (value >= 10_000 && value % 10_000 === 0) return `${financialNumber(value / 10_000, 0)}만 원`
+  return won(value)
+}
 
 /** The member's challenge state, re-read when the tab comes back into view. */
 function useChallengeView(userId?: string) {
@@ -107,8 +114,8 @@ function Join({ view, userId, now, onJoined }: { view: ChallengeView; userId: st
   }
   if (done) return <section className="panel challenge-done" role="status"><CircleCheck size={36} strokeWidth={1.5} aria-hidden="true" />
     <h2>{won(amount)} 가상 투자금이 확정되었습니다</h2><p>챌린지가 시작되었습니다.</p></section>
-  return <section className="panel" aria-labelledby="challenge-join">
-    <div className="panel-heading"><h2 id="challenge-join">참가 신청</h2></div>
+  const endNote = offer?.available && markets !== 'KR' ? usEndNote(offer.endsAt!, offer.firstWeek, offer.weeks) : null
+  return <section className="panel challenge-join" aria-label="참가 신청">
     {running && <p className="data-message" data-state="info" role="status">이미 참가 중인 챌린지가 있습니다. 끝나거나 중도 포기한 뒤 새로 참가할 수 있습니다.</p>}
     <div className="challenge-step"><h3>1. 투자 기간</h3>
       <div className="segmented segmented-lg" role="group" aria-label="투자 기간">
@@ -116,9 +123,9 @@ function Join({ view, userId, now, onJoined }: { view: ChallengeView; userId: st
           onClick={() => { setWeeks(item.weeks); setMessage('') }}>{item.weeks}주</button>)}
       </div></div>
     <div className="challenge-step"><h3>2. 가상 투자금</h3>
-      <div className="topup-amounts" role="group" aria-label="가상 투자금">
-        {view.amounts.map(value => <button key={value} type="button" className="button num" aria-pressed={amount === value}
-          onClick={() => { setAmount(value); setMessage('') }}>{won(value)}</button>)}
+      <div className="challenge-amounts" role="group" aria-label="가상 투자금">
+        {view.amounts.map(value => <button key={value} type="button" className="button num" aria-pressed={amount === value} aria-label={won(value)}
+          onClick={() => { setAmount(value); setMessage('') }}>{amountLabel(value)}</button>)}
       </div>
       <p className="heatmap-meta">실제 현금 결제·입금은 발생하지 않는 가상 자금입니다. 금액은 직접 입력할 수 없고, 시작한 뒤에는 추가 충전할 수 없습니다.</p></div>
     <div className="challenge-step"><h3>3. 투자 대상 시장</h3>
@@ -137,11 +144,13 @@ function Join({ view, userId, now, onJoined }: { view: ChallengeView; userId: st
         {markets !== 'US' && <div><dt>국내 잔여 거래일</dt><dd className="num">{dayText(offer, 'KR')}</dd></div>}
         {markets !== 'KR' && <div><dt>미국 잔여 거래일</dt><dd className="num">{dayText(offer, 'US')}</dd></div>}
       </dl> : <p className="state" role="status">선택한 기간의 종료 시각을 확정할 수 없어 참가할 수 없습니다.</p>}
+      {endNote && <p className="data-message" data-state="info" role="note">{endNote}</p>}
       <p className="heatmap-meta">참가한 주가 첫 번째 주입니다. 주중에 참가하면 그만큼 투자 기간이 짧아지며 연장이나 보상은 없습니다.
         종료는 마지막 주 미국 정규장 마감 시각이고, 휴장일·조기 마감·서머타임을 반영합니다. 휴장 중에도 참가할 수 있지만 모의 매매는 해당 시장의 정규장 시간에만 가능합니다.</p></div>
-    <label className="acknowledge"><input type="checkbox" checked={agreed} onChange={event => setAgreed(event.target.checked)} />
-      참가 규칙을 확인했습니다. 시작 후에는 투자금·기간·시장을 바꾸거나 추가 충전할 수 없고, 체결된 거래는 수정·삭제할 수 없습니다.</label>
-    <div className="sheet-footer">
+    <label className="challenge-agree"><input type="checkbox" checked={agreed} onChange={event => setAgreed(event.target.checked)} />
+      <span><b>참가 규칙을 확인했습니다.</b>
+        <small>시작 후에는 투자금·기간·시장을 바꾸거나 추가 충전할 수 없고, 체결된 거래는 수정·삭제할 수 없습니다.</small></span></label>
+    <div className="challenge-join-actions">
       {message && <p role="alert" className="data-message" data-state="error">{message}</p>}
       <button type="button" className="button button-primary" disabled={!open || !agreed || saving || running} onClick={submit}>
         {saving ? '시작하는 중…' : `${weeks}주 · ${won(amount)}으로 참가`}</button>
