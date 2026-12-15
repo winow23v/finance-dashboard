@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { allocation, assetShares, buildHoldings, combinedKrw, krwPositions, paperSummary, rateOn, totalsByCurrency, valueHoldings } from './portfolio.ts'
+import { allocation, assetShares, buildHoldings, combinedKrw, displayShares, krwPositions, paperSummary, rateOn, totalsByCurrency, valueHoldings } from './portfolio.ts'
 
 const tx = (id, side, date, quantity, price, fee = 0, symbol = '005930') =>
   ({ id, market: 'KR', exchange: 'XKRX', symbol, side, date, quantity, price, fee, currency: 'KRW' })
@@ -213,4 +213,16 @@ test('asset display: stock and cash add up to the total, and booked profit stays
   assert.equal(summary.pnl, 380)
   assert.equal(assetShares(0, 0), null)
   assert.deepEqual(assetShares(0, 500), { stock: 0, cash: 100 })
+})
+
+test('displayed asset shares are rounded and always add up to 100.0 without touching the real shares', () => {
+  for (const [stock, cash] of [[33.333, 66.667], [66.66, 33.34], [0.04, 99.96], [99.96, 0.04], [50.05, 49.95], [12.345, 87.655], [100, 0], [0, 100]]) {
+    const shown = displayShares({ stock, cash })
+    assert.equal(Math.round((shown.stock + shown.cash) * 10) / 10, 100, JSON.stringify({ stock, cash }))
+    assert.ok(Math.abs(shown.stock - stock) <= 0.05 + 1e-9)
+  }
+  const real = { stock: 780 / 10_380 * 100, cash: 9_600 / 10_380 * 100 }
+  const before = JSON.stringify(real)
+  displayShares(real)
+  assert.equal(JSON.stringify(real), before)
 })

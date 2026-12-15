@@ -138,6 +138,10 @@ export function createMembership({
     portfolio(operation, args) {
       return rest('rpc/finance_portfolio_' + operation, {}, { method: 'POST', body: args, failureCode: 'PORTFOLIO_UNAVAILABLE' })
     },
+    // Investment challenge ledgers. As with the portfolio, a missing table or function reads as "unavailable".
+    challenge(operation, args) {
+      return rest('rpc/finance_challenge_' + operation, {}, { method: 'POST', body: args, failureCode: 'CHALLENGE_UNAVAILABLE' })
+    },
     // Usage-statistics consent. The id is always the verified requester's; a missing table or function reads as
     // "unavailable", never as "not answered", so nothing is collected and nobody is asked again by mistake.
     async analyticsConsent(id) {

@@ -39,10 +39,18 @@ PORTFOLIO_TABLES = ['finance_portfolio_accounts', 'finance_portfolio_transaction
 PORTFOLIO_GRANTS = dict(finance_portfolio_accounts="array['INSERT','SELECT','UPDATE']",
                         finance_portfolio_transactions="array['INSERT','SELECT','UPDATE']",
                         finance_portfolio_cash_ledger="array['INSERT','SELECT']")
+CHALLENGE_TABLES = ['finance_challenges', 'finance_challenge_trades']
+CHALLENGE_GRANTS = dict(finance_challenges="array['INSERT','SELECT','UPDATE']", finance_challenge_trades="array['INSERT','SELECT']")
+CHALLENGE_FUNCTIONS = ['finance_challenge_trades_frozen()', 'finance_challenges_settled_frozen()', 'finance_challenge_held(uuid,text,text,text)',
+                       'finance_challenge_positions(uuid)', 'finance_challenge_state(uuid,boolean)', 'finance_challenge_due(interval)',
+                       'finance_challenge_read(uuid)', 'finance_challenge_detail(uuid,uuid)',
+                       'finance_challenge_join(uuid,uuid,integer,text,numeric,date,timestamptz)', 'finance_challenge_trade(uuid,uuid,uuid,jsonb)',
+                       'finance_challenge_abandon(uuid,uuid,integer)', 'finance_challenge_settle(uuid,jsonb)']
 PORTFOLIO_FUNCTIONS = ['finance_portfolio_state(uuid)', 'finance_portfolio_read(uuid)', 'finance_portfolio_held(uuid,text,text,text)', 'finance_portfolio_newly_short(jsonb,jsonb)',
                        'finance_portfolio_cash_shortfall(uuid)', 'finance_portfolio_trade(uuid,uuid,text,uuid,integer,uuid,jsonb)',
                        'finance_portfolio_topup(uuid,uuid,uuid,numeric)', 'finance_portfolio_reset(uuid,uuid,integer)']
-AFTER_DENY = [WORKSPACE, CONSENT, PORTFOLIO]
+CHALLENGE = MIGRATIONS / '202612170001_finance_challenge.sql'
+AFTER_DENY = [WORKSPACE, CONSENT, PORTFOLIO, CHALLENGE]
 
 
 def migration_order():
@@ -381,6 +389,106 @@ def portfolio_concurrency(sql, start):
         f"delete from auth.users where id in ('{PORTFOLIO_MEMBER}','{PORTFOLIO_OTHER}');")
 
 
+def challenge_catalog_sql():
+    # Migration 202612170001: RLS on, restrictive deny, least privilege (trades are insert-only), invoker functions only.
+    sql = ''
+    for name in CHALLENGE_TABLES:
+        t = 'public.' + name
+        sql += check(f"(select relrowsecurity from pg_class where oid='{t}'::regclass)", name + ' RLS on')
+        for role in ['public', 'anon', 'authenticated']:
+            sql += check(f"not exists (select 1 from aclexplode((select relacl from pg_class where oid='{t}'::regclass)) a where a.grantee="
+                         + ("0" if role == 'public' else f"'{role}'::regrole") + ")", 'no challenge table grant to ' + role)
+        sql += check(f"(select array_agg(a.privilege_type::text order by a.privilege_type) from aclexplode((select relacl from pg_class where oid='{t}'::regclass)) a"
+                     f" where a.grantee='service_role'::regrole)={CHALLENGE_GRANTS[name]}", name + ' service_role least privilege')
+        sql += check(f"not exists (select 1 from pg_attribute where attrelid='{t}'::regclass and attacl is not null)", 'no column grants on ' + name)
+    for role in ['anon', 'authenticated']:
+        sql += check(f"not has_sequence_privilege('{role}','public.finance_challenge_trades_seq_seq','USAGE,SELECT,UPDATE')", 'challenge sequence closed to ' + role)
+    for fn in CHALLENGE_FUNCTIONS:
+        f = f"'public.{fn}'::regprocedure"
+        sql += check(f"(select not prosecdef and proconfig=array['search_path=\"\"'] from pg_proc where oid={f})", fn + ' invoker, empty search_path')
+        sql += check(f"(select array_agg(distinct a.grantee::regrole::text) from aclexplode((select proacl from pg_proc where oid={f})) a"
+                     " where a.grantee<>(select proowner from pg_proc where oid=" + f + "))" + ("=array['service_role']" if 'frozen' not in fn else ' is null'),
+                     fn + ' executable by service_role only' if 'frozen' not in fn else fn + ' trigger function not executable by roles')
+    return sql
+
+
+CHALLENGE_MEMBER = '99999999-0000-4000-8000-000000000006'
+CHALLENGE_OTHER = '99999999-0000-4000-8000-000000000007'
+
+
+def challenge_members_sql():
+    sql = ''
+    for uid, mail in [(CHALLENGE_MEMBER, 'ch@example.test'), (CHALLENGE_OTHER, 'ch2@example.test')]:
+        sql += f"insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data,is_anonymous) values ('{uid}','{mail}',now(),'{{\"provider\":\"google\"}}',false);\n"
+        sql += f"insert into public.finance_members(user_id,email,status) values ('{uid}','{mail}','approved');\n"
+    return sql
+
+
+def challenge_join(request, uid=CHALLENGE_MEMBER, amount=1000000):
+    return f"public.finance_challenge_join('{uid}','{request}',1,'KR_US',{amount},date '2026-12-14',now() + interval '2 days')"
+
+
+def challenge_fill(side='buy', quantity=1, price=60000):
+    fill = literal(json.dumps(dict(market='KR', exchange='XKRX', symbol='005930', side=side, quantity=quantity, price=price, currency='KRW', priceSource='test')))
+    return f"jsonb_set({fill}::jsonb,'{{priceObservedAt}}',to_jsonb(now()::text))"
+
+
+def challenge_trade(target, request, side='buy', quantity=1, price=60000, uid=CHALLENGE_MEMBER):
+    return f"public.finance_challenge_trade('{uid}',{target},'{request}',{challenge_fill(side, quantity, price)})"
+
+
+def challenge_current(uid=CHALLENGE_MEMBER):
+    return f"(select id from public.finance_challenges where user_id='{uid}' and status in ('active','finalizing'))"
+
+
+def challenge_runtime_sql():
+    # service_role reaches rows through the functions, another member's challenge stays closed, clients reach nothing.
+    sql = 'begin; set local role postgres;\n' + challenge_members_sql() + 'set local role service_role;\n'
+    r = lambda n: f'99999999-0000-4000-9000-0000000001{n:02d}'
+    sql += check(challenge_join(r(1)) + " ? 'challenge'", 'challenge joined')
+    sql += check(challenge_join(r(2)) + "->>'error'='ALREADY_RUNNING'", 'one running challenge')
+    sql += check(challenge_join(r(3), uid=CHALLENGE_OTHER) + " ? 'challenge'", 'other member joins independently')
+    sql += check(challenge_trade(challenge_current(), r(4), quantity=10) + " ? 'challenge'", 'buy')
+    sql += check(challenge_trade(challenge_current(), r(5), quantity=10) + "->>'error'='INSUFFICIENT_CASH'", 'overspend refused')
+    sql += check(challenge_trade(challenge_current(), r(6), side='sell', quantity=11) + "->>'error'='OVERSELL'", 'oversell refused')
+    sql += check(challenge_trade(challenge_current(), r(7), uid=CHALLENGE_OTHER) + "->>'error'='CHALLENGE_NOT_FOUND'", 'foreign trade refused')
+    sql += check(f"public.finance_challenge_abandon('{CHALLENGE_OTHER}',{challenge_current()},1)->>'error'='CHALLENGE_NOT_FOUND'", 'foreign abandon refused')
+    sql += check(f"public.finance_challenge_detail('{CHALLENGE_OTHER}',{challenge_current()}) is null", 'foreign detail empty')
+    sql += denied('delete from public.finance_challenge_trades')
+    sql += denied('update public.finance_challenge_trades set price=price')
+    sql += denied('delete from public.finance_challenges')
+    sql += 'reset role; set local role postgres;\n'
+    claims = literal(json.dumps(dict(sub=CHALLENGE_MEMBER, role='authenticated', app_metadata=dict(provider='google'))))
+    for role in ['anon', 'authenticated']:
+        sql += f'set local role {role};\n'
+        sql += "select set_config('request.jwt.claims'," + claims + ',true);\n'
+        for name in CHALLENGE_TABLES:
+            sql += denied(f'select * from public.{name}')
+            sql += denied(f'delete from public.{name}')
+        sql += denied(f"select public.finance_challenge_read('{CHALLENGE_MEMBER}')")
+        sql += denied(f"select public.finance_challenge_due()")
+        sql += denied(f"select public.finance_challenge_settle('{r(9)}','{{}}'::jsonb)")
+        sql += 'reset role; set local role postgres;\n'
+    return sql + 'rollback;\n'
+
+
+def challenge_concurrency(sql, start):
+    """Two real sessions: the second buy waits for the first, then sees the spent cash. Committed rows are removed afterwards."""
+    service = 'set role service_role;\n'
+    sql('set role postgres;\n' + challenge_members_sql())
+    r = lambda n: f'99999999-0000-4000-9000-0000000002{n:02d}'
+    sql(service + 'select ' + challenge_join(r(1)) + ';')
+    holder = start('begin;\n' + service + 'select ' + challenge_trade(challenge_current(), r(2), quantity=10) + ';\nselect pg_sleep(2);\ncommit;\n')
+    time.sleep(0.5)
+    began = time.monotonic()
+    waited = sql(service + 'select ' + challenge_trade(challenge_current(), r(3), quantity=10) + ';')
+    assert holder.wait(timeout=30) == 0
+    assert time.monotonic() - began > 0.8, 'the second trade did not wait for the challenge lock'
+    assert 'INSUFFICIENT_CASH' in waited, 'cash spent twice'
+    sql(f"delete from public.finance_members where user_id in ('{CHALLENGE_MEMBER}','{CHALLENGE_OTHER}');\n"
+        f"delete from auth.users where id in ('{CHALLENGE_MEMBER}','{CHALLENGE_OTHER}');")
+
+
 def observation_server_sql():
     # The server has no direct table grant: it writes observations only through the SECURITY DEFINER filing RPC.
     # The grant mirrors the Phase 19 write reopening and is rolled back.
@@ -623,6 +731,27 @@ where c.relkind='r' and (n.nspname in ('auth','supabase_migrations') or (n.nspna
         assert schema() == before_p and fingerprint() == before_p_data and sql(acl) == before_p_acl
         summary['portfolioMigrationSha256'] = hashlib.sha256(PORTFOLIO.read_bytes()).hexdigest()
         summary['portfolioMigrationRlsGrantsDenyConcurrencyRollback'] = 'PASS'
+        # Challenge migration 202612170001 (prepared, never applied to production) on top of the deny state.
+        before_h, before_h_data, before_h_acl = schema(), fingerprint(), sql(acl)
+        failure = re.sub(r'\ncommit;\s*$', '\nselect 1/0;\ncommit;\n', CHALLENGE.read_text())
+        sql('set role postgres;\n' + failure, 'division by zero')
+        assert schema() == before_h and fingerprint() == before_h_data
+        sql('set role postgres;\n' + CHALLENGE.read_text())
+        h_print = fingerprint().splitlines()
+        assert [x for x in h_print if 'finance_challenge' not in x] == before_h_data.splitlines()
+        sql(deny_result_sql(DENY_TABLES + CHALLENGE_TABLES, 'eight existing deny policies plus challenge'))
+        sql(challenge_catalog_sql())
+        sql(challenge_runtime_sql())
+        sql(deny_policy_sql(CHALLENGE_TABLES))
+        challenge_concurrency(sql, start)
+        assert fingerprint().splitlines() == h_print, 'challenge concurrency fixtures left rows behind'
+        after_h, after_h_data = schema(), fingerprint()
+        sql('set role postgres;\n' + CHALLENGE.read_text(), 'finance_challenges already exists')
+        assert schema() == after_h and fingerprint() == after_h_data
+        sql('set role postgres;\n' + (HERE / 'challenge/rollback-202612170001.sql').read_text())
+        assert schema() == before_h and fingerprint() == before_h_data and sql(acl) == before_h_acl
+        summary['challengeMigrationSha256'] = hashlib.sha256(CHALLENGE.read_bytes()).hexdigest()
+        summary['challengeMigrationRlsGrantsDenyConcurrencyRollback'] = 'PASS'
         summary['status'] = 'PASS'
     finally:
         if started or (data / 'postmaster.pid').exists():

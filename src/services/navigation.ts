@@ -1,4 +1,4 @@
-import { BarChart3, Briefcase, Calendar, Globe, Search, Settings, Star, type LucideIcon } from 'lucide-react'
+import { BarChart3, Briefcase, Calendar, Globe, Search, Settings, Star, Trophy, type LucideIcon } from 'lucide-react'
 
 export type NavItem = { id: string; label: string; icon: LucideIcon }
 
@@ -8,6 +8,7 @@ export const mainMenu = [
   { id: 'market', label: '시장', icon: Globe },
   { id: 'watchlist', label: '관심종목', icon: Star },
   { id: 'portfolio', label: '포트폴리오', icon: Briefcase },
+  { id: 'challenge', label: '투자 챌린지', icon: Trophy },
   { id: 'compare', label: '분석·비교', icon: Search },
   { id: 'economy', label: '경제·일정', icon: Calendar },
   { id: 'settings', label: '설정', icon: Settings },

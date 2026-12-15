@@ -196,6 +196,15 @@ export function assetShares(holdingsValue: number, cash: number) {
   return total > 0 ? { stock: holdingsValue / total * 100, cash: Math.max(cash, 0) / total * 100 } : null
 }
 
+/**
+ * The two shares as shown on screen: stock rounded to one decimal and cash as the remainder, so what is printed always adds up
+ * to 100.0%. Only the printed figures change; the shares given in (and every amount behind them) are never touched.
+ */
+export function displayShares(shares: { stock: number; cash: number }) {
+  const stock = Math.min(100, Math.max(0, Math.round(shares.stock * 10) / 10))
+  return { stock, cash: Math.round((100 - stock) * 10) / 10 }
+}
+
 /** Reference rate published on the date or up to 10 days before it (weekends and holidays); null outside the history. */
 export function rateOn(rates: readonly { observationDate: string; rate: number }[], date: string): number | null {
   let found: { observationDate: string; rate: number } | undefined

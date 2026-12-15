@@ -10,7 +10,7 @@ import { availableCash } from '../services/tradeEntry'
 import { ConfirmForm, TopupForm } from './portfolio/AccountDialogs'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { toast } from 'sonner'
-import { charges, totalsByCurrency, allocation, assetShares, averageAfterBuy, buildHoldings, combinedKrw, paperSummary, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
+import { charges, totalsByCurrency, allocation, assetShares, averageAfterBuy, displayShares, buildHoldings, combinedKrw, paperSummary, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
 import { liveLabel } from '../services/liveQuotes'
 import BenchmarkChart from './BenchmarkChart'
 import { dailySnapshot, fixTradeRates, holdReasons, netInvested, usdAtTradeRates } from '../services/benchmark'
@@ -151,6 +151,7 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
   const holds = preview || !kospi ? [] : holdReasons(day)
   const weights = useMemo(() => allocation(valued, usdKrw), [valued, usdKrw])
   const shares = practice.total === null ? null : assetShares(practice.holdingsValue ?? 0, practice.cash ?? 0)
+  const shown = shares && displayShares(shares)
   // The dates the shown values are based on, and what is left out of them.
   const priceDates = [...new Set(open.flatMap(row => quoted[row.key]?.live ? [] : quoted[row.key]?.date ?? []))].sort()
   const liveTimes = open.flatMap(row => quoted[row.key]?.live ?? []).sort()
@@ -239,8 +240,8 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
             {paper && shares && <div className="asset-shares">
               <div className="weight-bar" aria-hidden="true"><span data-asset="stock" style={{ flexGrow: shares.stock }} /><span data-asset="cash" style={{ flexGrow: shares.cash }} /></div>
               <ul aria-label="전체 자산 비중">
-                <li><i data-asset="stock" aria-hidden="true" />주식 <b className="num">{financialPercent(shares.stock)}</b></li>
-                <li><i data-asset="cash" aria-hidden="true" />현금 <b className="num">{financialPercent(shares.cash)}</b></li>
+                <li><i data-asset="stock" aria-hidden="true" />주식 <b className="num">{shown && financialNumber(shown.stock, 1)}%</b></li>
+                <li><i data-asset="cash" aria-hidden="true" />현금 <b className="num">{shown && financialNumber(shown.cash, 1)}%</b></li>
               </ul>
             </div>}
           </> : <p className="side-empty">{live && open.some(row => !(row.key in prices)) ? '시세를 조회하는 중입니다.' : paper ? practice.missingRates ? (history ? `거래일 환율을 확인할 수 없는 달러 거래가 ${practice.missingRates}건 있어 총자산을 계산할 수 없습니다.` : '거래일 환율 조회 중') : practice.unpriced ? `시세 미확인 ${practice.unpriced}종목이 있어 총자산을 계산할 수 없습니다.` : '환율을 확인하지 못해 총자산을 계산할 수 없습니다.'

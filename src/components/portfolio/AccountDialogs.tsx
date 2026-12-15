@@ -36,8 +36,8 @@ export function TopupForm({ onTopup, onCancel }: { onTopup: (requestId: string, 
 }
 
 /** A destructive step: what goes away, an explicit button, and the server's answer before the sheet closes. */
-export function ConfirmForm({ children, action, acknowledge, onConfirm, onCancel }: {
-  children: React.ReactNode; action: string; acknowledge?: string; onConfirm: () => Promise<void>; onCancel: () => void
+export function ConfirmForm({ children, action, acknowledge, onConfirm, onCancel, messageOf = portfolioMessage }: {
+  children: React.ReactNode; action: string; acknowledge?: string; onConfirm: () => Promise<void>; onCancel: () => void; messageOf?: (error: unknown) => string
 }) {
   const [agreed, setAgreed] = useState(!acknowledge)
   const [saving, setSaving] = useState(false)
@@ -48,7 +48,7 @@ export function ConfirmForm({ children, action, acknowledge, onConfirm, onCancel
     busy.current = true
     setSaving(true)
     setMessage('')
-    onConfirm().catch(error => { busy.current = false; setSaving(false); setMessage(portfolioMessage(error)) })
+    onConfirm().catch(error => { busy.current = false; setSaving(false); setMessage(messageOf(error)) })
   }
   return <div className="account-dialog">
     {children}

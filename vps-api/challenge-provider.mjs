@@ -1,0 +1,261 @@
+// Investment challenge routes and the settlement sweep. The member id is always the verified requester's. Time, session,
+// price and exchange rate are decided here (and re-checked in the database); nothing of them comes from the request.
+// Virtual money only: no real order is ever sent, and the market-data provider is read-only.
+import { ProviderError } from './public-provider.mjs'
+import { uuidPattern } from './membership-provider.mjs'
+import { createKrxCalendar } from './krx-calendar-provider.mjs'
+import { rateForDate } from './portfolio-provider.mjs'
+import {
+  challengeAmounts, challengePeriod, challengeWeeks, challengeMarkets, krRegular, lastSessionDay, marketsOf, newYorkDay, openSession, remainingTradingDays,
+  seoulDay, usRegular,
+} from './challenge-schedule.mjs'
+
+const unavailable = () => new ProviderError(503, 'CHALLENGE_UNAVAILABLE')
+const refusalStatus = {
+  CHALLENGE_NOT_FOUND: 404,
+  REVISION_CONFLICT: 409, ALREADY_RUNNING: 409, REQUEST_REUSED: 409, CHALLENGE_ENDED: 409, CHALLENGE_ABANDONED: 409, MARKET_NOT_ALLOWED: 409,
+  INSUFFICIENT_CASH: 409, OVERSELL: 409, TRADE_LIMIT: 409, PERIOD_UNAVAILABLE: 409, NOT_ENDED: 409,
+  CALENDAR_UNAVAILABLE: 409, MARKET_CLOSED: 409,
+  INVALID_CHALLENGE: 400, INVALID_TRADE: 400,
+  STALE_QUOTE: 503, QUOTE_UNAVAILABLE: 503, FX_UNAVAILABLE: 503, VALUATION_INCOMPLETE: 503,
+}
+
+// How old a fill price may be. A last-trade timestamp inside this window means the stock traded just now; a thinly traded
+// one that has not is refused rather than filled at an old price. Bounded so a setting can neither disable the check nor stall it.
+export const quoteMaxAgeMs = (env = process.env) => Math.min(Math.max(Number(env.CHALLENGE_QUOTE_MAX_AGE_SEC) || 120, 10), 300) * 1000
+const symbolPattern = { KR: /^[0-9A-Z]{6}$/, US: /^[A-Z][A-Z0-9.-]{0,9}$/ }
+// The closing bar is trusted only this long after the close.
+const settleDelayMs = 10 * 60_000
+const defaultExchange = { KR: 'XKRX', US: 'XNAS' }
+
+function challengeState(value) {
+  if (!value || typeof value !== 'object' || typeof value.id !== 'string' || !Number.isSafeInteger(value.revision) || !Array.isArray(value.trades)) throw unavailable()
+  return value
+}
+function written(reply, result) {
+  if (typeof result?.error === 'string') {
+    if (!Object.hasOwn(refusalStatus, result.error)) throw unavailable()
+    return reply.code(refusalStatus[result.error]).send({ code: result.error, ...(typeof result.symbol === 'string' && { symbol: result.symbol }) })
+  }
+  return { challenge: challengeState(result?.challenge) }
+}
+const refuse = (reply, code, extra) => reply.code(refusalStatus[code]).send({ code, ...extra })
+
+const uuid = { type: 'string', pattern: uuidPattern }
+const noQuery = { type: 'object', additionalProperties: false }
+const params = (...names) => ({ type: 'object', required: names, properties: Object.fromEntries(names.map(name => [name, uuid])) })
+const body = (required, properties) => ({ type: 'object', additionalProperties: false, required, properties })
+const revision = { type: 'integer', minimum: 1, maximum: 2147483647 }
+// Validation would turn true into 1 or "5" into 5; in a ledger that changes what was asked.
+async function numbersOnly(request, reply) {
+  const plain = request.body !== null && typeof request.body === 'object' && !Array.isArray(request.body)
+  const values = plain ? [request.body.quantity, request.body.revision, request.body.weeks, request.body.amount] : [0]
+  if (!plain || values.some(value => value !== undefined && typeof value !== 'number')) return reply.code(400).send({ code: 'INVALID_TRADE' })
+}
+
+/**
+ * @param {object} deps membership (finance RPC), rateHistory (USD/KRW history), toss (read-only quotes and candles),
+ *   calendar (KRX), clock, settleEveryMs (0 = no background sweep), log
+ */
+export function registerChallenge(app, { membership, rateHistory, toss, calendar = createKrxCalendar(), clock = Date.now, settleEveryMs = 0, quoteMaxAge = quoteMaxAgeMs(), log = () => {} }) {
+  const call = (operation, args) => membership.challenge(operation, args)
+  const quotesReady = () => Boolean(toss?.enabled && toss.configured && typeof toss.quotes === 'function')
+
+  /** What a join would look like right now: end, remaining trading days per market, and whether the calendar covers it. */
+  function offers(now) {
+    return challengeWeeks.map(weeks => {
+      const period = challengePeriod(now, weeks)
+      if (!period) return { weeks, available: false, markets: Object.fromEntries(challengeMarkets.map(market => [market, false])) }
+      const remaining = Object.fromEntries(['KR', 'US'].map(market => [market, remainingTradingDays(market, now, period.endsAt, calendar)]))
+      const covered = Object.fromEntries(challengeMarkets.map(choice => [choice, marketsOf(choice).every(market => remaining[market].known)]))
+      return { weeks, available: true, startsAt: new Date(now).toISOString(), endsAt: new Date(period.endsAt).toISOString(), firstWeek: period.firstWeek,
+        remainingDays: { KR: remaining.KR.days, US: remaining.US.days }, markets: covered }
+    })
+  }
+
+  /** A fill price the server can stand behind, or a refusal code. */
+  async function fillQuote(market, symbol, start) {
+    const closedAnswer = at => {
+      const day = market === 'US' ? newYorkDay(at) : seoulDay(at)
+      const known = market === 'US' ? remainingTradingDays('US', at, at + 1, calendar).known : calendar.known(day)
+      return { error: known ? 'MARKET_CLOSED' : 'CALENDAR_UNAVAILABLE' }
+    }
+    const session = openSession(market, start, calendar)
+    if (!session) {
+      return closedAnswer(start)
+    }
+    if (!quotesReady()) return { error: 'QUOTE_UNAVAILABLE' }
+    let rows
+    try { rows = await toss.quotes([symbol]) } catch { return { error: 'QUOTE_UNAVAILABLE' } }
+    const row = rows?.find(item => item.symbol?.toUpperCase() === symbol)
+    const observed = Date.parse(row?.observedAt ?? '')
+    const currency = market === 'US' ? 'USD' : 'KRW'
+    if (!row || !(row.price > 0) || !Number.isFinite(row.price) || row.currency !== currency || !Number.isFinite(observed)) return { error: 'QUOTE_UNAVAILABLE' }
+    // Judged at the moment the answer is in hand, not when the request arrived: the session may have closed meanwhile.
+    const now = clock()
+    if (!openSession(market, now, calendar)) return closedAnswer(now)
+    // Not from before this session opened, not older than the window, not from the future.
+    if (observed < session.open || now - observed > quoteMaxAge || observed - now > 5000) return { error: 'STALE_QUOTE' }
+    return { price: row.price, observedAt: new Date(observed).toISOString(), source: 'Toss Securities Open API (last trade)' }
+  }
+
+  /** USD/KRW reference rate for a day, with its source; null when there is none close enough. */
+  async function dollarRate(day) {
+    const rate = rateForDate(await rateHistory().catch(() => null), day)
+    return rate ? { fxRate: rate.fxRate, fxDate: rate.fxDate, fxSource: rate.fxSource } : null
+  }
+
+  app.get('/api/v1/challenge', { schema: { querystring: noQuery } }, async request => {
+    const now = clock()
+    const result = await call('read', { member_id: request.memberUser.id })
+    return {
+      serverTime: new Date(now).toISOString(), amounts: challengeAmounts, defaultAmount: 1_000_000, defaultWeeks: 2, offers: offers(now),
+      trading: { quotes: quotesReady() },
+      current: result?.current ? challengeState(result.current) : null,
+      // Trading days left in each market until the end; null where no published calendar covers the span.
+      remaining: result?.current ? Object.fromEntries(['KR', 'US'].map(market =>
+        [market, remainingTradingDays(market, now, Date.parse(result.current.endsAt), calendar).days])) : null,
+      history: Array.isArray(result?.history) ? result.history.map(item => ({ ...challengeState(item) })) : (() => { throw unavailable() })(),
+    }
+  })
+
+  app.get('/api/v1/challenge/:challenge', { schema: { querystring: noQuery, params: params('challenge') } }, async (request, reply) => {
+    const result = await call('detail', { member_id: request.memberUser.id, target: request.params.challenge })
+    if (!result) return refuse(reply, 'CHALLENGE_NOT_FOUND')
+    return { challenge: challengeState(result) }
+  })
+
+  app.post('/api/v1/challenge', {
+    preValidation: numbersOnly,
+    schema: { querystring: noQuery, body: body(['requestId', 'weeks', 'markets', 'amount'], {
+      requestId: uuid, weeks: { enum: challengeWeeks }, markets: { enum: challengeMarkets }, amount: { enum: challengeAmounts } }) },
+  }, async (request, reply) => {
+    const now = clock()
+    const { weeks, markets, amount, requestId } = request.body
+    const period = challengePeriod(now, weeks)
+    // A challenge whose end or trading days cannot be placed from a published calendar is not started.
+    if (!period || !marketsOf(markets).every(market => remainingTradingDays(market, now, period.endsAt, calendar).known)) {
+      return refuse(reply, 'CALENDAR_UNAVAILABLE')
+    }
+    return written(reply, await call('join', {
+      member_id: request.memberUser.id, request: requestId, weeks, markets, amount, first_week: period.firstWeek, ends: new Date(period.endsAt).toISOString(),
+    }))
+  })
+
+  app.post('/api/v1/challenge/:challenge/trades', {
+    preValidation: numbersOnly,
+    schema: { querystring: noQuery, params: params('challenge'), body: body(['requestId', 'market', 'symbol', 'side', 'quantity'], {
+      requestId: uuid, market: { enum: ['KR', 'US'] }, exchange: { type: 'string', pattern: '^[A-Z0-9_-]{1,24}$' },
+      symbol: { type: 'string', pattern: '^[A-Z0-9][A-Z0-9._-]{0,31}$' }, name: { type: 'string', maxLength: 120 }, side: { enum: ['buy', 'sell'] },
+      quantity: { type: 'number', exclusiveMinimum: 0, maximum: 1_000_000_000 }, memo: { type: 'string', maxLength: 120 } }) },
+  }, async (request, reply) => {
+    const { market, symbol, quantity } = request.body
+    // Whole shares only, in both markets.
+    if (!symbolPattern[market].test(symbol) || !Number.isInteger(quantity)) return refuse(reply, 'INVALID_TRADE')
+    const now = clock()
+    const quote = await fillQuote(market, symbol, now)
+    if (quote.error) return refuse(reply, quote.error)
+    const rate = market === 'US' ? await dollarRate(seoulDay(now)) : null
+    if (market === 'US' && !rate) return refuse(reply, 'FX_UNAVAILABLE')
+    if (!openSession(market, clock(), calendar)) return refuse(reply, 'MARKET_CLOSED')
+    return written(reply, await call('trade', {
+      member_id: request.memberUser.id, target: request.params.challenge, request: request.body.requestId,
+      fill: { market, exchange: request.body.exchange ?? defaultExchange[market], symbol, name: request.body.name, side: request.body.side, quantity,
+        price: quote.price, currency: market === 'US' ? 'USD' : 'KRW', priceObservedAt: quote.observedAt, priceSource: quote.source, memo: request.body.memo, ...rate },
+    }))
+  })
+
+  app.post('/api/v1/challenge/:challenge/abandon', {
+    preValidation: numbersOnly,
+    schema: { querystring: noQuery, params: params('challenge'), body: body(['revision', 'confirm'], { revision, confirm: { enum: [true] } }) },
+  }, async (request, reply) => {
+    const answer = await call('abandon', { member_id: request.memberUser.id, target: request.params.challenge, expected: request.body.revision })
+    if (typeof answer?.error === 'string' || !answer?.challenge) return written(reply, answer)
+    // Trading is already stopped. A challenge without positions is settled at once; one with positions waits for the close.
+    await settleOne(answer.challenge.id).catch(() => {})
+    const latest = await call('detail', { member_id: request.memberUser.id, target: request.params.challenge }).catch(() => null)
+    return { challenge: challengeState(latest ?? answer.challenge) }
+  })
+
+  // ---- Settlement ----
+  /**
+   * Closing price used to value a position. A challenge that ran to its end is valued at the market's last session on or
+   * before the end. An abandoned one is valued at the close of the day it was abandoned (the session it was abandoned in,
+   * once that has closed), or at the last close before it when it was abandoned outside a session. Never a provisional bar.
+   */
+  async function priceOf(position, valueAt, abandoned) {
+    const market = position.market
+    const zoneDay = market === 'US' ? newYorkDay : seoulDay
+    const session = market === 'US' ? usRegular : day => krRegular(day, calendar)
+    const sameDay = abandoned ? session(zoneDay(valueAt)) : null
+    const inSession = sameDay && valueAt < sameDay.close
+    const day = inSession ? sameDay.day : lastSessionDay(market, valueAt, calendar)
+    if (!day) return null
+    const closes = session(day)?.close
+    if (!closes || clock() < closes + settleDelayMs) return null
+    if (!toss?.enabled || !toss.configured || typeof toss.candles !== 'function') return null
+    // Enough daily bars to reach back to that day, however long the sweep was away.
+    const count = Math.min(1000, Math.ceil((clock() - Date.parse(day)) / 86_400_000) + 10)
+    const result = await toss.candles(position.symbol, { interval: '1d', adjusted: false, count })
+    const bar = result?.bars?.find(item => item.tradingDate === day)
+    const price = bar?.close
+    if (!bar || !(price > 0) || (bar.currency && bar.currency !== position.currency)) return null
+    return { ...position, price, currency: position.currency, tradingDate: day, source: 'Toss Securities Open API (1d close)', basis: 'close' }
+  }
+
+  async function valuationFor(item) {
+    const valueAt = Date.parse(item.valueAt)
+    const prices = []
+    for (const position of item.positions) {
+      const priced = await priceOf(position, valueAt, item.status === 'abandoned')
+      if (!priced) return null
+      prices.push({ market: priced.market, exchange: priced.exchange, symbol: priced.symbol, currency: priced.currency, price: priced.price,
+        tradingDate: priced.tradingDate, source: priced.source, basis: priced.basis, observedAt: priced.observedAt })
+    }
+    let fx = null
+    if (item.positions.some(position => position.currency === 'USD')) {
+      const rate = await dollarRate(prices.find(price => price.currency === 'USD').tradingDate)
+      if (!rate) return null
+      fx = { rate: rate.fxRate, date: rate.fxDate, source: rate.fxSource }
+    }
+    return { prices, ...(fx && { fx }) }
+  }
+
+  async function settleItem(item) {
+    const valuation = await valuationFor(item)
+    if (!valuation) return false
+    const result = await call('settle', { target: item.id, valuation })
+    return !result?.error
+  }
+  async function settleOne(id) {
+    const due = await call('due', {})
+    const item = due?.find(entry => entry.id === id)
+    return item ? settleItem(item) : false
+  }
+
+  let running
+  /** Settles every ended or abandoned challenge that is waiting for its final valuation. Safe to run twice at once. */
+  async function sweep() {
+    if (running) return running
+    running = (async () => {
+      const due = await call('due', {})
+      if (!Array.isArray(due)) throw unavailable()
+      let settled = 0
+      for (const item of due) {
+        try { if (await settleItem(item)) settled++ } catch (error) { log({ event: 'challenge-settle-failed', code: error?.code ?? 'ERROR' }) }
+      }
+      return { due: due.length, settled }
+    })().finally(() => { running = undefined })
+    return running
+  }
+  app.decorate('challengeSweep', sweep)
+
+  if (settleEveryMs > 0) {
+    let timer
+    app.addHook('onReady', async () => {
+      timer = setInterval(() => { sweep().catch(() => log({ event: 'challenge-sweep-failed' })) }, settleEveryMs)
+      timer.unref()
+    })
+    app.addHook('preClose', async () => { clearInterval(timer); await running?.catch(() => {}) })
+  }
+}

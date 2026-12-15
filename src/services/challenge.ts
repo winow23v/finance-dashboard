@@ -1,0 +1,118 @@
+// Investment-challenge helpers: parsing what the server sends, and the plain arithmetic of the screen. The server is the
+// only source of time, price and result; nothing here decides a trade, an end or a settlement.
+import { buildHoldings, type Transaction } from './portfolio.ts'
+
+export type ChallengeStatus = 'active' | 'finalizing' | 'completed' | 'abandoned'
+export type ChallengeMarkets = 'KR' | 'US' | 'KR_US'
+export type ChallengeTrade = Transaction & { executedAt: string; priceSource: string; priceObservedAt: string; amountKrw: number }
+export type Challenge = {
+  id: string; weeks: 1 | 2 | 4; markets: ChallengeMarkets; principal: number; cash: number; firstWeek: string
+  startedAt: string; endsAt: string; status: ChallengeStatus; revision: number; abandonedAt?: string; settledAt?: string
+  finalStockValue?: number; finalTotal?: number; pnl?: number; returnPercent?: number; tradeCount: number; serverTime: string
+  result?: { positions: { market: string; symbol: string; price: number; tradingDate: string; source: string; basis: string }[]; fx?: { rate: number; date: string; source: string } | null }
+  trades: ChallengeTrade[]
+}
+export type Offer = { weeks: 1 | 2 | 4; available: boolean; startsAt?: string; endsAt?: string; firstWeek?: string
+  remainingDays?: { KR: number | null; US: number | null }; markets: Record<ChallengeMarkets, boolean> }
+export type ChallengeView = { serverTime: string; amounts: number[]; defaultAmount: number; defaultWeeks: number; offers: Offer[]
+  trading: { quotes: boolean }; remaining: { KR: number | null; US: number | null } | null; current: Challenge | null; history: Challenge[] }
+
+export const marketLabels: Record<ChallengeMarkets, string> = { KR: '국내', US: '미국', KR_US: '국내·미국' }
+export const statusLabels: Record<ChallengeStatus, string> = { active: '진행 중', finalizing: '종료 처리 중', completed: '정상 종료', abandoned: '중도 포기' }
+
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+const kstDay = (iso: string) => new Date(Date.parse(iso) + 9 * 3_600_000).toISOString().slice(0, 10)
+
+export function parseChallenge(value: unknown): Challenge {
+  const item = value as Record<string, unknown> | null
+  if (!item || typeof item !== 'object' || typeof item.id !== 'string' || ![1, 2, 4].includes(item.weeks as number)
+    || !['KR', 'US', 'KR_US'].includes(item.markets as string) || !['active', 'finalizing', 'completed', 'abandoned'].includes(item.status as string)
+    || !isNumber(item.principal) || !isNumber(item.cash) || !Number.isSafeInteger(item.revision) || typeof item.startedAt !== 'string'
+    || typeof item.endsAt !== 'string' || !Array.isArray(item.trades) || !Number.isFinite(Date.parse(item.endsAt))) throw new Error('Invalid challenge')
+  const trades = (item.trades as Record<string, unknown>[]).map(row => {
+    if (!row || typeof row.id !== 'string' || !isNumber(row.quantity) || !isNumber(row.price) || typeof row.executedAt !== 'string'
+      || (row.side !== 'buy' && row.side !== 'sell') || (row.market !== 'KR' && row.market !== 'US')) throw new Error('Invalid challenge trade')
+    const fxRate = isNumber(row.fxRate) ? row.fxRate : undefined
+    return { id: row.id, market: row.market, exchange: String(row.exchange), symbol: String(row.symbol), name: typeof row.name === 'string' ? row.name : undefined,
+      side: row.side, date: kstDay(row.executedAt), quantity: row.quantity, price: row.price, fee: isNumber(row.fee) ? row.fee : 0, tax: isNumber(row.tax) ? row.tax : 0,
+      currency: row.market === 'US' ? 'USD' : 'KRW', ...(fxRate && { fxRate, fxDate: String(row.fxDate), fxSource: String(row.fxSource) }),
+      ...(typeof row.memo === 'string' && { memo: row.memo }), executedAt: row.executedAt, priceSource: String(row.priceSource),
+      priceObservedAt: String(row.priceObservedAt), amountKrw: isNumber(row.amountKrw) ? row.amountKrw : 0 } satisfies ChallengeTrade
+  })
+  const num = (key: string) => isNumber(item[key]) ? item[key] as number : undefined
+  const text = (key: string) => typeof item[key] === 'string' ? item[key] as string : undefined
+  return { id: item.id, weeks: item.weeks as 1 | 2 | 4, markets: item.markets as ChallengeMarkets, principal: item.principal, cash: item.cash,
+    firstWeek: String(item.firstWeek), startedAt: item.startedAt, endsAt: item.endsAt, status: item.status as ChallengeStatus, revision: item.revision as number,
+    abandonedAt: text('abandonedAt'), settledAt: text('settledAt'), finalStockValue: num('finalStockValue'), finalTotal: num('finalTotal'), pnl: num('pnl'),
+    returnPercent: num('returnPercent'), tradeCount: num('tradeCount') ?? trades.length, serverTime: text('serverTime') ?? '',
+    result: item.result && typeof item.result === 'object' ? item.result as Challenge['result'] : undefined, trades }
+}
+
+/** Whole days and hours left, or why there is no time left. `now` is the server's clock plus the time since it was read. */
+export function remainingText(endsAt: string, now: number): string {
+  const left = Date.parse(endsAt) - now
+  if (!Number.isFinite(left)) return '—'
+  if (left <= 0) return '종료'
+  const minutes = Math.ceil(left / 60_000)
+  const days = Math.floor(minutes / 1440)
+  const hours = Math.floor((minutes % 1440) / 60)
+  if (days > 0) return `${days}일 ${hours}시간 남음`
+  if (hours > 0) return `${hours}시간 ${minutes % 60}분 남음`
+  return `${minutes}분 남음`
+}
+
+const pad = (value: number) => String(value).padStart(2, '0')
+/** Korean wall-clock text of an instant: `2026-12-25 03:00 (KST)`. */
+export function kstText(iso: string): string {
+  const time = new Date(Date.parse(iso) + 9 * 3_600_000)
+  return `${time.getUTCFullYear()}-${pad(time.getUTCMonth() + 1)}-${pad(time.getUTCDate())} ${pad(time.getUTCHours())}:${pad(time.getUTCMinutes())}`
+}
+
+/** Open positions and the totals of the ledger: cash is the server's, stock value needs prices (null while any is missing). */
+export function challengeFigures(challenge: Challenge, valued: readonly { quantity: number; marketValue: number | null; currency: 'KRW' | 'USD' }[], usdKrw: number | null) {
+  const open = valued.filter(row => row.quantity > 0)
+  const rate = usdKrw && usdKrw > 0 ? usdKrw : null
+  const complete = open.every(row => row.marketValue !== null && (row.currency === 'KRW' || rate !== null))
+  const stock = complete ? Math.round(open.reduce((sum, row) => sum + (row.marketValue as number) * (row.currency === 'USD' ? rate as number : 1), 0)) : null
+  const total = stock === null ? null : Math.round(challenge.cash + stock)
+  return { stock, total, pnl: total === null ? null : total - challenge.principal,
+    returnPercent: total === null ? null : Math.round((total - challenge.principal) / challenge.principal * 1e6) / 1e4 }
+}
+
+/** Realized profit per currency from the ledger (average-cost method, as the portfolio screen does). */
+export function realizedByCurrency(trades: readonly Transaction[]) {
+  const out: Record<'KRW' | 'USD', number> = { KRW: 0, USD: 0 }
+  for (const holding of buildHoldings([...trades]).holdings) out[holding.currency] += holding.realizedPnl
+  return out
+}
+
+const errorMessages: Record<string, string> = {
+  ALREADY_RUNNING: '이미 참가 중인 챌린지가 있습니다. 한 번에 하나만 참가할 수 있습니다.',
+  CALENDAR_UNAVAILABLE: '공식 거래일 일정이 확정되지 않은 기간이 포함되어 참가할 수 없습니다. 다른 기간이나 시장을 선택해 주세요.',
+  PERIOD_UNAVAILABLE: '선택한 기간으로는 시작할 수 없습니다. 최신 일정을 다시 불러와 주세요.',
+  MARKET_CLOSED: '지금은 해당 시장의 거래시간이 아닙니다. 정규장 시간에만 모의 매매할 수 있습니다.',
+  MARKET_NOT_ALLOWED: '이 챌린지에서 선택하지 않은 시장입니다.',
+  STALE_QUOTE: '최근 체결 시세를 확인하지 못해 거래하지 않았습니다. 잠시 후 다시 시도해 주세요.',
+  QUOTE_UNAVAILABLE: '체결에 쓸 시세를 확인하지 못해 거래하지 않았습니다. 잠시 후 다시 시도해 주세요.',
+  FX_UNAVAILABLE: '적용할 환율을 확인하지 못해 거래하지 않았습니다. 잠시 후 다시 시도해 주세요.',
+  INSUFFICIENT_CASH: '주문 가능 현금이 부족합니다.',
+  OVERSELL: '보유 수량보다 많이 매도할 수 없습니다.',
+  CHALLENGE_ENDED: '챌린지 기간이 끝나 더 이상 거래할 수 없습니다.',
+  CHALLENGE_ABANDONED: '중도 포기한 챌린지는 거래할 수 없습니다.',
+  CHALLENGE_NOT_FOUND: '챌린지를 찾을 수 없습니다. 최신 내용을 확인해 주세요.',
+  REVISION_CONFLICT: '다른 기기에서 챌린지가 바뀌었습니다. 최신 내용을 불러왔으니 확인해 주세요.',
+  REQUEST_REUSED: '이미 처리된 요청과 내용이 다릅니다. 화면을 새로고침해 주세요.',
+  TRADE_LIMIT: '이 챌린지에서 기록할 수 있는 거래 수를 넘었습니다.',
+  INVALID_TRADE: '종목과 수량을 확인해 주세요. 수량은 1주 이상의 정수입니다.',
+  INVALID_CHALLENGE: '참가 조건을 확인해 주세요.',
+  MEMBER_RATE_LIMITED: '요청이 많습니다. 잠시 후 다시 시도해 주세요.',
+  CHALLENGE_UNAVAILABLE: '챌린지 저장소에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+}
+export class ChallengeError extends Error {
+  code: string; symbol?: string
+  constructor(code: string, symbol?: string) { super(code); this.code = code; this.symbol = symbol }
+}
+export function challengeMessage(error: unknown): string {
+  const code = error instanceof ChallengeError ? error.code : 'UNKNOWN'
+  return errorMessages[code] ?? '처리 여부를 확인하지 못했습니다. 다시 불러온 내용을 확인한 뒤 시도해 주세요.'
+}
