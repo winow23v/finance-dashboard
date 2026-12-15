@@ -146,7 +146,7 @@ function Join({ view, userId, now, onJoined }: { view: ChallengeView; userId: st
       </dl> : <p className="state" role="status">선택한 기간의 종료 시각을 확정할 수 없어 참가할 수 없습니다.</p>}
       {endNote && <p className="data-message" data-state="info" role="note">{endNote}</p>}
       <p className="heatmap-meta">참가한 주가 첫 번째 주입니다. 주중에 참가하면 그만큼 투자 기간이 짧아지며 연장이나 보상은 없습니다.
-        종료는 마지막 주 미국 정규장 마감 시각이고, 휴장일·조기 마감·서머타임을 반영합니다. 휴장 중에도 참가할 수 있지만 모의 매매는 해당 종목의 프리마켓·정규장·애프터마켓 중 실제 체결 시세가 확인되는 시간에만 가능하며, 국내 프리마켓(오전 8시대)·시간외 단일가·미국 주간 거래(데이마켓·오버나이트)는 지원하지 않습니다. 거래정지·미지원 종목은 체결 시세가 없어 거래되지 않습니다. 챌린지가 종료되면 애프터마켓이 열려 있어도 거래할 수 없습니다.</p></div>
+        종료는 마지막 주 미국 정규장 마감 시각이고, 휴장일·조기 마감·서머타임을 반영합니다. 휴장 중에도 참가할 수 있지만 모의 매매는 해당 종목의 프리마켓·정규장·애프터마켓 중 실제 체결 시세가 확인되는 시간에만 가능하며, 국내 프리마켓(오전 8시대)·시간외 단일가·미국 주간 거래(데이마켓·오버나이트)는 지원하지 않습니다. 현재 거래시간에 체결된 유효한 시세가 확인되지 않는 종목은 거래되지 않습니다. 챌린지가 종료되면 애프터마켓이 열려 있어도 거래할 수 없습니다.</p></div>
     <label className="challenge-agree"><input type="checkbox" checked={agreed} onChange={event => setAgreed(event.target.checked)} />
       <span><b>참가 규칙을 확인했습니다.</b>
         <small>시작 후에는 투자금·기간·시장을 바꾸거나 추가 충전할 수 없고, 체결된 거래는 수정·삭제할 수 없습니다.</small></span></label>

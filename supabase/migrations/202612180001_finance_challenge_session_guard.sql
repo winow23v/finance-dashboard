@@ -118,10 +118,13 @@ begin
       return jsonb_build_object('error', 'OVERSELL', 'symbol', v_symbol);
     end if;
   end if;
-  -- Last look before the ledger row: the window and the challenge may have ended while the checks above ran.
+  -- Last look before the ledger row: the window, the challenge end and the 120 s quote age, once more at this moment.
   v_now := clock_timestamp();
   if v_now >= least(v_close, owned.ends_at) then
     return jsonb_build_object('error', 'MARKET_CLOSED');
+  end if;
+  if v_observed < v_now - interval '120 seconds' then
+    return jsonb_build_object('error', 'STALE_QUOTE');
   end if;
   begin
     insert into public.finance_challenge_trades (challenge_id, request_id, market, exchange, symbol, name, side, quantity, price, currency, amount_krw,

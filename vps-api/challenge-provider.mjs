@@ -262,9 +262,12 @@ export function registerChallenge(app, { membership, rateHistory, toss, calendar
   /** Last 1-minute bar that closed after the position's latest buy and not after `valueAt`; null when the provider has none. */
   async function lastBarPrice(position, acquired, valueAt, zoneDay) {
     if (clock() < valueAt + settleDelayMs || typeof toss.candles !== 'function') return null
-    const count = Math.ceil((clock() - acquired) / 60_000) + 5
-    if (count > 1000) return null
-    const result = await toss.candles(position.symbol, { interval: '1m', adjusted: false, count })
+    // Normally the newest bars reach back past the buy. After a long outage they do not: ask for the bars before the end instead
+    // (the span from the buy to the end is at most one day, well inside the 1000-bar limit), so the wait never becomes permanent.
+    const sinceBuy = Math.ceil((clock() - acquired) / 60_000) + 5
+    const late = sinceBuy > 1000
+    const count = late ? Math.min(1000, Math.ceil((valueAt - acquired) / 60_000) + 5) : sinceBuy
+    const result = await toss.candles(position.symbol, { interval: '1m', adjusted: false, count, ...(late && { before: new Date(valueAt + 60_000).toISOString() }) })
     const bar = (result?.bars ?? []).filter(item => {
       const end = Date.parse(item.time) + 60_000
       return end <= valueAt && end > acquired && item.close > 0 && (!item.currency || item.currency === position.currency)

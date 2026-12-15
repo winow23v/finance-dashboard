@@ -209,12 +209,14 @@ export function createTossProvider({
     },
 
     // Candles newest-first from the API, paginated by nextBefore; returned oldest-first, de-duplicated.
-    async candles(symbol, { interval = '1d', adjusted = false, count = 200 } = {}) {
+    async candles(symbol, { interval = '1d', adjusted = false, count = 200, before: from } = {}) {
       const code = checkSymbol(symbol)
       if (!['1m', '1d'].includes(interval)) fail(400, 'TOSS_UNSUPPORTED_INTERVAL')
       const want = Math.min(Math.max(Math.trunc(count) || 200, 1), 1000)
       const seen = new Map()
-      let before
+      // `from`: only bars before this instant (ISO); lets a late caller reach a past window instead of the newest bars.
+      if (from !== undefined && !(typeof from === 'string' && Number.isFinite(Date.parse(from)))) fail(400, 'TOSS_INVALID_SYMBOL')
+      let before = from
       for (let page = 0; page < 6 && seen.size < want; page++) {
         const result = await cached(`c:${code}:${interval}:${adjusted}:${before ?? ''}`, interval === '1d' ? 60_000 : 5000,
           () => request('/api/v1/candles', { symbol: code, interval, adjusted, count: Math.min(200, want - seen.size + (seen.size ? 1 : 0)), before }))

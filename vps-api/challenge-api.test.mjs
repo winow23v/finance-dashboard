@@ -504,3 +504,23 @@ test('the fill sent to the database carries the server\'s window and the earlies
   const regular = calls.at(-1).args.fill
   assert.deepEqual([regular.windowOpen, regular.windowClose, regular.priceNotBefore], [new Date(kst('2026-12-15T09:00:00')).toISOString(), new Date(kst('2026-12-15T15:20:00')).toISOString(), new Date(kst('2026-12-15T09:00:00')).toISOString()])
 })
+
+test('after a long outage the last bar is still reachable: the bars before the end are asked for, so settlement never waits for good', async () => {
+  reset()
+  const endsAt = kst('2026-12-24T06:00:00')
+  answers.due = [dueItem('finalizing', endsAt, krPosition(kst('2026-12-23T16:30:00')))]
+  answers.settle = { challenge: state({ status: 'completed' }) }
+  const asked = []
+  const bar = (at, close) => ({ time: new Date(kst(at)).toISOString(), close, currency: 'KRW' })
+  const original = toss.candles
+  toss.candles = async (symbol, options) => { asked.push(options); return { bars: [bar('2026-12-23T19:58:00', 103)] } }
+  now = kst('2026-12-24T06:11:00') // soon after: the newest bars reach the buy, no cursor
+  assert.equal((await app.challengeSweep()).settled, 1)
+  assert.equal(asked.at(-1).before, undefined)
+  now = kst('2026-12-25T06:00:00') // a day later: more than 1000 minutes since the buy
+  assert.equal((await app.challengeSweep()).settled, 1)
+  assert.equal(asked.at(-1).before, new Date(endsAt + 60_000).toISOString())
+  assert.ok(asked.at(-1).count <= 1000 && asked.at(-1).count > 600)
+  assert.equal(settled().price, 103)
+  toss.candles = original
+})
