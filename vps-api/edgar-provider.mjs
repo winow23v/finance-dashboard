@@ -1,7 +1,7 @@
 // SEC EDGAR filings (official, public-domain data). Fair-access rules: declare a contact in the
 // User-Agent (operator-supplied via SEC_USER_AGENT), stay well under 10 requests/second, cache results.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { ProviderError } from './public-provider.mjs'
 
 const tickerPattern = /^[A-Z][A-Z0-9]{0,9}(?:-[A-Z0-9]{1,5})?$/
@@ -44,11 +44,40 @@ function saveBlocked(file, blocked) {
   } catch { /* best effort: the in-memory cool-down still applies */ }
 }
 
+// Last good answers, kept beside the cool-down file so a restart during a block still has something to show and does not
+// ask SEC again for what it already has. Only public SEC data; the oldest files are removed beyond `maxSaved`.
+const maxSaved = 40
+function diskStore(stateFile) {
+  if (!stateFile) return { load: () => undefined, save: () => {} }
+  const dir = join(dirname(stateFile), 'cache')
+  const fileOf = key => join(dir, key.replace(':', '-') + '.json')
+  return {
+    load(key) {
+      try {
+        const saved = JSON.parse(readFileSync(fileOf(key), 'utf8'))
+        return Number.isFinite(saved?.at) && saved.value !== undefined ? saved : undefined
+      } catch { return undefined }
+    },
+    save(key, value, at) {
+      try {
+        mkdirSync(dir, { recursive: true })
+        writeFileSync(fileOf(key) + '.tmp', JSON.stringify({ at, value }), { mode: 0o640 })
+        renameSync(fileOf(key) + '.tmp', fileOf(key))
+        const names = readdirSync(dir)
+        if (names.length <= maxSaved) return
+        const byAge = names.map(name => ({ name, time: statSync(join(dir, name)).mtimeMs })).sort((a, b) => a.time - b.time)
+        for (const { name } of byAge.slice(0, names.length - maxSaved)) unlinkSync(join(dir, name))
+      } catch { /* best effort: the memory cache still applies */ }
+    },
+  }
+}
+
 // 500 ms gap = at most 2 requests/second, well under SEC's 10/s fair-access limit (this app needs only a few calls per page).
 export function createSecProvider({ userAgent, fetchImpl = fetch, clock = Date.now, minGapMs = 500, stateFile }) {
   const cache = new Map()
   const stale = new Map() // last good value per key, served only when SEC cannot be asked or fails
   let blocked = loadBlocked(stateFile, clock)
+  const disk = diskStore(stateFile)
   let last = 0
   let chain = Promise.resolve()
   // One SEC request at a time, at least minGapMs apart. A failed task must not stop the queue or swallow the next task.
@@ -90,10 +119,24 @@ export function createSecProvider({ userAgent, fetchImpl = fetch, clock = Date.n
   const remember = (key, ttl, loader, annotate = value => value) => {
     const hit = cache.get(key)
     if (hit && hit.expires > clock()) return hit.value
-    const value = loader().then(result => {
+    const keep = (result, at) => {
       stale.delete(key)
-      stale.set(key, { value: result, at: clock(), until: clock() + staleMs })
+      stale.set(key, { value: result, at, until: at + staleMs })
       if (stale.size > 32) stale.delete(stale.keys().next().value)
+    }
+    const saved = stale.has(key) ? undefined : disk.load(key)
+    if (saved) {
+      keep(saved.value, saved.at)
+      // Still inside its normal lifetime (read before a restart): SEC is not asked for it again.
+      if (saved.at + ttl > clock()) {
+        const found = Promise.resolve(saved.value)
+        cache.set(key, { value: found, expires: saved.at + ttl })
+        return found
+      }
+    }
+    const value = loader().then(result => {
+      keep(result, clock())
+      disk.save(key, result, clock())
       return result
     }, error => {
       if (cache.get(key)?.value === value) cache.delete(key) // a failure is never cached as a result

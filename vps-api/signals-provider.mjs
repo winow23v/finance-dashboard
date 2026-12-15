@@ -63,7 +63,7 @@ export const signals = Object.freeze([
   { id: 'fall-rebound', category: 'reversal', name: '하락 후 반등', states: event,
     summary: '5일 내리 떨어진 뒤 처음 오름',
     formula: '직전 5거래일 종가가 매일 전일보다 낮음', window: '6거래일',
-    rule: '5일 연속 하락 뒤 당일 종가 상승', metric: '당일 수익률(%)',
+    rule: '5일 연속 하락 뒤 당일 종가 상승', metric: '확인일 수익률(%)',
     caution: '하루 반등만으로 방향이 바뀐 것은 아닙니다.' },
   { id: 'low-rebound', category: 'reversal', name: '저점 근처 반등', states: lasting,
     summary: '최근 저점 바로 위에서 오름',
@@ -241,6 +241,11 @@ function builders(bars, context) {
 }
 
 const events = new Set(['fall-rebound', 'volume-up', 'sideways-volume', 'surge', 'rsi-recovery'])
+/**
+ * The trading day a row's day figure (`v.day`) belongs to, as MM-DD. An event keeps the figure of the day it was
+ * confirmed; every other figure is read on the latest bar, which an exited row does not carry.
+ */
+export const dayFigureDate = row => !events.has(row.sig) && row.st === 'exited' ? '최근 거래일' : row.last.slice(5)
 const levels = new Set(['breakout', 'breakdown', 'upper-break'])
 const clean = v => Object.fromEntries(Object.entries(v).filter(([, value]) => typeof value !== 'number' || Number.isFinite(value)))
 

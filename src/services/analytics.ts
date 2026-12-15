@@ -67,7 +67,16 @@ export function createAnalytics({ measurementId, origin, command }: { measuremen
   let title = 'other'
   const send = (name: EventName, params: EventParams) =>
     command('event', name, { ...cleanParams(name, params), page_location: location, page_title: title, page_referrer: '' })
+  /** Records which screen later events belong to, without sending anything. */
+  const enter = (page: string) => {
+    const kind = pageKind(page)
+    location = origin + kind.path
+    title = kind.tab_name
+    command('set', { page_location: location, page_referrer: '', page_title: title })
+    return kind
+  }
   return {
+    enter,
     configure() {
       // Denied by default, then granted: the client is only ever created after the account has agreed.
       command('consent', 'default', { analytics_storage: 'denied', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' })
@@ -81,12 +90,9 @@ export function createAnalytics({ measurementId, origin, command }: { measuremen
     },
     /** One page_view per screen change; the same screen reported twice is sent once. */
     page(page: string) {
-      if (page === lastPage) return
+      if (page === lastPage) { enter(page); return }
       lastPage = page
-      const kind = pageKind(page)
-      location = origin + kind.path
-      title = kind.tab_name
-      command('set', { page_location: location, page_referrer: '', page_title: title })
+      const kind = enter(page)
       send('page_view', {})
       const market = page === 'domestic' || page.startsWith('stock/KR/') ? 'KR' : page === 'global' || page.startsWith('stock/US/') ? 'US' : undefined
       if (kind.tab_name === 'stock_detail') send('stock_detail_view', { market })

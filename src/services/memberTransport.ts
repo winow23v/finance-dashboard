@@ -55,7 +55,9 @@ export async function fetchMemberApi(path: string, options: RequestInit = {}, ch
     return new Response(JSON.stringify({ code: 'ADMIN_REQUIRED' }), { status: 403, headers: { 'Content-Type': 'application/json' } })
   }
   const isRead = (options.method ?? 'GET') === 'GET'
-  if (isRead && rateLimitWaitMs() > 0) {
+  // Consent has its own allowance on the server: data limits neither hold it back nor are extended by it.
+  const ownQuota = path === '/api/v1/consent/analytics'
+  if (isRead && !ownQuota && rateLimitWaitMs() > 0) {
     return new Response(JSON.stringify({ code: 'MEMBER_RATE_LIMITED' }), {
       status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': String(Math.ceil(rateLimitWaitMs() / 1000)) },
     })
@@ -68,7 +70,7 @@ export async function fetchMemberApi(path: string, options: RequestInit = {}, ch
   const response = await fetch(requestUrl(path), {
     ...options, headers, redirect: 'error', cache: 'no-store', credentials: 'omit',
   })
-  if (response.status === 429 && epoch === currentEpoch) coolUntil = Math.max(coolUntil, Date.now() + retryAfterMs(response.headers.get('retry-after')))
+  if (response.status === 429 && !ownQuota && epoch === currentEpoch) coolUntil = Math.max(coolUntil, Date.now() + retryAfterMs(response.headers.get('retry-after')))
   if (checkAccess && currentToken && epoch === currentEpoch && [401, 403].includes(response.status)) {
     const body: unknown = await response.clone().json().catch(() => null)
     if (response.status === 401 || (body && typeof body === 'object' && 'code' in body && body.code === 'MEMBER_NOT_APPROVED')) {

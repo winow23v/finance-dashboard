@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { analyticsId, consentState, createAnalytics, legacyConsentKey, policyVersion, setActiveClient, withdrawnKey } from './analytics'
 import { checkEveryMs, createConsentSession, type ConsentAnswer, type ConsentView } from './analyticsSession'
@@ -103,6 +103,8 @@ export function useAnalytics(page: string, userId?: string) {
       session.current = undefined
     }
   }, [available, userId])
+  // Layout effects run before any effect of the screen being opened, so an event it sends on mount carries its own address.
+  useLayoutEffect(() => { client?.enter(page) }, [page])
   useEffect(() => { session.current?.page(page) }, [page])
   useEffect(() => { if (view.error) toast.error(view.error, { id: 'analytics-consent' }) }, [view.error])
   return { available, state: view.state, enabled: view.state === 'granted', saving: view.saving, error: view.error,

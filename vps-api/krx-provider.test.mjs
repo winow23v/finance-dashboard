@@ -490,6 +490,18 @@ test('concurrent stock histories share a daily read and preserve partial contigu
   await provider.stockHistory(symbols[0])
   assert.equal(reads, 2, 'concurrent sharing must not retain results across requests')
 
+  let now = Date.parse(date + 'T12:15Z'), cachedReads = 0
+  const reusing = createKrxProvider({ root, key: 'fixture-key', scheduledOnly: true, historyCacheMs: 60_000, clock: () => now,
+    fetchImpl: () => assert.fail('a history read never contacts KRX'),
+    readHistoryFile: async () => { cachedReads++; return bytes } })
+  const first = await reusing.stockHistory(symbols[0])
+  assert.equal(first.reason, null)
+  assert.deepEqual(await reusing.stockHistory(symbols[0]), first)
+  assert.equal(cachedReads, 1, 'an opted-in provider reuses the assembled history')
+  now += 61_000
+  await reusing.stockHistory(symbols[0])
+  assert.equal(cachedReads, 2)
+
   const missing = createKrxProvider({
     root, key: '', scheduledOnly: true, clock: () => Date.parse(date + 'T12:15Z'),
     readHistoryFile: async () => { throw Object.assign(new Error('Missing fixture'), { code: 'ENOENT' }) },

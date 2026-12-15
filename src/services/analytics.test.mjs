@@ -52,3 +52,19 @@ test('only a stored answer counts: errors and unexpected bodies are unavailable,
     assert.equal(consentState(status, body), 'unavailable', status + ' ' + JSON.stringify(body))
   }
 })
+
+test('an event a screen sends on mount carries that screen, not the one before it', () => {
+  const sent = []
+  const client = createAnalytics({ measurementId: 'G-TEST1', origin: 'https://fin.example', command: (...args) => sent.push(args) })
+  setActiveClient(client)
+  client.page('watchlist')
+  client.enter('portfolio') // the shell records the new screen before the screen's own effects run
+  track('portfolio_view', { account_type: 'real' })
+  client.page('portfolio')
+  client.enter('watchlist')
+  client.page('watchlist')
+  setActiveClient(undefined)
+  const events = sent.filter(args => args[0] === 'event')
+  assert.deepEqual(events.map(args => [args[1], args[2].page_location.slice('https://fin.example'.length)]),
+    [['page_view', '/watchlist'], ['portfolio_view', '/portfolio'], ['page_view', '/portfolio'], ['page_view', '/watchlist']])
+})

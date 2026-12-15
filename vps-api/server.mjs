@@ -103,6 +103,7 @@ export async function buildApp({
   memberFred,
   financialStorageEnabled = false,
   memberRateLimit = 60,
+  consentRateLimit = 20,
   fx = createFxProvider(),
   ecos = createEcosProvider(),
   issuerCoverage,
@@ -212,6 +213,11 @@ export async function buildApp({
     const limitMember = app.createRateLimit({
       max: memberRateLimit, keyGenerator: request => 'member:' + request.memberUser.id,
     })
+    // Consent has its own, smaller allowance: screens that read a lot of data must not keep a withdrawal from being stored.
+    const limitConsent = app.createRateLimit({
+      max: consentRateLimit, keyGenerator: request => 'consent:' + request.memberUser.id,
+    })
+    const consentRoute = { quota: 'consent', rateLimit: { max: consentRateLimit } }
     app.addHook('onRequest', async (request, reply) => {
       const access = request.routeOptions.config?.access
       if (request.routeOptions.config?.healthCheck || request.routeOptions.config?.ociMonitorStatus || access === 'preflight') return
@@ -230,7 +236,7 @@ export async function buildApp({
       if (!user) return reply.header('www-authenticate', 'Bearer').code(401).send({ code: 'AUTH_REQUIRED' })
 
       request.memberUser = user
-      const limit = await limitMember(request)
+      const limit = await (request.routeOptions.config?.quota === 'consent' ? limitConsent : limitMember)(request)
       if (limit.isExceeded) return reply.header('retry-after', Math.max(1, Math.ceil(limit.ttl / 1000)))
         .code(429).send({ code: 'MEMBER_RATE_LIMITED' })
       if (access === 'session') return
@@ -268,9 +274,9 @@ export async function buildApp({
       await membership.deleteFavorite(request.memberUser.id, request.params)
       return reply.code(204).send()
     })
-    app.get('/api/v1/consent/analytics', { schema: { querystring: noQuery } }, async request =>
+    app.get('/api/v1/consent/analytics', { config: consentRoute, schema: { querystring: noQuery } }, async request =>
       membership.analyticsConsent(request.memberUser.id))
-    app.post('/api/v1/consent/analytics', { schema: { querystring: noQuery, body: {
+    app.post('/api/v1/consent/analytics', { config: consentRoute, schema: { querystring: noQuery, body: {
       type: 'object', additionalProperties: false, required: ['granted', 'policyVersion', 'revision'],
       // enum without a type: Ajv would otherwise turn 1, "true" or null into a recorded choice.
       properties: { granted: { enum: [true, false] }, policyVersion: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { createKrxProvider } from './krx-provider.mjs'
 import { createScreener } from './screener-provider.mjs'
-import { bollinger, ema, evaluate, listView, overviewView, rsi, screenSymbol, signals, thresholds } from './signals-provider.mjs'
+import { bollinger, dayFigureDate, ema, evaluate, listView, overviewView, rsi, screenSymbol, signals, thresholds } from './signals-provider.mjs'
 import { createUsMarketProvider } from './us-market-provider.mjs'
 import { buildApp } from './server.mjs'
 
@@ -190,6 +190,28 @@ test('views: one row per symbol and signal, watchlist rows, and the owner-only K
   assert.equal(member.watch[0].all.length, member.summary.KR.hits)
   assert.equal(listView(snapshot, { signal: 'surge' }).items.length, 1)
   assert.equal(listView(snapshot, { signal: 'strong-vs-index' }).items.length, 0)
+})
+
+test('the up, down and watch groups cover exactly the stocks with a signal, and counts match the rows', () => {
+  const row = (m, s, sig, st) => ({ m, x: m, s, n: s, sig, st, first: 'd', last: 'd', age: 0, v: {}, money: 1 })
+  const hits = [row('KR', '000001', 'uptrend', 'confirmed'), row('KR', '000001', 'breakdown', 'confirmed'), row('KR', '000002', 'pullback', 'approach'),
+    row('KR', '000003', 'uptrend', 'exited'), row('US', 'AAA', 'squeeze', 'held'), row('US', 'AAA', 'surge', 'approach')]
+  const view = overviewView({ computedAt: 'now', computeMs: 1, markets: {}, hits }, { owner: true })
+  for (const market of ['KR', 'US']) {
+    const own = hits.filter(hit => hit.m === market)
+    const { symbols, unique } = view.summary[market]
+    assert.equal(symbols, new Set(own.map(hit => hit.s)).size)
+    // One stock can be in two groups, never in none.
+    assert.ok(Math.max(unique.up, unique.down, unique.watch) <= symbols && unique.up + unique.down + unique.watch >= symbols)
+    assert.equal(signals.reduce((sum, signal) => sum + Object.values(view.counts[signal.id][market]).reduce((a, b) => a + b, 0), 0), own.length)
+  }
+  assert.deepEqual(view.summary.KR.unique, { up: 1, down: 2, watch: 1 })
+})
+
+test('a day figure is dated: the confirmation day for events, otherwise the latest bar', () => {
+  assert.equal(dayFigureDate({ sig: 'fall-rebound', st: 'confirmed', last: '2026-12-11' }), '12-11')
+  assert.equal(dayFigureDate({ sig: 'weak-vs-index', st: 'held', last: '2026-12-14' }), '12-14')
+  assert.equal(dayFigureDate({ sig: 'weak-vs-index', st: 'exited', last: '2026-12-11' }), '최근 거래일')
 })
 
 async function fixture(t) {

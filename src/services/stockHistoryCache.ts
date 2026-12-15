@@ -2,7 +2,7 @@ import { getKrxAnalysis, getUsAnalysis } from './apiFinanceService'
 import { memberDataEpoch } from './memberTransport'
 import { createRequestCache } from './requestCache'
 
-const krx = createRequestCache<Awaited<ReturnType<typeof getKrxAnalysis>>>(20, 60_000)
+const krx = createRequestCache<Awaited<ReturnType<typeof getKrxAnalysis>>>(20, 5 * 60_000)
 const us = createRequestCache<Awaited<ReturnType<typeof getUsAnalysis>>>(20, 60_000)
 
 // The API enforces its own timeout. A shared read can finish after one view

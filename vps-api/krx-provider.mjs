@@ -250,7 +250,7 @@ export function configureMemberKrx({
   root = memberKrxCacheDir(),
   ...options
 } = {}) {
-  if (enabled === '1') return createKrxProvider({ ...options, root, scheduledOnly: true })
+  if (enabled === '1') return createKrxProvider({ historyCacheMs: 5 * 60_000, ...options, root, scheduledOnly: true })
 }
 
 export function createKrxProvider({
@@ -260,6 +260,8 @@ export function createKrxProvider({
   // Opt-in: after the evening scheduled collection, fetch one capped batch of past ETF/ETN trading days.
   etpBackfillAuto = process.env.KRX_ETP_BACKFILL === '1',
   readHistoryFile = readFile,
+  // An assembled history reads up to 500 day files. Daily bars change once a day, so a complete answer is reused.
+  historyCacheMs = 0,
   log = scheduledOnly ? entry => console.info(JSON.stringify(entry)) : () => {},
 } = {}) {
   const ledgerFile = join(root, 'krx-request-budget.json')
@@ -399,6 +401,7 @@ export function createKrxProvider({
   const pending = new Map()
   const mappingReported = new Map()
   const historyPending = new Map()
+  const historyDone = new Map()
   let queue = Promise.resolve()
 
   async function request(path, date, { retries = 0, requests } = {}) {
@@ -1374,9 +1377,20 @@ export function createKrxProvider({
     },
     recentCloses,
     stockHistory(symbol) {
+      const key = symbol + ':' + targetFor().date
+      const saved = historyDone.get(key)
+      if (saved && saved.expires > clock()) return Promise.resolve(saved.value)
       // Stocks first; a code absent from the KOSPI/KOSDAQ catalogs is looked up among ETF/ETN trades.
       if (!historyPending.has(symbol)) historyPending.set(symbol, stockHistory(symbol)
-        .then(result => result ?? etpHistory(symbol)).finally(() => historyPending.delete(symbol)))
+        .then(result => result ?? etpHistory(symbol)).then(result => {
+          // Only an answer that reached the latest session without a problem: anything else is judged again next time.
+          if (historyCacheMs > 0 && result && !result.reason && result.latestDate === targetFor().date) {
+            historyDone.delete(key)
+            historyDone.set(key, { value: result, expires: clock() + historyCacheMs })
+            if (historyDone.size > 64) historyDone.delete(historyDone.keys().next().value)
+          }
+          return result
+        }).finally(() => historyPending.delete(symbol)))
       return historyPending.get(symbol)
     },
     backfillPlan,

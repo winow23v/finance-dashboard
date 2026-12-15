@@ -9,7 +9,7 @@ export { liveTossPhases, tossIndexFor } from './tossMarket'
 // One shared read of the owner-only Toss KR indicators for every screen that shows them (market board, top strip,
 // 1-minute summary). Each consumer polls every 30 s, but a response is reused for 25 s and in-flight requests are
 // shared, so several consumers on one page still cause about one API call per 30 s.
-const cache = createRequestCache<TossIndices>(4, 25_000)
+const cache = createRequestCache<unknown>(4, 25_000)
 const path = '/api/v1/toss/kr/indicators'
 // Rankings and candles are re-read on every return to a market screen; without reuse a few taps between a stock and the
 // market exhaust the member request limit. Minute data is reused for 25 s (polls are 30 s or longer), daily bars for 5 min.
@@ -26,6 +26,9 @@ export const indexCandlesPath = (symbol: string, minute: boolean) =>
 // Consumers without the page's refresh counter (stock detail, index page) pass 0 and share the newest one, so a manual
 // refresh never leaves the indicators being polled under two keys.
 let latestRevision = 0
+const usable = (value: unknown) => { try { parseTossIndices(value); return true } catch { return false } }
+/** The raw answer: the quote poller needs the previous business day, which the screens do not. */
+export const loadTossIndicators = () => cache.load(String(latestRevision), () => getJson(path, false, undefined, 20_000), usable)
 export function useTossIndices(enabled: boolean, revision: number, everyMs = 30_000) {
   const [state, setState] = useState<{ revision: number; data: TossIndices | null; failed: boolean }>()
   useEffect(() => {
@@ -37,7 +40,7 @@ export function useTossIndices(enabled: boolean, revision: number, everyMs = 30_
       if (!loaded || document.visibilityState === 'visible') {
         try {
           latestRevision = Math.max(latestRevision, revision)
-          const data = await cache.load(String(latestRevision), async () => parseTossIndices(await getJson(path, false, undefined, 20_000)))
+          const data = parseTossIndices(await loadTossIndicators())
           loaded = true
           if (active) setState({ revision, data, failed: false })
         } catch {

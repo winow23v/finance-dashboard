@@ -492,3 +492,18 @@ test('usage-statistics consent is read and written only for the verified request
     assert.equal(response.json().code, 'CONSENT_UNAVAILABLE')
   }
 })
+
+test('consent keeps its own allowance: a member at the data limit can still withdraw, and consent is limited too', async t => {
+  const { app } = await setup(t, { memberRateLimit: 3, consentRateLimit: 2 })
+  const url = '/api/v1/consent/analytics'
+  const data = () => app.inject({ url: '/api/v1/watchlist', headers: auth('other') })
+  for (let i = 0; i < 3; i++) assert.equal((await data()).statusCode, 200)
+  assert.equal((await data()).statusCode, 429)
+  const save = () => app.inject({ url, method: 'POST', headers: auth('other'), payload: { granted: false, policyVersion: '2026-12-15', revision: 0 } })
+  assert.equal((await save()).statusCode, 200)
+  assert.equal((await app.inject({ url, headers: auth('other') })).statusCode, 200)
+  const refused = await save()
+  assert.equal(refused.statusCode, 429)
+  assert.ok(Number(refused.headers['retry-after']) > 0)
+  assert.equal((await data()).statusCode, 429)
+})

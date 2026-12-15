@@ -1,4 +1,4 @@
-import { categories, isRisk, signalById, signals, stateNames, type ScreenRow, type SignalState } from '../../vps-api/signals-provider.mjs'
+import { categories, isRisk, signalById, signals, stateNames, type ScreenRow, type SignalState, dayFigureDate } from '../../vps-api/signals-provider.mjs'
 import { guestPreferences } from '../storage/guestStorage'
 import { createRequestCache } from './requestCache'
 import { findMarketListing, marketListings } from './marketListings'
@@ -102,7 +102,8 @@ export const rowName = (row: ScreenRow) => row.n !== row.s ? row.n
 
 const signed = (value: unknown, suffix = '%') => typeof value === 'number' ? financialPercent(value, true).replace('%', suffix) : '—'
 /** Only the figure that decides the signal. */
-export function metricText({ sig, v }: ScreenRow): string {
+export function metricText(row: ScreenRow): string {
+  const { sig, v } = row
   const number = (key: string) => typeof v[key] === 'number' ? v[key] as number : null
   switch (sig) {
     case 'pullback': case 'downtrend-rebound': return 'EMA20 대비 ' + signed(v.gap)
@@ -111,12 +112,12 @@ export function metricText({ sig, v }: ScreenRow): string {
     case 'breakdown': return '박스 하단 대비 ' + signed(v.distance)
     case 'upper-break': return '상단 밴드 대비 ' + signed(v.distance)
     case 'squeeze': return '밴드 폭 ' + (number('width') === null ? '—' : financialNumber(number('width')!, 2) + '%')
-    case 'fall-rebound': return '당일 ' + signed(v.day)
+    case 'fall-rebound': return `${dayFigureDate(row)} 등락 ${signed(v.day)}`
     case 'low-rebound': return '20봉 저점 대비 ' + signed(v.distance)
     case 'rsi-recovery': return 'RSI ' + (number('rsi') === null ? '—' : financialNumber(number('rsi')!, 1))
     case 'volume-up': case 'sideways-volume': case 'surge':
       return `거래대금 ${number('ratio') === null ? '—' : financialNumber(number('ratio')!, 1)}배${v.estimated ? '(추정)' : ''}`
-    case 'strong-vs-index': case 'weak-vs-index': return '지수 대비 ' + signed(v.excess, '%p') + (number('day') === null ? '' : ` · 당일 ${signed(v.day, '%p')}`)
+    case 'strong-vs-index': case 'weak-vs-index': return '지수 대비 ' + signed(v.excess, '%p') + (number('day') === null ? '' : ` · ${dayFigureDate(row)} 하루 ${signed(v.day, '%p')}`)
     case 'flow-streak': return `외국인 ${number('foreignDays') ?? 0}일 · 기관 ${number('institutionDays') ?? 0}일 연속`
     default: return ''
   }

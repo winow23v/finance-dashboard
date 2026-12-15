@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { href, legacyHashPath, pageOfPath, pagePath } from './routes.ts'
+import { href, isPageId, legacyHashPath, pageOfPath, pagePath, staticPageIds } from './routes.ts'
 
 test('every page id survives the round trip through its path', () => {
   for (const id of ['overview', 'domestic', 'global', 'watchlist', 'portfolio', 'economy', 'settings', 'settings/fx',
@@ -24,4 +24,12 @@ test('old hash links move to paths, sign-in fragments and information layers do 
   for (const hash of ['', '#privacy', '#sources', '#main-content', '#access_token=abc&refresh_token=def', '#error=access_denied&error_description=x']) {
     assert.equal(legacyHashPath(hash), undefined, hash)
   }
+})
+
+test('every screen with a fixed address gets its own page at build time', () => {
+  for (const id of staticPageIds) {
+    assert.ok(isPageId(id), id)
+    assert.equal(pageOfPath('/' + pagePath(id)), id, id)
+  }
+  for (const id of ['overview', 'domestic', 'settings/fx', 'compare/ab', 'index/kospi']) assert.ok(staticPageIds.includes(id), id)
 })
