@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
-import { Plus } from 'lucide-react'
+import { BookOpen, Plus, Trophy } from 'lucide-react'
 import { toast } from 'sonner'
 import { JournalError, createEntry, deleteEntry, journalKinds, journalMessage, journalTextFields, listJournal, updateEntry, type JournalDraft, type JournalEntry, type JournalFilter, type JournalKind, type JournalPage } from '../services/journalApi'
 import { loadPortfolio, portfolioView, subscribePortfolio } from '../services/portfolioApi'
@@ -8,6 +8,8 @@ import { ConfirmForm } from './portfolio/AccountDialogs'
 import { StockPicker, type PickedStock } from './StockPicker'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { Dialog } from './Dialog'
+import { SubTabs } from './SubTabs'
+import { Scorecard } from './Scorecard'
 import { financialNumber } from '../services/financialNumbers'
 
 const today = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10)
@@ -151,4 +153,12 @@ export function JournalList({ userId }: { userId: string }) {
       </ConfirmForm>
     </Dialog>}
   </section>
+}
+
+/** The investment journal page: the member's notes, and the scorecard computed from the ledgers. */
+export function JournalHub({ userId, live, usdKrw }: { userId: string; live: boolean; usdKrw: number | null }) {
+  return <SubTabs label="투자 일지와 성적표" items={[
+    { id: 'journal', label: '일지', icon: BookOpen, content: <JournalList userId={userId} /> },
+    { id: 'scorecard', label: '성적표', icon: Trophy, content: <Scorecard userId={userId} live={live} usdKrw={usdKrw} /> },
+  ]} />
 }

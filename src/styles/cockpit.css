@@ -1033,3 +1033,18 @@ input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), se
 .journal-form textarea, .journal-form select, .journal-form input { width: 100%; min-width: 0; }
 .journal-stock { display: grid; gap: 6px; }
 .journal-remove { margin-top: 8px; }
+
+/* Scorecard */
+.scorecard h3 { margin: 16px 0 6px; font-size: .9375rem; }
+.scorecard-pick { display: grid; gap: 4px; max-width: 420px; }
+.scorecard-pick select { min-width: 0; }
+.scorecard-grid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.scorecard-grid > div { display: grid; gap: 2px; align-content: start; min-width: 0; }
+.scorecard-grid dd { white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
+.scorecard-grid small, .scorecard-table small { display: block; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; font-weight: 400; }
+.scorecard-grid .wide { grid-column: 1 / -1; }
+.scorecard [data-tone='up'] { color: var(--up, inherit); }
+.scorecard [data-tone='down'] { color: var(--down, inherit); }
+.scorecard-table { width: 100%; border-collapse: collapse; font-size: .8125rem; }
+.scorecard-table th, .scorecard-table td { padding: 6px 4px; text-align: right; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.scorecard-table th:first-child, .scorecard-table td:first-child { text-align: left; }
