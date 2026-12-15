@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { rename, writeFile } from 'node:fs/promises'
 import { performance } from 'node:perf_hooks'
 import { krxCollectionEndpoints } from './krx-provider.mjs'
+import { createKrxCalendar, krxCollectionSession, nextKrxCollection } from './krx-calendar-provider.mjs'
 import { isDay, ProviderError, healthMetadata } from './public-provider.mjs'
 
 const providers = ['krx', 'fx', 'ecos', 'dart', 'fred', 'sec', 'yfinance', 'kr-intraday']
@@ -13,19 +14,13 @@ const refresh = {
   dart: { mode: 'on-demand', ttlMs: 5 * 60_000 }, fred: { mode: 'on-demand', ttlMs: 5 * 60_000 },
   sec: { mode: 'on-demand', ttlMs: 10 * 60_000 },
 }
-// KRX collection slots (KST, Mon-Fri). Exchange holidays are not modelled here: the UI says so.
-const krxSlots = [16 * 60 + 30, 17 * 60 + 30, 19 * 60]
-export function nextKrxSlot(now) {
+// Mirrors ops/us-market/finance-us-market.timer (KST hours, every day); a test keeps the two equal.
+export const usCollectionHours = [6, 7, 8, 10]
+export function nextUsCollection(now) {
   const kst = 9 * 3_600_000
   const dayStart = Math.floor((now + kst) / 86_400_000) * 86_400_000 - kst
-  for (let day = 0; day < 8; day++) {
-    const start = dayStart + day * 86_400_000
-    const weekday = new Date(start + kst).getUTCDay()
-    if (weekday === 0 || weekday === 6) continue
-    const slot = krxSlots.map(minute => start + minute * 60_000).find(time => time > now)
-    if (slot) return new Date(slot).toISOString()
-  }
-  return null
+  const times = [0, 1].flatMap(offset => usCollectionHours.map(hour => dayStart + offset * 86_400_000 + hour * 3_600_000))
+  return new Date(times.find(time => time > now)).toISOString()
 }
 const incidentStatuses = new Set(['Degraded', 'Stale', 'Unavailable', 'Rate Limited'])
 const usIndices = new Set(['^GSPC', '^IXIC', '^DJI'])
@@ -77,7 +72,7 @@ function restoreRows(file, rows, incidents, fromDisk, now) {
   }
 }
 
-export function createProviderHealth({ configured = {}, clock = Date.now, alertDelayMs = 120_000, stateFile } = {}) {
+export function createProviderHealth({ configured = {}, clock = Date.now, alertDelayMs = 120_000, stateFile, calendar = createKrxCalendar() } = {}) {
   const rows = new Map(providers.map(provider => [provider, {
     provider, status: configured[provider] === false ? 'Not Configured' : idle,
     attemptedAt: null, succeededAt: null, observationDate: null, responseMs: null, httpStatus: null,
@@ -247,12 +242,19 @@ export function createProviderHealth({ configured = {}, clock = Date.now, alertD
       const krxDetail = { ...(krxNameMapping.size && { nameMapping: Object.fromEntries(krxNameMapping) }),
         ...(failedEndpoints.length && { endpoints: { ok: [...krxEndpoints.values()].filter(value => value.status === 'Healthy').length, total: krxCollectionEndpoints.length, failed: failedEndpoints } }) }
       const now = clock()
+      // Morning catch-up slots call KRX only while the latest session is still missing from some dataset.
+      const expected = krxCollectionSession(now, calendar).date
+      // An endpoint with no record at all is missing too, not complete.
+      const incomplete = krxCollectionEndpoints.some(path => !(krxEndpoints.get(path)?.entry.latestDate >= expected))
       const schedule = row => {
         const plan = refresh[row.provider] ?? { mode: 'scheduled' }
         const retry = row.retryAfterAt && Date.parse(row.retryAfterAt) > now ? row.retryAfterAt : null
         // On-demand: the earliest time a member request will reach the provider again (null = the next request does).
         const expires = plan.ttlMs && row.attemptedAt ? Date.parse(row.attemptedAt) + plan.ttlMs : NaN
-        const nextRefreshAt = retry ?? (row.provider === 'krx' && row.status !== 'Not Configured' ? nextKrxSlot(now)
+        const scheduled = row.status === 'Not Configured' ? null
+          : row.provider === 'krx' ? nextKrxCollection(now, calendar, { incomplete })
+            : row.provider === 'yfinance' ? nextUsCollection(now) : null
+        const nextRefreshAt = retry ?? (scheduled ? scheduled
           : plan.mode === 'on-demand' && expires > now ? new Date(expires).toISOString() : null)
         return { ...row, retryAfterAt: retry, refresh: plan, nextRefreshAt }
       }

@@ -12,7 +12,7 @@ export { categories, isRisk, signalById, signals, stateNames, type ScreenRow, ty
 
 export type ScreenMarket = 'KR' | 'US'
 export type MarketMeta = { status: 'available' | 'stale' | 'failed' | 'unsupported'; tradingDate?: string | null; universe?: number; analyzed?: number
-  insufficient?: number; suspended?: number; outdated?: number; undetermined?: Record<string, number>; basisBreak?: number; delayed?: number; failed?: number; estimated?: number; index?: string | null }
+  insufficient?: number; suspended?: number; outdated?: number; undetermined?: Record<string, number>; basisBreak?: number; delayed?: number; failed?: number; estimated?: number; index?: string | null; pendingBoards?: string[] }
 type Counts = Record<SignalState, number>
 export type ScreenOverview = { computedAt: string; markets: Record<ScreenMarket, MarketMeta>
   summary: Record<ScreenMarket, { symbols: number; hits: number; fresh: number; approach: number; held: number; risk: number

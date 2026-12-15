@@ -6,12 +6,17 @@ export const day = timestamp => new Date(timestamp).toISOString().slice(0, 10)
 export const weekend = date => [0, 6].includes(new Date(date).getUTCDay())
 
 // KRX 2026 disclosure calendar and special-session notice (2026-11-19).
-const holidays = [
+export const holidays = [
   '01-01', '02-16', '02-17', '02-18', '03-02', '05-01', '05-05', '05-25', '06-03',
   '07-17', '08-17', '09-24', '09-25', '10-05', '10-09', '12-25', '12-31',
 ].map(date => '2026-' + date)
+// KST minutes. KRX returned nothing for the same day at 21:15 on every sampled session, so one evening probe is kept.
 const eveningSlot = 1275
-const morningSlots = [490, 610]
+// Next-day catch-up: 08:10, 08:40, 09:10, 10:10, 12:10 and a last pass at 16:30, before US trading. A slot calls KRX
+// only for datasets that are still missing.
+const morningSlots = [490, 520, 550, 610, 730, 990]
+// From this slot on an empty answer is a delay, and the older-gap recovery may run (once a day).
+const recoverySlot = 610
 
 export function createKrxCalendar(raw = process.env.KRX_CALENDAR_OVERRIDES) {
   const config = raw ? JSON.parse(raw) : {}
@@ -55,9 +60,25 @@ export function krxCollectionSession(time, calendar) {
     ? morningSlots.findLast(minute => nowMinutes >= minute) : undefined
   return {
     today, date: prior, slot: slot ?? catchup ?? null,
-    slotStart: at(slot ?? catchup ?? 0), canCollect: slot !== undefined || catchup !== undefined,
-    recoveryWindow: !closed && catchup === morningSlots.at(-1), recoveryStartsAt: at(morningSlots.at(-1)),
+    slotStart: at(slot ?? catchup ?? 0),
+    // Manual backfills stay clear of the main windows only; the added retry slots share the collector's lock.
+    guardStart: at(slot ?? (catchup >= recoverySlot ? recoverySlot : morningSlots[0])), canCollect: slot !== undefined || catchup !== undefined,
+    recoveryWindow: !closed && catchup >= recoverySlot, recoveryStartsAt: at(recoverySlot),
     closed, known, beforeClose: !closed && slot === undefined,
     afterCheckAt: new Date(at(Math.max(1215, calendar.after(today) + 15))).toISOString(),
   }
+}
+
+/** The next time the collector will call KRX. Morning slots only call when the latest session is still incomplete. */
+export function nextKrxCollection(time, calendar, { incomplete = false } = {}) {
+  const midnight = Date.parse(day(time + koreanOffset)) - koreanOffset
+  for (let offset = 0; offset < 30; offset++) {
+    const start = midnight + offset * dayMs
+    const date = day(start + koreanOffset)
+    if (!calendar.known(date)) return null
+    const evening = calendar.closed(date) ? [] : [Math.max(eveningSlot, calendar.regular(date) + 30)]
+    const minute = [...(incomplete ? morningSlots : []), ...evening].find(value => start + value * 60_000 > time)
+    if (minute !== undefined) return new Date(start + minute * 60_000).toISOString()
+  }
+  return null
 }

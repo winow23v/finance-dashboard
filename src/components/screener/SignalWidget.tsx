@@ -7,11 +7,16 @@ import { ScreenerRow } from './ScreenerRow'
 import { pickSignalRows } from '../../services/signalPick'
 
 const shown = 4
-const markets = selectedMarkets('all')
+const all = selectedMarkets('all')
 const count = (value: number) => value.toLocaleString('ko-KR')
 
 /** Home summary of the screener result: how many stocks signal, by direction, and at most four of them. */
-export function SignalWidget({ live, signedIn }: { live: boolean; signedIn: boolean }) {
+export function SignalWidget({ live, signedIn, first = 'KR', trading = false }: { live: boolean; signedIn: boolean
+  /** The market the current session is about; it leads the rows and the basis dates. */
+  first?: 'KR' | 'US'
+  /** That market is trading now, so prices move after the close the signals were judged on. */
+  trading?: boolean }) {
+  const markets = [...all].sort((a, b) => Number(b === first) - Number(a === first))
   const watch = useContext(WatchContext)
   const result = useScreenOverview(live && signedIn, watch?.selected ?? [])
   const data = result?.data
@@ -48,10 +53,11 @@ export function SignalWidget({ live, signedIn }: { live: boolean; signedIn: bool
               : <>
                 <dl className="signal-summary">{groups.map(([id, label, value]) =>
                   <div key={id} data-field={id === 'down' ? 'risk' : id}><dt>{label}</dt><dd className="num">{count(value)}{unique ? '종목' : '건'}</dd></div>)}</dl>
-                <p className="heatmap-meta">판정 기준일 · {markets.map(market => {
+                <p className="heatmap-meta">확정 일봉 기준일 · {markets.map(market => {
                   const meta = data.markets[market]
-                  return `${marketName[market]} ${meta.status === 'failed' ? '계산 실패' : meta.status === 'unsupported' ? '미지원' : meta.tradingDate ?? '데이터 없음'}${meta.status === 'stale' ? '(이전 결과)' : ''}`
-                }).join(' · ')}</p>
+                  const state = meta.pendingBoards?.length ? `(${meta.pendingBoards.join('·')} 미수집)` : meta.status === 'stale' ? '(이전 결과)' : ''
+                  return `${marketName[market]} ${meta.status === 'failed' ? '계산 실패' : meta.status === 'unsupported' ? '미지원' : meta.tradingDate ?? '데이터 없음'}${state}`
+                }).join(' · ')}{trading && ' · 장중 가격 변화는 신호에 반영되지 않습니다'}</p>
                 {list.length ? <ul className="screen-list">{list.map(row => <ScreenerRow key={key(row)} row={row} extra={(row.all?.length ?? 1) - 1} />)}</ul>
                   : <p className="side-empty">조건을 충족한 종목이 없습니다.</p>}
               </>}
