@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { BookOpen, Plus, Trophy } from 'lucide-react'
 import { toast } from 'sonner'
-import { JournalError, createEntry, deleteEntry, journalKinds, journalMessage, journalTextFields, listJournal, updateEntry, type JournalDraft, type JournalEntry, type JournalFilter, type JournalKind, type JournalPage } from '../services/journalApi'
+import { JournalError, deleteEntry, saveNewEntry, type PendingCreate, journalKinds, journalMessage, journalTextFields, listJournal, updateEntry, type JournalDraft, type JournalEntry, type JournalFilter, type JournalKind, type JournalPage } from '../services/journalApi'
 import { loadPortfolio, portfolioView, subscribePortfolio } from '../services/portfolioApi'
-import { challengeView, loadChallenge, subscribeChallenge } from '../services/challengeApi'
+import type { Challenge } from '../services/challenge'
+import { challengeView, loadChallenge, readChallengeDetail, subscribeChallenge } from '../services/challengeApi'
 import { ConfirmForm } from './portfolio/AccountDialogs'
 import { StockPicker, type PickedStock } from './StockPicker'
 import { LoadingSkeleton } from './LoadingSkeleton'
@@ -22,22 +23,36 @@ const draftOf = (entry: JournalEntry): JournalDraft => ({
 
 type TradeOption = { id: string; label: string; memo?: string }
 
-/** The member's own trades of one account kind, for linking. The server checks ownership again. */
-function useTradeOptions(userId: string, kind: JournalKind): { options: TradeOption[]; ready: boolean } {
+/** The member's own trades of one account kind, for linking. The server checks ownership again.
+ *  Finished challenges list summaries only: the trades of the one the member picks are read then, not all at once. */
+function useTradeOptions(userId: string, kind: JournalKind, challengeId?: string): { options: TradeOption[]; ready: boolean; failed: boolean; challenges: { id: string; label: string }[] } {
   const portfolio = useSyncExternalStore(subscribePortfolio, portfolioView)
   const challenge = useSyncExternalStore(subscribeChallenge, challengeView)
+  const [detail, setDetail] = useState<{ key: string; trades?: Challenge['trades']; failed?: boolean }>()
   useEffect(() => { void (kind === 'challenge' ? loadChallenge(userId) : loadPortfolio(userId)) }, [userId, kind])
+  const all = challenge.userId === userId && challenge.data ? [...(challenge.data.current ? [challenge.data.current] : []), ...challenge.data.history] : []
+  const chosen = kind === 'challenge' ? all.find(item => item.id === challengeId) : undefined
+  const needDetail = !!chosen && chosen.trades.length === 0 && chosen.tradeCount > 0
+  const key = `${userId}:${chosen?.id}`
+  useEffect(() => {
+    if (!needDetail || !chosen) return
+    let active = true
+    readChallengeDetail(userId, chosen.id).then(item => { if (active) setDetail({ key, trades: item.trades }) }, () => { if (active) setDetail({ key, failed: true }) })
+    return () => { active = false }
+  }, [userId, chosen?.id, needDetail, key])
   return useMemo(() => {
     const describe = (trade: { id: string; date?: string; executedAt?: string; side: string; name?: string; symbol: string; quantity: number; memo?: string }) => ({
       id: trade.id, memo: trade.memo,
       label: `${trade.date ?? trade.executedAt?.slice(0, 10)} · ${trade.side === 'buy' ? '매수' : '매도'} · ${trade.name ?? trade.symbol} ${financialNumber(trade.quantity, 0)}주` })
     if (kind === 'challenge') {
-      const data = challenge.data
-      return { ready: !!data, options: data ? [...(data.current ? [data.current] : []), ...data.history].flatMap(item => item.trades).map(describe) : [] }
+      const challenges = all.map(item => ({ id: item.id, label: `${item.startedAt.slice(0, 10)} 시작 · ${item.weeks}주 · ${item.tradeCount}건` }))
+      const own = detail?.key === key ? detail : undefined
+      const trades = !chosen ? [] : needDetail ? own?.trades ?? [] : chosen.trades
+      return { challenges, options: trades.map(describe), ready: !!challenge.data && (!needDetail || !!own?.trades), failed: needDetail && !!own?.failed }
     }
-    const account = portfolio.data?.[kind]
-    return { ready: !!account, options: account ? account.transactions.map(describe).reverse() : [] }
-  }, [kind, portfolio.data, challenge.data])
+    const account = portfolio.userId === userId ? portfolio.data?.[kind] : undefined
+    return { challenges: [], ready: !!account, failed: false, options: account ? account.transactions.map(describe).reverse() : [] }
+  }, [kind, portfolio.data, portfolio.userId, userId, challenge.data, challenge.userId, chosen, needDetail, detail, key])
 }
 
 function EntryForm({ userId, entry, onDone, onCancel }: { userId: string; entry?: JournalEntry; onDone: (entry: JournalEntry) => void; onCancel: () => void }) {
@@ -45,9 +60,10 @@ function EntryForm({ userId, entry, onDone, onCancel }: { userId: string; entry?
   const [tagText, setTagText] = useState(() => (entry?.tags ?? []).join(', '))
   const [message, setMessage] = useState('')
   const [saving, setSaving] = useState(false)
-  const request = useRef(crypto.randomUUID())
+  const pending = useRef<PendingCreate>({ requestId: crypto.randomUUID() })
   const busy = useRef(false)
-  const { options, ready } = useTradeOptions(userId, draft.accountKind)
+  const [challengeId, setChallengeId] = useState<string>()
+  const { options, ready, failed, challenges } = useTradeOptions(userId, draft.accountKind, challengeId)
   const set = <K extends keyof JournalDraft>(key: K, value: JournalDraft[K]) => { setDraft(current => ({ ...current, [key]: value })); setMessage('') }
   const linked = options.find(option => option.id === draft.tradeId)
   const filled = draft.title.trim() || journalTextFields.some(([key]) => draft[key].trim())
@@ -59,7 +75,7 @@ function EntryForm({ userId, entry, onDone, onCancel }: { userId: string; entry?
     const tags = tagText.split(/[,\s]+/).map(tag => tag.replace(/^#/, '').trim()).filter(Boolean)
     if (tags.length > 8 || tags.some(tag => tag.length > 20)) { setMessage('태그는 8개까지, 각 20자 이하로 입력해 주세요.'); return }
     busy.current = true; setSaving(true)
-    const send = entry ? updateEntry(userId, entry, { ...draft, tags }) : createEntry(userId, request.current, { ...draft, tags })
+    const send = entry ? updateEntry(userId, entry, { ...draft, tags }) : saveNewEntry(userId, pending.current, { ...draft, tags })
     send.then(onDone, error => { busy.current = false; setSaving(false); setMessage(journalMessage(error)) })
   }
   return <form className="trade-form journal-form" onSubmit={submit} noValidate>
@@ -71,9 +87,13 @@ function EntryForm({ userId, entry, onDone, onCancel }: { userId: string; entry?
       <label>투자 기준일<input type="date" max={today()} value={draft.basisDate} onChange={event => set('basisDate', event.target.value)} /></label>
       <label>제목<input type="text" maxLength={120} placeholder="한 줄로도 충분합니다" value={draft.title} onChange={event => set('title', event.target.value)} /></label>
     </div>
+    {draft.accountKind === 'challenge' && <label>챌린지 (거래를 연결할 때 선택)
+      <select value={challengeId ?? ''} onChange={event => { setChallengeId(event.target.value || undefined); setDraft(current => ({ ...current, tradeId: undefined })) }}>
+        <option value="">챌린지를 선택하세요</option>{challenges.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>}
+    {failed && <p role="alert" className="data-message" data-state="error">챌린지 거래를 불러오지 못했습니다. 거래 없음과 다릅니다. 챌린지를 다시 선택해 주세요.</p>}
     <label>연결할 거래 (선택)
       <select value={draft.tradeId ?? ''} onChange={event => setDraft(current => ({ ...current, tradeId: event.target.value || undefined, ...(event.target.value ? { stock: undefined } : {}) }))}>
-        <option value="">{ready ? '거래와 연결하지 않음' : '거래를 불러오는 중…'}</option>
+        <option value="">{draft.accountKind === 'challenge' && !challengeId ? '챌린지를 먼저 선택하세요' : ready ? '거래와 연결하지 않음' : '거래를 불러오는 중…'}</option>
         {entry?.tradeId && !linked && <option value={entry.tradeId}>기존 연결 거래 (목록에 없음)</option>}
         {options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
       </select>
@@ -141,8 +161,8 @@ export function JournalList({ userId }: { userId: string }) {
     {page?.hasMore && <button type="button" className="button" onClick={() => setFilter(current => ({ ...current, offset: (current.offset ?? 0) + 50 }))}>다음 50건</button>}
     {(filter.offset ?? 0) > 0 && <button type="button" className="button" onClick={() => setFilter(current => ({ ...current, offset: Math.max(0, (current.offset ?? 0) - 50) }))}>이전 50건</button>}
 
-    {editing && <Dialog title={editing === 'new' ? '새 투자 일지' : '투자 일지'} onClose={() => setEditing(null)}>
-      <EntryForm userId={userId} entry={editing === 'new' ? undefined : editing} onCancel={() => setEditing(null)}
+    {editing && <Dialog title={editing === 'new' ? '새 투자 일지' : '투자 일지'} onClose={() => { setEditing(null); reload() }}>
+      <EntryForm userId={userId} entry={editing === 'new' ? undefined : editing} onCancel={() => { setEditing(null); reload() }}
         onDone={() => { setEditing(null); toast.success('일지를 저장했습니다.'); reload() }} />
       {editing !== 'new' && <button type="button" className="button button-sm journal-remove" onClick={() => { setRemoving(editing); setEditing(null) }}>이 일지 삭제</button>}
     </Dialog>}
@@ -159,6 +179,6 @@ export function JournalList({ userId }: { userId: string }) {
 export function JournalHub({ userId, live, usdKrw }: { userId: string; live: boolean; usdKrw: number | null }) {
   return <SubTabs label="투자 일지와 성적표" items={[
     { id: 'journal', label: '일지', icon: BookOpen, content: <JournalList userId={userId} /> },
-    { id: 'scorecard', label: '성적표', icon: Trophy, content: <Scorecard userId={userId} live={live} usdKrw={usdKrw} /> },
+    { id: 'scorecard', label: '성적표', icon: Trophy, content: <Scorecard key={userId} userId={userId} live={live} usdKrw={usdKrw} /> },
   ]} />
 }

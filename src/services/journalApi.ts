@@ -35,10 +35,12 @@ export function journalMessage(error: unknown): string {
     case 'TRADE_NOT_FOUND': return '연결하려는 거래를 찾을 수 없습니다. 본인의 해당 계좌 거래만 연결할 수 있습니다.'
     case 'ENTRY_NOT_FOUND': return '일지가 이미 삭제되었거나 바뀌었습니다. 목록을 다시 불러와 주세요.'
     case 'REVISION_CONFLICT': return '다른 기기에서 이 일지가 수정되었습니다. 목록을 다시 불러온 뒤 확인해 주세요.'
+    case 'REQUEST_CHANGED': return '같은 저장 요청에 다른 내용이 들어 있어 저장하지 않았습니다. 목록을 새로 불러와 확인해 주세요.'
+    case 'REQUEST_REUSED': return '삭제된 일지의 저장 요청입니다. 새 일지로 다시 작성해 주세요.'
     case 'JOURNAL_LIMIT': return '저장할 수 있는 일지 수(2,000건)를 넘었습니다. 오래된 일지를 정리해 주세요.'
     case 'MEMBER_RATE_LIMITED': return '요청이 많습니다. 잠시 후 다시 시도해 주세요.'
     case 'JOURNAL_UNAVAILABLE': return '일지 저장소에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.'
-    default: return '저장 여부를 확인하지 못했습니다. 목록을 다시 불러와 확인한 뒤 시도해 주세요.'
+    default: return '저장 여부를 확인하지 못했습니다. 입력한 내용은 그대로 두었으니 다시 저장해 주세요. 같은 요청은 중복 저장되지 않습니다.'
   }
 }
 
@@ -79,6 +81,8 @@ async function refusal(response: Response) {
   const body = await response.json().catch(() => null) as { code?: unknown } | null
   return new JournalError(typeof body?.code === 'string' ? body.code : 'UNKNOWN')
 }
+/** Only a refusal the server decided on means nothing was recorded. Anything else (no answer, a gateway error) may have been recorded. */
+export const outcomeUnknown = (error: unknown) => !(error instanceof JournalError) || ['UNKNOWN', 'JOURNAL_UNAVAILABLE'].includes(error.code)
 
 export async function listJournal(userId: string, filter: JournalFilter, signal?: AbortSignal): Promise<JournalPage> {
   const query = new URLSearchParams()
@@ -94,9 +98,51 @@ async function save(userId: string, method: string, path: string, body: unknown)
   return parseEntry(((await response.json()) as { entry?: unknown }).entry)
 }
 // `requestId` identifies one intent: sending it again records nothing more.
-export const createEntry = (userId: string, requestId: string, draft: JournalDraft) => save(userId, 'POST', '', { requestId, entry: entryBody(draft) })
-export const updateEntry = (userId: string, entry: JournalEntry, draft: JournalDraft) => save(userId, 'PATCH', '/' + entry.id, { revision: entry.revision, entry: entryBody(draft) })
+type Body = ReturnType<typeof entryBody>
+const post = (userId: string, requestId: string, entry: Body) => save(userId, 'POST', '', { requestId, entry })
+const patch = (userId: string, entry: JournalEntry, body: Body) => save(userId, 'PATCH', '/' + entry.id, { revision: entry.revision, entry: body })
+export const createEntry = (userId: string, requestId: string, draft: JournalDraft) => post(userId, requestId, entryBody(draft))
+export const updateEntry = (userId: string, entry: JournalEntry, draft: JournalDraft) => patch(userId, entry, entryBody(draft))
 export async function deleteEntry(userId: string, entry: JournalEntry): Promise<void> {
   const response = await fetchForMember(userId, `/api/v1/journal/${entry.id}?revision=${entry.revision}`, { method: 'DELETE' })
   if (!response.ok) throw await refusal(response)
+}
+
+/** One new entry's save intent. `sent` is a create whose answer never arrived (the server may hold it); `created` is the confirmed entry. */
+export type PendingCreate = { requestId: string; sent?: Body; created?: JournalEntry; createdBody?: string }
+
+/**
+ * Saves a new entry without losing edits made after a lost answer. It throws whenever a step is unconfirmed; the caller keeps the
+ * form open and this state, so the next attempt continues from what is known.
+ * - Same content: the same request id is sent again, and the server answers with the entry it already made.
+ * - Changed content after an unconfirmed create: that first create is confirmed (same id, same content), then the change is an update.
+ */
+export async function saveNewEntry(userId: string, pending: PendingCreate, draft: JournalDraft): Promise<JournalEntry> {
+  const want = entryBody(draft)
+  const wantText = JSON.stringify(want)
+  if (!pending.created && pending.sent && JSON.stringify(pending.sent) !== wantText) {
+    try {
+      pending.created = await post(userId, pending.requestId, pending.sent)
+      pending.createdBody = JSON.stringify(pending.sent)
+      pending.sent = undefined
+    } catch (error) {
+      if (outcomeUnknown(error)) throw error
+      pending.sent = undefined // refused: it was never recorded, so the new content is a first save
+    }
+  }
+  if (!pending.created) {
+    pending.sent = want
+    try {
+      const entry = await post(userId, pending.requestId, want)
+      pending.created = entry; pending.createdBody = wantText; pending.sent = undefined
+      return entry
+    } catch (error) {
+      if (!outcomeUnknown(error)) pending.sent = undefined
+      throw error
+    }
+  }
+  if (pending.createdBody === wantText) return pending.created
+  pending.created = await patch(userId, pending.created, want)
+  pending.createdBody = wantText
+  return pending.created
 }
