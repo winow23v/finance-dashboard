@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { StockPicker, type PickedStock } from '../StockPicker'
-import { challengeMessage, sessionLine, type Challenge, type ChallengeSessions } from '../../services/challenge'
+import { challengeMessage, sessionLine, tradeGate, type Challenge, type ChallengeSessions, type ChallengeView } from '../../services/challenge'
 import { holdingKey, buildHoldings, type Side } from '../../services/portfolio'
 import { readKrxStockHistory, readUsStockHistory } from '../../services/stockHistoryCache'
 import { financialNumber } from '../../services/financialNumbers'
@@ -18,13 +18,13 @@ async function referencePrice(stock: PickedStock): Promise<Omit<Reference, 'key'
 }
 
 type Props = {
-  challenge: Challenge; sessions: ChallengeSessions | null; now: number; initial: { stock: PickedStock | null; side: Side }; live: boolean; usdKrw: number | null
+  challenge: Challenge; sessions: ChallengeSessions | null; now: number; initial: { stock: PickedStock | null; side: Side }; live: boolean; usdKrw: number | null; trading: ChallengeView['trading']
   onSave: (trade: { market: 'KR' | 'US'; exchange: string; symbol: string; name: string; side: Side; quantity: number; memo?: string }, requestId: string) => Promise<void>
   onCancel: () => void
 }
 
 /** A market order. There is no price field: the server fills at the quote it observes when the order arrives. */
-export function ChallengeTradeForm({ challenge, sessions, now, initial, live, usdKrw, onSave, onCancel }: Props) {
+export function ChallengeTradeForm({ challenge, sessions, now, initial, live, usdKrw, trading, onSave, onCancel }: Props) {
   const [side, setSide] = useState<Side>(initial.side)
   const [stock, setStock] = useState<PickedStock | null>(initial.stock)
   const [quantity, setQuantity] = useState('')
@@ -50,15 +50,12 @@ export function ChallengeTradeForm({ challenge, sessions, now, initial, live, us
   const valid = Number.isInteger(count) && count > 0
   const rate = stock?.currency === 'USD' ? usdKrw : 1
   const estimate = valid && shown?.price && rate ? shown.price * count * rate : null
-  const allowed = challenge.markets === 'KR_US' || challenge.markets === stock?.market
+  const gate = tradeGate({ status: challenge.status, endsAt: challenge.endsAt, markets: challenge.markets, now, trading, sessions, stock, side, quantity, held, saving })
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (submitted.current) return
-    if (!stock) { setMessage('종목을 검색해 선택해 주세요.'); return }
-    if (!allowed) { setMessage('이 챌린지에서 선택하지 않은 시장입니다.'); return }
-    if (!valid) { setMessage('수량은 1주 이상의 정수로 입력해 주세요.'); return }
-    if (side === 'sell' && count > held) { setMessage('보유 수량보다 많이 매도할 수 없습니다.'); return }
+    if (!gate.ok || !stock) { setMessage(gate.reason); return }
     const trade = { market: stock.market, exchange: stock.exchange, symbol: stock.symbol, name: stock.name.slice(0, 120), side, quantity: count,
       ...(memo.trim() ? { memo: memo.trim().slice(0, 120) } : {}) }
     submitted.current = true
@@ -69,7 +66,7 @@ export function ChallengeTradeForm({ challenge, sessions, now, initial, live, us
     setMessage('')
     onSave(trade, request.current.id).catch(error => { submitted.current = false; setSaving(false); setMessage(challengeMessage(error)) })
   }
-  return <form className="trade-form" onSubmit={submit} noValidate>
+  return <form className="trade-form challenge-trade" onSubmit={submit} noValidate>
     <div className="segmented segmented-lg side-toggle" role="group" aria-label="매수 또는 매도">
       <button type="button" data-side="buy" aria-pressed={side === 'buy'} onClick={() => { setSide('buy'); setMessage('') }}>매수</button>
       <button type="button" data-side="sell" aria-pressed={side === 'sell'} onClick={() => { setSide('sell'); setMessage('') }}>매도</button>
@@ -79,20 +76,23 @@ export function ChallengeTradeForm({ challenge, sessions, now, initial, live, us
       <label>수량(주)<input type="number" min="1" step="1" inputMode="numeric" placeholder="0" value={quantity}
         onChange={event => { setQuantity(event.target.value); setMessage('') }} /></label>
     </div>
-    <p className="price-note" role="status">시장가 주문입니다. 체결 가격은 주문이 서버에 도착한 시점의 최근 체결 시세로 정해지며 직접 입력할 수 없습니다.
-      프리마켓·정규장·애프터마켓 중 해당 종목이 실제로 거래되는 시간에만 체결되며, 그 세션 안에서 체결된 유효한 시세를 확인하지 못하면 체결되지 않습니다. 국내 프리마켓(오전 8시대)은 지원하지 않습니다.</p>
-    {stock && <p className="price-note" role="status" data-market-session={stock.market}>{sessionLine(stock.market, sessions?.[stock.market], now)}</p>}
-    <dl className="trade-preview" aria-live="polite">
+    {stock && <p className="price-note challenge-trade-status" role="status" data-market-session={stock.market} data-open={gate.ok || undefined}>{sessionLine(stock.market, sessions?.[stock.market], now)}</p>}
+    <dl className="trade-preview challenge-trade-info" aria-live="polite">
       <div><dt>주문 가능 현금</dt><dd className="num">{formatMoney(challenge.cash, 'KRW')}</dd></div>
-      {stock && <div><dt>{side === 'sell' ? '매도 가능 수량' : '보유 수량'}</dt><dd className="num">{financialNumber(held, 0)}주</dd></div>}
-      {stock && live && <div><dt>참고 가격</dt><dd className="num">{!shown ? '조회 중' : shown.price ? `${formatMoney(shown.price, stock.currency)} · ${shown.date} 종가 기준` : '—'}</dd></div>}
-      {estimate !== null && <div><dt>예상 거래 금액</dt><dd className="num">약 {formatMoney(estimate, 'KRW')}</dd></div>}
+      <div><dt>{side === 'sell' ? '매도 가능 수량' : '보유 수량'}</dt><dd className="num">{stock ? `${financialNumber(held, 0)}주` : '—'}</dd></div>
+      <div className="wide"><dt>참고 가격</dt><dd className="num">{!stock || !live ? '—' : !shown ? '조회 중' : shown.price ? formatMoney(shown.price, stock.currency) : '—'}</dd>
+        {shown?.price && <small>{shown.date} 종가 기준 · 실제 체결가가 아닙니다</small>}</div>
+      <div className="wide"><dt>예상 거래금액</dt><dd className="num">{estimate !== null ? `약 ${formatMoney(estimate, 'KRW')}` : '—'}</dd>
+        <small>참고 가격 기준 추정치이며 체결 여부와 금액은 서버가 확정합니다</small></div>
     </dl>
+    <p className="price-note" role="note">시장가 주문입니다. 체결가는 서버가 주문 시점에 확인한 최근 체결 시세로 정해지며 직접 입력할 수 없습니다. 국내 프리마켓(오전 8시대)은 지원하지 않습니다.</p>
+    <details className="price-note"><summary>체결 규칙 자세히</summary>
+      <p>프리마켓·정규장·애프터마켓 중 해당 종목이 실제로 거래되는 시간에만 체결됩니다. 거래시간이어도 그 세션 안에서 체결된 유효한 시세를 확인하지 못하면 체결되지 않습니다.</p></details>
     <label>한 줄 메모<input type="text" maxLength={120} placeholder="거래 이유를 한 줄로 (체결 정보와 별도로 저장)" value={memo} onChange={event => setMemo(event.target.value)} /></label>
     <div className="sheet-footer">
       {message && <p role="alert" className="data-message" data-state="error">{message}</p>}
       <button type="button" className="button" onClick={onCancel}>취소</button>
-      <button className="button button-primary" type="submit" disabled={saving}>{saving ? '체결 중…' : side === 'buy' ? '시장가 매수' : '시장가 매도'}</button>
+      <button className="button button-primary" type="submit" disabled={!gate.ok} aria-disabled={!gate.ok}>{gate.label}</button>
     </div>
   </form>
 }

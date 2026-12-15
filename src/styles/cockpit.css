@@ -893,6 +893,16 @@ html:has(dialog[open]) .scroll-top { display: none; }
 .trade-preview div { display: flex; justify-content: space-between; gap: 8px; }
 .trade-preview dt { color: var(--muted); }
 .trade-preview dd { margin: 0; white-space: nowrap; }
+/* Challenge order sheet only: a 2-column info grid whose cells never overlap (long names and big amounts wrap). */
+.challenge-trade-info { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.challenge-trade-info > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; align-content: start; }
+.challenge-trade-info .wide { grid-column: 1 / -1; }
+.challenge-trade-info dd { white-space: normal; overflow-wrap: anywhere; min-width: 0; font-weight: 600; }
+.challenge-trade-info small { color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
+@media (min-width: 720px) { .challenge-trade-info .wide { grid-column: auto; } .challenge-trade-info { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.challenge-trade { min-width: 0; }
+.challenge-trade-status { overflow-wrap: anywhere; }
+.challenge-trade .sheet-footer .button[disabled] { opacity: .6; cursor: not-allowed; }
 .sheet-body:has(.sheet-footer) { padding-bottom: 0; scroll-padding-bottom: 120px; }
 .sheet-footer { position: sticky; bottom: 0; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; margin-inline: -16px; padding: 10px 16px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--panel); }
 .sheet-footer > .data-message { grid-column: 1 / -1; margin: 0; }

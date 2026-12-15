@@ -56,6 +56,7 @@ export function Challenge({ userId, live, usdKrw }: { userId?: string; live: boo
   const [tab, setTab] = useState<Tab>()
   const chosen = tab ?? (data?.current ? 'running' : 'join')
   const now = useServerNow(data, state.readAt)
+  useSessionResync(userId, data, now)
   if (!userId) return <section className="portfolio" aria-label="투자 챌린지"><p className="state" role="status">투자 챌린지는 로그인한 회원이 참가할 수 있습니다.</p></section>
   const retry = <button type="button" className="button button-sm" onClick={() => { void loadChallenge(userId, true) }}>다시 불러오기</button>
   return <section className="portfolio challenge" aria-label="투자 챌린지">
@@ -161,6 +162,23 @@ function Join({ view, userId, now, onJoined }: { view: ChallengeView; userId: st
 // ---- Running ----
 type Sheet = { stock: PickedStock | null; side: Side }
 const picked = (row: Valued): PickedStock => ({ market: row.market, exchange: row.exchange, symbol: row.symbol, name: row.name ?? row.symbol, currency: row.currency })
+
+/** When a session opens or closes (or the challenge ends) after the last read, read the server again so the screen never keeps offering a stale state. */
+function useSessionResync(userId: string | undefined, view: ChallengeView | undefined, now: number) {
+  const asked = useRef('')
+  useEffect(() => {
+    if (!userId || !view) return
+    const read = Date.parse(view.serverTime)
+    const edges = [view.sessions?.KR, view.sessions?.US].flatMap(window => [window?.closesAt, window?.nextOpen])
+      .concat(view.current?.status === 'active' ? [view.current.endsAt] : [])
+      .map(value => (value ? Date.parse(value) : NaN)).filter(value => value > read && value <= now)
+    if (!edges.length) return
+    const mark = `${view.serverTime}:${Math.max(...edges)}`
+    if (asked.current === mark) return
+    asked.current = mark
+    void loadChallenge(userId, true)
+  }, [userId, view, now])
+}
 
 function Running({ challenge, view, userId, live, usdKrw, now }: { challenge: ChallengeData; view: ChallengeView; userId: string; live: boolean; usdKrw: number | null; now: number }) {
   const { valued, totals, prices, quoted } = usePortfolio({ transactions: challenge.trades, live, preview: false, ordered: true })
@@ -291,7 +309,7 @@ function Running({ challenge, view, userId, live, usdKrw, now }: { challenge: Ch
     </section>}
 
     {sheet && <Dialog title="챌린지 매매" onClose={() => setSheet(null)}>
-      <ChallengeTradeForm challenge={challenge} sessions={view.sessions} now={now} initial={sheet} live={live} usdKrw={usdKrw} onCancel={() => setSheet(null)} onSave={save} />
+      <ChallengeTradeForm challenge={challenge} sessions={view.sessions} now={now} initial={sheet} live={live} usdKrw={usdKrw} trading={view.trading} onCancel={() => setSheet(null)} onSave={save} />
     </Dialog>}
     {giveUp && <Dialog title="챌린지 중도 포기" onClose={() => setGiveUp(false)}>
       <ConfirmForm action="중도 포기" acknowledge="포기 후에는 이 챌린지에서 더 이상 거래할 수 없고 되돌릴 수 없음을 확인했습니다." messageOf={challengeMessage} onCancel={() => setGiveUp(false)}
