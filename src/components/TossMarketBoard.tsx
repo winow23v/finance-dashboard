@@ -5,12 +5,18 @@ import { formatWon } from '../services/formatWon'
 import { stockHref } from '../services/marketListings'
 import { cachedName, pendingNameLabel, rememberNames, useSymbolNames } from '../services/symbolNames'
 import { readTossShared, useTossIndices } from '../services/tossIndicesShared'
+import { onMemberDataReset } from '../services/requestCache'
 import { indexName, kstStamp, parseTossRanking, rankingPath, rankingViews, sessionLabel, type TossRankRow } from '../services/tossMarket'
 
 // Rendered by App only for the owner account, so other users never call /api/v1/toss/*.
 // Toss current values and KRX confirmed closes are shown separately and never merged into one list.
+// The last good answer of each path, so coming back to the screen shows it while the next one is read.
+// Dropped with the other member caches on sign-out or account switch.
+const lastGood = new Map<string, unknown>()
+onMemberDataReset(() => lastGood.clear())
+
 function usePolled<T>(path: string, parse: (value: unknown) => T, revision: number, everyMs = 30_000) {
-  const [state, setState] = useState<{ path: string; data: T | null; failed: boolean }>()
+  const [state, setState] = useState<{ path: string; data: T | null; failed: boolean; kept?: boolean }>()
   useEffect(() => {
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -22,10 +28,10 @@ function usePolled<T>(path: string, parse: (value: unknown) => T, revision: numb
           const data = parse(await readTossShared(path, revision))
           loaded = true
           failures = 0
-          if (!controller.signal.aborted) setState({ path, data, failed: false })
+          if (!controller.signal.aborted) { lastGood.set(path, data); setState({ path, data, failed: false }) }
         } catch {
           failures++
-          if (!controller.signal.aborted) setState(previous => ({ path, data: previous?.path === path ? previous.data : null, failed: true }))
+          if (!controller.signal.aborted) setState(previous => ({ path, data: previous?.path === path ? previous.data : (lastGood.get(path) as T | undefined) ?? null, failed: true }))
         }
       }
       // everyMs 0 = load once (e.g. minute bars while the market is closed).
@@ -35,7 +41,9 @@ function usePolled<T>(path: string, parse: (value: unknown) => T, revision: numb
     void tick()
     return () => { controller.abort(); clearTimeout(timer) }
   }, [path, parse, revision, everyMs])
-  return state?.path === path ? state : undefined
+  if (state?.path === path) return state
+  const kept = lastGood.get(path) as T | undefined
+  return kept === undefined ? undefined : { path, data: kept, failed: false, kept: true }
 }
 
 const movement = (value: number | null) => value === null || value === 0 ? 'krx-flat' : value > 0 ? 'krx-up' : 'krx-down'
@@ -108,7 +116,7 @@ export function TossRankings({ revision, fallback }: { revision: number; fallbac
     {!result ? <p className="state" role="status">순위를 불러오는 중입니다.</p>
       : !result.data ? <p className="state" role="status">토스 순위를 사용할 수 없습니다.</p>
         : <>
-          <p className="heatmap-meta">{closed && `${session.phase === 'holiday' ? '휴장' : '장 마감'} · 마지막 집계 · `}{view.basis} · 토스 집계 {kstStamp(result.data.rankedAt)}{result.failed ? ' · 갱신 실패, 이전 값' : ''}</p>
+          <p className="heatmap-meta">{closed && `${session.phase === 'holiday' ? '휴장' : '장 마감'} · 마지막 집계 · `}{view.basis} · 토스 집계 {kstStamp(result.data.rankedAt)}{result.failed ? ' · 갱신 실패, 이전 값' : result.kept ? ' · 이전에 받은 값, 새로 읽는 중' : ''}</p>
           {result.data.rankings.length ? <ol className="stock-list ranking-list">{result.data.rankings.map(row => <Row key={row.symbol} row={row} view={key} />)}</ol>
             : <p className="state" role="status">집계된 순위가 없습니다.</p>}
         </>}

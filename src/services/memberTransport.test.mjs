@@ -43,3 +43,29 @@ test('the owner reaches the Toss routes; losing the session or switching account
     assert.equal(calls.length, 1)
   })
 })
+
+test('a data rate limit holds back reads but not consent, and a consent limit holds back nothing else', async () => {
+  const original = globalThis.fetch
+  const calls = []
+  const limited = new Set(['/api/v1/watchlist'])
+  globalThis.fetch = async url => {
+    const path = String(url)
+    calls.push(path)
+    return new Response('{}', limited.has(path) ? { status: 429, headers: { 'Retry-After': '30' } } : { status: 200 })
+  }
+  try {
+    transport.clearRateLimitCooldown()
+    transport.setMemberSession('a.b.c', 'user-limit')
+    await transport.fetchMemberApi('/api/v1/watchlist')
+    assert.equal((await transport.fetchMemberApi('/api/v1/market/snapshot')).status, 429)
+    assert.equal((await transport.fetchMemberApi('/api/v1/consent/analytics')).status, 200)
+    assert.deepEqual(calls, ['/api/v1/watchlist', '/api/v1/consent/analytics'])
+    transport.clearRateLimitCooldown()
+    limited.add('/api/v1/consent/analytics')
+    assert.equal((await transport.fetchMemberApi('/api/v1/consent/analytics')).status, 429)
+    assert.equal((await transport.fetchMemberApi('/api/v1/market/snapshot')).status, 200)
+  } finally {
+    globalThis.fetch = original
+    transport.clearRateLimitCooldown()
+  }
+})

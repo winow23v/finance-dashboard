@@ -14,3 +14,4 @@ export function isRisk(hit: { st: SignalState; sig: string }): boolean
 export function screenSymbol(info: Pick<ScreenRow, 'm' | 'x' | 's' | 'n'>, bars: Bar[], context: { index?: Map<string, number> }, tally?: Record<string, number>): ScreenRow[]
 export function overviewView(snapshot: Snapshot, options?: { owner?: boolean; watch?: string[]; top?: number }): unknown
 export function listView(snapshot: Snapshot, options?: { owner?: boolean; signal?: string; state?: string; limit?: number }): unknown
+export declare const dayFigureDate: (row: { sig: string; st: string; last: string }) => string

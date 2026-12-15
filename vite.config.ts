@@ -1,8 +1,9 @@
-import { copyFileSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { analyticsId } from './src/services/analytics.ts'
+import { pagePath, staticPageIds } from './src/services/routes.ts'
 import tailwindcss from '@tailwindcss/vite'
 
 const target = process.env.FINANCE_DEV_API_TARGET ?? 'http://127.0.0.1:8088'
@@ -25,6 +26,8 @@ function staticSonnerStyles(): Plugin {
 }
 
 // GitHub Pages has no rewrite rules: a deep link is answered with 404.html, so it is a copy of the built app.
+// Fixed addresses also get their own file (`overview.html` answers /overview with 200); a stock page, whose address is
+// not known at build time, still arrives through 404.html.
 // Cloudflare Pages (PAGES_TARGET=cloudflare) is the opposite: it serves index.html for unknown paths only when
 // there is no 404.html, and it can send response headers that a meta tag cannot express.
 const cloudflareHeaders = `/*
@@ -43,7 +46,11 @@ function pagesFallback(): Plugin {
     configResolved(config) { outDir = resolve(config.root, config.build.outDir) },
     closeBundle() {
       if (process.env.PAGES_TARGET === 'cloudflare') writeFileSync(resolve(outDir, '_headers'), cloudflareHeaders)
-      else copyFileSync(resolve(outDir, 'index.html'), resolve(outDir, '404.html'))
+      else for (const name of ['404', ...staticPageIds.map(pagePath)]) {
+        const file = resolve(outDir, name + '.html')
+        mkdirSync(dirname(file), { recursive: true })
+        copyFileSync(resolve(outDir, 'index.html'), file)
+      }
     },
   }
 }

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { FinanceApiError, getJson } from './apiFinanceService'
 import { isMemberOwner, memberDataEpoch } from './memberTransport'
+import { loadTossIndicators } from './tossIndicesShared'
 import { kstDate, type KrPreviousDay, type LastTrade } from './priceBasis'
 
 const sample = import.meta.env.VITE_DATA_MODE === 'sample'
@@ -20,7 +21,7 @@ let epoch = memberDataEpoch()
 const listeners = new Set<() => void>()
 const wanted = new Map<symbol, string[]>()
 let timer: ReturnType<typeof setTimeout> | undefined
-let ticks = 0, failures = 0, calendarAt = 0, busy = false, restBusy = false, restNotBefore = 0
+let ticks = 0, failures = 0, calendarAt = 0, busy = false, restBusy = false, restNotBefore = 0, streamOffAt = 0
 let requests = new AbortController()
 
 // The socket route takes letters and digits only: one other symbol would reject the whole request.
@@ -45,7 +46,7 @@ function merge(rows: (LastTrade & { symbol: string })[]) {
   if (trades) emit({ ...state, trades })
 }
 
-type Stream = { quotes?: { symbol: string; trade: { price: number; observedAt: string } | null }[] }
+type Stream = { stream?: { phase?: string }; quotes?: { symbol: string; trade: { price: number; observedAt: string } | null }[] }
 type Prices = { quotes?: { symbol: string; price: number; observedAt: string }[] }
 const read = (path: string) => getJson(path, false, requests.signal, 8_000)
 
@@ -69,15 +70,20 @@ async function poll() {
   const symbols = union()
   if (Date.now() - calendarAt > 600_000) {
     calendarAt = Date.now()
-    void read('/api/v1/toss/kr/indicators').then(value => {
+    void loadTossIndicators().then(value => {
       const session = (value as { session?: { date?: string; previousBusinessDay?: string } }).session
       if (session?.date && session.previousBusinessDay) emit({ ...state, krPrevious: { date: session.date, previous: session.previousBusinessDay } })
     }, () => { calendarAt = 0 })
   }
   if (ticks % REST_EVERY === 0) void readPrices(symbols)
+  // A server with the socket switched off says so: asking every tick would only spend the member request limit.
+  if (Date.now() - streamOffAt < 600_000) return
   // The socket first; where it is off or has no frame yet, the batched last prices fill in.
   await read(`/api/v1/toss/stream/latest?v=${viewer}&watch=${symbols.filter(symbol => STREAM_SYMBOL.test(symbol)).slice(0, STREAM_LIMIT).join(',')}`)
-    .then(value => merge(((value as Stream).quotes ?? []).flatMap(row => row.trade ? [{ symbol: row.symbol, ...row.trade }] : [])),
+    .then(value => {
+      if ((value as Stream).stream?.phase === 'not-enabled') streamOffAt = Date.now()
+      merge(((value as Stream).quotes ?? []).flatMap(row => row.trade ? [{ symbol: row.symbol, ...row.trade }] : []))
+    },
       error => { if (!(error instanceof FinanceApiError && error.status === 404)) throw error })
 }
 

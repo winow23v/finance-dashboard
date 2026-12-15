@@ -151,3 +151,22 @@ test('an unreadable or implausible cool-down file is ignored', async () => {
     assert.equal((await sec.filings('NVDA')).issuer, 'NVIDIA CORP')
   }
 })
+
+test('the last good answers survive a restart, so a block right after it does not leave the screen empty', async () => {
+  const stateFile = join(mkdtempSync(join(tmpdir(), 'sec-')), 'cooldown.json')
+  let now = 1_000_000, refuse = false
+  const calls = []
+  const start = () => createSecProvider({ userAgent: 'x ops@example.invalid', minGapMs: 0, stateFile, clock: () => now,
+    fetchImpl: async url => { calls.push(String(url)); return refuse ? json({}, 429) : json(ok(String(url))) } })
+  const first = await start().companyFacts('NVDA')
+  const sent = calls.length
+  assert.deepEqual(await start().companyFacts('NVDA'), first)
+  assert.equal(calls.length, sent, 'a restart inside the cache lifetime asks SEC for nothing')
+  now += 7 * 3_600_000
+  refuse = true
+  const kept = await start().companyFacts('NVDA')
+  assert.equal(kept.staleReason, 'SEC_RATE_LIMITED')
+  assert.equal(kept.staleSince, new Date(1_000_000).toISOString())
+  now += 8 * 24 * 3_600_000
+  await assert.rejects(start().companyFacts('NVDA'), error => error.code === 'SEC_RATE_LIMITED', 'too old to show')
+})

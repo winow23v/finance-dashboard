@@ -48,10 +48,10 @@ export function SignalWidget({ live, signedIn }: { live: boolean; signedIn: bool
               : <>
                 <dl className="signal-summary">{groups.map(([id, label, value]) =>
                   <div key={id} data-field={id === 'down' ? 'risk' : id}><dt>{label}</dt><dd className="num">{count(value)}{unique ? '종목' : '건'}</dd></div>)}</dl>
-                <p className="heatmap-meta">{markets.map(market => {
+                <p className="heatmap-meta">판정 기준일 · {markets.map(market => {
                   const meta = data.markets[market]
                   return `${marketName[market]} ${meta.status === 'failed' ? '계산 실패' : meta.status === 'unsupported' ? '미지원' : meta.tradingDate ?? '데이터 없음'}${meta.status === 'stale' ? '(이전 결과)' : ''}`
-                }).join(' · ')} 기준</p>
+                }).join(' · ')}</p>
                 {list.length ? <ul className="screen-list">{list.map(row => <ScreenerRow key={key(row)} row={row} extra={(row.all?.length ?? 1) - 1} />)}</ul>
                   : <p className="side-empty">조건을 충족한 종목이 없습니다.</p>}
               </>}
