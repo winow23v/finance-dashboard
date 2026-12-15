@@ -47,7 +47,7 @@ export function requestUrl(path: string): string {
 export async function fetchMemberApi(path: string, options: RequestInit = {}, checkAccess = true) {
   if (import.meta.env.VITE_DATA_MODE === 'sample') {
     const { sampleResponse } = await import('../mocks/sampleApi')
-    return sampleResponse(path, options.method ?? 'GET') ?? new Response(JSON.stringify({ code: 'SAMPLE_NOT_PROVIDED' }), { status: 404 })
+    return sampleResponse(path, options.method ?? 'GET', typeof options.body === 'string' ? options.body : undefined) ?? new Response(JSON.stringify({ code: 'SAMPLE_NOT_PROVIDED' }), { status: 404 })
   }
   // Every /api/v1/toss/* route is owner-only. A member who is not the owner would only cost the server a token check
   // and a member lookup per call, so the refusal the API would give is produced here without a request.

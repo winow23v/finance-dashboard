@@ -1,10 +1,7 @@
-import { useState } from 'react'
 import { ArrowUpRight, Briefcase } from 'lucide-react'
-import { defaultPaperSeed, paperSeedKey, usePortfolio } from '../../storage/usePortfolio'
-import { guestPreferences } from '../../storage/guestStorage'
-import { combinedKrw, paperSummary } from '../../services/portfolio'
-import { historyCache, historyPath, parseHistory } from '../../services/fxRates'
-import { usePublicData } from '../../services/usePublicData'
+import { useMemberPortfolio, usePortfolio } from '../../storage/usePortfolio'
+import { principalOf, type AccountState } from '../../services/portfolioApi'
+import { combinedKrw, paperSummary, type Transaction } from '../../services/portfolio'
 import { financialPercent } from '../../services/financialNumbers'
 import { formatMoney } from '../../services/money'
 import { href } from '../../services/routes'
@@ -13,16 +10,21 @@ const tone = (value: number | null | undefined) => !value ? 'flat' : value > 0 ?
 type Props = { userId?: string; live: boolean; usdKrw: number | null }
 
 /** Real and practice accounts side by side, computed with the same functions as the portfolio page; never added together. */
-export function PortfolioSnapshot(props: Props) {
+export function PortfolioSnapshot({ userId, live, usdKrw }: Props) {
+  const view = useMemberPortfolio(userId)
   return <section className="panel portfolio-summary" aria-labelledby="portfolio-snapshot-title">
     <header className="side-card-head">
       <h2 id="portfolio-snapshot-title"><Briefcase size={16} strokeWidth={1.75} aria-hidden="true" />내 포트폴리오</h2>
       <a className="text-link" href={href('portfolio')}>더 보기<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a>
     </header>
-    <div className="account-summaries">
-      <RealAccount {...props} />
-      <PaperAccount {...props} />
-    </div>
+    {!userId ? <p className="side-empty">로그인하면 내 계좌를 볼 수 있습니다. <a href={href('portfolio')}>샘플 보기</a></p>
+      : view.data ? <>
+        {view.failed && <p className="side-empty" role="status">최신 내용을 확인하지 못해 마지막으로 불러온 값을 표시합니다.</p>}
+        <div className="account-summaries">
+          <RealAccount key={view.data.real.id} transactions={view.data.real.transactions} live={live} usdKrw={usdKrw} />
+          <PaperAccount key={view.data.paper.id} account={view.data.paper} live={live} usdKrw={usdKrw} />
+        </div>
+      </> : <p className="side-empty" role="status">{view.failed ? '계좌를 불러오지 못했습니다.' : '계좌를 불러오는 중입니다.'}</p>}
   </section>
 }
 
@@ -34,8 +36,10 @@ function Figures({ total, pnl, percent, pnlLabel }: { total: number; pnl: number
   </dl>
 }
 
-function RealAccount({ userId, live, usdKrw }: Props) {
-  const { transactions, valued, totals, dayChange } = usePortfolio({ userId, live })
+type Valuation = { live: boolean; usdKrw: number | null }
+
+function RealAccount({ transactions, live, usdKrw }: Valuation & { transactions: Transaction[] }) {
+  const { valued, totals, dayChange } = usePortfolio({ transactions, live })
   const open = valued.filter(row => row.quantity > 0)
   const unpriced = open.filter(row => row.marketValue === null).length
   const combined = combinedKrw(totals, usdKrw)
@@ -55,22 +59,14 @@ function RealAccount({ userId, live, usdKrw }: Props) {
   </div>
 }
 
-function PaperAccount({ userId, live, usdKrw }: Props) {
-  const { transactions, valued } = usePortfolio({ account: 'paper', userId, live })
-  const [seed] = useState(() => {
-    const stored = guestPreferences.load(paperSeedKey(userId))
-    return typeof stored === 'number' && stored > 0 ? stored : defaultPaperSeed
-  })
-  // USD practice trades convert at the trade date's rate, as on the portfolio page (same cached history).
-  const usdLedger = transactions.some(tx => tx.currency === 'USD')
-  const history = usePublicData(usdLedger && live ? historyPath('USD/KRW', '1Y') : undefined, 0, parseHistory, undefined, false, historyCache)
-  const rates = history?.data?.points ?? (!live && usdKrw ? transactions.map(tx => ({ observationDate: tx.date, rate: usdKrw })) : [])
-  const practice = paperSummary(transactions, seed, valued, rates, usdKrw)
+function PaperAccount({ account, live, usdKrw }: Valuation & { account: AccountState }) {
+  const { valued } = usePortfolio({ transactions: account.transactions, live })
+  // Every stored dollar practice trade carries the rate of its day.
+  const practice = paperSummary(account.transactions, principalOf(account.cash), valued, [], usdKrw)
   return <div className="account-summary">
     <h3>모의 계좌</h3>
-    {!transactions.length ? <p className="side-empty">모의 거래가 없습니다. <a href={href('portfolio')}>시작하기</a></p>
-      : practice.total === null ? <p className="side-empty" role="status">{practice.unpriced ? `시세 미확인 ${practice.unpriced}종목이 있어 계산할 수 없습니다.`
-        : practice.missingRates && !history ? '거래일 환율 조회 중' : '환율을 확인하지 못해 계산할 수 없습니다.'}</p> : <>
+    {!account.cash.length && !account.transactions.length ? <p className="side-empty">충전 전입니다. <a href={href('portfolio')}>시작하기</a></p>
+      : practice.total === null ? <p className="side-empty" role="status">{practice.unpriced ? `시세 미확인 ${practice.unpriced}종목이 있어 계산할 수 없습니다.` : '환율을 확인하지 못해 계산할 수 없습니다.'}</p> : <>
         <Figures total={practice.total} pnl={practice.pnl ?? 0} percent={practice.returnPercent} pnlLabel="총손익" />
         <small className="num">잔여 현금 {formatMoney(practice.cash ?? 0, 'KRW')} · 실전 자산에 합산하지 않음</small>
       </>}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { allocation, buildHoldings, commitLedger, removeRecord, krwPositions, splitStored, paperSummary, rateOn, totalsByCurrency, valueHoldings } from './portfolio.ts'
+import { allocation, buildHoldings, krwPositions, paperSummary, rateOn, totalsByCurrency, valueHoldings } from './portfolio.ts'
 
 const tx = (id, side, date, quantity, price, fee = 0, symbol = '005930') =>
   ({ id, market: 'KR', exchange: 'XKRX', symbol, side, date, quantity, price, fee, currency: 'KRW' })
@@ -178,33 +178,20 @@ test('a missing price is not zero: the total is withheld and the position is cou
   assert.deepEqual([summary.total, summary.holdingsValue, summary.unpriced], [null, null, 1])
 })
 
-test('records that cannot be read are kept for saving, not dropped from the stored ledger', () => {
-  const stored = [kr('a', 'buy', 1, 100), { id: 'z', note: 'from another version' }, kr('b', 'buy', -1, 100)]
-  const { transactions, unreadable } = splitStored(stored)
-  assert.deepEqual(transactions.map(item => item.id), ['a'])
-  assert.deepEqual(unreadable.map(item => item.id), ['z', 'b'])
-  assert.deepEqual(splitStored(undefined), { transactions: [], unreadable: [] })
+test('tax counts like a fee, and a recorded rate wins over the reference history', () => {
+  const trades = [tx('1', 'buy', '2026-01-02', 10, 100, 10), { ...tx('2', 'sell', '2026-01-03', 10, 100, 5), tax: 3 }]
+  assert.equal(buildHoldings(trades).holdings[0].realizedPnl, -18)
+  const bought = { id: 'u', market: 'US', exchange: 'XNAS', symbol: 'AAPL', side: 'buy', date: '2026-03-02', quantity: 1, price: 100, fee: 1, tax: 1, currency: 'USD', fxRate: 1300 }
+  const { holdings } = buildHoldings([bought])
+  const result = paperSummary([bought], 1_000_000, valueHoldings(holdings, { [holdings[0].key]: 100 }), [{ observationDate: '2026-03-02', rate: 9999 }], 1400)
+  assert.deepEqual([result.cash, result.total, result.pnl], [1_000_000 - 102 * 1300, 1_000_000 - 102 * 1300 + 140_000, 140_000 - 132_600])
 })
 
-test('saving keeps another tab\u2019s trade and an edit that failed to store', () => {
-  const trade = id => ({ id, market: 'KR', exchange: 'XKRX', symbol: '263860', currency: 'KRW', side: 'buy', date: '2026-12-01', quantity: 1, price: 100, fee: 0 })
-  let disk = [trade('a'), trade('b'), { id: 'z' }]
-  const save = records => { disk = records; return true }
-  const add = item => list => [...list, item]
-  const drop = id => list => list.filter(item => item.id !== id)
-  const first = commitLedger(disk, [], add(trade('c')), () => false)
-  assert.deepEqual([first.saved, first.transactions.map(item => item.id), first.unsaved.length], [false, ['a', 'b', 'c'], 1])
-  disk = [trade('a'), trade('b'), trade('d'), { id: 'z' }]
-  const second = commitLedger(disk, first.unsaved, drop('a'), save)
-  assert.deepEqual([second.saved, second.unsaved.length], [true, 0])
-  assert.deepEqual(disk.map(item => item.id), ['b', 'd', 'c', 'z'])
-  assert.deepEqual(commitLedger(disk, []).transactions.map(item => item.id), ['b', 'd', 'c'])
-})
-
-test('deleting removes the picked record, not another that shares its id', () => {
-  const trade = quantity => ({ id: 'same', market: 'KR', exchange: 'XKRX', symbol: '263860', currency: 'KRW', side: 'buy', date: '2026-12-01', quantity, price: 100, fee: 0 })
-  const ledger = [trade(1), trade(2), trade(2)]
-  assert.deepEqual(removeRecord(ledger, trade(2)).map(item => item.quantity), [1, 2])
-  assert.deepEqual(removeRecord(ledger, trade(1)).map(item => item.quantity), [2, 2])
-  assert.equal(removeRecord(ledger, trade(3)), ledger)
+test('a top-up is principal, not profit, and no principal means no return rate', () => {
+  const price = { 'KR:XKRX:005930': 100 }
+  const ledger = [tx('1', 'buy', '2026-01-02', 10, 100)]
+  const valued = valueHoldings(buildHoldings(ledger).holdings, price)
+  assert.equal(paperSummary(ledger, 100_000, valued, [], null).pnl, 0)
+  assert.equal(paperSummary(ledger, 600_000, valued, [], null).pnl, 0)
+  assert.equal(paperSummary([], 0, [], [], null).returnPercent, null)
 })

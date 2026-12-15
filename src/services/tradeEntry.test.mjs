@@ -22,15 +22,26 @@ test('a past date never gets a later price', () => {
   assert.equal(autoPrice({ date: '2026-12-09', today, closes: [{ date: '2026-11-20', close: 90 }] }), null)
 })
 
+const funded = [{ date: '2026-01-02', amount: 2000 }]
+
+test('money can be spent from the day it was topped up, never before', () => {
+  const later = [{ date: '2026-12-01', amount: 1000 }, { date: '2026-12-10', amount: 500 }]
+  assert.equal(availableCash([], later, [], '2026-11-30'), 0)
+  assert.equal(availableCash([], later, [], '2026-12-01'), 1000)
+  assert.equal(availableCash([], later, [], today), 1500)
+  assert.equal(availableCash([tx('a', 'buy', '2026-12-05', 8, 100)], later, [], today), 700)
+  assert.equal(availableCash([tx('u', 'buy', '2026-12-02', 1, 0.5, { currency: 'USD', market: 'US', fxRate: 1000 })], later, [], '2026-12-02'), 500)
+})
+
 test('cash and quantity limits respect trades recorded after the chosen date', () => {
   const ledger = [tx('a', 'buy', '2026-12-01', 10, 100), tx('b', 'sell', '2026-12-10', 8, 100)]
   assert.equal(sellableQuantity(ledger, ledger[0], '2026-12-05'), 2)
   assert.equal(sellableQuantity(ledger, ledger[0], '2026-11-30'), 0)
   assert.equal(sellableQuantity(ledger, ledger[0], '2026-12-12'), 2)
-  assert.equal(availableCash(ledger, 2000, [], '2026-11-30'), 1000)
-  assert.equal(availableCash(ledger, 2000, [], '2026-12-05'), 1000)
-  assert.equal(availableCash(ledger, 2000, [], '2026-12-12'), 1800)
-  assert.equal(availableCash([tx('u', 'buy', '2026-12-01', 1, 10, { currency: 'USD', market: 'US' })], 2000, [], today), null)
+  assert.equal(availableCash(ledger, funded, [], '2026-11-30'), 1000)
+  assert.equal(availableCash(ledger, funded, [], '2026-12-05'), 1000)
+  assert.equal(availableCash(ledger, funded, [], '2026-12-12'), 1800)
+  assert.equal(availableCash([tx('u', 'buy', '2026-12-01', 1, 10, { currency: 'USD', market: 'US' })], funded, [], today), null)
   assert.equal(newLedgerErrors(ledger, tx('c', 'sell', '2026-12-05', 5, 100)).length, 1)
   assert.equal(newLedgerErrors(ledger, tx('d', 'sell', '2026-12-05', 2, 100)).length, 0)
 })

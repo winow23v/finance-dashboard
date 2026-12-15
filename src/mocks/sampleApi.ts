@@ -2,6 +2,7 @@
 // the dynamic import is dead-code-eliminated from api-mode (production) builds.
 // Responses mirror the real /api/v1 shapes so existing parsers and components run unchanged.
 import { sampleExtras } from './sampleExtras'
+import { samplePortfolio } from './samplePortfolio'
 import { sampleScreener } from './sampleScreener'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -104,11 +105,12 @@ const krRow = (stock: typeof krStocks[number]) => {
 
 function krxStatus(source = 'KRX OPEN API (SAMPLE)') { return { status: 'available', reason: null, collectedAt: now(), source } }
 
-export function sampleResponse(path: string, method: string): Response | undefined {
+export function sampleResponse(path: string, method: string, body?: string): Response | undefined {
   const url = new URL(path, 'https://sample.invalid')
   const route = url.pathname
   const q = url.searchParams
 
+  if (route.startsWith('/api/v1/portfolio')) { const result = samplePortfolio(route, method, body); if (result) return json(result) }
   if (route.startsWith('/api/v1/screener')) { const body = sampleScreener(route, q); if (body) return json(body) }
 
   if (route === '/api/v1/market/snapshot') return json({ source: { label: 'SAMPLE', simulated: false }, quotes: indices.map(index => {

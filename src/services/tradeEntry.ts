@@ -1,6 +1,6 @@
 // Pure helpers for the trade sheet: which price may be pre-filled for a date, and how much may still be bought or sold.
 // Nothing dated after the chosen trade date is ever offered as its price.
-import { buildHoldings, holdingKey, rateOn, type Transaction } from './portfolio.ts'
+import { buildHoldings, charges, holdingKey, rateOn, type Transaction } from './portfolio.ts'
 
 export type PricePoint = { date: string; close: number }
 export type PriceInput = {
@@ -36,15 +36,17 @@ type Rates = readonly { observationDate: string; rate: number }[]
  * The KRW a practice buy dated `date` may spend without taking the cash below zero on that day or on any later one.
  * Null when a dollar trade has no reference rate, so the balance cannot be known.
  */
-export function availableCash(transactions: readonly Transaction[], seed: number, rates: Rates, date: string): number | null {
+export function availableCash(transactions: readonly Transaction[], deposits: readonly { date: string; amount: number }[], rates: Rates, date: string): number | null {
   const flows = new Map<string, number>()
+  // A top-up can be spent from its own day on, never before.
+  for (const deposit of deposits) flows.set(deposit.date, (flows.get(deposit.date) ?? 0) + deposit.amount)
   for (const tx of buildHoldings(transactions).applied) {
-    const amount = tx.side === 'buy' ? -(tx.quantity * tx.price + tx.fee) : tx.quantity * tx.price - tx.fee
-    const rate = tx.currency === 'KRW' ? 1 : rateOn(rates, tx.date)
+    const amount = tx.side === 'buy' ? -(tx.quantity * tx.price + charges(tx)) : tx.quantity * tx.price - charges(tx)
+    const rate = tx.currency === 'KRW' ? 1 : tx.fxRate ?? rateOn(rates, tx.date)
     if (rate === null) return null
     flows.set(tx.date, (flows.get(tx.date) ?? 0) + amount * rate)
   }
-  let balance = seed
+  let balance = 0
   let lowest: number | undefined
   for (const day of [...flows.keys()].sort()) {
     if (day > date) lowest = Math.min(lowest ?? balance, balance)

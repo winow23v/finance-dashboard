@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { guestPreferences } from './guestStorage'
-import { buildHoldings, dayChangeByCurrency, splitStored, commitLedger, totalsByCurrency, valueHoldings, type LedgerUpdate, type Transaction } from '../services/portfolio'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { loadPortfolio, portfolioView, subscribePortfolio, type AccountKind } from '../services/portfolioApi'
+import { buildHoldings, dayChangeByCurrency, totalsByCurrency, valueHoldings, type Transaction } from '../services/portfolio'
 import { invalidateStockHistory, readKrxStockHistory, readUsStockHistory } from '../services/stockHistoryCache'
 import { priceBehind } from '../services/benchmark'
 import { retryDelayMs } from '../services/quoteRetry'
@@ -9,50 +9,28 @@ import { useLiveTrades } from '../services/liveQuotes'
 import { selectQuote } from '../services/priceBasis'
 
 /** 'real' is the actual ledger; 'paper' is a separate practice account that is never added to real totals. */
-export type PortfolioAccount = 'real' | 'paper'
+export type PortfolioAccount = AccountKind
 
-// Storage stays behind this key function so a Supabase-backed repository can replace it without touching the screens.
-export const portfolioStorageKey = (account: PortfolioAccount, userId?: string) =>
-  (account === 'paper' ? 'finance.portfolio.paper' : 'finance.portfolio') + (userId ? '.' + userId : '')
-
-export const paperSeedKey = (userId?: string) => 'finance.portfolio.paper.seed' + (userId ? '.' + userId : '')
-export const defaultPaperSeed = 10_000_000
+/** The member's ledgers from the database, shared by every screen that shows them. Without a member there is none. */
+export function useMemberPortfolio(userId?: string) {
+  const view = useSyncExternalStore(subscribePortfolio, portfolioView)
+  useEffect(() => {
+    if (!userId) return
+    const load = () => { void loadPortfolio(userId) }
+    load()
+    // A trade recorded on another device shows up when the reader comes back to this one.
+    window.addEventListener('focus', load)
+    return () => window.removeEventListener('focus', load)
+  }, [userId])
+  // The previous member's ledgers are never shown to the next one, not even for one frame.
+  return userId && view.userId === userId ? view : { loading: !!userId, failed: false, data: undefined }
+}
 
 type Quote = { price: number | null; change: number | null; date: string | null; delayed?: boolean; live?: string }
 const noQuote: Quote = { price: null, change: null, date: null }
 
-const readLedger = (storageKey: string) => splitStored(guestPreferences.load(storageKey))
-
-// `preview` = fixed sample trades shown read-only: never loaded from or written to storage.
-export function usePortfolio({ account = 'real', userId, live, preview, asOf }: { account?: PortfolioAccount; userId?: string; live: boolean; preview?: Transaction[]; asOf?: string }) {
-  const storageKey = portfolioStorageKey(account, userId)
-  const [state, setState] = useState(() => ({ key: storageKey, ...readLedger(storageKey) }))
-  // Switching account or user reloads that ledger instead of showing the previous one under the new key.
-  const current = state.key === storageKey ? state : { key: storageKey, ...readLedger(storageKey) }
-  if (state.key !== storageKey) setState(current)
-  const transactions = preview ?? current.transactions
-  const [saveError, setSaveError] = useState(false)
-  // Opening a screen never writes: the ledger is stored only when the user adds or removes a trade.
-  const unsaved = useRef<{ key: string; updates: LedgerUpdate[] }>({ key: storageKey, updates: [] })
-  const pendingFor = (key: string) => unsaved.current.key === key ? unsaved.current.updates : []
-  /** The one write path. Returns whether the browser actually stored the change. */
-  const setTransactions = (update: LedgerUpdate): boolean => {
-    if (preview) return false
-    const result = commitLedger(guestPreferences.load(storageKey), pendingFor(storageKey), update,
-      records => guestPreferences.save(storageKey, records))
-    unsaved.current = { key: storageKey, updates: result.unsaved }
-    setSaveError(!result.saved)
-    setState({ key: storageKey, transactions: result.transactions, unreadable: result.unreadable })
-    return result.saved
-  }
-  // A trade recorded in another tab shows up here too; edits still waiting to be stored stay on screen.
-  useEffect(() => {
-    const sync = (event: StorageEvent) => {
-      if (event.key === storageKey) setState({ key: storageKey, ...commitLedger(guestPreferences.load(storageKey), pendingFor(storageKey)) })
-    }
-    window.addEventListener('storage', sync)
-    return () => window.removeEventListener('storage', sync)
-  }, [storageKey])
+/** Prices for one ledger: quantities and costs come from the trades alone. */
+export function usePortfolio({ transactions, live, preview, asOf }: { transactions: Transaction[]; live: boolean; preview?: boolean; asOf?: string }) {
   const [quotes, setQuotes] = useState<Record<string, Quote>>({})
   const { holdings, errors } = useMemo(() => buildHoldings(transactions), [transactions])
 
@@ -104,7 +82,7 @@ export function usePortfolio({ account = 'real', userId, live, preview, asOf }: 
   const totals = useMemo(() => totalsByCurrency(valued), [valued])
   const dayChange = useMemo(() => dayChangeByCurrency(valued,
     Object.fromEntries(Object.entries(shown).map(([key, quote]) => [key, quote.change]))), [valued, shown])
-  return { transactions, setTransactions, saveError, unreadable: preview ? 0 : current.unreadable.length, holdings, errors, prices, quoted: shown, closes: quotes, closeValued, valued, totals, dayChange }
+  return { holdings, errors, prices, quoted: shown, closes: quotes, closeValued, valued, totals, dayChange }
 }
 
 // "+ 거래 기록" on a stock page hands the stock to the portfolio's trade sheet through session storage.

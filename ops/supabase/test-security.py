@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -33,7 +34,15 @@ WORKSPACE_FUNCTIONS = ['finance_read_workspace(uuid)', 'finance_write_workspace(
 CONSENT = MIGRATIONS / '202612150001_finance_member_analytics_consent.sql'
 CONSENT_TABLES = ['finance_member_analytics_consent', 'finance_member_analytics_consent_history']
 CONSENT_FUNCTIONS = ['finance_read_analytics_consent(uuid)', 'finance_write_analytics_consent(uuid,boolean,text,integer)']
-AFTER_DENY = [WORKSPACE, CONSENT]
+PORTFOLIO = MIGRATIONS / '202612160001_finance_portfolio.sql'
+PORTFOLIO_TABLES = ['finance_portfolio_accounts', 'finance_portfolio_transactions', 'finance_portfolio_cash_ledger']
+PORTFOLIO_GRANTS = dict(finance_portfolio_accounts="array['INSERT','SELECT','UPDATE']",
+                        finance_portfolio_transactions="array['INSERT','SELECT','UPDATE']",
+                        finance_portfolio_cash_ledger="array['INSERT','SELECT']")
+PORTFOLIO_FUNCTIONS = ['finance_portfolio_state(uuid)', 'finance_portfolio_read(uuid)', 'finance_portfolio_lowest_held(uuid,text,text,text)',
+                       'finance_portfolio_cash_shortfall(uuid)', 'finance_portfolio_trade(uuid,uuid,text,uuid,integer,uuid,jsonb)',
+                       'finance_portfolio_topup(uuid,uuid,uuid,numeric)', 'finance_portfolio_reset(uuid,uuid,integer)']
+AFTER_DENY = [WORKSPACE, CONSENT, PORTFOLIO]
 
 
 def migration_order():
@@ -266,6 +275,112 @@ def consent_runtime_sql():
     return sql + 'rollback;\n'
 
 
+def portfolio_catalog_sql():
+    # Migration 202612160001: RLS on, restrictive deny, least privilege for service_role (never delete), invoker functions only.
+    sql = ''
+    for name in PORTFOLIO_TABLES:
+        t = 'public.' + name
+        sql += check(f"(select relrowsecurity from pg_class where oid='{t}'::regclass)", name + ' RLS on')
+        for role in ['public', 'anon', 'authenticated']:
+            sql += check(f"not exists (select 1 from aclexplode((select relacl from pg_class where oid='{t}'::regclass)) a where a.grantee="
+                         + ("0" if role == 'public' else f"'{role}'::regrole") + ")", 'no portfolio table grant to ' + role)
+        sql += check(f"(select array_agg(a.privilege_type::text order by a.privilege_type) from aclexplode((select relacl from pg_class where oid='{t}'::regclass)) a"
+                     f" where a.grantee='service_role'::regrole)={PORTFOLIO_GRANTS[name]}", name + ' service_role least privilege')
+        sql += check(f"not exists (select 1 from pg_attribute where attrelid='{t}'::regclass and attacl is not null)", 'no column grants on ' + name)
+    for seq in ['finance_portfolio_transactions_seq_seq', 'finance_portfolio_cash_ledger_seq_seq']:
+        for role in ['anon', 'authenticated']:
+            sql += check(f"not has_sequence_privilege('{role}','public.{seq}','USAGE,SELECT,UPDATE')", seq + ' closed to ' + role)
+    for fn in PORTFOLIO_FUNCTIONS:
+        f = f"'public.{fn}'::regprocedure"
+        sql += check(f"(select not prosecdef and proconfig=array['search_path=\"\"'] from pg_proc where oid={f})", fn + ' invoker, empty search_path')
+        sql += check(f"(select array_agg(distinct a.grantee::regrole::text) from aclexplode((select proacl from pg_proc where oid={f})) a"
+                     " where a.grantee<>(select proowner from pg_proc where oid=" + f + "))=array['service_role']", fn + ' executable by service_role only')
+    return sql
+
+
+PORTFOLIO_MEMBER = '99999999-0000-4000-8000-000000000004'
+PORTFOLIO_OTHER = '99999999-0000-4000-8000-000000000005'
+
+
+def portfolio_members_sql():
+    sql = ''
+    for uid, mail in [(PORTFOLIO_MEMBER, 'pf@example.test'), (PORTFOLIO_OTHER, 'pf2@example.test')]:
+        sql += f"insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data,is_anonymous) values ('{uid}','{mail}',now(),'{{\"provider\":\"google\"}}',false);\n"
+        sql += f"insert into public.finance_members(user_id,email,status) values ('{uid}','{mail}','approved');\n"
+    return sql
+
+
+def portfolio_account(kind, uid=PORTFOLIO_MEMBER):
+    return f"(select id from public.finance_portfolio_accounts where user_id='{uid}' and kind='{kind}' and status='active')"
+
+
+def portfolio_trade(request, side='buy', quantity=1, price=60000, account=None, uid=PORTFOLIO_MEMBER):
+    trade = literal(json.dumps(dict(market='KR', exchange='XKRX', symbol='005930', side=side, quantity=quantity, price=price, currency='KRW')))
+    body = f"jsonb_set({trade}::jsonb,'{{date}}',to_jsonb(((now() at time zone 'Asia/Seoul')::date)::text))"
+    return (f"public.finance_portfolio_trade('{uid}',{account or portfolio_account('paper')},'create',null,null,"
+            f"'{request}',{body})")
+
+
+def portfolio_topup(request, amount=100000, account=None, uid=PORTFOLIO_MEMBER):
+    return f"public.finance_portfolio_topup('{uid}',{account or portfolio_account('paper')},'{request}',{amount})"
+
+
+def portfolio_runtime_sql():
+    # service_role reaches rows through the functions, another member's account stays closed, clients reach nothing.
+    sql = 'begin; set local role postgres;\n' + portfolio_members_sql() + 'set local role service_role;\n'
+    sql += check(f"public.finance_portfolio_read('{PORTFOLIO_MEMBER}') ? 'paper' and public.finance_portfolio_read('{PORTFOLIO_OTHER}') ? 'real'", 'accounts opened')
+    r = lambda n: f'99999999-0000-4000-9000-0000000000{n:02d}'
+    sql += check(portfolio_trade(r(1)) + "->>'error'='INSUFFICIENT_CASH'", 'no money yet')
+    sql += check(portfolio_topup(r(2)) + " ? 'account'", 'top-up')
+    sql += check(portfolio_trade(r(3)) + " ? 'account'", 'buy')
+    sql += check(portfolio_trade(r(4), side='sell', quantity=2) + "->>'error'='OVERSELL'", 'oversell refused')
+    mine = portfolio_account('paper')
+    sql += check(portfolio_topup(r(5), account=mine, uid=PORTFOLIO_OTHER) + "->>'error'='ACCOUNT_NOT_FOUND'", 'foreign top-up refused')
+    sql += check(portfolio_trade(r(6), account=mine, uid=PORTFOLIO_OTHER) + "->>'error'='ACCOUNT_NOT_FOUND'", 'foreign trade refused')
+    sql += check(f"public.finance_portfolio_reset('{PORTFOLIO_OTHER}',{mine},3)->>'error'='ACCOUNT_NOT_FOUND'", 'foreign reset refused')
+    sql += check(f"public.finance_portfolio_reset('{PORTFOLIO_MEMBER}',{mine},3) ? 'account'", 'reset')
+    sql += denied('delete from public.finance_portfolio_transactions')
+    sql += denied('delete from public.finance_portfolio_cash_ledger')
+    sql += denied('update public.finance_portfolio_cash_ledger set amount=amount')
+    sql += 'reset role; set local role postgres;\n'
+    claims = literal(json.dumps(dict(sub=PORTFOLIO_MEMBER, role='authenticated', app_metadata=dict(provider='google'))))
+    for role in ['anon', 'authenticated']:
+        sql += f'set local role {role};\n'
+        sql += "select set_config('request.jwt.claims'," + claims + ',true);\n'
+        for name in PORTFOLIO_TABLES:
+            sql += denied(f'select * from public.{name}')
+            sql += denied(f'delete from public.{name}')
+        sql += denied(f"select public.finance_portfolio_read('{PORTFOLIO_MEMBER}')")
+        sql += denied('select ' + portfolio_topup(r(7), account=f"'{r(8)}'"))
+        sql += denied(f"select public.finance_portfolio_reset('{PORTFOLIO_MEMBER}','{r(8)}',1)")
+        sql += 'reset role; set local role postgres;\n'
+    return sql + 'rollback;\n'
+
+
+def portfolio_concurrency(sql, start):
+    """Two real sessions: the second write waits for the first, then sees it. Committed rows are removed afterwards."""
+    service = 'set role service_role;\n'
+    sql('set role postgres;\n' + portfolio_members_sql())
+    sql(service + f"select public.finance_portfolio_read('{PORTFOLIO_MEMBER}');\nselect " + portfolio_topup('99999999-0000-4000-9000-000000000010') + ';')
+
+    def race(first, second):
+        holder = start('begin;\n' + service + 'select ' + first + ';\nselect pg_sleep(2);\ncommit;\n')
+        time.sleep(0.5)
+        began = time.monotonic()
+        waited = sql(service + 'select ' + second + ';')
+        assert holder.wait(timeout=30) == 0
+        assert time.monotonic() - began > 0.8, 'the second write did not wait for the account lock'
+        return waited
+
+    r = lambda n: f'99999999-0000-4000-9000-0000000000{n:02d}'
+    assert 'INSUFFICIENT_CASH' in race(portfolio_trade(r(11)), portfolio_trade(r(12))), 'cash spent twice'
+    assert 'OVERSELL' in race(portfolio_trade(r(13), side='sell'), portfolio_trade(r(14), side='sell')), 'shares sold twice'
+    race(portfolio_topup(r(15)), portfolio_topup(r(15)))
+    assert sql(f"select count(*)||','||sum(amount) from public.finance_portfolio_cash_ledger;").strip() == '2,200000', 'repeated top-up recorded twice'
+    sql(f"delete from public.finance_members where user_id in ('{PORTFOLIO_MEMBER}','{PORTFOLIO_OTHER}');\n"
+        f"delete from auth.users where id in ('{PORTFOLIO_MEMBER}','{PORTFOLIO_OTHER}');")
+
+
 def observation_server_sql():
     # The server has no direct table grant: it writes observations only through the SECURITY DEFINER filing RPC.
     # The grant mirrors the Phase 19 write reopening and is rolled back.
@@ -319,6 +434,13 @@ def main():
 
     def sql(text, expect=None):
         return run([str(pg / 'psql'), '-XqAtw', '-v', 'ON_ERROR_STOP=1'], text, expect)
+
+    def start(text):
+        process = subprocess.Popen([str(pg / 'psql'), '-XqAtw', '-v', 'ON_ERROR_STOP=1'], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, text=True, env=env)
+        process.stdin.write(text)
+        process.stdin.close()
+        return process
 
     def schema():
         s = run([str(pg / 'pg_dump'), '-w', '--schema-only'])
@@ -479,6 +601,28 @@ where c.relkind='r' and (n.nspname in ('auth','supabase_migrations') or (n.nspna
         assert schema() == before_c and fingerprint() == before_c_data and sql(acl) == before_c_acl
         summary['consentMigrationSha256'] = hashlib.sha256(CONSENT.read_bytes()).hexdigest()
         summary['consentMigrationRlsGrantsDenyCompatibleRollback'] = 'PASS'
+        # Portfolio migration 202612160001 (prepared, never applied to production) on top of the deny state.
+        before_p, before_p_data, before_p_acl = schema(), fingerprint(), sql(acl)
+        failure = re.sub(r'\ncommit;\s*$', '\nselect 1/0;\ncommit;\n', PORTFOLIO.read_text())
+        sql('set role postgres;\n' + failure, 'division by zero')
+        assert schema() == before_p and fingerprint() == before_p_data
+        sql('set role postgres;\n' + PORTFOLIO.read_text())
+        p_print = fingerprint().splitlines()
+        assert [x for x in p_print if 'finance_portfolio_' not in x] == before_p_data.splitlines()
+        sql(deny_result_sql(DENY_TABLES + PORTFOLIO_TABLES, 'eight existing deny policies plus portfolio'))
+        sql(portfolio_catalog_sql())
+        sql(portfolio_runtime_sql())
+        sql(deny_policy_sql(PORTFOLIO_TABLES))
+        portfolio_concurrency(sql, start)
+        assert fingerprint().splitlines() == p_print, 'concurrency fixtures left rows behind'
+        sql(runtime_sql())
+        after_p, after_p_data = schema(), fingerprint()
+        sql('set role postgres;\n' + PORTFOLIO.read_text(), 'finance_portfolio_accounts already exists')
+        assert schema() == after_p and fingerprint() == after_p_data
+        sql('set role postgres;\n' + (HERE / 'portfolio/rollback-202612160001.sql').read_text())
+        assert schema() == before_p and fingerprint() == before_p_data and sql(acl) == before_p_acl
+        summary['portfolioMigrationSha256'] = hashlib.sha256(PORTFOLIO.read_bytes()).hexdigest()
+        summary['portfolioMigrationRlsGrantsDenyConcurrencyRollback'] = 'PASS'
         summary['status'] = 'PASS'
     finally:
         if started or (data / 'postmaster.pid').exists():
