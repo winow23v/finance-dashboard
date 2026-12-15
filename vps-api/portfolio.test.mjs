@@ -274,6 +274,12 @@ test('numbers sent as something else are refused, not converted', async () => {
     assert.deepEqual(code(await add('bob', real.id, { ...kr('buy', 1, 1000), ...bad })), [400, 'INVALID_TRADE'], JSON.stringify(bad))
   }
   assert.equal((await request('bob', 'POST', `/api/v1/portfolio/${real.id}/reset`, { revision: '1' })).statusCode, 400)
+  // Wrapping the trade or the whole body in an array must not slip past the check.
+  const url = `/api/v1/portfolio/${real.id}/transactions`
+  const wrapped = { ...kr('buy', 1, 1000), quantity: '1' }
+  for (const payload of [{ requestId: randomUUID(), trade: [wrapped] }, [{ requestId: randomUUID(), trade: wrapped }]]) {
+    assert.deepEqual(code(await request('bob', 'POST', url, payload)), [400, 'INVALID_TRADE'])
+  }
 })
 
 test('reset opens an empty paper account, keeps the old one and touches nothing else', async () => {

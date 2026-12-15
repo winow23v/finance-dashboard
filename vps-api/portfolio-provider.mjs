@@ -67,6 +67,9 @@ const body = (required, properties) => ({ type: 'object', additionalProperties: 
 // Request validation would turn true into 1, "1" into 1 and null into 0. In a ledger that changes what was entered.
 async function numbersOnly(request, reply) {
   const trade = request.body?.trade
+  // An array of one is also turned into its element, so both levels must already be plain objects.
+  const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+  if (!plain(request.body) || (trade !== undefined && !plain(trade))) return reply.code(400).send({ code: 'INVALID_TRADE' })
   const values = [request.body?.revision, ...['quantity', 'price', 'fee', 'tax'].map(key => trade?.[key])]
   if (values.some(value => value !== undefined && typeof value !== 'number')) return reply.code(400).send({ code: 'INVALID_TRADE' })
 }
