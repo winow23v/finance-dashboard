@@ -94,8 +94,8 @@ export function createConsentSession({ ask, ga, withdrawn, now, change }: Ports)
       const pending = withdrawn.get()
       if (pending === null) return
       mark = pending
-      // Already stored: nothing left to send. Otherwise send it now, or on a later check if the store is unreachable.
-      if (answer.state === 'denied') { settle(); return }
+      // Sent even if the store already says denied: the new revision refuses an agreement still on its way.
+      // An unreachable store gets it on a later check.
       unsaved = true
       if (answer.state === 'unavailable') checked = now()
       else await resend()

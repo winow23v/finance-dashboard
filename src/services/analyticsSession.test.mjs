@@ -225,3 +225,18 @@ test('a leftover withdrawal is still sent after the first read fails', async () 
   assert.equal(t.withdrawn, false)
   assert.equal(t.collecting, false)
 })
+
+test('a leftover withdrawal is sent even when the store already says denied, so a late agreement is refused', async () => {
+  // Another device read revision 3 and agreed; that request is still on its way.
+  const other = setup({ granted: false, revision: 3 })
+  await other.session.load()
+  other.hold()
+  const agreeing = other.session.choose(true)
+  other.world.mark = 'earlier' // this browser's unsent withdrawal
+  const here = setup(undefined, { shared: other.world })
+  await here.session.load()
+  await other.release()
+  await agreeing
+  assert.equal(here.server.granted, false)
+  assert.equal(here.withdrawn, false)
+})
