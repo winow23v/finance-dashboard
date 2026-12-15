@@ -3,6 +3,7 @@
 // Responses mirror the real /api/v1 shapes so existing parsers and components run unchanged.
 import { sampleExtras } from './sampleExtras'
 import { samplePortfolio } from './samplePortfolio'
+import { sampleJournal, sampleJournalList } from './sampleJournal'
 import { sampleChallenge } from './sampleChallenge'
 import { sampleScreener } from './sampleScreener'
 
@@ -119,6 +120,8 @@ export function sampleResponse(path: string, method: string, body?: string): Res
     return json({ quotes: (q.get('symbols') ?? '').split(',').filter(symbol => prices[symbol]).map(symbol => ({
       symbol, price: prices[symbol], observedAt: new Date(Date.now() + 86_400_000).toISOString() })) })
   }
+  if (route === '/api/v1/journal' && method === 'GET') return json(sampleJournalList(q))
+  if (route.startsWith('/api/v1/journal')) { const result = sampleJournal(route, method, body); if (result) return json(result) }
   if (route.startsWith('/api/v1/challenge')) { const result = sampleChallenge(route, method, body); if (result) return json(result) }
   if (route.startsWith('/api/v1/portfolio')) { const result = samplePortfolio(route, method, body); if (result) return json(result) }
   if (route.startsWith('/api/v1/screener')) { const body = sampleScreener(route, q); if (body) return json(body) }

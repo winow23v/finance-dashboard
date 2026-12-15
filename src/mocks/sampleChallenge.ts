@@ -3,8 +3,15 @@
 type Row = Record<string, unknown>
 let sequence = 0
 let current: Row | null = null
-const history: Row[] = []
 const iso = (time: number) => new Date(time).toISOString()
+const day = 86_400_000
+const seedTrade = (id: string, side: string, quantity: number, price: number, ago: number): Row => ({ id, market: 'KR', exchange: 'XKRX', symbol: '005930', name: '삼성전자', side, quantity, price, currency: 'KRW',
+  fee: 0, tax: 0, amountKrw: quantity * price, priceSource: 'SAMPLE', priceObservedAt: iso(Date.now() - ago * day), executedAt: iso(Date.now() - ago * day), memo: null })
+// One finished challenge so the past-record screens (the list holds a summary; the trades come with the detail read) can be previewed.
+const history: Row[] = [{ id: 'sample-challenge-past', weeks: 1, markets: 'KR', principal: 1_000_000, cash: 660_000, firstWeek: '2026-12-07', startedAt: iso(Date.now() - 9 * day),
+  endsAt: iso(Date.now() - 2 * day), status: 'completed', revision: 3, settledAt: iso(Date.now() - 2 * day + 3_600_000), finalStockValue: 356_000, finalTotal: 1_016_000, pnl: 16_000, returnPercent: 1.6,
+  tradeCount: 2, trades: [seedTrade('sample-past-1', 'buy', 10, 70_000, 8), seedTrade('sample-past-2', 'sell', 5, 72_000, 7)],
+  result: { positions: [{ market: 'KR', symbol: '005930', price: 71_200, tradingDate: iso(Date.now() - 2 * day).slice(0, 10), source: 'SAMPLE', basis: 'close' }], fx: null } }]
 const weekMs = 7 * 86_400_000
 const offer = (weeks: number) => ({ weeks, available: true, startsAt: iso(Date.now()), endsAt: iso(Date.now() + weeks * weekMs - 2 * 3_600_000), firstWeek: '2026-12-14',
   remainingDays: { KR: weeks * 5 - 1, US: weeks * 5 - 1 }, markets: { KR: true, US: true, KR_US: weeks < 4 } })
@@ -14,9 +21,10 @@ export function sampleChallenge(route: string, method: string, body?: string): u
   const input = body ? JSON.parse(body) as Row : {}
   const state = () => structuredClone(current)
   if (route === '/api/v1/challenge' && method === 'GET') {
-    return { serverTime: iso(Date.now()), amounts: [100_000, 300_000, 500_000, 1_000_000, 5_000_000, 10_000_000, 30_000_000, 50_000_000, 100_000_000],
+    return { serverTime: iso(Date.now()), sessions: { KR: { phase: 'regular', known: true, closesAt: iso(Date.now() + 2 * 3_600_000), nextOpen: null },
+      US: { phase: null, known: true, closesAt: null, nextOpen: iso(Date.now() + 10 * 3_600_000) } }, amounts: [100_000, 300_000, 500_000, 1_000_000, 5_000_000, 10_000_000, 30_000_000, 50_000_000, 100_000_000],
       defaultAmount: 1_000_000, defaultWeeks: 2, offers: [1, 2, 4].map(offer), trading: { quotes: true },
-      remaining: current ? { KR: 7, US: 7 } : null, current: state(), history: structuredClone(history) }
+      remaining: current ? { KR: 7, US: 7 } : null, current: state(), history: structuredClone(history).map(item => ({ ...item, trades: [] })) }
   }
   if (route === '/api/v1/challenge' && method === 'POST') {
     current = { id: 'sample-challenge-' + ++sequence, weeks: input.weeks, markets: input.markets, principal: input.amount, cash: input.amount, firstWeek: '2026-12-14',

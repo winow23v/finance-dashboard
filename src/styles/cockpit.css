@@ -893,6 +893,15 @@ html:has(dialog[open]) .scroll-top { display: none; }
 .trade-preview div { display: flex; justify-content: space-between; gap: 8px; }
 .trade-preview dt { color: var(--muted); }
 .trade-preview dd { margin: 0; white-space: nowrap; }
+/* Challenge order sheet only: a 2-column info grid whose cells never overlap (long names and big amounts wrap). */
+.challenge-trade-info { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.challenge-trade-info > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; align-content: start; }
+.challenge-trade-info dd { white-space: normal; overflow-wrap: anywhere; min-width: 0; font-weight: 600; }
+.challenge-trade-info small { color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
+@media (min-width: 720px) { .challenge-trade-info { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.challenge-trade { min-width: 0; }
+.challenge-trade-status { overflow-wrap: anywhere; }
+.challenge-trade .sheet-footer .button[disabled] { opacity: .6; cursor: not-allowed; }
 .sheet-body:has(.sheet-footer) { padding-bottom: 0; scroll-padding-bottom: 120px; }
 .sheet-footer { position: sticky; bottom: 0; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; margin-inline: -16px; padding: 10px 16px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--panel); }
 .sheet-footer > .data-message { grid-column: 1 / -1; margin: 0; }
@@ -1009,3 +1018,33 @@ input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), se
 /* Quick pick of the account's own holdings at the top of the trade sheet. */
 .held-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .held-chips .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+
+/* Investment journal */
+.journal-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 8px 0 12px; }
+.journal-filters > * { min-width: 0; }
+.journal-items { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; }
+.journal-item { display: grid; gap: 4px; width: 100%; text-align: left; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.journal-item strong, .journal-preview { overflow-wrap: anywhere; }
+.journal-preview { color: var(--muted); font-size: .8125rem; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.journal-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--muted); font-size: .75rem; }
+.journal-tags { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 4px; }
+.journal-tags button { background: none; border: 0; padding: 0; color: var(--muted); font: inherit; font-size: .75rem; cursor: pointer; }
+.journal-form textarea, .journal-form select, .journal-form input { width: 100%; min-width: 0; }
+.journal-stock { display: grid; gap: 6px; }
+.journal-remove { margin-top: 8px; }
+
+/* Scorecard */
+.scorecard h3 { margin: 16px 0 6px; font-size: .9375rem; }
+.scorecard-pick { display: grid; gap: 4px; max-width: 420px; }
+.scorecard-pick select { min-width: 0; }
+.scorecard-grid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.scorecard-grid > div { display: grid; gap: 2px; align-content: start; min-width: 0; }
+.scorecard-grid dd { white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
+.scorecard-grid small, .scorecard-table small { display: block; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; font-weight: 400; }
+.scorecard-grid .wide { grid-column: 1 / -1; }
+.scorecard [data-tone='up'] { color: var(--up, inherit); }
+.scorecard [data-tone='down'] { color: var(--down, inherit); }
+.scorecard-table { width: 100%; border-collapse: collapse; font-size: .8125rem; }
+.scorecard-table th, .scorecard-table td { padding: 6px 4px; text-align: right; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.scorecard-table th:first-child, .scorecard-table td:first-child { text-align: left; }
+.journal-filters input, .journal-filters select { width: 100%; min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface, transparent); color: inherit; font: inherit; }

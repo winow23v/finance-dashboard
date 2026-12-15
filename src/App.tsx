@@ -50,6 +50,7 @@ import { WatchContext } from './components/watch/WatchStar'
 import { StatusDot, type DataTone } from './components/shell/StatusDot'
 import { SectionNav } from './components/SectionNav'
 import { LazySection } from './components/LazySection'
+import { setMemberSession } from './services/memberTransport'
 import { bottomMenu, mainMenu, type NavItem } from './services/navigation'
 import { PortfolioSnapshot } from './components/overview/PortfolioSnapshot'
 import { EconomySummary } from './components/overview/EconomySummary'
@@ -76,6 +77,7 @@ const Screener = lazy(() => import('./components/screener/Screener').then(module
 const SignalWidget = lazy(() => import('./components/screener/SignalWidget').then(module => ({ default: module.SignalWidget })))
 const Compare = lazy(() => import('./components/Compare').then(module => ({ default: module.Compare })))
 const Portfolio = lazy(() => import('./components/Portfolio').then(module => ({ default: module.Portfolio })))
+const Journal = lazy(() => import('./components/Journal').then(module => ({ default: module.JournalHub })))
 const Challenge = lazy(() => import('./components/Challenge').then(module => ({ default: module.Challenge })))
 const HistoryChart = lazy(() => import('./components/HistoryChart'))
 const KrIndexHistory = lazy(() => import('./components/KrIndexHistory'))
@@ -222,6 +224,9 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const [settings, setSettings] = useState(guestStorage.loadSettings)
   const [tab, setTab] = useState<Page>(() => routePage(settings.market) ?? settings.market)
   const [information, setInformation] = useState(informationHash)
+  // Sample preview only (the literal flag is dropped from production builds): a fixed fixture member so the member screens can be tried.
+  const screenUser = member?.userId ?? (sampleMode ? 'sample-member' : undefined)
+  useEffect(() => { if (sampleMode && !member) setMemberSession('sample', 'sample-member') }, [member])
   const analytics = useAnalytics(tab, member?.userId)
   const { selected: watchlist, toggle, localError, blocked, pending: pendingFavorites, sync } = useWatchlist(member?.userId)
   const [settingsFailure, setSettingsFailure] = useState(false)
@@ -685,8 +690,9 @@ export function App({ member, signOut, accountBusy, accountError }: {
         </>}
         {tab === 'compare' && <Screener live={isApi} signedIn={!!member || sampleMode} />}
         {tab === 'compare/ab' && <Compare live={isApi} access={member?.admin ? 'admin' : member ? 'member' : 'guest'} />}
-        {tab === 'portfolio' && <Portfolio kospi={kospiClose} live={isApi} userId={member?.userId} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} usdKrwDate={isApi ? usdKrw?.observationDate ?? undefined : undefined} fxBasis={usdKrwBasis} />}
-        {tab === 'challenge' && <Challenge live={isApi} userId={member?.userId} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />}
+        {tab === 'portfolio' && <Portfolio kospi={kospiClose} live={isApi} userId={screenUser} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} usdKrwDate={isApi ? usdKrw?.observationDate ?? undefined : undefined} fxBasis={usdKrwBasis} />}
+        {tab === 'journal' && (screenUser ? <Journal userId={screenUser} live={isApi} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} /> : <section className="portfolio" aria-label="투자 일지"><p className="state" role="status">투자 일지는 로그인한 회원이 사용할 수 있습니다.</p></section>)}
+        {tab === 'challenge' && <Challenge live={isApi} userId={screenUser} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />}
         {tab === 'watchlist' && <Watchlist {...watchlistProps} standalone storage={member ? 'account' : 'browser'} owner={!!member?.admin} userId={member?.userId} />}
         {tab === 'trends' && isApi && <HistoryChart simulated={false} items={trendKeywords.map(name => ({ id: name, name }))} revision={revision} />}
         {snapshot && tab === 'trends' && <HistoryChart simulated items={snapshot.trendTopics.map(name => ({ id: name, name }))} revision={revision} />}

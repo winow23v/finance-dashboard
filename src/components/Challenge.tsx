@@ -56,6 +56,7 @@ export function Challenge({ userId, live, usdKrw }: { userId?: string; live: boo
   const [tab, setTab] = useState<Tab>()
   const chosen = tab ?? (data?.current ? 'running' : 'join')
   const now = useServerNow(data, state.readAt)
+  useSessionResync(userId, data, now)
   if (!userId) return <section className="portfolio" aria-label="투자 챌린지"><p className="state" role="status">투자 챌린지는 로그인한 회원이 참가할 수 있습니다.</p></section>
   const retry = <button type="button" className="button button-sm" onClick={() => { void loadChallenge(userId, true) }}>다시 불러오기</button>
   return <section className="portfolio challenge" aria-label="투자 챌린지">
@@ -161,6 +162,23 @@ function Join({ view, userId, now, onJoined }: { view: ChallengeView; userId: st
 // ---- Running ----
 type Sheet = { stock: PickedStock | null; side: Side }
 const picked = (row: Valued): PickedStock => ({ market: row.market, exchange: row.exchange, symbol: row.symbol, name: row.name ?? row.symbol, currency: row.currency })
+
+/** When a session opens or closes (or the challenge ends) after the last read, read the server again so the screen never keeps offering a stale state. */
+function useSessionResync(userId: string | undefined, view: ChallengeView | undefined, now: number) {
+  const asked = useRef('')
+  useEffect(() => {
+    if (!userId || !view) return
+    const read = Date.parse(view.serverTime)
+    const edges = [view.sessions?.KR, view.sessions?.US].flatMap(window => [window?.closesAt, window?.nextOpen])
+      .concat(view.current?.status === 'active' ? [view.current.endsAt] : [])
+      .map(value => (value ? Date.parse(value) : NaN)).filter(value => value > read && value <= now)
+    if (!edges.length) return
+    const mark = `${view.serverTime}:${Math.max(...edges)}`
+    if (asked.current === mark) return
+    asked.current = mark
+    void loadChallenge(userId, true)
+  }, [userId, view, now])
+}
 
 function Running({ challenge, view, userId, live, usdKrw, now }: { challenge: ChallengeData; view: ChallengeView; userId: string; live: boolean; usdKrw: number | null; now: number }) {
   const { valued, totals, prices, quoted } = usePortfolio({ transactions: challenge.trades, live, preview: false, ordered: true })
@@ -291,12 +309,17 @@ function Running({ challenge, view, userId, live, usdKrw, now }: { challenge: Ch
     </section>}
 
     {sheet && <Dialog title="챌린지 매매" onClose={() => setSheet(null)}>
-      <ChallengeTradeForm challenge={challenge} sessions={view.sessions} now={now} initial={sheet} live={live} usdKrw={usdKrw} onCancel={() => setSheet(null)} onSave={save} />
+      <ChallengeTradeForm challenge={challenge} sessions={view.sessions} now={now} initial={sheet} live={live} usdKrw={usdKrw} trading={view.trading} onCancel={() => setSheet(null)} onSave={save} />
     </Dialog>}
     {giveUp && <Dialog title="챌린지 중도 포기" onClose={() => setGiveUp(false)}>
       <ConfirmForm action="중도 포기" acknowledge="포기 후에는 이 챌린지에서 더 이상 거래할 수 없고 되돌릴 수 없음을 확인했습니다." messageOf={challengeMessage} onCancel={() => setGiveUp(false)}
         onConfirm={async () => { await abandonChallenge(userId, challenge); setGiveUp(false); toast.success('챌린지를 중도 포기 처리했습니다.') }}>
         <p>지금 챌린지를 종료합니다. 거래 기록은 지난 기록에 ‘중도 포기’로 보존되고, 남은 보유 종목은 포기한 날(장중이면 그날 장 마감, 장외면 직전 거래일)의 종가로 평가되며, 마감 후 결과가 확정됩니다. 다른 계좌에는 영향이 없습니다.</p>
+        <ul className="price-note">
+          <li>평가는 포기한 순간의 체결가가 아니라 종가 기준입니다. 포기 이후 마감까지의 가격 변동이 결과에 반영될 수 있습니다.</li>
+          <li>프리마켓·애프터마켓에서 매수한 종목이 있으면, 그 매수 이후 처음 마감되는 정규장 종가(다음 정규장 종가일 수 있음)로 평가됩니다.</li>
+          <li>해당 종가를 확인하지 못하면 결과 확정이 지연될 수 있고, 이미 확정된 기록은 바뀌지 않습니다.</li>
+        </ul>
       </ConfirmForm>
     </Dialog>}
   </>

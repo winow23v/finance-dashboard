@@ -51,7 +51,12 @@ PORTFOLIO_FUNCTIONS = ['finance_portfolio_state(uuid)', 'finance_portfolio_read(
                        'finance_portfolio_topup(uuid,uuid,uuid,numeric)', 'finance_portfolio_reset(uuid,uuid,integer)']
 CHALLENGE = MIGRATIONS / '202612170001_finance_challenge.sql'
 CHALLENGE_GUARD = MIGRATIONS / '202612180001_finance_challenge_session_guard.sql'
-AFTER_DENY = [WORKSPACE, CONSENT, PORTFOLIO, CHALLENGE, CHALLENGE_GUARD]
+JOURNAL = MIGRATIONS / '202612190001_finance_journal.sql'
+JOURNAL_TABLES = ['finance_journal_entries']
+JOURNAL_GRANTS = dict(finance_journal_entries="array['INSERT','SELECT','UPDATE']")
+JOURNAL_FUNCTIONS = ['finance_journal_json(uuid)', 'finance_journal_save(uuid,text,uuid,integer,uuid,jsonb)', 'finance_journal_delete(uuid,uuid,integer)',
+                      'finance_journal_list(uuid,jsonb)']
+AFTER_DENY = [WORKSPACE, CONSENT, PORTFOLIO, CHALLENGE, CHALLENGE_GUARD, JOURNAL]
 
 
 def migration_order():
@@ -493,6 +498,115 @@ def challenge_concurrency(sql, start):
     sql(f"delete from public.finance_members where user_id in ('{CHALLENGE_MEMBER}','{CHALLENGE_OTHER}');\n"
         f"delete from auth.users where id in ('{CHALLENGE_MEMBER}','{CHALLENGE_OTHER}');")
 
+JOURNAL_MEMBER = '99999999-0000-4000-8000-000000000008'
+JOURNAL_OTHER = '99999999-0000-4000-8000-000000000009'
+
+
+def journal_catalog_sql():
+    # Migration 202612190001: RLS on, restrictive deny, least privilege, invoker functions executable by service_role only.
+    sql = ''
+    for name in JOURNAL_TABLES:
+        t = 'public.' + name
+        sql += check(f"(select relrowsecurity from pg_class where oid='{t}'::regclass)", name + ' RLS on')
+        for role in ['public', 'anon', 'authenticated']:
+            sql += check(f"not exists (select 1 from aclexplode((select relacl from pg_class where oid='{t}'::regclass)) a where a.grantee="
+                         + ("0" if role == 'public' else f"'{role}'::regrole") + ")", 'no journal table grant to ' + role)
+        sql += check(f"(select array_agg(a.privilege_type::text order by a.privilege_type) from aclexplode((select relacl from pg_class where oid='{t}'::regclass)) a"
+                     f" where a.grantee='service_role'::regrole)={JOURNAL_GRANTS[name]}", name + ' service_role least privilege (no delete)')
+        sql += check(f"not exists (select 1 from pg_attribute where attrelid='{t}'::regclass and attacl is not null)", 'no column grants on ' + name)
+    for fn in JOURNAL_FUNCTIONS:
+        f = f"'public.{fn}'::regprocedure"
+        sql += check(f"(select not prosecdef and proconfig=array['search_path=\"\"'] from pg_proc where oid={f})", fn + ' invoker, empty search_path')
+        sql += check(f"(select array_agg(distinct a.grantee::regrole::text) from aclexplode((select proacl from pg_proc where oid={f})) a"
+                     " where a.grantee<>(select proowner from pg_proc where oid=" + f + "))=array['service_role']", fn + ' executable by service_role only')
+    return sql
+
+
+def journal_runtime_sql():
+    """Owner separation, link ownership, validation, idempotency, revisions, soft delete, ledgers untouched, clients locked out. Any failed check aborts."""
+    a, b = JOURNAL_MEMBER, JOURNAL_OTHER
+    r = lambda n: f'99999999-0000-4000-9000-0000000003{n:02d}'
+    save = lambda uid, action, target, expected, request, entry: f"public.finance_journal_save('{uid}','{action}',{target},{expected},{request},{literal(json.dumps(entry)) if isinstance(entry, dict) else entry}::jsonb)"
+    new = lambda uid, request, entry: save(uid, 'create', 'null', 'null', f"'{request}'", entry)
+    err = lambda call, code: check(call + f"->>'error'='{code}'", f'journal {code}')
+    sql = 'begin; set local role postgres;\n'
+    for uid, mail in [(a, 'jr@example.test'), (b, 'jr2@example.test')]:
+        sql += f"insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data,is_anonymous) values ('{uid}','{mail}',now(),'{{\"provider\":\"google\"}}',false);\n"
+        sql += f"insert into public.finance_members(user_id,email,status) values ('{uid}','{mail}','approved');\n"
+    sql += 'set local role service_role;\n'
+    # Ledger fixtures: a practice buy for each member and a challenge buy for the first.
+    for uid, n in [(a, 1), (b, 2)]:
+        sql += check(f"public.finance_portfolio_read('{uid}') ? 'paper'", 'accounts opened')
+        sql += check(portfolio_topup(r(n), uid=uid, account=portfolio_account('paper', uid)) + " ? 'account'", 'journal fixture top-up')
+        sql += check(portfolio_trade(r(n + 2), uid=uid, account=portfolio_account('paper', uid)) + " ? 'account'", 'journal fixture buy')
+    sql += check(challenge_join(r(5), uid=a) + " ? 'challenge'", 'journal fixture challenge')
+    sql += check(challenge_join(r(6), uid=b) + " ? 'challenge'", 'journal fixture challenge (other member)')
+    sql += check(challenge_trade(challenge_current(a), r(7), uid=a) + " ? 'challenge'", 'journal fixture challenge buy')
+    sql += check(challenge_trade(challenge_current(b), r(8), uid=b) + " ? 'challenge'", 'journal fixture challenge buy (other member)')
+    ptrade = lambda uid: f"(select t.id from public.finance_portfolio_transactions t join public.finance_portfolio_accounts p on p.id=t.account_id where p.user_id='{uid}' and p.kind='paper' limit 1)"
+    ctrade = lambda uid: f"(select t.id from public.finance_challenge_trades t join public.finance_challenges c on c.id=t.challenge_id where c.user_id='{uid}' limit 1)"
+    ledgers = ("(select md5(coalesce((select string_agg(md5(t::text),'' order by t.id::text) from public.finance_portfolio_transactions t),'') || "
+               "coalesce((select string_agg(md5(t::text),'' order by t.id::text) from public.finance_challenge_trades t),'') || "
+               "coalesce((select string_agg(md5(t::text),'' order by t.id::text) from public.finance_portfolio_cash_ledger t),'')))")
+    sql += f"select set_config('journal.ledgers',{ledgers},true);\n"
+    count = lambda uid: f"(public.finance_journal_list('{uid}')->>'total')::int"
+
+    # Create, repeat, and changed content under a used request id.
+    sql += check(new(a, r(10), dict(accountKind='real', title='one line', tags=['a', 'b'])) + " ? 'entry'", 'standalone entry saved')
+    sql += check(f"{count(a)}=1 and {count(b)}=0", 'entries are per member')
+    sql += check(new(a, r(10), dict(accountKind='real', title='one line', tags=['a', 'b'])) + "->'entry'->>'id'=(select id::text from public.finance_journal_entries where request_id='" + r(10) + "')", 'same request, same content: the stored entry is returned')
+    sql += check("(select count(*)=1 from public.finance_journal_entries where request_id='" + r(10) + "')", 'repeated request recorded once')
+    sql += err(new(a, r(10), dict(accountKind='real', title='other content')), 'REQUEST_CHANGED')
+    sql += check("(select title='one line' from public.finance_journal_entries where request_id='" + r(10) + "')", 'changed content under a used request changes nothing')
+    sql += check(new(b, r(10), dict(accountKind='real', title='other member')) + " ? 'entry'", 'the same request id belongs to each member separately')
+    # Rejected input.
+    sql += err(new(a, r(11), dict(accountKind='real', title='  ')), 'EMPTY_ENTRY')
+    sql += err(new(a, r(12), dict(accountKind='real', title='x', basisDate='2999-01-01')), 'FUTURE_DATE')
+    sql += err(new(a, r(13), dict(accountKind='other', title='x')), 'INVALID_ENTRY')
+    sql += err(new(a, r(14), dict(accountKind='real', title=5)), 'INVALID_ENTRY')
+    sql += err(new(a, r(15), dict(accountKind='real', note='x' * 2001)), 'INVALID_ENTRY')
+    sql += err(new(a, r(16), dict(accountKind='real', title='x', symbol='AAPL')), 'INVALID_ENTRY')
+    sql += err(new(a, r(17), dict(accountKind='real', title='x', tags=[str(i) for i in range(9)])), 'INVALID_ENTRY')
+    sql += err(new(a, r(18), dict(accountKind='real', title='x', tags=['y' * 21])), 'INVALID_ENTRY')
+    sql += check("(select count(*)=1 from public.finance_journal_entries where user_id='" + a + "')", 'rejected input stored nothing')
+    # Links: own trades only, matching the account kind; the stock comes from the trade.
+    sql += check(new(a, r(20), dict(accountKind='paper', reason='reason text', market='US', exchange='XNAS', symbol='FAKE')).replace("::jsonb)", "::jsonb || jsonb_build_object('tradeId'," + ptrade(a) + "))") + "->'entry'->>'symbol'='005930'", 'own practice trade linked, stock taken from the trade')
+    sql += err(new(a, r(21), 'jsonb_build_object(\'accountKind\',\'real\',\'reason\',\'r\',\'tradeId\',' + ptrade(a) + ')'), 'TRADE_NOT_FOUND')
+    sql += err(new(a, r(22), 'jsonb_build_object(\'accountKind\',\'paper\',\'reason\',\'r\',\'tradeId\',' + ptrade(b) + ')'), 'TRADE_NOT_FOUND')
+    sql += err(new(a, r(23), 'jsonb_build_object(\'accountKind\',\'challenge\',\'reason\',\'r\',\'tradeId\',' + ptrade(a) + ')'), 'TRADE_NOT_FOUND')
+    sql += check(new(a, r(24), 'jsonb_build_object(\'accountKind\',\'challenge\',\'reason\',\'r\',\'tradeId\',' + ctrade(a) + ')') + " ? 'entry'", 'own challenge trade linked')
+    sql += err(new(a, r(25), 'jsonb_build_object(\'accountKind\',\'challenge\',\'reason\',\'r\',\'tradeId\',' + ctrade(b) + ')'), 'TRADE_NOT_FOUND')
+    sql += err(new(a, r(26), 'jsonb_build_object(\'accountKind\',\'paper\',\'reason\',\'r\',\'tradeId\',' + ctrade(a) + ')'), 'TRADE_NOT_FOUND')
+    # Update: revision, ownership.
+    entry = "(select id from public.finance_journal_entries where request_id='" + r(10) + "' and user_id='" + a + "')"
+    sql += check(save(a, 'update', entry, '1', 'null', dict(accountKind='real', title='edited', review='retro')) + "->'entry'->>'revision'='2'", 'update bumps the revision')
+    sql += err(save(a, 'update', entry, '1', 'null', dict(accountKind='real', title='stale screen')), 'REVISION_CONFLICT')
+    sql += err(save(b, 'update', entry, '2', 'null', dict(accountKind='real', title='intruder')), 'ENTRY_NOT_FOUND')
+    sql += check("(select title='edited' from public.finance_journal_entries where id=" + entry + ")", 'a stale or foreign update changes nothing')
+    sql += err(f"public.finance_journal_delete('{b}',{entry},2)", 'ENTRY_NOT_FOUND')
+    sql += check(f"{count(b)}=1 and (public.finance_journal_list('{a}','{{\"q\":\"retro\"}}')->>'total')::int=1 and (public.finance_journal_list('{a}','{{\"q\":\"%\"}}')->>'total')::int=0", 'list isolation and escaped search')
+    # Delete keeps the row: a repeated create cannot bring the entry back.
+    sql += check(f"public.finance_journal_delete('{a}',{entry},2)->>'deleted'='true' and public.finance_journal_delete('{a}',{entry},2)->>'deleted'='true'", 'delete is repeatable')
+    sql += err(new(a, r(10), dict(accountKind='real', title='one line', tags=['a', 'b'])), 'REQUEST_REUSED')
+    sql += check("(select deleted_at is not null from public.finance_journal_entries where id=" + entry + ") and (public.finance_journal_list('" + a + "')->>'total')::int=2", 'deleted entries stay hidden')
+    sql += check("(select count(*) from public.finance_members where user_id in ('" + a + "','" + b + "'))=2", 'members untouched')
+    sql += check(f"{ledgers}=current_setting('journal.ledgers')", 'no trade, memo or cash row of any ledger changed')
+    # Direct access: service_role cannot delete rows; clients reach nothing.
+    sql += denied('delete from public.finance_journal_entries')
+    sql += 'reset role; set local role postgres;\n'
+    claims = literal(json.dumps(dict(sub=a, role='authenticated', app_metadata=dict(provider='google'))))
+    for role in ['anon', 'authenticated']:
+        sql += f'set local role {role};\n'
+        sql += "select set_config('request.jwt.claims'," + claims + ',true);\n'
+        for stmt in ['select * from public.finance_journal_entries', 'delete from public.finance_journal_entries', 'update public.finance_journal_entries set note=\'x\'',
+                     'insert into public.finance_journal_entries(user_id) values (\'' + a + '\')']:
+            sql += denied(stmt)
+        sql += denied(f"select public.finance_journal_list('{a}')")
+        sql += denied(f"select public.finance_journal_save('{a}','create',null,null,'{r(90)}','{{\"accountKind\":\"real\",\"title\":\"x\"}}'::jsonb)")
+        sql += denied(f"select public.finance_journal_delete('{a}',gen_random_uuid(),1)")
+        sql += 'reset role; set local role postgres;\n'
+    return sql + 'rollback;\n'
+
 
 def observation_server_sql():
     # The server has no direct table grant: it writes observations only through the SECURITY DEFINER filing RPC.
@@ -762,6 +876,37 @@ where c.relkind='r' and (n.nspname in ('auth','supabase_migrations') or (n.nspna
         summary['challengeMigrationSha256'] = hashlib.sha256(CHALLENGE.read_bytes()).hexdigest()
         summary['challengeGuardMigrationSha256'] = hashlib.sha256(CHALLENGE_GUARD.read_bytes()).hexdigest()
         summary['challengeMigrationRlsGrantsDenyConcurrencyRollback'] = 'PASS'
+        # Journal migration 202612190001 (prepared, never applied to production). It reads the portfolio and challenge ledgers for the
+        # ownership check of a link, so those are applied first (as in production) and everything is rolled back in reverse order.
+        before_j, before_j_data, before_j_acl = schema(), fingerprint(), sql(acl)
+        for earlier in (PORTFOLIO, CHALLENGE, CHALLENGE_GUARD):
+            sql('set role postgres;\n' + earlier.read_text())
+        before_jm, before_jm_data = schema(), fingerprint()
+        failure = re.sub(r'\ncommit;\s*$', '\nselect 1/0;\ncommit;\n', JOURNAL.read_text())
+        sql('set role postgres;\n' + failure, 'division by zero')
+        assert schema() == before_jm and fingerprint() == before_jm_data
+        sql('set role postgres;\n' + JOURNAL.read_text())
+        assert [x for x in fingerprint().splitlines() if 'finance_journal' not in x] == before_jm_data.splitlines()
+        sql(deny_result_sql(DENY_TABLES + PORTFOLIO_TABLES + CHALLENGE_TABLES + JOURNAL_TABLES, 'eight existing deny policies plus portfolio, challenge and journal'))
+        sql(journal_catalog_sql())
+        sql(journal_runtime_sql())
+        sql(deny_policy_sql(JOURNAL_TABLES))
+        assert sql("select count(*) from public.finance_journal_entries").strip() == '0', 'journal fixtures left rows behind'
+        after_jm = schema()
+        sql('set role postgres;\n' + JOURNAL.read_text(), 'finance_journal_entries already exists')
+        assert schema() == after_jm
+        journal_rollback = 'set role postgres;\n' + (HERE / 'journal/rollback-202612190001.sql').read_text()
+        sql(journal_rollback)
+        assert schema() == before_jm and fingerprint() == before_jm_data
+        sql('set role postgres;\n' + JOURNAL.read_text())  # applying again after the rollback works
+        assert schema() == after_jm
+        sql(journal_rollback)
+        sql('set role postgres;\n' + (HERE / 'challenge/rollback-202612180001.sql').read_text())
+        sql('set role postgres;\n' + (HERE / 'challenge/rollback-202612170001.sql').read_text())
+        sql('set role postgres;\n' + (HERE / 'portfolio/rollback-202612160001.sql').read_text())
+        assert schema() == before_j and fingerprint() == before_j_data and sql(acl) == before_j_acl
+        summary['journalMigrationSha256'] = hashlib.sha256(JOURNAL.read_bytes()).hexdigest()
+        summary['journalMigrationRlsGrantsDenyOwnershipIdempotencyRollbackReapply'] = 'PASS'
         summary['status'] = 'PASS'
     finally:
         if started or (data / 'postmaster.pid').exists():

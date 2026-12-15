@@ -81,6 +81,38 @@ export function sessionLine(market: 'KR' | 'US', window: MarketWindow | null | u
   return `${name} 지금은 거래 불가 · ${window.known ? '다음 거래 시각은 공식 일정이 확인되면 안내됩니다.' : '공식 거래 일정이 확정되지 않았습니다.'}`
 }
 
+export type TradeGate = { ok: boolean; label: string; reason: string }
+export type TradeGateInput = {
+  status: ChallengeStatus; endsAt: string; markets: ChallengeMarkets; now: number
+  trading: { quotes: boolean; reason?: 'not-permitted' | 'unavailable' | null }
+  sessions: ChallengeSessions | null; stock: { market: 'KR' | 'US' } | null
+  side: 'buy' | 'sell'; quantity: string; held: number; saving: boolean
+}
+
+/**
+ * Whether an order may be sent right now, and the one label the button shows. The screen and the submit handler both ask this,
+ * so a stale screen cannot offer a trade the rules refuse. The server still re-checks the window, the quote and the cash.
+ */
+export function tradeGate(input: TradeGateInput): TradeGate {
+  const no = (label: string, reason = label): TradeGate => ({ ok: false, label, reason })
+  const { stock, side } = input
+  if (input.saving) return no('체결 중…', '주문을 처리하는 중입니다.')
+  if (input.status !== 'active' || Date.parse(input.endsAt) <= input.now) return no('거래 종료', '종료되었거나 중도 포기한 챌린지에서는 거래할 수 없습니다.')
+  if (!input.trading.quotes) return input.trading.reason === 'not-permitted'
+    ? no('거래 권한 없음', '이 계정에서는 챌린지 매매 권한이 없습니다.') : no('시세 연결 안 됨', '서버 시세가 연결되지 않아 지금은 매매할 수 없습니다.')
+  if (!stock) return no('종목 선택 필요', '종목을 검색해 선택해 주세요.')
+  if (input.markets !== 'KR_US' && input.markets !== stock.market) return no('선택하지 않은 시장', '이 챌린지에서 선택하지 않은 시장입니다.')
+  const window = input.sessions?.[stock.market]
+  if (!window) return no('거래시간 확인 중', '거래시간을 확인하지 못했습니다. 새로고침해 주세요.')
+  const open = !!window.phase && !!window.closesAt && input.now < Date.parse(window.closesAt)
+  if (!open) return !window.phase && !window.known ? no('거래 일정 미확정', '공식 거래 일정이 확정되지 않았습니다.')
+    : no('거래시간 외', '지금은 거래시간이 아닙니다.')
+  const count = Number(input.quantity)
+  if (!input.quantity.trim() || !Number.isInteger(count) || count <= 0) return no('수량 입력 필요', '수량은 1주 이상의 정수로 입력해 주세요.')
+  if (side === 'sell' && count > input.held) return no('매도 가능 수량 초과', '보유 수량보다 많이 매도할 수 없습니다.')
+  return { ok: true, label: side === 'buy' ? '시장가 매수' : '시장가 매도', reason: '' }
+}
+
 export function kstText(iso: string): string {
   const time = new Date(Date.parse(iso) + 9 * 3_600_000)
   return `${time.getUTCFullYear()}-${pad(time.getUTCMonth() + 1)}-${pad(time.getUTCDate())} ${pad(time.getUTCHours())}:${pad(time.getUTCMinutes())}`

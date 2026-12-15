@@ -137,3 +137,26 @@ test('the read keeps the server sessions and drops anything it cannot read', asy
   assert.equal(challenge.challengeMessage(new challenge.ChallengeError('MARKET_CLOSED')).includes('프리마켓·정규장·애프터마켓'), true)
   assert.equal(challenge.challengeMessage(new challenge.ChallengeError('STALE_QUOTE')), '현재 거래시간이지만 체결에 필요한 유효한 시세를 확인하지 못했습니다.')
 })
+
+test('tradeGate: one rule for the button and the submit', () => {
+  const open = { phase: 'regular', known: true, closesAt: '2026-12-15T06:20:00Z', nextOpen: null }
+  const shut = { phase: null, known: true, closesAt: null, nextOpen: '2026-12-16T00:00:00Z' }
+  const base = { status: 'active', endsAt: '2026-12-24T18:00:00Z', markets: 'KR_US', now: Date.parse('2026-12-15T02:00:00Z'), trading: { quotes: true },
+    sessions: { KR: open, US: shut }, stock: { market: 'KR' }, side: 'buy', quantity: '3', held: 0, saving: false }
+  const gate = extra => challenge.tradeGate({ ...base, ...extra })
+  assert.deepEqual([gate({}).ok, gate({}).label], [true, '시장가 매수'])
+  assert.equal(gate({ side: 'sell', held: 3 }).label, '시장가 매도')
+  assert.equal(gate({ saving: true }).label, '체결 중…')
+  assert.equal(gate({ stock: null }).label, '종목 선택 필요')
+  assert.equal(gate({ quantity: '' }).label, '수량 입력 필요')
+  assert.equal(gate({ quantity: '1.5' }).ok, false)
+  assert.equal(gate({ side: 'sell', held: 2 }).label, '매도 가능 수량 초과')
+  assert.equal(gate({ stock: { market: 'US' } }).label, '거래시간 외')
+  assert.equal(gate({ stock: { market: 'US' }, sessions: { KR: open, US: { ...shut, known: false, nextOpen: null } } }).label, '거래 일정 미확정')
+  assert.equal(gate({ sessions: null }).label, '거래시간 확인 중')
+  assert.equal(gate({ now: Date.parse('2026-12-15T06:21:00Z') }).label, '거래시간 외', 'a window that ended since the read is closed')
+  assert.equal(gate({ markets: 'US' }).label, '선택하지 않은 시장')
+  assert.equal(gate({ status: 'abandoned' }).label, '거래 종료')
+  assert.equal(gate({ trading: { quotes: false, reason: 'not-permitted' } }).label, '거래 권한 없음')
+  assert.equal(gate({ trading: { quotes: false } }).label, '시세 연결 안 됨')
+})
