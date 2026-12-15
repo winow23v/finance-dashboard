@@ -24,6 +24,7 @@ import { createEcosProvider } from './ecos-provider.mjs'
 import { createDartProvider, dartPeriods } from './dart-provider.mjs'
 import { verifyDartFinancialCache } from './dart-financials-provider.mjs'
 import { createMembership, memberStatuses, uuidPattern } from './membership-provider.mjs'
+import { registerPortfolio } from './portfolio-provider.mjs'
 import { ProviderError, withHealthMetadata } from './public-provider.mjs'
 import { createIndexSnapshot, marketIndices } from './market-index-provider.mjs'
 import { configureMemberUsMarket, usTickerSchema } from './us-market-provider.mjs'
@@ -283,6 +284,8 @@ export async function buildApp({
         revision: { type: 'integer', minimum: 0, maximum: 2147483647 } },
     } } }, async request =>
       membership.saveAnalyticsConsent(request.memberUser.id, request.body.granted, request.body.policyVersion, request.body.revision))
+    registerPortfolio(app, { membership,
+      rateHistory: () => providerHealth.observe('fx', () => fx.history('USD/KRW', '1Y')) })
     app.get('/api/v1/session', {
       config: { access: 'session' }, schema: { querystring: noQuery },
     }, async request => {

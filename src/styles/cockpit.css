@@ -201,7 +201,12 @@ main { gap: 16px; padding-block: 20px 40px; }
 .currency-totals dt { color: var(--muted); font-size: .8125rem; padding-top: 4px; }
 .currency-totals dd { display: grid; gap: 2px; margin: 0; }
 .currency-totals strong { font-size: 1.25rem; }
-.seed-field { display: grid; gap: 4px; max-width: 240px; color: var(--muted); font-size: .8125rem; }
+.account-dialog { display: grid; gap: 12px; }
+.topup-amounts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.topup-amounts button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+.acknowledge { display: flex; align-items: flex-start; gap: 8px; font-size: .875rem; }
+.transaction-list .row-actions { display: flex; gap: 4px; }
+.account-manage { display: grid; justify-items: start; }
 .weights { display: grid; gap: 12px; --w0: #257de0; --w1: #f47230; --w2: #00b894; --w3: #f2a600; --w4: #ee7fac; --w5: #008a17; }
 :root:not([data-theme="light"]) .weights { --w0: #338ced; --w1: #e76624; --w2: #00a888; --w3: #d28e05; --w4: #e24d8b; --w5: #0aac23; }
 .weight-bar { display: flex; gap: 2px; height: 22px; }
@@ -250,7 +255,7 @@ main { gap: 16px; padding-block: 20px 40px; }
 .tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px; background: var(--accent-bg); color: var(--accent); font-size: .75rem; font-weight: 650; }
 .trade-form, .calculator { display: grid; gap: 12px; }
 .trade-form label, .calculator label { display: grid; gap: 4px; color: var(--muted); font-size: .8125rem; font-weight: 600; }
-.trade-form input, .calculator input, .seed-field input {
+.trade-form input, .calculator input {
   min-height: 44px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--bg-canvas); color: var(--text);
   font-family: var(--font-mono); font-size: 1rem;
 }
@@ -425,7 +430,7 @@ main { gap: 16px; padding-block: 20px 40px; }
   .data-grid td { padding: 6px 8px; }
 }
 .chart-body:has(.price-chart) { height: auto; contain: none; padding: 8px 0 0; }
-.trade-form :is(input, select), .calculator input, .seed-field input { width: 100%; min-width: 0; }
+.trade-form :is(input, select), .calculator input { width: 100%; min-width: 0; }
 
 /* ---------- ① Login gate: centred card over a blurred, static cockpit silhouette ---------- */
 .member-gate { position: relative; isolation: isolate; display: grid; place-items: center; align-content: center; gap: 16px; max-width: none; min-height: 100dvh; margin: 0;
@@ -847,12 +852,12 @@ html:has(dialog[open]) .scroll-top { display: none; }
 @media (max-width: 480px) { .screen-guide dl { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---- v3.16: one input size for every money form ---- */
-.trade-form :is(input, select), .calculator input, .seed-field input { box-sizing: border-box; height: 44px; min-width: 0; width: 100%; }
+.trade-form :is(input, select), .calculator input { box-sizing: border-box; height: 44px; min-width: 0; width: 100%; }
 /* iOS draws date inputs with its own intrinsic size; this makes them match the number fields. */
 .trade-form input[type="date"] { -webkit-appearance: none; appearance: none; display: block; line-height: 42px; }
 .trade-form input[type="date"]::-webkit-date-and-time-value { text-align: left; min-height: 1.2em; margin: 0; }
 .trade-grid { gap: 12px; align-items: end; }
-@media (max-width: 767.98px) { .trade-form :is(input, select), .calculator input, .seed-field input { font-size: 16px; } }
+@media (max-width: 767.98px) { .trade-form :is(input, select), .calculator input { font-size: 16px; } }
 .price-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted); font-size: .75rem; }
 .price-note button { min-height: 32px; }
 .quick-quantity { display: flex; flex-wrap: wrap; gap: 6px; }

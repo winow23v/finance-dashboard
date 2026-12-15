@@ -3,14 +3,17 @@ import { track } from '../services/analytics'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { historyCache, historyPath, parseHistory } from '../services/fxRates'
 import { usePublicData } from '../services/usePublicData'
-import { Calculator, Plus, Trash2, Wallet } from 'lucide-react'
-import { guestPreferences } from '../storage/guestStorage'
-import { defaultPaperSeed, paperSeedKey, takeQueuedTrade, tradeQueuedEvent, usePortfolio, type PortfolioAccount, type QueuedTrade } from '../storage/usePortfolio'
+import { Calculator, Pencil, Plus, Trash2, Wallet } from 'lucide-react'
+import { takeQueuedTrade, tradeQueuedEvent, useMemberPortfolio, usePortfolio, type PortfolioAccount, type QueuedTrade } from '../storage/usePortfolio'
+import { createTrade, deleteTrade, loadPortfolio, principalOf, resetAccount, topUp, updateTrade, type AccountState, type TradeInput } from '../services/portfolioApi'
+import { availableCash } from '../services/tradeEntry'
+import { ConfirmForm, TopupForm } from './portfolio/AccountDialogs'
+import { LoadingSkeleton } from './LoadingSkeleton'
 import { toast } from 'sonner'
-import { removeRecord, totalsByCurrency, allocation, averageAfterBuy, buildHoldings, combinedKrw, paperSummary, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
+import { charges, totalsByCurrency, allocation, averageAfterBuy, buildHoldings, combinedKrw, paperSummary, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
 import { liveLabel } from '../services/liveQuotes'
 import BenchmarkChart from './BenchmarkChart'
-import { dailySnapshot, fixTradeRates, holdReasons, netInvested, parseTradeRates, usdAtTradeRates } from '../services/benchmark'
+import { dailySnapshot, fixTradeRates, holdReasons, netInvested, usdAtTradeRates } from '../services/benchmark'
 import { stockHref } from '../services/marketListings'
 import { financialNumber, financialRate, financialPercent } from '../services/financialNumbers'
 import { formatMoney } from '../services/money'
@@ -30,10 +33,13 @@ const sampleTrades: Transaction[] = [
   { id: 'sample-3', market: 'US', exchange: 'XNAS', symbol: 'AAPL', name: 'Apple', side: 'buy', date: '2026-05-04', quantity: 10, price: 200, fee: 0, currency: 'USD', memo: '샘플 거래' },
 ]
 
-export function Portfolio({ live, storage, userId, usdKrw, usdKrwDate, fxBasis, kospi }: { fxBasis?: FxBasisInfo; live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null; usdKrwDate?: string; kospi?: { date: string; close: number } }) {
+export function Portfolio({ live, userId, usdKrw, usdKrwDate, fxBasis, kospi }: { fxBasis?: FxBasisInfo; live: boolean; userId?: string; usdKrw: number | null; usdKrwDate?: string; kospi?: { date: string; close: number } }) {
   const [account, setAccount] = useState<PortfolioAccount>('real')
   const [preview, setPreview] = useState(false)
   const [startAdd, setStartAdd] = useState(0)
+  const view = useMemberPortfolio(userId)
+  // Without a signed-in member there is only the read-only sample.
+  const sample = preview || !userId
   // A trade sheet asked for from a stock page or the search: the screen switches to the account it was meant for.
   const [queued, setQueued] = useState<QueuedTrade>()
   useEffect(() => {
@@ -50,67 +56,84 @@ export function Portfolio({ live, storage, userId, usdKrw, usdKrwDate, fxBasis, 
   }, [])
   const clearQueued = useCallback(() => setQueued(undefined), [])
   useEffect(() => { track('portfolio_view', { account_type: account }) }, [account])
+  const ledger = { live, userId, usdKrw, usdKrwDate, fxBasis, kospi }
+  const retry = <button type="button" className="button button-sm" onClick={() => { if (userId) void loadPortfolio(userId, true) }}>다시 불러오기</button>
   return <section className="portfolio" aria-label="포트폴리오">
     <div className="segmented account-switch" role="group" aria-label="계좌">
-      <button type="button" aria-pressed={account === 'real' && !preview} onClick={() => { setPreview(false); setAccount('real') }}>실전 계좌</button>
-      <button type="button" aria-pressed={account === 'paper' && !preview} onClick={() => { setPreview(false); setAccount('paper') }}>내 모의 계좌</button>
-      <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>샘플 포트폴리오</button>
+      <button type="button" aria-pressed={!sample && account === 'real'} disabled={!userId} onClick={() => { setPreview(false); setAccount('real') }}>실전 계좌</button>
+      <button type="button" aria-pressed={!sample && account === 'paper'} disabled={!userId} onClick={() => { setPreview(false); setAccount('paper') }}>내 모의 계좌</button>
+      <button type="button" aria-pressed={sample} onClick={() => setPreview(true)}>샘플 포트폴리오</button>
     </div>
-    {preview && <div className="data-message portfolio-preview" data-state="info" role="status">
-      <p><strong>샘플 포트폴리오 미리보기</strong> · 가상 데이터(거래 3건)를 현재 시세로 평가한 읽기 전용 화면입니다. 저장되지 않으며 내 계좌·성과 기록과 무관합니다.</p>
-      <div className="member-actions">
-        <button type="button" className="button button-primary" onClick={() => { setPreview(false); setStartAdd(value => value + 1) }}><Plus size={16} aria-hidden="true" /> 첫 거래 추가하기</button>
-        <button type="button" className="button" onClick={() => setPreview(false)}>샘플 종료</button>
+    {sample ? <>
+      <div className="data-message portfolio-preview" data-state="info" role="status">
+        <p><strong>샘플 포트폴리오 미리보기</strong> · 가상 데이터(거래 3건)를 현재 시세로 평가한 읽기 전용 화면입니다. {userId ? '저장되지 않으며 내 계좌·성과 기록과 무관합니다.' : '내 계좌 기록은 로그인한 뒤 사용할 수 있습니다.'}</p>
+        {userId && <div className="member-actions">
+          <button type="button" className="button button-primary" onClick={() => { setPreview(false); setStartAdd(value => value + 1) }}><Plus size={16} aria-hidden="true" /> 첫 거래 추가하기</button>
+          <button type="button" className="button" onClick={() => setPreview(false)}>샘플 종료</button>
+        </div>}
       </div>
-    </div>}
-    {/* The sample is its own view: no account's card, seed money or storage key belongs to it. `account` stays selected for the way back. */}
-    <Ledger key={preview ? 'sample' : account + (userId ?? '')} account={preview ? 'real' : account} live={live} storage={storage} userId={userId} usdKrw={usdKrw} usdKrwDate={usdKrwDate} fxBasis={fxBasis}
-      preview={preview ? sampleTrades : undefined} kospi={kospi} queued={queued} onQueued={clearQueued} startAdd={startAdd} onStarted={() => setStartAdd(0)} onPreview={() => setPreview(true)} />
+      {/* The sample is its own view: no account's card or records belong to it. `account` stays selected for the way back. */}
+      <Ledger key="sample" {...ledger} preview={sampleTrades} onPreview={() => setPreview(true)} />
+    </> : view.data ? <>
+      {view.failed && <p className="data-message" data-state="error" role="alert">최신 내용을 확인하지 못해 마지막으로 불러온 계좌를 표시합니다. {retry}</p>}
+      <Ledger key={view.data[account].id} {...ledger} state={view.data[account]} queued={queued} onQueued={clearQueued}
+        startAdd={startAdd} onStarted={() => setStartAdd(0)} onPreview={() => setPreview(true)} />
+    </> : view.failed ? <section className="panel portfolio-empty">
+      <h2>계좌를 불러오지 못했습니다</h2>
+      <p>저장된 기록이 없는 것이 아니라 확인하지 못한 상태입니다.</p>
+      <div className="member-actions">{retry}</div>
+    </section> : <LoadingSkeleton message="계좌를 불러오는 중입니다." shape="rows" />}
   </section>
 }
 
-function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, fxBasis, preview, startAdd, onStarted, onPreview, kospi, queued, onQueued }: {
-  fxBasis?: FxBasisInfo; kospi?: { date: string; close: number }; account: PortfolioAccount; live: boolean; storage: 'account' | 'browser'; userId?: string; usdKrw: number | null; usdKrwDate?: string
-  preview?: Transaction[]; startAdd: number; onStarted: () => void; onPreview: () => void; queued?: QueuedTrade; onQueued: () => void
+type Sheet = { stock: PickedStock | null; side: Side; trade?: Transaction }
+
+function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, startAdd, onStarted, onPreview, kospi, queued, onQueued }: {
+  fxBasis?: FxBasisInfo; kospi?: { date: string; close: number }; state?: AccountState; live: boolean; userId?: string; usdKrw: number | null; usdKrwDate?: string
+  preview?: Transaction[]; startAdd?: number; onStarted?: () => void; onPreview: () => void; queued?: QueuedTrade; onQueued?: () => void
 }) {
-  const { transactions, setTransactions, saveError, unreadable, errors, valued, totals, prices, quoted, closes, closeValued } = usePortfolio({ account, userId, live, preview, asOf: preview ? undefined : kospi?.date })
-  const [sheet, setSheet] = useState<{ stock: PickedStock | null; side: Side } | null>(null)
+  const account: PortfolioAccount = state?.kind ?? 'real'
+  const paper = account === 'paper'
+  const transactions = preview ?? state?.transactions ?? []
+  const deposits = state?.cash ?? []
+  const principal = principalOf(deposits)
+  const { errors, valued, totals, prices, quoted, closes, closeValued } = usePortfolio({ transactions, live, preview: !!preview, asOf: preview ? undefined : kospi?.date })
+  const [sheet, setSheet] = useState<Sheet | null>(null)
   useEffect(() => {
     if (!queued || preview || (queued.account ?? 'real') !== account) return
     setSheet({ stock: queued, side: queued.side ?? 'buy' })
-    onQueued()
+    onQueued?.()
   }, [queued, account, preview, onQueued])
   // One request from the preview banner opens the sheet once; switching accounts later must not reopen it.
-  useEffect(() => { if (startAdd && !preview) { setSheet({ stock: null, side: 'buy' }); onStarted() } }, [startAdd, preview, onStarted])
+  useEffect(() => { if (startAdd && !preview) { setSheet({ stock: null, side: 'buy' }); onStarted?.() } }, [startAdd, preview, onStarted])
   const [calculator, setCalculator] = useState<Valued | null>(null)
+  const [dialog, setDialog] = useState<{ kind: 'topup' } | { kind: 'reset' } | { kind: 'delete'; trade: Transaction } | null>(null)
+  const [chart, setChart] = useState(false)
   const [view, setView] = useState<'krw' | 'split'>('krw')
-  const [seed, setSeed] = useState(() => {
-    const stored = guestPreferences.load(paperSeedKey(userId))
-    return typeof stored === 'number' && stored > 0 ? stored : defaultPaperSeed
-  })
   const open = valued.filter(row => row.quantity > 0)
   const combined = combinedKrw(totals, usdKrw)
-  const paper = account === 'paper'
-  // Practice account: one KRW seed pays for both markets (never merged with the real account). USD trades convert at
-  // the reference rate of the trade date, so the one-year rate history is read only when such a trade exists.
+  // Practice account: the topped-up won pays for both markets (never merged with the real account). Every stored dollar
+  // trade carries its own rate, so the rate history is read only for a real trade recorded without one.
   const usdLedger = transactions.some(tx => tx.currency === 'USD')
   const usdTrades = paper && usdLedger
-  // Both accounts need trade-date rates: the practice cash, and the money flows of the real account's benchmark.
-  const history = usePublicData(usdLedger && live && !preview || usdTrades && live ? historyPath('USD/KRW', '1Y') : undefined, 0, parseHistory, undefined, false, historyCache)
+  const unrated = transactions.some(tx => tx.currency === 'USD' && !tx.fxRate)
+  const history = usePublicData(unrated && live && !preview ? historyPath('USD/KRW', '1Y') : undefined, 0, parseHistory, undefined, false, historyCache)
   const rates = history?.data?.points ?? (!live && usdKrw ? transactions.map(tx => ({ observationDate: tx.date, rate: usdKrw })) : [])
-  const practice = paperSummary(transactions, seed, valued, rates, usdKrw)
+  const practice = paperSummary(transactions, principal, valued, rates, usdKrw)
+  const today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10)
+  const buyingPower = paper ? availableCash(transactions, deposits, rates, today) : null
   // Today's row for the benchmark chart: only a complete valuation of that trading day is recorded.
   // The daily record uses confirmed closes, so an intraday price is never saved as a day's value.
   const closeOpen = closeValued.filter(row => row.quantity > 0)
-  const accountValue = paper ? paperSummary(transactions, seed, closeValued, rates, usdKrw).total
+  const accountValue = paper ? paperSummary(transactions, principal, closeValued, rates, usdKrw).total
     : closeOpen.length && closeOpen.every(row => row.marketValue !== null) ? combinedKrw(totalsByCurrency(closeValued), usdKrw)?.marketValue ?? null : null
-  const invested = paper ? { KRW: seed, USD: 0 } : netInvested(buildHoldings(transactions).applied, new Set())
-  // Trade-date rates are kept once fixed, so a moving one-year window cannot change an old flow.
-  const bookKey = 'finance.portfolio.tradefx.' + account + (userId ? '.' + userId : '')
-  const [storedBook] = useState(() => parseTradeRates(guestPreferences.load(bookKey)))
+  const invested = paper ? { KRW: principal, USD: 0 } : netInvested(buildHoldings(transactions).applied, new Set())
+  // Trade-date rates recorded with the trades; a moving one-year window only fills the ones that have none.
   const historyPoints = history?.data?.points
-  const book = useMemo(() => historyPoints ? fixTradeRates(storedBook, transactions, historyPoints) : storedBook, [storedBook, transactions, historyPoints])
-  useEffect(() => { if (!preview && book !== storedBook) guestPreferences.save(bookKey, book) }, [preview, book, storedBook, bookKey])
+  const book = useMemo(() => {
+    const recorded = Object.fromEntries(transactions.flatMap(tx => tx.fxRate && tx.fxDate ? [[tx.date, { rate: tx.fxRate, observationDate: tx.fxDate }]] : []))
+    return historyPoints ? fixTradeRates(recorded, transactions, historyPoints) : recorded
+  }, [historyPoints, transactions])
   const day = {
     kospi, value: accountValue, invested, usdKrw, usdKrwDate, usdLedger,
     usdAtTrade: !paper && usdLedger ? usdAtTradeRates(buildHoldings(transactions).applied, new Set(), book) : undefined,
@@ -121,27 +144,63 @@ function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, fxBasis, p
   }
   const snapshot = preview ? null : dailySnapshot(day)
   const holds = preview || !kospi ? [] : holdReasons(day)
-  const saveSeed = (value: number) => { setSeed(value); guestPreferences.save(paperSeedKey(userId), value) }
   const weights = useMemo(() => allocation(valued, usdKrw), [valued, usdKrw])
   // The dates the shown values are based on, and what is left out of them.
   const priceDates = [...new Set(open.flatMap(row => quoted[row.key]?.live ? [] : quoted[row.key]?.date ?? []))].sort()
   const liveTimes = open.flatMap(row => quoted[row.key]?.live ?? []).sort()
   const unpriced = open.filter(row => row.marketValue === null).length
 
-  // First visit (no trades at all): two clear actions instead of three empty cards.
-  if (!preview && transactions.length === 0 && !sheet) return <section className="panel portfolio-empty" aria-labelledby={account + '-empty'}>
-    <Wallet size={28} strokeWidth={1.5} aria-hidden="true" />
-    <h2 id={account + '-empty'}>{account === 'paper' ? '모의 계좌가 비어 있습니다' : '아직 기록한 거래가 없습니다'}</h2>
-    <p>매수·매도 기록을 추가하면 보유 종목, 평가손익, 종목 비중을 자동으로 계산합니다.</p>
-    <div className="member-actions">
-      <button type="button" className="button button-primary" onClick={() => setSheet({ stock: null, side: 'buy' })}><Plus size={16} aria-hidden="true" /> 첫 거래 추가하기</button>
-      <button type="button" className="button" onClick={onPreview}>샘플 포트폴리오로 둘러보기</button>
-    </div>
-    {account === 'paper' && <SeedField seed={seed} onChange={saveSeed} />}
-  </section>
+  // Every write names the account it was made on; the screen changes only after the server confirmed it.
+  const save = async (trade: TradeInput, requestId: string) => {
+    if (!state || !userId) return
+    if (sheet?.trade) await updateTrade(userId, state, sheet.trade.id, trade)
+    else await createTrade(userId, state, requestId, trade)
+    setSheet(null)
+    toast.success(sheet?.trade ? '거래를 수정했습니다.' : '거래를 저장했습니다.')
+  }
+  const dialogs = <>
+    {sheet && <Dialog title={(paper ? '모의 거래 ' : '거래 ') + (sheet.trade ? '수정' : '추가')} onClose={() => setSheet(null)}>
+      <TradeForm initial={sheet} live={live} transactions={transactions}
+        usdKrw={usdKrw} deposits={paper ? deposits : undefined} onCancel={() => setSheet(null)} onSave={save} />
+    </Dialog>}
+    {dialog?.kind === 'topup' && state && userId && <Dialog title="가상 자금 충전" onClose={() => setDialog(null)}>
+      <TopupForm onCancel={() => setDialog(null)} onTopup={async (requestId, amount) => {
+        await topUp(userId, state, requestId, amount)
+        setDialog(null)
+        toast.success(formatMoney(amount, 'KRW') + '을 충전했습니다.')
+      }} />
+    </Dialog>}
+    {dialog?.kind === 'reset' && state && userId && <Dialog title="모의 계좌 초기화" onClose={() => setDialog(null)}>
+      <ConfirmForm action="초기화" acknowledge="거래 내역과 충전 기록이 초기화되는 것을 확인했습니다." onCancel={() => setDialog(null)}
+        onConfirm={async () => { await resetAccount(userId, state); setDialog(null); toast.success('모의 계좌를 초기화했습니다.') }}>
+        <p>지금 계좌를 종료하고 원금 0원의 새 모의 계좌를 만듭니다. 이전 거래와 충전 기록은 새 계좌의 자산과 손익에 합산되지 않으며 화면에서 되돌릴 수 없습니다. 실전 계좌에는 영향이 없습니다.</p>
+      </ConfirmForm>
+    </Dialog>}
+    {dialog?.kind === 'delete' && state && userId && <Dialog title="거래 삭제" onClose={() => setDialog(null)}>
+      <ConfirmForm action="삭제" onCancel={() => setDialog(null)}
+        onConfirm={async () => { await deleteTrade(userId, state, dialog.trade.id); setDialog(null); toast.success('거래를 삭제했습니다.') }}>
+        <p><span className="num">{dialog.trade.date}</span> {dialog.trade.name ?? dialog.trade.symbol} {dialog.trade.side === 'buy' ? '매수' : '매도'} <span className="num">{quantityText(dialog.trade.quantity)}주 @ {formatMoney(dialog.trade.price, dialog.trade.currency)}</span> 기록을 삭제합니다.</p>
+      </ConfirmForm>
+    </Dialog>}
+    {calculator && <Dialog title={(calculator.name ?? calculator.symbol) + ' 계산기'} onClose={() => setCalculator(null)}>
+      <PositionCalculator holding={calculator} />
+    </Dialog>}
+  </>
+  const topupButton = <button type="button" className="button button-primary" onClick={() => setDialog({ kind: 'topup' })}><Plus size={16} aria-hidden="true" />충전</button>
 
-  return <>
-    {saveError && <p className="data-message" data-state="error" role="alert">브라우저 저장소에 저장하지 못했습니다. 새로고침하면 입력이 사라질 수 있습니다.</p>}
+  // Nothing recorded yet: the one action that starts the account instead of three empty cards.
+  // The dialogs keep one place in the tree, so an open one survives the switch between these two screens with what it holds.
+  const content = !preview && transactions.length === 0 && deposits.length === 0 ? <>
+    <section className="panel portfolio-empty" aria-labelledby={account + '-empty'}>
+      <Wallet size={28} strokeWidth={1.5} aria-hidden="true" />
+      <h2 id={account + '-empty'}>{paper ? '모의 계좌 원금 0원' : '아직 기록한 거래가 없습니다'}</h2>
+      <p>{paper ? '가상 자금을 충전한 뒤 매수·매도를 연습할 수 있습니다. 실제 결제는 발생하지 않습니다.' : '매수·매도 기록을 추가하면 보유 종목, 평가손익, 종목 비중을 자동으로 계산합니다.'}</p>
+      <div className="member-actions">
+        {paper ? topupButton : <button type="button" className="button button-primary" onClick={() => setSheet({ stock: null, side: 'buy' })}><Plus size={16} aria-hidden="true" /> 첫 거래 추가하기</button>}
+        <button type="button" className="button" onClick={onPreview}>샘플 포트폴리오로 둘러보기</button>
+      </div>
+    </section>
+  </> : <>
     <div className="portfolio-hero">
       <section className="panel hero-card" aria-labelledby={account + '-total'}>
         <header className="side-card-head">
@@ -157,12 +216,13 @@ function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, fxBasis, p
             : combined && <p className={'num ' + tone(combined.unrealizedPnl)}>평가손익(미실현) {formatMoney(combined.unrealizedPnl, 'KRW', true)}{combined.returnPercent !== null && ` (${financialPercent(combined.returnPercent, true)})`}</p>}
           <small className="num">{combined?.rate ? `USD/KRW ${financialRate(combined.rate, 'KRW')} 기준 환산` : '원화 자산만 포함'}</small>
           {paper && <dl className="paper-money">
-            <div><dt>시드머니</dt><dd className="num">{formatMoney(seed, 'KRW')}</dd></div>
-            <div><dt>잔여 현금</dt><dd className="num">{formatMoney(practice.cash ?? 0, 'KRW')}</dd></div>
+            <div><dt>누적 투자 원금</dt><dd className="num">{formatMoney(principal, 'KRW')}</dd></div>
+            <div><dt>주문 가능 금액</dt><dd className="num">{buyingPower === null ? '—' : formatMoney(buyingPower, 'KRW')}</dd></div>
             <div><dt>보유 종목 평가금액</dt><dd className="num">{formatMoney(practice.holdingsValue ?? 0, 'KRW')}</dd></div>
           </dl>}
+          {paper && <small>수익률은 총손익 ÷ 누적 투자 원금의 단순 누적 수익률입니다. 추가로 충전하면 원금이 늘어 수익률이 달라집니다.</small>}
           {combined?.rate && fxBasis?.observationDate && <small><FxBasis basis={fxBasis} /> · 현재 평가용</small>}
-          {usdTrades && <small>달러 거래는 거래일 ECB 기준환율로 현금에 반영합니다. 환율 변동 손익이 총손익에 포함됩니다.</small>}
+          {usdTrades && <small>달러 거래는 거래에 기록된 거래일 ECB 기준환율로 현금에 반영합니다. 환율 변동 손익이 총손익에 포함됩니다.</small>}
         </> : <p className="side-empty">{live && open.some(row => !(row.key in prices)) ? '시세를 조회하는 중입니다.' : paper ? practice.missingRates ? (history ? `거래일 환율을 확인할 수 없는 달러 거래가 ${practice.missingRates}건 있어 총손익을 계산할 수 없습니다.` : '거래일 환율 조회 중') : practice.unpriced ? `시세 미확인 ${practice.unpriced}종목이 있어 총손익을 계산할 수 없습니다.` : '환율을 확인하지 못해 총손익을 계산할 수 없습니다.'
           : open.length ? '환율을 확인하지 못해 원화 환산을 표시할 수 없습니다. 통화별 보기를 이용하세요.' : '보유 종목이 없습니다.'}</p>
           : <dl className="currency-totals">{totals.map(total => <div key={total.currency}>
@@ -174,7 +234,7 @@ function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, fxBasis, p
         {live && open.length > 0 && <p className="heatmap-meta" role="status">
           {liveTimes.length ? `${liveLabel(liveTimes.at(-1)!)} 기준 ${liveTimes.length}종목${priceDates.length ? ' · ' : ''}` : ''}{priceDates.length ? `시세 기준 ${priceDates[0]}${priceDates.length > 1 ? ` ~ ${priceDates.at(-1)}` : ''} 종가` : liveTimes.length ? '' : '시세 확인 전'}
           {unpriced > 0 && ` · 평가 불완전: ${unpriced}종목 시세 미확인(합계에서 제외)`}</p>}
-        {paper && <SeedField seed={seed} onChange={saveSeed} />}
+        {paper && <div className="member-actions">{topupButton}</div>}
       </section>
       <section className="panel hero-card" aria-labelledby={account + '-weights'}>
         <header className="side-card-head"><h2 id={account + '-weights'}>종목 비중</h2>
@@ -220,49 +280,47 @@ function Ledger({ account, live, storage, userId, usdKrw, usdKrwDate, fxBasis, p
             </td>
           </tr>)}</tbody>
         </table>}
-      {errors.length + unreadable > 0 && <p className="data-message" data-state="error" role="status">계산에서 제외된 기록 {errors.length + unreadable}건 (보유 수량 초과 매도, 중복 저장 또는 읽을 수 없는 값). 저장된 원장은 그대로 둡니다.</p>}
+      {errors.length > 0 && <p className="data-message" data-state="error" role="status">계산에서 제외된 기록 {errors.length}건 (보유 수량 초과 매도). 거래 내역에서 매수 기록을 확인하거나 해당 매도를 수정해 주세요.</p>}
     </section>
 
-    {!preview && live && transactions.length > 0 && <BenchmarkChart key={account + (userId ?? '')} storageKey={'finance.portfolio.snapshots.' + account + (userId ? '.' + userId : '')} current={snapshot} day={kospi?.date} holds={holds} />}
+    {/* The chart stays mounted so the day is recorded; it is drawn only when asked for. */}
+    {state && live && transactions.length > 0 && <>
+      <div className="member-actions"><button type="button" className="button" aria-expanded={chart} onClick={() => setChart(value => !value)}>차트 분석</button></div>
+      <div hidden={!chart}><BenchmarkChart key={state.id} storageKey={'finance.performance.' + state.id} current={snapshot} day={kospi?.date} holds={holds} /></div>
+    </>}
 
     {transactions.length > 0 && <section className="panel" aria-labelledby={account + '-history'}>
       <div className="panel-heading"><h2 id={account + '-history'}>거래 내역 · 복기</h2><p>{transactions.length}건</p></div>
-      <ul className="transaction-list">{[...transactions].sort((a, b) => b.date.localeCompare(a.date)).map((tx, index) => <li key={tx.id + ':' + index}>
+      <ul className="transaction-list">{[...transactions].sort((a, b) => b.date.localeCompare(a.date)).map(tx => <li key={tx.id}>
         <div>
           <span className="num">{tx.date}</span> <b className={tx.side === 'buy' ? 'up' : 'down'}>{tx.side === 'buy' ? '매수' : '매도'}</b>{' '}
           {tx.name ?? tx.symbol} <span className="num">{quantityText(tx.quantity)}주 @ {formatMoney(tx.price, tx.currency)}</span>
-          {tx.fee > 0 && <small className="num">수수료 {formatMoney(tx.fee, tx.currency)}</small>}
+          {charges(tx) > 0 && <small className="num">수수료·세금 {formatMoney(charges(tx), tx.currency)}</small>}
+          {tx.fxRate && <small className="num">적용 환율 {financialRate(tx.fxRate, 'KRW')} ({tx.fxDate})</small>}
           {(tx.memo || tx.tags?.length) && <p className="trade-review">{tx.memo}{tx.tags?.map(tag => <span key={tag} className="tag">#{tag}</span>)}</p>}
         </div>
-        {!preview && <button type="button" className="icon-button" aria-label="거래 삭제" title="거래 삭제" onClick={() => setTransactions(previous => removeRecord(previous, tx))}><Trash2 size={15} aria-hidden="true" /></button>}
+        {!preview && <div className="row-actions">
+          <button type="button" className="icon-button" aria-label="거래 수정" title="거래 수정"
+            onClick={() => setSheet({ stock: { market: tx.market, exchange: tx.exchange, symbol: tx.symbol, name: tx.name ?? tx.symbol, currency: tx.currency }, side: tx.side, trade: tx })}><Pencil size={15} aria-hidden="true" /></button>
+          <button type="button" className="icon-button" aria-label="거래 삭제" title="거래 삭제" onClick={() => setDialog({ kind: 'delete', trade: tx })}><Trash2 size={15} aria-hidden="true" /></button>
+        </div>}
       </li>)}</ul>
-      <p className="heatmap-meta">{paper ? '세금·배당·추가 입출금은 반영하지 않는 연습용 계산입니다.' : '세금·배당·환전 손익은 반영하지 않는 기록용 계산입니다.'}</p>
+      <p className="heatmap-meta">{paper ? '배당과 환전 수수료는 반영하지 않는 연습용 계산입니다.' : '배당·환전 손익은 반영하지 않는 기록용 계산입니다.'}</p>
     </section>}
 
-    {sheet && <Dialog title={paper ? '모의 거래 추가' : '거래 추가'} onClose={() => setSheet(null)}>
-      <TradeForm initial={sheet} live={live} transactions={transactions} usdKrw={usdKrw} seed={paper ? seed : undefined} onCancel={() => setSheet(null)} onSave={tx => {
-        const saved = setTransactions(previous => [...previous, tx]); setSheet(null)
-        // The message states what the browser storage actually did.
-        if (preview) return
-        if (saved) toast.success('거래를 저장했습니다.')
-        else toast.error('거래를 이 브라우저에 저장하지 못했습니다. 저장 공간을 확인한 뒤 다시 기록해 주세요.', { duration: 8000 })
-      }} />
-    </Dialog>}
-    {calculator && <Dialog title={(calculator.name ?? calculator.symbol) + ' 계산기'} onClose={() => setCalculator(null)}>
-      <PositionCalculator holding={calculator} />
-    </Dialog>}
+    {paper && deposits.length > 0 && <section className="panel" aria-labelledby="paper-cash">
+      <div className="panel-heading"><h2 id="paper-cash">충전 내역</h2><p>{deposits.length}건</p></div>
+      <ul className="transaction-list">{[...deposits].reverse().map(entry => <li key={entry.id}>
+        <div><span className="num">{entry.date}</span> {entry.kind === 'initial_topup' ? '최초 충전' : '추가 충전'}</div>
+        <b className="num">{formatMoney(entry.amount, 'KRW', true)}</b>
+      </li>)}</ul>
+    </section>}
+    {paper && <section className="panel account-manage" aria-labelledby="paper-manage">
+      <div className="panel-heading"><h2 id="paper-manage">계좌 관리</h2></div>
+      <button type="button" className="button" onClick={() => setDialog({ kind: 'reset' })}>모의 계좌 초기화</button>
+    </section>}
   </>
-}
-
-/** Seed amount with thousands separators on screen and a plain number in storage. */
-function SeedField({ seed, onChange }: { seed: number; onChange: (value: number) => void }) {
-  const [text, setText] = useState(() => seed.toLocaleString('ko-KR'))
-  return <label className="seed-field">시드머니(원)<input type="text" inputMode="numeric" value={text}
-    onChange={event => {
-      const digits = event.target.value.replace(/\D/g, '').slice(0, 15)
-      setText(digits ? Number(digits).toLocaleString('ko-KR') : '')
-      if (Number(digits) > 0) onChange(Number(digits))
-    }} /></label>
+  return <>{content}{dialogs}</>
 }
 
 /** Averaging-down and target-price helper for one holding: plain arithmetic, no recommendation. */

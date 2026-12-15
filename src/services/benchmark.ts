@@ -1,4 +1,4 @@
-import type { Transaction } from './portfolio'
+import { charges, type Transaction } from './portfolio.ts'
 import { previousUsTradingDay } from './usSession.ts'
 
 /**
@@ -45,7 +45,7 @@ export function usdAtTradeRates(transactions: readonly Transaction[], excluded: 
   for (const tx of transactions) {
     const rate = tx.currency === 'USD' && !excluded.has(tx.id) ? book[tx.date]?.rate : undefined
     if (!rate) continue
-    const amount = tx.side === 'buy' ? tx.quantity * tx.price + tx.fee : -(tx.quantity * tx.price - tx.fee)
+    const amount = tx.side === 'buy' ? tx.quantity * tx.price + charges(tx) : -(tx.quantity * tx.price - charges(tx))
     total.usd += amount
     total.krw += amount * rate
   }
@@ -59,7 +59,7 @@ export function netInvested(transactions: readonly Transaction[], excluded: Read
   const total = { KRW: 0, USD: 0 }
   for (const tx of transactions) {
     if (excluded.has(tx.id)) continue
-    total[tx.currency] += tx.side === 'buy' ? tx.quantity * tx.price + tx.fee : -(tx.quantity * tx.price - tx.fee)
+    total[tx.currency] += tx.side === 'buy' ? tx.quantity * tx.price + charges(tx) : -(tx.quantity * tx.price - charges(tx))
   }
   return total
 }
