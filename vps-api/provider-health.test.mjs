@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createUsMarketProvider } from './us-market-provider.mjs'
-import { createProviderHealth } from './health-provider.mjs'
+import { createProviderHealth, usCollectionHours } from './health-provider.mjs'
 import { createKrxProvider, krxCollectionEndpoints } from './krx-provider.mjs'
 import { ProviderError, withHealthMetadata } from './public-provider.mjs'
 import { buildApp } from './server.mjs'
@@ -369,10 +370,28 @@ test('a cache hit does not move the last attempt, and KRX shows its next weekday
   await health.observe('ecos', () => withHealthMetadata({ ...collected }, { attempted: false, usedCache: true }))
   assert.equal(row('ecos').attemptedAt, '2026-12-10T01:00:00.000Z')
   assert.equal(row('ecos').nextRefreshAt, '2026-12-10T01:05:00.000Z')
-  now = Date.parse('2026-12-10T07:31:00Z') // Thu 16:31 KST -> 17:30 KST
-  assert.equal(row('krx').nextRefreshAt, '2026-12-10T08:30:00.000Z')
-  now = Date.parse('2026-12-11T10:01:00Z') // Fri 19:01 KST -> Mon 16:30 KST
-  assert.equal(row('krx').nextRefreshAt, '2026-12-14T07:30:00.000Z')
+  now = Date.parse('2026-12-10T07:31:00Z') // Thu 16:31 KST, nothing collected yet -> the 21:15 probe
+  assert.equal(row('krx').nextRefreshAt, '2026-12-10T12:15:00.000Z')
+})
+
+test('KRX shows the next morning slot only while the latest session is missing; US follows its installed timer', () => {
+  let now = Date.parse('2026-12-14T23:11:00Z') // Tue 08:11 KST
+  const health = createProviderHealth({ clock: () => now })
+  const next = name => health.snapshot().providers.find(item => item.provider === name).nextRefreshAt
+  const collected = latestDate => health.krx({ event: 'krx-collection', endpoint: 'sto/stk_bydd_trd', at: new Date(now).toISOString(),
+    result: latestDate === '2026-12-14' ? 'available' : 'empty', latestDate, collectedAt: new Date(now).toISOString(), pendingPublication: true })
+  collected('2026-12-11')
+  assert.equal(next('krx'), '2026-12-14T23:40:00.000Z')
+  collected('2026-12-14')
+  assert.equal(next('krx'), '2026-12-15T12:15:00.000Z')
+  now = Date.parse('2026-12-31T03:00:00Z') // year end holiday, 2027 not covered: no invented time
+  collected('2026-12-30')
+  assert.equal(next('krx'), null)
+
+  now = Date.parse('2026-12-14T23:11:00Z')
+  assert.equal(next('yfinance'), '2026-12-15T01:00:00.000Z')
+  const timer = readFileSync(new URL('../ops/us-market/finance-us-market.timer', import.meta.url), 'utf8')
+  assert.equal(timer.match(/OnCalendar=\*-\*-\* ([\d,]+):00:00 Asia\/Seoul/)[1], usCollectionHours.map(hour => String(hour).padStart(2, '0')).join(','))
 })
 
 test('a restart keeps an active Retry-After', async t => {

@@ -133,6 +133,7 @@ main { gap: 16px; padding-block: 20px 40px; }
 .home-flow .side-card-head h2, .home-flow .watch-panel h2 { font-size: 1.125rem; font-weight: 750; }
 .home-flow .watch-panel > :is(.panel-heading, .state, .quick-add, .heatmap-meta, .overview-watch-link) { margin-inline: 0; padding-inline: 0; }
 .home-flow .signal-widget > .heatmap-meta { margin: 0; }
+.home-flow .market-briefing > .briefing-session { margin: 0; padding: 0; }
 .home-flow .watch-panel .stock-list { margin: 0; padding: 0; }
 .home-flow .watch-panel .stock-list > li { margin-inline: 0; padding-inline: 0; }
 .market-briefing, .portfolio-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }

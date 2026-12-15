@@ -929,7 +929,7 @@ export function createKrxProvider({
       if (internal) return false
       const at = clock()
       const session = krxCollectionSession(at, calendar)
-      return session.canCollect && at - session.slotStart < 45 * 60_000
+      return session.canCollect && at - session.guardStart < 45 * 60_000
     }
     if (inCollectionWindow()) throw new ProviderError(503, 'KRX_BACKFILL_COLLECTION_WINDOW')
     if (now < pausedUntil) { result.stopped = 'PROVIDER_RATE_LIMITED'; return result }

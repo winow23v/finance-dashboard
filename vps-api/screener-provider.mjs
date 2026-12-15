@@ -56,7 +56,9 @@ export function createScreener({ krx, memberUs, toss, clock = Date.now, log = ()
       total.basisBreak += found.basisBreak
       for (const key of Object.keys(counts)) total[key] += counts[key]
     }
-    return { meta: { ...total, undetermined, index: index ? 'KOSPI' : null, flows: false }, hits,
+    // A board that has not reached the judged day is named, so a partial result is never read as the whole market.
+    const pendingBoards = series.filter(([, found]) => found.date !== total.tradingDate).map(([market]) => market)
+    return { meta: { ...total, undetermined, index: index ? 'KOSPI' : null, flows: false, pendingBoards }, hits,
       // A series that has not reached the judged day yet is asked for again as well.
       retry: !index?.has(total.tradingDate) && Boolean(toss?.enabled && toss.configured) }
   }

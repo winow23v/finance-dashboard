@@ -70,10 +70,12 @@ Phase 19-L member collection
 - Use FINANCE_MEMBER_KRX=1, the existing KRX_API_KEY and the existing
   KRX_MEMBER_CACHE_DIR. Back up that directory and verify that the API service
   account can write to it. Preserve the existing OHLCV history and permissions.
-- The collector checks the current trading date at 21:15 KST. It checks the
-  previous trading date at 08:10 and 10:10 KST on the next trading day if
-  a dataset is still pending. These are collection windows based on the
-  incident history. Confirm upstream publication timing from a normal run.
+- The collector checks the current trading date at 21:15 KST (once; no
+  same-day answer had arrived by then on any sampled session). While a dataset
+  is still missing it checks the previous trading date at 08:10, 08:40, 09:10,
+  10:10, 12:10 and 16:30 KST. Only missing datasets are requested. Manual
+  backfills are held for 45 minutes after 08:10, 10:10 and 21:15 only.
+  Confirm upstream publication timing from a normal run.
 - The 10:10 window also examines up to ten older trading sessions for gaps.
   Automatic recovery handles up to four datasets per trading day after the
   regular collection. It shares backfill.flock and a persistent rolling

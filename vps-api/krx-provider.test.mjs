@@ -1220,3 +1220,17 @@ test('official and trade names remain searchable without joining a reused symbol
   assert.equal(saved.statusCode, 200)
   assert.deepEqual(saved.json().items.map(item => item.name), ['거래 응답 이름', '000126'])
 })
+
+test('a missing session is retried the next morning until 16:30 KST, and KOSPI timeouts get an 08:40 retry', () => {
+  const calendar = createKrxCalendar()
+  const at = date => krxCollectionSession(Date.parse(date), calendar)
+  const starts = ['2026-12-14T23:10Z', '2026-12-14T23:40Z', '2026-12-15T00:10Z', '2026-12-15T01:10Z', '2026-12-15T03:10Z', '2026-12-15T07:30Z']
+  for (const time of starts) {
+    const slot = at(time)
+    assert.deepEqual([slot.date, slot.canCollect, slot.slotStart], ['2026-12-14', true, Date.parse(time)], time)
+  }
+  // The older-gap recovery still starts at 10:10; earlier empty answers are still "not yet published".
+  assert.deepEqual(starts.map(time => at(time).recoveryWindow), [false, false, false, true, true, true])
+  assert.equal(at('2026-12-15T12:14Z').date, '2026-12-14')
+  assert.equal(at('2026-12-15T12:15Z').date, '2026-12-15')
+})

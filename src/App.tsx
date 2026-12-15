@@ -55,6 +55,8 @@ import { PortfolioSnapshot } from './components/overview/PortfolioSnapshot'
 import { EconomySummary } from './components/overview/EconomySummary'
 import { MarketBriefing, type Mover } from './components/overview/MarketBriefing'
 import { usSession } from './services/usSession'
+import { focusMarket } from './services/marketSession'
+import { useMarketClock } from './services/useMarketClock'
 import type { Observation } from './services/watchlistMetadata'
 import { cachedName, defaultUsNames, koreanAliases, pendingNameLabel, useSymbolNames } from './services/symbolNames'
 import { searchKrxListings } from './services/krxSearch'
@@ -337,6 +339,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const tossBoard = isApi && (sampleMode || !!member?.admin)
   // Shared with the market board's index cards (one cached request per ~30 s), owner only.
   const tossIndices = useTossIndices(tossBoard, request)
+  const clock = useMarketClock()
   const section = market ? 'market' : economyPage ? 'economy' : tab === 'members' || tab === 'providers' ? 'settings' : tab === 'compare/ab' ? 'compare' : tab
   useEffect(() => {
     if (!refreshUntil) return
@@ -530,6 +533,16 @@ export function App({ member, signOut, accountBusy, accountError }: {
       ...(toss ? { live: toss, ...tossNote(toss, !!tossIndices?.failed) }
         : close ? { note: note!, basis: `${close.tradingDate} 확정 종가 · ${korean ? 'KRX' : close.source} · 전일 종가 대비${tossMissing ? ' · 실시간 지수 대신 최근 확정 종가를 표시' : ''}` } : {}) }
   })
+  // The same readings as the top strip, for the briefing to order by session.
+  const indexFigures = tickerItems.flatMap(item => {
+    const market = marketIndices.find(entry => entry.id === item.id)!.market
+    const quote = item.quote && item.quote.status !== 'unavailable' ? item.quote : undefined
+    const reading = item.live ?? quote
+    if (!reading) return []
+    // The strip's note already names the day and whether it is a Toss or a KRX reading.
+    const basis = item.note ?? `${quote?.tradingDate.slice(5) ?? ''} 종가`
+    return [{ id: item.id, market, label: item.label, price: reading.price, percent: reading.changePercent, basis }]
+  })
   // Home briefing: states worth knowing only; normal operation adds no line.
   const briefingNotes = !isApi ? [] : [
     indices.entry?.lastCheck.message, krxOverview?.lastCheck.message && 'KRX: ' + krxOverview.lastCheck.message,
@@ -639,8 +652,9 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {error && (!isApi || !economyPage) && <div className="panel state"><p role="alert">{isApi ? 'API 데이터를 불러오지 못했습니다.' : '데이터 갱신에 실패했습니다.'}</p><button className="button" onClick={refresh} disabled={!!refreshUntil}>다시 시도</button></div>}
         <Suspense fallback={<LoadingSkeleton message="차트를 준비하는 중입니다." shape="chart" />}>
         {overview && <div className="home-flow">
-          <MarketBriefing krx={isApi ? krxOverview?.display : null} movers={movers} notes={briefingNotes} sectors={tossBoard} />
-          <LazySection title="오늘의 투자 신호"><SignalWidget live={isApi} signedIn={!!member || sampleMode} /></LazySection>
+          <MarketBriefing krx={isApi ? krxOverview?.display : null} movers={movers} notes={briefingNotes} sectors={tossBoard} clock={clock} indices={indexFigures} />
+          <LazySection title="오늘의 투자 신호"><SignalWidget live={isApi} signedIn={!!member || sampleMode} first={focusMarket(clock.focus)}
+            trading={clock.focus === 'kr-regular' || clock.focus === 'kr-after' || clock.focus === 'us-regular'} /></LazySection>
           <PortfolioSnapshot userId={member?.userId} live={isApi} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />
           <Watchlist {...watchlistProps} summary onObservations={onWatchObservations} />
           <EconomySummary revision={request} live={isApi} />

@@ -12,13 +12,13 @@ const names: Record<string, string> = {
 // What a normal update looks like for each source, so an older date is read against its own cycle (a monthly indicator
 // dated last month is normal) instead of looking like a failure.
 const cadence: Record<string, string> = {
-  krx: '거래일 일별 종가 · 장 마감 후 16:30·17:30·19:00 수집',
+  krx: '국내 주식·지수·ETF 일별 확정 종가 · 당일 21:15 확인, 누락분은 다음 날 08:10~16:30 재시도',
   fx: 'ECB 기준환율 · 영업일 1회 공표 · 조회 시 15분 캐시',
   ecos: '기준금리 일별, 물가·실업률 월별 · 조회 시 5분 캐시',
   dart: '공시 수시, 재무 분기 · 조회 시 5분 캐시',
   fred: '지표별 일·월별 · 조회 시 5분 캐시',
   sec: '공시 수시 · 조회 시 10분 캐시',
-  yfinance: '미국 장 마감 후 일 1회 수집',
+  yfinance: '미국 주식·지수 일별 확정 종가 · 06·07·08·10시 수집',
 }
 // The server's 'kr-intraday' row is a fixed placeholder; live domestic quotes are the two Toss rows.
 // Internal status codes stay in the diagnostic area; the row shows plain Korean.
@@ -81,13 +81,21 @@ function nextRefresh(row: Row) {
   const refresh = isRecord(row.refresh) ? row.refresh : {}
   if (validTime(row.retryAfterAt)) return `${formatTime(row.retryAfterAt)} 이후 재요청`
   if (row.status === 'Not Configured') return '—'
-  if (row.provider === 'krx') return validTime(row.nextRefreshAt) ? `${formatTime(row.nextRefreshAt)} (휴장일 제외)` : '—'
   if (refresh.mode === 'on-demand') return validTime(row.nextRefreshAt) ? `${formatTime(row.nextRefreshAt)} 이후 조회 시` : '다음 조회 시'
-  return '수집기 일정'
+  // Scheduled: only a time the server derived from the real timetable; none is invented.
+  return formatTime(row.nextRefreshAt)
+}
+// What kind of value the row's date stands for. A successful connection alone never reads as fresh data.
+function dataKind(row: Row) {
+  if (row.status === 'Not Configured' || row.status === 'Unavailable' || !row.observationDate) return '미제공'
+  if (row.status === 'Stale' || row.status === 'Pending Publication') return '지연'
+  if (row.status === 'Restored' || row.status === 'Rate Limited' || row.status === 'Degraded') return '캐시'
+  const scheduled = row.provider === 'krx' || row.provider === 'yfinance'
+  return !scheduled && row.usedCache === true ? '캐시' : '확정'
 }
 
-type View = { key: string; name: string; tone: Tone; label: string; observation: ReactNode; success: ReactNode; next: ReactNode
-  cadence: string; details: ReactNode }
+type View = { key: string; name: string; tone: Tone; label: string; observation: ReactNode; attempt?: ReactNode; success: ReactNode
+  successLabel?: string; next: ReactNode; cadence: string; reason?: string; details: ReactNode }
 function ProviderRow({ view, index }: { view: View; index: number }) {
   return <li style={{ '--i': index } as React.CSSProperties}>
     <details>
@@ -96,8 +104,10 @@ function ProviderRow({ view, index }: { view: View; index: number }) {
         <span className="provider-badge" data-tone={view.tone}>{view.label}</span>
         <dl className="provider-brief">
           <div><dt>데이터 기준</dt><dd>{view.observation}</dd></div>
-          <div><dt>최근 정상 수집</dt><dd>{view.success}</dd></div>
+          {view.attempt !== undefined && <div><dt>마지막 시도</dt><dd>{view.attempt}</dd></div>}
+          <div><dt>{view.successLabel ?? '최근 정상 수집'}</dt><dd>{view.success}</dd></div>
           <div><dt>다음 갱신</dt><dd>{view.next}</dd></div>
+          {view.reason && <div><dt>실패 사유</dt><dd>{view.reason}</dd></div>}
         </dl>
       </summary>
       {view.details}
@@ -108,9 +118,9 @@ function ProviderRow({ view, index }: { view: View; index: number }) {
 function providerView(row: Row): View {
   const view = statusView[row.status]
   return { key: row.provider, name: names[row.provider], tone: view.tone, label: view.label, cadence: cadence[row.provider] ?? '',
-    observation: field(row.observationDate), success: formatTime(row.succeededAt), next: nextRefresh(row),
+    observation: `${field(row.observationDate)} · ${dataKind(row)}`, attempt: formatTime(row.attemptedAt), success: formatTime(row.succeededAt), next: nextRefresh(row),
+    reason: (view.tone === 'bad' || view.tone === 'warn') && typeof row.errorCode === 'string' ? codeReason(row.errorCode, row.errorCode) : undefined,
     details: <dl className="stock-detail-fields">
-      <div><dt>마지막 시도 (KST)</dt><dd>{formatTime(row.attemptedAt)}</dd></div>
       <div><dt>응답 시간 (ms)</dt><dd>{field(row.responseMs)}</dd></div>
       <div><dt>캐시 사용</dt><dd>{row.usedCache === true ? '사용' : row.usedCache === false ? '미사용' : '—'}</dd></div>
       <div><dt>최근 오류 · HTTP</dt><dd>{field(row.errorCode)} · {field(row.httpStatus)}</dd></div>
@@ -138,7 +148,7 @@ function tossViews(result: { data: TossStatus | null; errorCode?: string } | und
   const missing = <p className="state" role="status">{result ? codeReason(result.errorCode, '이 서버에는 토스증권 모듈이 배포되지 않았습니다 (404).') : '토스증권 상태를 불러오는 중입니다.'}</p>
   const loading = !result ? '확인 중' : '서버 미배포'
   return [{
-    key: 'toss-rest', name: '토스증권 REST', cadence: '개인용 · 조회 전용 · 화면 표시 중 폴링', observation: '실시간', success: formatTime(row?.lastSuccessAt),
+    key: 'toss-rest', name: '토스증권 REST', cadence: '개인용 · 조회 전용 · 화면 표시 중 폴링', observation: '조회 시점 값', successLabel: '최근 API 응답', success: formatTime(row?.lastSuccessAt),
     tone: !row ? 'idle' : row.rest === 'ok' ? 'ok' : row.rest === 'degraded' ? 'warn' : row.rest === 'error' || row.auth === 'failed' ? 'bad' : 'idle',
     label: row ? tossLabels[row.rest] ?? row.rest : loading, next: !row ? '—' : row.circuitOpen ? '호출 일시 중단' : '화면 조회 시',
     details: row ? <dl className="stock-detail-fields">
@@ -152,7 +162,8 @@ function tossViews(result: { data: TossStatus | null; errorCode?: string } | und
     // The live service's own socket (not a smoke test): idle = enabled but nobody is watching, so no socket is open.
     key: 'toss-ws', name: '토스증권 WebSocket', cadence: '실시간 체결·호가 · 시청 중인 화면이 있을 때만 연결',
     tone: !stream ? 'idle' : stream.phase === 'connected' ? 'ok' : stream.phase === 'connecting' ? 'info' : stream.phase === 'reconnecting' ? 'warn' : stream.lastError ? 'bad' : 'idle',
-    label: !stream ? loading : tossLabels[stream.phase] ?? stream.phase, observation: '실시간', success: formatTime(stream?.lastFrameAt),
+    label: !stream ? loading : tossLabels[stream.phase] ?? stream.phase, successLabel: '마지막 수신',
+    observation: stream?.phase === 'connected' && stream.subscriptions > 0 ? '실시간 수신 중' : '실시간 미수신', success: formatTime(stream?.lastFrameAt),
     next: !stream ? '—' : stream.phase === 'idle' ? '시청 시작 시 연결' : `구독 ${stream.subscriptions}종목`,
     details: stream ? <dl className="stock-detail-fields">
       <div><dt>구독 종목 · 시청 기기</dt><dd>{field(stream.subscriptions)} · {field(stream.viewers)}</dd></div>

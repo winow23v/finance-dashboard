@@ -670,6 +670,19 @@ export async function buildApp({
   if (membership && (memberKrx?.screenerSeries || memberUs?.screenerSeries)) {
     const screener = createScreener({ krx: memberKrx?.screenerSeries ? memberKrx : undefined, memberUs: memberUs?.screenerSeries ? memberUs : undefined, toss, log: entry => console.info(JSON.stringify(entry)) })
     const owner = request => Boolean(membership.isAdmin(request.memberUser?.id))
+    // Signals follow newly collected bars without waiting for a member to open the screen. The check reads saved
+    // files only, and a market is recalculated only when its data version changed.
+    if (warmProviders) {
+      const warm = () => { void screener().catch(() => app.log.warn('Screener refresh failed')) }
+      let first, timer
+      app.addHook('onReady', async () => {
+        first = setTimeout(warm, 60_000)
+        timer = setInterval(warm, 5 * 60_000)
+        first.unref()
+        timer.unref()
+      })
+      app.addHook('preClose', async () => { clearTimeout(first); clearInterval(timer) })
+    }
     app.get('/api/v1/screener', { schema: { querystring: { type: 'object', additionalProperties: false,
       properties: { watch: { type: 'string', maxLength: 2000, pattern: '^(KR:[0-9A-Z]{6}|US:[A-Z][A-Z0-9-]{0,15})(,(KR:[0-9A-Z]{6}|US:[A-Z][A-Z0-9-]{0,15}))*$' } } } } },
     async request => overviewView(await screener(), { owner: owner(request), watch: request.query.watch?.split(',') ?? [] }))
