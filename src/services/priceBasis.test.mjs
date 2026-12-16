@@ -58,3 +58,16 @@ test('one price per symbol: later day wins, same day keeps the close, unverified
   const unconfirmed = selectQuote('US', undefined, trade('2026-12-14T23:00:00Z'))
   assert.deepEqual([unconfirmed.price, unconfirmed.changePercent], [110, null])
 })
+
+test('a holding is priced by a live trade before its close arrives, and stops waiting on its own', async () => {
+  const { holdingQuote } = await import('./priceBasis.ts')
+  const trade = { price: 110, observedAt: '2026-12-16T02:17:20Z' }
+  const close = { price: 100, change: 1, date: '2026-12-15' }
+  const first = holdingQuote('KR', { confirmed: undefined, cached: undefined, trade, waited: false })
+  assert.deepEqual([first.status, first.quote.price, first.quote.change], ['ok', 110, null])
+  assert.equal(holdingQuote('KR', { confirmed: close, cached: undefined, trade, waited: false }).quote.change, 10)
+  assert.equal(holdingQuote('KR', { confirmed: undefined, cached: undefined, trade: null, waited: false }).status, 'loading')
+  assert.deepEqual(holdingQuote('KR', { confirmed: undefined, cached: close, trade: null, waited: true }), { quote: { ...close, delayed: true }, status: 'stale' })
+  assert.deepEqual(holdingQuote('KR', { confirmed: undefined, cached: undefined, trade: null, waited: true }), { quote: { price: null, change: null, date: null }, status: 'failed' })
+  assert.equal(holdingQuote('KR', { confirmed: { price: null, change: null, date: null }, cached: undefined, trade: null, waited: false }).status, 'failed')
+})

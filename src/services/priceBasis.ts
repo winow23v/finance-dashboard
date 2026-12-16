@@ -108,3 +108,26 @@ export function displayedBasis(liveDates: readonly (string | null)[], closeDate:
   return live.length === liveDates.length ? { label: `토스 ${days} 최근 체결가 · 확정 종가 아님`, kind: 'live' }
     : { label: `부분 갱신 · 토스 ${days} 체결가 ${live.length}종목 + ${close} ${liveDates.length - live.length}종목`, kind: 'mixed' }
 }
+
+// ---- One holding's valuation price, while its requests are in any state ----
+export type HoldingQuote = { price: number | null; change: number | null; date: string | null; delayed?: boolean; live?: string }
+/** loading: still waiting · ok: live trade or a fresh confirmed close · stale: an earlier good price · failed: nothing usable. */
+export type HoldingQuoteStatus = 'loading' | 'ok' | 'stale' | 'failed'
+/**
+ * Order: a valid live trade, the confirmed close, the last good close held in memory, then unknown. A live trade does not
+ * wait for the confirmed request. `undefined` = still loading with nothing to show. Cost is never used as a price.
+ */
+export function holdingQuote(market: 'KR' | 'US', input: {
+  confirmed: HoldingQuote | undefined; cached: HoldingQuote | undefined; trade: LastTrade | null | undefined
+  krPrevious?: KrPreviousDay; waited: boolean
+}): { quote: HoldingQuote | undefined; status: HoldingQuoteStatus } {
+  const usable = (value: HoldingQuote | undefined) => value?.price != null && value.date ? value : undefined
+  const close = usable(input.confirmed) ?? usable(input.cached)
+  const selected = selectQuote(market, close ? { price: close.price!, change: close.change, changePercent: null, tradingDate: close.date! } : undefined,
+    input.trade, input.krPrevious)
+  if (selected?.live) return { quote: { price: selected.price, change: selected.change ?? null, date: selected.tradingDate, live: selected.live.observedAt }, status: 'ok' }
+  if (usable(input.confirmed)) return { quote: input.confirmed, status: input.confirmed!.delayed ? 'stale' : 'ok' }
+  if (close && (input.confirmed || input.waited)) return { quote: { ...close, delayed: true }, status: 'stale' }
+  if (input.confirmed || input.waited) return { quote: { price: null, change: null, date: null }, status: 'failed' }
+  return { quote: undefined, status: 'loading' }
+}

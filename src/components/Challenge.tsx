@@ -181,13 +181,18 @@ function useSessionResync(userId: string | undefined, view: ChallengeView | unde
 }
 
 function Running({ challenge, view, userId, live, usdKrw, now }: { challenge: ChallengeData; view: ChallengeView; userId: string; live: boolean; usdKrw: number | null; now: number }) {
-  const { valued, totals, prices, quoted } = usePortfolio({ transactions: challenge.trades, live, preview: false, ordered: true })
+  const { valued, totals, prices, quoted, status, retry } = usePortfolio({ transactions: challenge.trades, live, preview: false, ordered: true })
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [giveUp, setGiveUp] = useState(false)
   const trading = challenge.status === 'active' && Date.parse(challenge.endsAt) > now
   const open = valued.filter(row => row.quantity > 0)
   const figures = useMemo(() => challengeFigures(challenge, valued, usdKrw), [challenge, valued, usdKrw])
   const unpriced = open.filter(row => row.marketValue === null).length
+  const loadingPrices = live && open.some(row => status[row.key] === 'loading')
+  const staleDates = [...new Set(open.filter(row => status[row.key] === 'stale').map(row => quoted[row.key]?.date).filter(Boolean))].sort()
+  const closeDates = [...new Set(open.filter(row => row.price !== null && !quoted[row.key]?.live).map(row => quoted[row.key]?.date).filter((date): date is string => !!date))].sort()
+  // What could be valued, shown apart from a total that cannot be: a partial sum is never the account's total.
+  const known = open.filter(row => row.marketValue !== null)
   const stockTotals = totals.length ? totals : []
   const costBasis = stockTotals.reduce((sum, total) => sum + (total.currency === 'USD' ? total.costBasis * (usdKrw ?? 0) : total.costBasis), 0)
   const unrealized = stockTotals.reduce((sum, total) => sum + (total.currency === 'USD' ? total.unrealizedPnl * (usdKrw ?? 0) : total.unrealizedPnl), 0)
@@ -243,8 +248,14 @@ function Running({ challenge, view, userId, live, usdKrw, now }: { challenge: Ch
               <li><i data-asset="cash" aria-hidden="true" />현금 <b className="num">{financialNumber(shown.cash, 2)}%</b></li>
             </ul>
           </div>}
-        </> : <p className="side-empty">{live && open.some(row => !(row.key in prices)) ? '시세를 조회하는 중입니다.'
-          : unpriced ? `시세 미확인 ${unpriced}종목이 있어 총자산을 계산할 수 없습니다.` : '환율을 확인하지 못해 총자산을 계산할 수 없습니다.'}</p>}
+        </> : <div className="challenge-valuation-gap" role="status">
+          <p className="side-empty">{loadingPrices ? '시세를 조회하는 중입니다.'
+            : unpriced ? `일부 종목 시세 미확인(${open.filter(row => row.marketValue === null).map(row => row.name ?? row.symbol).join(', ')}) · 총자산을 계산할 수 없습니다.` : '환율 조회 실패 · 총자산을 계산할 수 없습니다.'}</p>
+          {known.length > 0 && known.length < open.length && <p className="num">확인된 {known.length}종목 평가금액 {(['KRW', 'USD'] as const).filter(currency => known.some(row => row.currency === currency))
+            .map(currency => formatMoney(known.reduce((sum, row) => sum + (row.currency === currency ? row.marketValue! : 0), 0), currency)).join(' · ')} <small>(부분 합계)</small></p>}
+          {!loadingPrices && unpriced > 0 && <button type="button" className="button button-sm" onClick={retry}>다시 시도</button>}
+        </div>}
+        {figures.total !== null && open.length > 0 && closeDates.length > 0 && <small className="num">{closeDates.length === open.length || open.every(row => !quoted[row.key]?.live) ? '' : '일부 '}종가 기준 평가 · {closeDates.join(', ')}{staleDates.length > 0 && ' · 이전에 받은 가격 포함'}</small>}
         <div className="asset-areas">
           <section aria-labelledby="challenge-stock"><h3 id="challenge-stock">주식</h3>
             <dl className="asset-figures">
