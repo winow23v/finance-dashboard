@@ -49,3 +49,14 @@ test('the last closed KR session: today only after the regular close, skipping w
   assert.equal(lastClosedKrDay(new Date('2026-12-14T08:30:00+09:00')), '2026-12-11')
   assert.equal(lastClosedKrDay(new Date('2026-12-13T12:00:00+09:00')), '2026-12-11')
 })
+
+test('the index re-read continues until both KR closes are in', async () => {
+  const { awaitingKrIndexClose } = await import('./marketSession.ts')
+  const quote = (id, tradingDate, status = 'available') => ({ id, tradingDate, status })
+  const day = '2026-12-15'
+  assert.equal(awaitingKrIndexClose([quote('kospi', day), quote('kosdaq', '2026-12-14')], day), true)
+  assert.equal(awaitingKrIndexClose([quote('kospi', '2026-12-14'), quote('kosdaq', day)], day), true)
+  assert.equal(awaitingKrIndexClose([quote('kospi', day), quote('kosdaq', null, 'unavailable')], day), true)
+  assert.equal(awaitingKrIndexClose([quote('kospi', day), quote('kosdaq', day)], day), false)
+  assert.equal(awaitingKrIndexClose([quote('spx', '2026-12-11')], day), false)
+})

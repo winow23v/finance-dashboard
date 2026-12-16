@@ -12,7 +12,7 @@ import { apiBacked } from './services/financeService'
 import { getKrxOverview, getMarketIndices } from './services/apiFinanceService'
 import { DataSourceInfo } from './components/InfoTip'
 import { kstStamp, krxIndexNote, tossIndexNote, type KrSession } from './services/tossMarket'
-import { lastClosedKrDay } from './services/marketSession'
+import { awaitingKrIndexClose, lastClosedKrDay } from './services/marketSession'
 import { kstDate } from './services/priceBasis'
 import { mockFinanceService } from './mocks/mockFinance'
 import type { MemberSession } from './services/membership'
@@ -534,7 +534,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const closedKrDay = lastClosedKrDay()
   // While the latest closed session has no KRX close yet, the index snapshot is read again every 10 minutes, so the
   // official value replaces a Toss or previous reading without the viewer pressing refresh.
-  const awaitingKrxClose = isApi && !!kospiQuote && (kospiQuote.status === 'unavailable' || kospiQuote.tradingDate < closedKrDay)
+  const awaitingKrxClose = isApi && !!marketQuotes && awaitingKrIndexClose(marketQuotes, closedKrDay)
   useEffect(() => {
     if (!awaitingKrxClose) return
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible') setIndexPoll(value => value + 1) }, 600_000)
