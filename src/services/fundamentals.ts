@@ -1,4 +1,5 @@
-import { fetchMemberApi } from './memberTransport'
+import { fetchMemberApi, memberDataEpoch } from './memberTransport'
+import { createRequestCache } from './requestCache.ts'
 import { readKrxStockHistory } from './stockHistoryCache'
 
 export const fundamentalDefinitions = {
@@ -74,12 +75,19 @@ export function parseFundamentals(value: unknown, symbol: string): Fundamentals 
 export class FundamentalsApiError extends Error {
   constructor(readonly status: number, readonly code?: string) { super('Fundamentals request failed') }
 }
-export async function getStockFundamentals(symbol: string, signal: AbortSignal) {
+// One answer per stock and evaluation day, shared by the ratio section, the compare screen and reopening either. The
+// statements behind it change with a filing, so a short reuse is enough; failures are never stored.
+const answers = createRequestCache<Fundamentals>(16, 5 * 60_000)
+/** `revision` changes on a manual refresh or retry, which reads again. */
+export async function getStockFundamentals(symbol: string, signal: AbortSignal, revision = '') {
   const history = await readKrxStockHistory(symbol)
   const asOf = history.quote?.tradingDate
   if (!asOf || asOf !== history.history.bars.at(-1)?.tradingDate) throw new FundamentalsApiError(422, 'CONFIRMED_MARKET_DATE_UNAVAILABLE')
   signal.throwIfAborted()
-  return getFundamentals(symbol, signal, asOf)
+  // The shared request has its own timeout: one caller leaving must not cancel it for the others.
+  const value = await answers.load(JSON.stringify([memberDataEpoch(), symbol, asOf, revision]), () => getFundamentals(symbol, new AbortController().signal, asOf))
+  signal.throwIfAborted()
+  return value
 }
 export async function getFundamentals(symbol: string, signal: AbortSignal, asOf?: string): Promise<Fundamentals> {
   if (!/^[0-9A-Z]{6}$/.test(symbol)) throw new Error('Invalid KR symbol')

@@ -392,3 +392,31 @@ test('Frankfurter retries a transient transport failure once and shares the succ
   assert.equal(latest.reference.rates.USD.KRW, 1200)
   assert.deepEqual(history.points, [{ observationDate: date, rate: 9 }])
 })
+
+test('DART filing lookups wait for a slot held by other requests and fall back to the last good filings', async () => {
+  const corps = ['00000001', '00000002', '00000003']
+  const archive = zipSync({ 'CORPCODE.xml': strToU8(`<?xml version="1.0"?><result>${corps.map((corp, i) =>
+    `<list><corp_code>${corp}</corp_code><corp_name>회사 ${i}</corp_name><stock_code>10000${i}</stock_code></list>`).join('')}</result>`) })
+  let now = Date.parse('2026-12-16T02:00:00Z')
+  let failing = false
+  const dart = createDartProvider({ key: 'test-key', clock: () => now, fetchImpl: async rawUrl => {
+    const url = new URL(rawUrl)
+    if (url.pathname.endsWith('corpCode.xml')) return new Response(archive)
+    if (failing) return new Response(null, { status: 502 })
+    const corp = url.searchParams.get('corp_code')
+    if (corp !== corps[2]) await new Promise(resolve => setTimeout(resolve, 1400))
+    return Response.json({ status: '000', list: [{ corp_code: corp, rcept_dt: '20261215', rcept_no: '20261215000001', report_nm: '주요사항보고서' }] })
+  } })
+  await dart.catalogCompanies()
+  await new Promise(resolve => setTimeout(resolve, 1050))
+  // Two lookups occupy both slots of the shared client; the third used to fail at once with PROVIDER_BUSY.
+  const results = await Promise.all(corps.map(corpCode => dart({ corpCode })))
+  assert.deepEqual(results.map(result => [result.filings.length, result.filingsError]), [[1, undefined], [1, undefined], [1, undefined]])
+  now += 86_400_000 // a new day is a new cache key
+  failing = true
+  await new Promise(resolve => setTimeout(resolve, 1050))
+  const stale = await dart({ corpCode: corps[2] })
+  assert.equal(stale.filings.length, 1)
+  assert.equal(stale.filingsError, 'PROVIDER_UNAVAILABLE')
+  assert.equal(stale.filingsAsOf, '2026-12-16T02:00:00.000Z')
+})

@@ -149,8 +149,10 @@ test('detail loading uses the cached price session for asOf rather than the cale
   assert.equal(result.evaluationDate, bar.tradingDate)
   assert.equal(fetch.mock.callCount(), 2)
   assert.ok(String(fetch.mock.calls[1].arguments[0]).endsWith('/fundamentals?asOf=2026-11-27'))
-  await service.getStockFundamentals('005930', new AbortController().signal)
-  assert.equal(fetch.mock.callCount(), 3, 'history uses the existing shared cache')
+  await Promise.all([service.getStockFundamentals('005930', new AbortController().signal), service.getStockFundamentals('005930', new AbortController().signal)])
+  assert.equal(fetch.mock.callCount(), 2, 'price history and the ratio answer are both shared')
+  await service.getStockFundamentals('005930', new AbortController().signal, 'retry')
+  assert.equal(fetch.mock.callCount(), 3, 'a manual retry reads the ratios again')
   cache.invalidateStockHistory('KR', '005930')
   history.quote = null
   await assert.rejects(service.getStockFundamentals('005930', new AbortController().signal), error =>

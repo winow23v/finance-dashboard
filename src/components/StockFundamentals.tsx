@@ -57,13 +57,13 @@ export function StockFundamentals({ symbol, market, access, revision = 0 }: {
     const controller = new AbortController()
     // Match valuation to the latest confirmed stock session, including weekends/holidays.
     // This uses the same read-only request cache as the price detail.
-    void getStockFundamentals(symbol, controller.signal).then(data => {
+    void getStockFundamentals(symbol, controller.signal, revision + ':' + retry).then(data => {
       if (!controller.signal.aborted) setResult({ identity, data })
     }, error => {
       if (!controller.signal.aborted) setResult({ identity, error: fundamentalsErrorMessage(error) })
     })
     return () => controller.abort()
-  }, [shown, identity, symbol, market, access])
+  }, [shown, identity, symbol, market, access, revision, retry])
   const current = result?.identity === identity ? result : undefined
   // Ratios are served to the owner account only (server-checked); other accounts get no section at all.
   if (access !== 'admin') return null

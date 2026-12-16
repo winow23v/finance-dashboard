@@ -104,6 +104,8 @@ export function createDartProvider({
 } = {}) {
   // Catalog and JSON requests share one limiter. Only the parsed catalog is cached in memory.
   const get = providerClient(fetchImpl, 1000, { queue: true, binary: true, maxBytes: 8 * 1024 * 1024, dailyLimit: 2000, timeoutMs: 3500 })
+  // Last good filings per company, served with their own time when a later read fails. Memory only.
+  const lastFilings = new Map()
   const filingsCache = createMarketCache({ maxEntries: 32, maxBytes: 384 * 1024, maxPending: 4, timeoutMs: 6000, wallClock: clock })
   const request = (path, params, timeoutMs, observeResponse) => get(`https://opendart.fss.or.kr/api/${path}?${new URLSearchParams({
       crtfc_key: key.trim(), ...params,
@@ -156,6 +158,17 @@ export function createDartProvider({
     return catalog
   }
 
+  // The shared client runs two requests at a time and refuses a third at once. A member's filing lookup waits a moment
+  // for a slot instead of failing because collection or another lookup is running; no extra request reaches DART.
+  async function requestWhenFree(path, params, signal) {
+    for (let attempt = 0; ; attempt++) {
+      try { return await request(path, params) } catch (error) {
+        if (error?.code !== 'PROVIDER_BUSY' || attempt >= 8 || signal?.aborted) throw error
+        await new Promise(resolve => setTimeout(resolve, 400))
+      }
+    }
+  }
+
   async function requestRows(path, params) {
     let httpStatus
     try {
@@ -187,21 +200,27 @@ export function createDartProvider({
     const end = compact(now)
     let filingsCached = false
     const filings = await readRows(async () => {
-      const result = await filingsCache.get(`${corpCode}:${end}`, { ttlMs: 5 * 60_000, staleAfterMs: 0 }, async () => ({
+      const result = await filingsCache.get(`${corpCode}:${end}`, { ttlMs: 5 * 60_000, staleAfterMs: 0 }, async signal => ({
         asOf: new Date(clock()).toISOString(),
-        data: filingsFrom(checkedRows(json(await request('list.json', {
+        data: filingsFrom(checkedRows(json(await requestWhenFree('list.json', {
           corp_code: corpCode, bgn_de: compact(now - 90 * 86_400_000), end_de: end,
           last_reprt_at: 'N', sort: 'date', sort_mth: 'desc', page_count: '30',
-        }))), corpCode),
+        }, signal))), corpCode),
       }))
       filingsCached = result.cacheHit
-      return JSON.parse(result.body)
+      const rows = JSON.parse(result.body)
+      lastFilings.delete(corpCode)
+      lastFilings.set(corpCode, { rows, asOf: result.asOf ?? result.storedAt })
+      if (lastFilings.size > 64) lastFilings.delete(lastFilings.keys().next().value)
+      return rows
     })
+    const kept = filings.error ? lastFilings.get(corpCode) : undefined
     const financials = year ? await readRows(async () => financialsFrom(checkedRows(json(await request('fnlttSinglAcnt.json', {
       corp_code: corpCode, bsns_year: year, reprt_code: dartPeriods[period],
     }))), year, period, company)) : { rows: [] }
-    if (filings.error && (!year || financials.error)) throw filings.error
-    return withHealthMetadata({ source, company, filings: filings.rows, financials: financials.rows,
+    if (filings.error && !kept && (!year || financials.error)) throw filings.error
+    return withHealthMetadata({ source, company, filings: kept?.rows ?? filings.rows, financials: financials.rows,
+      ...(kept && { filingsAsOf: kept.asOf }),
       ...(filings.error && { filingsError: filings.error.code }),
       ...(financials.error && { financialsError: financials.error.code }) },
     { usedCache: catalogCached || filingsCached, attempted: !catalogCached || !filingsCached || Boolean(year) })
