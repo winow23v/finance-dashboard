@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -115,4 +115,14 @@ test('the index history route is owner/admin only', async t => {
   const ok = await get('a.a.a')
   assert.equal(ok.statusCode, 200)
   assert.equal(ok.json().market, 'KOSDAQ')
+})
+
+test('a symlink in place of an index day is not followed', async t => {
+  const root = await temp(t)
+  const outside = join(await temp(t), 'outside.json')
+  await writeFile(outside, day('KOSPI', '2026-12-09', 4080))
+  await symlink(outside, join(root, 'index-KOSPI-2026-12-09.json'))
+  const { krx } = setup(root, { KOSPI: { 20261210: '4100.25' } })
+  await krx.indices('KOSPI')
+  assert.deepEqual((await krx.indexHistory('KOSPI')).bars.map(bar => bar.tradingDate), ['2026-12-10'])
 })

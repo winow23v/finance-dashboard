@@ -203,3 +203,28 @@ test('another member\'s account or challenge cannot be written to or read', asyn
   assert.equal((await read('alice', 'kind=challenge')).statusCode, 400)
   assert.equal((await app.inject({ url: '/api/v1/performance/valuations?kind=paper' })).statusCode, 401)
 })
+
+test('accounts that never resolve do not keep later accounts from being valued', async () => {
+  const accounts = Array.from({ length: 401 }, (_, i) => ({ ...paper([buy('2026-12-10', 1, 1000)], []), userId: alice,
+    accountId: String(i).padStart(4, '0'), revision: 1 }))
+  const reached = new Set()
+  const membership = { valuation: async (operation, args) => {
+    if (operation === 'targets') return accounts.filter(a => args.after_id === null || a.accountId > args.after_id).slice(0, 50)
+    reached.add(args.target)
+    return { saved: args.entries.length }
+  } }
+  const job = createValuationJob({ membership, krx: { closesOn: async () => ({ status: 'pending' }) }, clock: () => Date.parse('2026-12-15T00:00:00Z'), rateHistory: async () => null })
+  await job.run()
+  assert.equal(reached.has('0400'), false)
+  await job.run()
+  assert.equal(reached.has('0400'), true)
+})
+
+test('the fingerprint of a day changes with entries up to that day and with nothing later', () => {
+  const before = paper([buy('2026-12-10', 1, 1000)], [{ date: '2026-12-09', amount: 5000 }])
+  const later = paper([...before.trades, buy('2026-12-14', 1, 1000)], before.cash)
+  const edited = paper([buy('2026-12-10', 2, 1000)], before.cash)
+  assert.equal(ledgerAt(later, '2026-12-11').hash, ledgerAt(before, '2026-12-11').hash)
+  assert.notEqual(ledgerAt(later, '2026-12-14').hash, ledgerAt(before, '2026-12-14').hash)
+  assert.notEqual(ledgerAt(edited, '2026-12-11').hash, ledgerAt(before, '2026-12-11').hash)
+})

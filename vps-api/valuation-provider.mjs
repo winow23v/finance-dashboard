@@ -31,15 +31,42 @@ export function latestValuationDay(now) {
 // 07:00 KST is still the previous day (the US session of that day is running until then).
 const challengeDay = instant => isoDay(Date.parse(instant) + kstMs - 7 * hourMs)
 
+const entryDay = (target, trade) => target.kind === 'challenge' ? challengeDay(trade.executedAt) : trade.date
+
+// Fingerprint of the ledger as of any day, from one pass over it: a chain of digests over the entries in day order.
+// Checking every stored day of an account must not replay the whole ledger once per day.
+function fingerprints(target) {
+  const challenge = target.kind === 'challenge'
+  const chain = (rows, dayOf, fields) => {
+    let digest = ''
+    return rows.map(row => [dayOf(row), row]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([day, row]) => {
+      digest = createHash('sha256').update(digest + JSON.stringify(fields(row))).digest('hex')
+      return { day, digest }
+    })
+  }
+  const trades = chain(target.trades, trade => entryDay(target, trade), t => [t.market, t.exchange, t.symbol, t.side,
+    challenge ? t.executedAt : t.date, Number(t.quantity), challenge ? Number(t.amountKrw) : Number(t.price),
+    Number(t.fee ?? 0), Number(t.tax ?? 0), t.fxRate == null ? null : Number(t.fxRate)])
+  const cash = challenge ? [] : chain(target.cash, entry => entry.date, c => [c.date, Number(c.amount)])
+  const upTo = (links, date) => {
+    let low = 0, high = links.length
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (links[middle].day <= date) low = middle + 1
+      else high = middle
+    }
+    return low ? links[low - 1].digest : ''
+  }
+  return date => createHash('sha256').update(JSON.stringify([target.kind, challenge ? Number(target.principal) : null,
+    upTo(trades, date), upTo(cash, date)])).digest('hex')
+}
+
 /** Holdings, cash, external flows and realized result from the ledger entries in force at the end of day `date`. */
 export function ledgerAt(target, date) {
   const challenge = target.kind === 'challenge'
-  const trades = target.trades.filter(trade => (challenge ? challengeDay(trade.executedAt) : trade.date) <= date)
+  const trades = target.trades.filter(trade => entryDay(target, trade) <= date)
   const cashRows = challenge ? [] : target.cash.filter(entry => entry.date <= date)
-  const hash = createHash('sha256').update(JSON.stringify([target.kind, challenge ? Number(target.principal) : null,
-    trades.map(t => [t.market, t.exchange, t.symbol, t.side, challenge ? t.executedAt : t.date, Number(t.quantity),
-      challenge ? Number(t.amountKrw) : Number(t.price), Number(t.fee ?? 0), Number(t.tax ?? 0), t.fxRate == null ? null : Number(t.fxRate)]),
-    cashRows.map(c => [c.date, Number(c.amount)])])).digest('hex')
+  const hash = fingerprints(target)(date)
 
   const lots = new Map()
   let realized = 0, traded = 0, inconsistent = false, rateMissing = false
@@ -128,8 +155,9 @@ export function daysToValue(target, latest) {
   const saved = new Map(target.saved.map(row => [row.date, row]))
   const first = target.saved[0]?.date ?? last
   const days = []
+  const hashAt = fingerprints(target)
   for (const row of target.saved) {
-    if (row.date <= last && ledgerAt(target, row.date).hash !== row.hash) days.push(row.date)
+    if (row.date <= last && hashAt(row.date) !== row.hash) days.push(row.date)
   }
   const windowStart = [first, isoDay(Date.parse(last) - retryDays * dayMs)].sort().at(-1)
   for (let date = windowStart; date <= last; date = isoDay(Date.parse(date) + dayMs)) {
@@ -141,11 +169,15 @@ export function daysToValue(target, latest) {
 
 export function createValuationJob({ membership, krx, memberUs, rateHistory, clock = Date.now, log = () => {} }) {
   let running
+  // Where the next run starts. A run that uses up its budget continues after the last account it reached, so accounts
+  // whose days stay unresolved cannot keep the later ones from ever being valued.
+  let resume = null
   async function run() {
     const latest = latestValuationDay(clock())
     const summary = { event: 'valuation-run', day: latest, accounts: 0, evaluated: 0, saved: 0, pending: 0, conflicts: 0, failed: 0 }
     let history
-    let after = null
+    let after = resume
+    resume = null
     pages: for (;;) {
       const targets = await membership.valuation('targets', { after_id: after, page_size: 50 })
       if (!Array.isArray(targets)) throw new ProviderError(503, 'VALUATIONS_UNAVAILABLE')
@@ -182,7 +214,7 @@ export function createValuationJob({ membership, krx, memberUs, rateHistory, clo
         } catch {
           summary.failed++
         }
-        if (summary.evaluated >= perRunCap) break pages
+        if (summary.evaluated >= perRunCap) { resume = target.accountId; break pages }
       }
       if (targets.length < 50) break
       after = targets.at(-1).accountId
