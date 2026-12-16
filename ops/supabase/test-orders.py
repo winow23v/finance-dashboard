@@ -93,7 +93,15 @@ def place(user, kind, target, request=None, **kw):
 def placed(*args, **kw):
     answer = place(*args, **kw)
     assert answer.get('order', {}).get('status') == 'accepted', answer
+    age(answer['order']['id'])
     return answer['order']['id']
+
+
+def age(order):
+    """Moves a synthetic order's acceptance 10 seconds back, past the clock tolerance, so it can be filled without waiting."""
+    psql(f"""begin; alter table public.finance_orders disable trigger user;
+      update public.finance_orders set placed_at = placed_at - interval '10 seconds' where id = '{order}';
+      alter table public.finance_orders enable trigger user; commit;""")
 
 
 def fill_expr(order, price, rate=None, observed='clock_timestamp()'):
@@ -237,6 +245,22 @@ def main():
         assert reserved('paper', a) == 0
         assert 'account' in call(f"public.finance_portfolio_trade('{u}', '{a}', 'delete', '{sale}', {rev}, null, null)")
         case('deleting a sale that funds an open order is refused until the order is cancelled')
+
+        u = member(); a = paper(u, 100_000)
+        placed(u, 'paper', a, quantity=10)
+        assert market_trade(u, a, quantity=0.00004)['error'] == 'INSUFFICIENT_CASH'
+        assert reserved('paper', a) == 100_000
+        case('not even a fraction of a won of reserved cash can be spent by a market trade')
+
+        u = member(); a = paper(u)
+        early = place(u, 'paper', a, quantity=10)['order']['id']
+        assert fill(early, 9_000, observed="clock_timestamp() + interval '3 seconds'")['error'] == 'STALE_QUOTE'
+        assert status(early) == 'accepted'
+        case('a price stamped within the clock tolerance of acceptance does not fill')
+
+        answer = place(u, 'paper', a, market='US', symbol='AAPL', quantity=1000000000, price=1000000000, rate=1400)
+        assert answer['order']['status'] == 'rejected' and answer['order']['reason'] == 'INSUFFICIENT_CASH', answer
+        case('the largest dollar order the validation allows is refused for cash, not by a numeric overflow')
 
         # ---- idempotency and validation
         u = member(); a = paper(u); request = new_id()

@@ -81,7 +81,7 @@ export function createOrderEngine({ membership, toss, rateHistory, mayTrade, cal
     const observed = Date.parse(row.observedAt ?? '')
     if (!(row.price > 0) || !Number.isFinite(row.price) || row.currency !== currencyOf(order.market) || !Number.isFinite(observed)) return null
     const floor = priceFloor(window)
-    if (observed < floor || observed <= Date.parse(order.placedAt) || now - observed > quoteMaxAge || observed - now > 5000) return null
+    if (observed < floor || observed <= Date.parse(order.placedAt) + 5000 || now - observed > quoteMaxAge || observed - now > 5000) return null
     if (order.side === 'buy' ? !(row.price <= order.limitPrice) : !(row.price >= order.limitPrice)) return null
     return { price: row.price, priceSource, priceObservedAt: iso(observed), windowOpen: iso(window.open), windowClose: iso(window.close), priceNotBefore: iso(floor) }
   }
@@ -100,6 +100,8 @@ export function createOrderEngine({ membership, toss, rateHistory, mayTrade, cal
     const summary = { active: due.length, filled: 0 }
     if (!open.length || !ready()) return summary
     const quotes = await quotesFor([...new Set(open.map(order => order.symbol))].sort())
+    // Orders already found unfillable for lack of cash go last, so they cannot use up the freshness of the quotes for the rest.
+    open.sort((a, b) => Boolean(a.waitReason) - Boolean(b.waitReason))
     let history
     for (const order of open) {
       let fill = fillFor(order, quotes.get(order.symbol), clock())

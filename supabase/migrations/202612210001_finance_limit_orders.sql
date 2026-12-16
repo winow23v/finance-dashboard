@@ -235,7 +235,7 @@ declare
   v_open timestamptz;
   v_close timestamptz;
   v_now timestamptz;
-  v_need numeric(28, 8);
+  v_need numeric;
   refusal text;
 begin
   if kind = 'paper' then
@@ -438,7 +438,7 @@ declare
   v_close timestamptz;
   v_from timestamptz;
   v_now timestamptz;
-  v_amount numeric(28, 8);
+  v_amount numeric;
   v_cash numeric;
   v_held numeric;
   v_trade uuid;
@@ -501,8 +501,9 @@ begin
   if v_now < v_open or v_now >= v_close then
     return jsonb_build_object('error', 'MARKET_CLOSED');
   end if;
-  -- Only a price observed after the order was accepted, inside this window, within the last 120 seconds.
-  if v_observed <= ord.placed_at or v_observed < v_from or v_observed < v_now - interval '120 seconds' or v_observed > v_now + interval '5 seconds' then
+  -- Only a price observed after the order was accepted, inside this window, within the last 120 seconds. A provider clock may
+  -- run up to 5 seconds ahead (accepted below), so a price stamped within 5 seconds of acceptance may have been known before it.
+  if v_observed <= ord.placed_at + interval '5 seconds' or v_observed < v_from or v_observed < v_now - interval '120 seconds' or v_observed > v_now + interval '5 seconds' then
     return jsonb_build_object('error', 'STALE_QUOTE');
   end if;
   if (ord.side = 'buy' and v_price > ord.limit_price) or (ord.side = 'sell' and v_price < ord.limit_price) then
@@ -802,7 +803,7 @@ begin
     -- What open limit orders hold is not available to a market trade or an edit.
     if refusal is null and owned.kind = 'paper' then
       if public.finance_order_reserved_cash('paper', account) > 0
-        and public.finance_order_paper_cash(account) - public.finance_order_reserved_cash('paper', account) < -0.5 then
+        and public.finance_order_paper_cash(account) - public.finance_order_reserved_cash('paper', account) < 0 then
         refusal := jsonb_build_object('error', 'INSUFFICIENT_CASH');
       elsif action <> 'delete' and public.finance_order_reserved_shares('paper', account, next_row.market, next_row.exchange, next_row.symbol)
         > greatest(public.finance_order_paper_held(account, next_row.market, next_row.exchange, next_row.symbol), 0) then

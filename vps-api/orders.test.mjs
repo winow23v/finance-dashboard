@@ -214,6 +214,18 @@ test('engine: a stale, earlier-than-the-order, wrong-currency or missing quote f
   assert.equal(early.seen.fills.length, 0)
 })
 
+test('engine: a price stamped within the clock tolerance of acceptance may predate the order and fills nothing', async () => {
+  const skewed = engineWith({ due: [order({ placedAt: new Date(t0 - 2500).toISOString() })], rows: [quote('005930', 60_000, t0)] })
+  await skewed.engine.run()
+  assert.equal(skewed.seen.fills.length, 0)
+})
+
+test('engine: orders waiting for cash are tried after the others', async () => {
+  const run = engineWith({ due: [order({ id: 'short', waitReason: 'CASH_SHORTFALL' }), order({ id: 'fresh' })], rows: [quote('005930', 60_000, t0)] })
+  await run.engine.run()
+  assert.deepEqual(run.seen.fills.map(item => item.target), ['fresh', 'short'])
+})
+
 test('engine: no quote is requested outside trading hours, without permission or without orders', async () => {
   const closed = engineWith({ due: [order()] })
   closed.at(kst('2026-12-15T15:40:00'))
