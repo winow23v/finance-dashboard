@@ -7,6 +7,9 @@ import { WatchContext } from '../watch/WatchStar'
 import { ScreenerRow } from './ScreenerRow'
 import { SignalGuide } from './SignalGuide'
 import { Discovery } from './Discovery'
+import { followEntry, readEntry, rememberEntry } from '../../services/routes'
+
+const screenTabs = ['signals', 'discovery'] as const
 
 const preview = 5
 // What a category chip counts as meeting its rule; approaching and lost rows are left to the state view.
@@ -85,9 +88,12 @@ function States({ data, markets }: { data: ScreenOverview; markets: ScreenMarket
 
 export function Screener({ live, signedIn }: { live: boolean; signedIn: boolean }) {
   const watch = useContext(WatchContext)
-  const [prefs, setPrefs] = useState<ScreenPrefs>(loadPrefs)
+  // A tab named in the address wins over the remembered one, before the first render can request the other tab's data.
+  const [prefs, setPrefs] = useState<ScreenPrefs>(() => { const saved = loadPrefs(); return { ...saved, tab: readEntry('view', screenTabs) ?? saved.tab } })
+  useEffect(() => followEntry('view', screenTabs, tab => setPrefs(previous => previous.tab === tab ? previous : { ...previous, tab })), [])
   const [guide, setGuide] = useState(false)
   useEffect(() => { savePrefs(prefs) }, [prefs])
+  useEffect(() => { rememberEntry('view', prefs.tab) }, [prefs.tab])
   const result = useScreenOverview(live && signedIn && prefs.tab === 'signals', watch?.selected ?? [])
   const markets = selectedMarkets(prefs.market)
   const data = result?.data

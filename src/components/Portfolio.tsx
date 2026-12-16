@@ -1,3 +1,4 @@
+import { followEntry, readEntry, rememberEntry } from '../services/routes'
 import { FxBasis, type FxBasisInfo } from './FxBasis'
 import { track } from '../services/analytics'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -24,6 +25,7 @@ import { OrdersPanel } from './orders/OrdersPanel'
 import { useOrders } from './orders/useOrders'
 import { reservedShares } from '../services/orders'
 
+const accounts = ['real', 'paper'] as const
 const tone = (value: number | null | undefined) => !value ? 'flat' : value > 0 ? 'up' : 'down'
 const quantityText = (value: number) => financialNumber(value, value % 1 ? 4 : 0)
 /** Where a row's price comes from, for the label line of the narrow card (the wide table keeps it under the price). */
@@ -38,8 +40,10 @@ const sampleTrades: Transaction[] = [
 ]
 
 export function Portfolio({ live, userId, usdKrw, usdKrwDate, fxBasis, kospi }: { fxBasis?: FxBasisInfo; live: boolean; userId?: string; usdKrw: number | null; usdKrwDate?: string; kospi?: { date: string; close: number } }) {
-  const [account, setAccount] = useState<PortfolioAccount>('real')
+  const [account, setAccount] = useState<PortfolioAccount>(() => readEntry('account', accounts) ?? 'real')
   const [preview, setPreview] = useState(false)
+  // Declared before the queued trade below, which names its own account and wins.
+  useEffect(() => followEntry('account', accounts, next => { setPreview(false); setAccount(next) }), [])
   const [startAdd, setStartAdd] = useState(0)
   const view = useMemberPortfolio(userId)
   // Without a signed-in member there is only the read-only sample.
@@ -59,6 +63,7 @@ export function Portfolio({ live, userId, usdKrw, usdKrwDate, fxBasis, kospi }: 
     return () => window.removeEventListener(tradeQueuedEvent, take)
   }, [])
   const clearQueued = useCallback(() => setQueued(undefined), [])
+  useEffect(() => { rememberEntry('account', account) }, [account])
   useEffect(() => { track('portfolio_view', { account_type: account }) }, [account])
   const ledger = { live, userId, usdKrw, usdKrwDate, fxBasis, kospi }
   const retry = <button type="button" className="button button-sm" onClick={() => { if (userId) void loadPortfolio(userId, true) }}>다시 불러오기</button>

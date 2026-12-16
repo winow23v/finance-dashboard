@@ -1,4 +1,5 @@
-import { BarChart3, BookOpen, Briefcase, Calendar, Globe, Search, Settings, Star, Trophy, type LucideIcon } from 'lucide-react'
+import { ArrowLeftRight, BarChart3, BookOpen, Briefcase, Building2, Calendar, FlaskConical, GitCompareArrows, Globe, Radar, Search, ServerCog, Settings, Star, Trophy, UserCheck, type LucideIcon } from 'lucide-react'
+import { href } from './routes'
 
 export type NavItem = { id: string; label: string; icon: LucideIcon }
 
@@ -17,3 +18,21 @@ export const mainMenu = [
 
 /** On phones these sit in the bottom bar; the rest of the menu opens from 전체. */
 export const bottomMenu = mainMenu.slice(0, 4)
+
+export type MenuTile = { label: string; to: string; icon: LucideIcon }
+
+/** The phone's full menu: every screen that exists for this viewer, grouped by what it is for. */
+export function mobileMenuGroups({ signedIn, admin, live, extra = [] }: { signedIn: boolean; admin: boolean; live: boolean; extra?: readonly MenuTile[] }) {
+  const tile = (id: string, label: string, icon: LucideIcon, query = ''): MenuTile => ({ label, icon, to: href(id) + query })
+  return [
+    { label: '시장 데이터', items: [tile('overview', '홈', BarChart3), tile('domestic', '국내 시장', Building2), tile('global', '해외 시장', Globe),
+      ...(live ? [tile('economy/fx/USD/KRW', '환율', ArrowLeftRight)] : []), tile('economy', '경제지표', Calendar)] },
+    { label: '투자 분석', items: [tile('compare', '투자 신호', Search, '?view=signals'), tile('compare', '자동발굴', Radar, '?view=discovery'),
+      tile('compare/ab', 'A vs B 비교', GitCompareArrows), ...extra] },
+    { label: '투자 관리', items: [tile('watchlist', '관심종목', Star),
+      ...(signedIn ? [tile('portfolio', '실전 계좌', Briefcase, '?account=real'), tile('portfolio', '모의 계좌', FlaskConical, '?account=paper')] : [tile('portfolio', '포트폴리오', Briefcase)]),
+      tile('challenge', '투자 챌린지', Trophy), ...(signedIn ? [tile('journal', '투자 일지', BookOpen)] : [])] },
+    { label: '설정', items: [tile('settings', '설정', Settings),
+      ...(admin ? [tile('members', '회원 승인 관리', UserCheck), tile('providers', '공급자 운영 상태', ServerCog)] : [])] },
+  ]
+}

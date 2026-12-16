@@ -5,7 +5,7 @@ import { LoadingSkeleton } from './components/LoadingSkeleton'
 import { CommandPalette, type PaletteEntry } from './components/CommandPalette'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
-  ArrowLeft, ChevronDown, Flame, Menu, MonitorSmartphone, Moon, PanelLeftClose, PanelLeftOpen, RefreshCw, Sun, UserRound, X, Settings,
+  ArrowLeft, ChevronDown, Ellipsis, Flame, LayoutGrid, MonitorSmartphone, Moon, PanelLeftClose, PanelLeftOpen, RefreshCw, Sun, UserRound, X, Settings,
 } from 'lucide-react'
 import { apiBacked } from './services/financeService'
 import { getKrxOverview, getMarketIndices } from './services/apiFinanceService'
@@ -54,7 +54,7 @@ import { StatusDot, type DataTone } from './components/shell/StatusDot'
 import { SectionNav } from './components/SectionNav'
 import { LazySection } from './components/LazySection'
 import { setMemberSession } from './services/memberTransport'
-import { bottomMenu, mainMenu, type NavItem } from './services/navigation'
+import { bottomMenu, mainMenu, mobileMenuGroups, type NavItem } from './services/navigation'
 import { PortfolioSnapshot } from './components/overview/PortfolioSnapshot'
 import { EconomySummary } from './components/overview/EconomySummary'
 import { MarketBriefing, type Mover } from './components/overview/MarketBriefing'
@@ -66,7 +66,7 @@ import { cachedName, defaultUsNames, koreanAliases, pendingNameLabel, useSymbolN
 import { searchKrxListings } from './services/krxSearch'
 import { tossIndexFor, useTossIndices } from './services/tossIndicesShared'
 import type { MarketSymbol } from './types/marketSymbol'
-import { href, pageOfPath } from './services/routes'
+import { goBack, href, pageOfPath, parentOf } from './services/routes'
 import { pageKind, track } from './services/analytics'
 import { useAnalytics } from './services/useAnalytics'
 
@@ -177,12 +177,12 @@ function routePage(defaultMarket: SettingsState['market']): Page | undefined {
   if (hash === 'companies/us') return 'global'
   // The standalone DART search page was removed: old links land on the market overview.
   if (hash === 'companies') {
-    history.replaceState(null, '', href('overview'))
+    history.replaceState(history.state, '', href('overview'))
     return 'overview'
   }
   // FX display settings moved to 설정; keep the old link working.
   if (hash === 'economy/fx-settings') {
-    history.replaceState(null, '', href('settings/fx'))
+    history.replaceState(history.state, '', href('settings/fx'))
     return 'settings'
   }
   if (hash === 'settings/fx') return 'settings'
@@ -448,10 +448,14 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const navSection = detailMarket ? 'market' : section
   // Closing returns to the page underneath without a route change (no reload, no scroll jump).
   const closeInformation = () => {
-    if (informationHash()) history.replaceState(null, '', location.pathname + location.search)
+    if (informationHash()) history.replaceState(history.state, '', location.pathname + location.search)
     setInformation(undefined)
   }
   const pageLabel = index?.name ?? current?.label
+  const parent = parentOf(tab)
+  // The phone header names the screen; the page's own h1 stays in the document for assistive technology.
+  const headerTitle = stock ? cachedName(stock) ?? stock.symbol : market ? (market === 'KR' ? '국내 시장' : '해외 시장') : fxPair ? '환율'
+    : tab === 'compare/ab' ? 'A vs B 비교' : adminPages.find(page => page.id === tab && page.id !== 'settings')?.label ?? pageLabel
   const fx = snapshot?.quotes.find(quote => quote.kind === 'fx')
   const toggleWatch: typeof toggle = (listing) => {
     if (!blocked) track(watchlist.some(item => favoriteKey(item) === favoriteKey(listing)) ? 'watchlist_remove' : 'watchlist_add', { market: listing.market })
@@ -568,6 +572,11 @@ export function App({ member, signOut, accountBusy, accountError }: {
       document.getElementById('main-content')?.focus()
     }}>본문으로 이동</a>
     <header className="topbar">
+      <div className="mobile-header-lead">
+        {parent ? <button type="button" className="icon-button" aria-label="이전 화면" title="이전 화면" onClick={() => goBack(parent)}><ArrowLeft size={20} strokeWidth={1.75} aria-hidden="true" /></button>
+          : <a className="icon-button" href={href('overview')} aria-label="홈"><img src={import.meta.env.BASE_URL + 'favicon.svg?v=19k'} alt="" width={28} height={28} /></a>}
+        <span className="mobile-title" aria-hidden="true">{headerTitle}</span>
+      </div>
       <a className="brand" href={href('overview')} aria-label={isApi ? 'Finance Dashboard' : 'Finance Dashboard (DEMO 모드)'}>
         <img className="brand-icon" src={import.meta.env.BASE_URL + 'favicon.svg?v=19k'} alt="" width={28} height={28} />
         <span className="brand-copy">
@@ -595,7 +604,11 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {/* Kept in place on stock pages (they have their own), so the header never reflows. */}
         <button className={stock ? 'icon-button stock-refresh' : 'icon-button'} onClick={refresh} disabled={refreshDisabled}
           aria-label={refreshLabel} title={refreshLabel}><RefreshCw className={refreshing ? 'refresh-spin' : undefined} size={17} strokeWidth={1.75} /></button>
-        <button className="icon-button" aria-label={themeLabel} title={themeLabel}
+        <button type="button" className="icon-button mobile-menu-trigger" aria-label="전체 메뉴" title="전체 메뉴"
+          aria-haspopup="dialog" aria-controls="mobile-menu" aria-expanded={menuOpen} onClick={openMobileMenu}>
+          <LayoutGrid size={19} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+        <button className="icon-button theme-button" aria-label={themeLabel} title={themeLabel}
           onClick={() => setSettings(previous => ({ ...previous, theme: themeCycle[previous.theme] }))}>
           <ThemeIcon size={18} strokeWidth={1.75} aria-hidden="true" />
         </button>
@@ -765,7 +778,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
       {navigationLinks(bottomMenu, () => undefined)}
       <button type="button" aria-haspopup="dialog" aria-controls="mobile-menu" aria-expanded={menuOpen}
         className={bottomMenu.some(item => item.id === navSection) ? undefined : 'mobile-menu-active'}
-        onClick={openMobileMenu}><Menu className="navigation-icon" size={18} strokeWidth={1.75} aria-hidden="true" /><span>전체</span></button>
+        onClick={openMobileMenu}><Ellipsis className="navigation-icon" size={18} strokeWidth={1.75} aria-hidden="true" /><span>더보기</span></button>
     </nav>
     <dialog id="mobile-menu" ref={menuDialog} aria-labelledby="mobile-menu-title" onClose={onMobileMenuClose}
       onPointerDown={event => { backdropPress.current = onMenuBackdrop(event) }}
@@ -778,10 +791,18 @@ export function App({ member, signOut, accountBusy, accountError }: {
         <button type="button" className="icon-button" aria-label="닫기" title="닫기"
           onClick={() => menuDialog.current?.close()}><X size={18} /></button>
       </div>
-      <nav className="side-navigation" aria-label="전체 메뉴">{navigationLinks(
-        [...mainMenu.slice(bottomMenu.length), ...(!isApi ? [trends] : [])],
-        closeMobileMenuForNavigation,
-      )}</nav>
+      <nav className="mobile-menu-groups" aria-label="전체 메뉴">
+        {mobileMenuGroups({ signedIn: !!screenUser, admin: !!member?.admin, live: isApi, extra: !isApi ? [{ ...trends, to: href(trends.id) }] : [] }).map(group =>
+          <section key={group.label}><h3>{group.label}</h3>
+            <ul>{group.items.map(({ label, to, icon: Icon }) => <li key={to}>
+              <a href={to} aria-current={to === href(tab) ? 'page' : undefined} onClick={() => {
+                closeMobileMenuForNavigation()
+                const page = pageOfPath(to.split('?')[0])
+                if (page) track('navigation_click', { tab_name: pageKind(page).tab_name })
+              }}><span className="mobile-menu-icon"><Icon size={22} strokeWidth={1.75} aria-hidden="true" /></span><span>{label}</span></a>
+            </li>)}</ul>
+          </section>)}
+      </nav>
     </dialog>
   </div></WatchContext.Provider>
 }
