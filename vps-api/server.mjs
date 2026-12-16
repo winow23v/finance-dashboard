@@ -27,6 +27,7 @@ import { createMembership, memberStatuses, uuidPattern } from './membership-prov
 import { registerPortfolio } from './portfolio-provider.mjs'
 import { registerChallenge } from './challenge-provider.mjs'
 import { registerJournal } from './journal-provider.mjs'
+import { registerOrders } from './order-provider.mjs'
 import { createValuationJob, registerValuations } from './valuation-provider.mjs'
 import { ProviderError, withHealthMetadata } from './public-provider.mjs'
 import { createIndexSnapshot, marketIndices } from './market-index-provider.mjs'
@@ -111,6 +112,8 @@ export async function buildApp({
   challengeClock,
   challengeSettleMs = 0,
   challengeFills,
+  // Simulated limit orders: how often the fill engine looks. 0 keeps the timer off (tests); the routes exist either way.
+  orderEveryMs = 0,
   // Daily account valuation job (FINANCE_DAILY_VALUATION=1). 0 keeps it off; the read route exists either way.
   valuationEveryMs = 0,
   discoveryFile,
@@ -302,6 +305,9 @@ export async function buildApp({
       krx: memberKrx, memberUs: usValuation, rateHistory: () => fx.history('USD/KRW', '1Y'),
       log: entry => console.info(JSON.stringify(entry)) }) : null })
     registerChallenge(app, { membership, toss, clock: challengeClock, ...(challengeFills !== undefined && { fillsEnabled: challengeFills }), settleEveryMs: challengeSettleMs,
+      rateHistory: () => providerHealth.observe('fx', () => fx.history('USD/KRW', '1Y')),
+      log: entry => app.log.warn(entry) })
+    registerOrders(app, { membership, toss, clock: challengeClock, ...(challengeFills !== undefined && { fillsEnabled: challengeFills }), everyMs: orderEveryMs,
       rateHistory: () => providerHealth.observe('fx', () => fx.history('USD/KRW', '1Y')),
       log: entry => app.log.warn(entry) })
     app.get('/api/v1/session', {
@@ -991,6 +997,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       memberKrx,
       memberUs,
       challengeSettleMs: 60_000,
+      orderEveryMs: 30_000,
       valuationEveryMs: process.env.FINANCE_DAILY_VALUATION === '1' ? 30 * 60_000 : 0,
       discoveryFile: process.env.FINANCE_MEMBER_KRX === '1' ? join(memberKrxCacheDir(), 'discovery-v1.json') : undefined,
       // Opt-in (US_INTRADAY_QUOTES=1 or FINNHUB_API_KEY); without either the US screens keep the daily close.
