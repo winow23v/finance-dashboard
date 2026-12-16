@@ -1,7 +1,7 @@
 import { useContext } from 'react'
 import { ArrowUpRight, Radar } from 'lucide-react'
 import { href } from '../../services/routes'
-import { interleave, isRisk, marketName, selectedMarkets, useScreenOverview, type ScreenRow } from '../../services/screener'
+import { interleave, isRisk, marketName, selectedMarkets, signalAge, useScreenOverview, type ScreenRow } from '../../services/screener'
 import { WatchContext } from '../watch/WatchStar'
 import { ScreenerRow } from './ScreenerRow'
 import { pickSignalRows } from '../../services/signalPick'
@@ -25,19 +25,28 @@ export function SignalWidget({ live, signedIn, first = 'KR', trading = false }: 
   // A stock is the same stock only in the same market.
   const key = (row: ScreenRow) => row.m + ':' + row.s
   // Watchlist stocks with a new signal, then other new ones, then continuing ones, then approaching ones.
-  const weight = (row: ScreenRow) => (watched.has(key(row)) && row.st === 'confirmed' ? 0 : row.st === 'confirmed' ? 1 : row.st === 'held' ? 2 : 3) * 10 + (watched.has(key(row)) ? 0 : 1)
-  const rows = data ? [...data.watch, ...Object.values(data.top).flatMap(top => markets.flatMap(market => top[market] ?? []))] : []
-  const pick = (risk: boolean) => {
-    const own = (market: ScreenRow['m']) => rows.filter(row => row.m === market && isRisk(row) === risk)
+  const fresh = (row: ScreenRow) => signalAge(row) === 'fresh' && data?.markets[row.m].status !== 'stale'
+  const weight = (row: ScreenRow) => (fresh(row) ? (watched.has(key(row)) ? 0 : 1) : signalAge(row) === 'approach' ? 3 : 2) * 10 + (watched.has(key(row)) ? 0 : 1)
+  // Earlier one-day confirmations and signals that were left are not today's signals; the full list shows them as past.
+  const rows = (data ? [...data.watch, ...Object.values(data.top).flatMap(top => markets.flatMap(market => top[market] ?? []))] : []).filter(row => signalAge(row) !== 'past')
+  const pick = (from: ScreenRow[], risk: boolean) => {
+    const own = (market: ScreenRow['m']) => from.filter(row => row.m === market && isRisk(row) === risk)
       .sort((a, b) => weight(a) - weight(b) || a.age - b.age || b.money - a.money)
     // Each market keeps its own turnover order; the priority still decides across markets.
     return interleave(markets.map(own)).sort((a, b) => weight(a) - weight(b) || a.age - b.age)
   }
-  const list = pickSignalRows(pick(false), pick(true), key, shown)
+  // Each section has its own rows: with one shared cap, today's signals would use it up and the other section would look empty.
+  const part = (from: ScreenRow[], size: number) => pickSignalRows(pick(from, false), pick(from, true), key, size)
+  const today = part(rows.filter(fresh), shown)
+  const todayKeys = new Set(today.map(key))
+  const parts = [['오늘 확인된 신호', today], ['유지·관찰 중인 신호', part(rows.filter(row => !fresh(row) && !todayKeys.has(key(row))), 3)]] as const
   const total = (read: (summary: NonNullable<typeof data>['summary']['KR']) => number) => markets.reduce((sum, market) => sum + read(data!.summary[market]), 0)
   const judged = !!data && markets.some(market => data.markets[market].tradingDate && data.markets[market].status !== 'failed')
   const unique = !!data && markets.every(market => data.summary[market].unique)
-  const groups = !data ? [] : unique
+  const split = !!data && unique && markets.every(market => data.summary[market].unique!.fresh !== undefined)
+  const groups = !data ? [] : split
+    ? [['up', '오늘 확인', total(item => item.unique!.fresh!)], ['held', '유지', total(item => item.unique!.held!)], ['watch', '관찰', total(item => item.unique!.watch)], ['down', '하락·위험', total(item => item.unique!.risk!)]] as const
+    : unique
     ? [['up', '상승', total(item => item.unique!.up)], ['down', '하락', total(item => item.unique!.down)], ['watch', '관찰', total(item => item.unique!.watch)]] as const
     : [['up', '상승', total(item => item.fresh + item.held)], ['down', '하락', total(item => item.risk)], ['watch', '관찰', total(item => item.approach)]] as const
   return <section className="panel signal-widget" aria-labelledby="signal-widget-title">
@@ -46,7 +55,9 @@ export function SignalWidget({ live, signedIn, first = 'KR', trading = false }: 
         {judged && <DataSourceInfo label="투자 신호 집계 기준">
           {markets.map(market => <p key={market}><strong>{marketName[market]}</strong> {data.markets[market].analyzed != null && `분석 대상 ${count(data.markets[market].analyzed!)}종목 · `}신호 해당 {count(data.summary[market].symbols)}종목{data.markets[market].tradingDate && ` · 기준일 ${data.markets[market].tradingDate}`}</p>)}
           <p><strong>신호 해당</strong> 접근·확인·유지·이탈 신호가 하나라도 있는 종목을 시장+종목코드로 한 번씩 센 수입니다. 두 시장의 값을 더해 표시합니다.</p>
-          {unique ? <><p><strong>상승</strong> 위험 신호가 아닌 신호가 확인·유지 중인 종목 · <strong>하락</strong> 하락·이탈 위험 신호가 있는 종목 · <strong>관찰</strong> 위험 신호가 아닌 신호에 접근 중인 종목</p>
+          {split ? <><p><strong>오늘 확인</strong> 최신 확정 일봉에서 새로 확인된 종목 · <strong>유지</strong> 이전 거래일에 발생해 최신 확정 일봉에서도 조건을 유지하는 종목 · <strong>관찰</strong> 조건에 접근 중인 종목 · <strong>하락·위험</strong> 현재 하락·이탈 위험 신호(접근·확인·유지)가 있는 종목</p>
+            <p>앞의 세 그룹은 위험 신호를 뺀 신호만 셉니다. 한 종목에 여러 신호가 있으면 여러 그룹에 함께 들어가므로 합은 신호 해당 종목 수와 다릅니다. 이전 거래일의 1회성 확인과 이미 벗어난 신호는 과거 신호이며 오늘 확인에 넣지 않습니다.</p></>
+          : unique ? <><p><strong>상승</strong> 위험 신호가 아닌 신호가 확인·유지 중인 종목 · <strong>하락</strong> 하락·이탈 위험 신호가 있는 종목 · <strong>관찰</strong> 위험 신호가 아닌 신호에 접근 중인 종목</p>
             <p>한 종목에 여러 신호가 있으면 여러 그룹에 함께 들어갑니다. 그래서 세 그룹의 합은 신호 해당 종목 수와 다르고, 이탈 상태만 있는 종목은 상승·관찰에 들어가지 않습니다.</p></>
             : <p>아래 수치는 종목 수가 아니라 신호 건수입니다. 한 종목의 여러 신호가 각각 세어집니다.</p>}
           <p>확정 일봉으로 계산하며 열람 권한에 따라 포함되는 신호가 같게 적용됩니다.</p>
@@ -67,8 +78,11 @@ export function SignalWidget({ live, signedIn, first = 'KR', trading = false }: 
                   const state = meta.pendingBoards?.length ? `(${meta.pendingBoards.join('·')} 미수집)` : meta.status === 'stale' ? '(이전 결과)' : ''
                   return `${marketName[market]} ${meta.status === 'failed' ? '계산 실패' : meta.status === 'unsupported' ? '미지원' : meta.tradingDate ?? '데이터 없음'}${state}`
                 }).join(' · ')}{trading && ' · 장중 가격 변화는 신호에 반영되지 않습니다'}</p>
-                {list.length ? <ul className="screen-list">{list.map(row => <ScreenerRow key={key(row)} row={row} extra={(row.all?.length ?? 1) - 1} />)}</ul>
-                  : <p className="side-empty">조건을 충족한 종목이 없습니다.</p>}
+                {parts.map(([title, part]) => <section key={title} className="screen-part">
+                  <h3 className="screen-part-title">{title}{part.length > 0 && <small> · {part.length}종목 표시</small>}</h3>
+                  {part.length ? <ul className="screen-list">{part.map(row => <ScreenerRow key={key(row)} row={row} extra={(row.all?.length ?? 1) - 1} />)}</ul>
+                    : <p className="side-empty">{title.startsWith('오늘') ? '표시할 신규 확인 종목이 없습니다.' : '이 요약에 표시할 종목이 없습니다. 전체 목록은 더 보기에서 확인할 수 있습니다.'}</p>}
+                </section>)}
               </>}
   </section>
 }

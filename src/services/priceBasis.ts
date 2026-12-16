@@ -50,29 +50,6 @@ export function selectDailyProvider({ krx, toss, now = Date.now() }: {
   return { provider: 'krx', history: krx ?? null, reason: !longer ? 'toss-shorter-than-krx' : 'toss-older-than-krx', excludedUnconfirmed: candidate.excludedUnconfirmed }
 }
 
-export type IntegratedChange = {
-  referencePrice: number | null
-  referenceDate: string | null
-  referenceKind: 'previous-close' | 'latest-close' | null
-  change: number | null
-  percent: number | null
-  tradeDate: string
-}
-// krx: the latest confirmed KRX close with its own change versus the previous close.
-// A trade on the close date is compared with the previous close (same-day move); a later trade is compared with that close.
-export function integratedChange(tradePrice: number, observedAt: string, krx: { price: number; change: number | null; tradingDate: string } | null | undefined): IntegratedChange {
-  const tradeDate = kstDate(observedAt)
-  const none = { referencePrice: null, referenceDate: null, referenceKind: null, change: null, percent: null, tradeDate }
-  if (!krx || !Number.isFinite(tradePrice) || tradePrice <= 0 || !(krx.price > 0)) return none
-  let reference: number, referenceKind: IntegratedChange['referenceKind'], referenceDate: string | null
-  if (tradeDate > krx.tradingDate) { reference = krx.price; referenceKind = 'latest-close'; referenceDate = krx.tradingDate }
-  else if (tradeDate === krx.tradingDate && krx.change !== null) { reference = krx.price - krx.change; referenceKind = 'previous-close'; referenceDate = null }
-  else return none
-  if (!(reference > 0)) return none
-  const change = tradePrice - reference
-  return { referencePrice: reference, referenceDate, referenceKind, change, percent: (change / reference) * 100, tradeDate }
-}
-
 // The WebSocket trade and the REST last trade are the same kind of observation: the one with the newer
 // trade time wins. A value without a trade time never replaces one that has it.
 export function newerTrade<T extends { observedAt: string | null }>(stream: T | null | undefined, rest: T | null | undefined): { trade: T; via: 'stream' | 'rest' } | null {
@@ -130,4 +107,27 @@ export function displayedBasis(liveDates: readonly (string | null)[], closeDate:
   const days = live[0] === live.at(-1) ? short(live[0]!) : `${short(live[0]!)}~${short(live.at(-1)!)}`
   return live.length === liveDates.length ? { label: `토스 ${days} 최근 체결가 · 확정 종가 아님`, kind: 'live' }
     : { label: `부분 갱신 · 토스 ${days} 체결가 ${live.length}종목 + ${close} ${liveDates.length - live.length}종목`, kind: 'mixed' }
+}
+
+// ---- One holding's valuation price, while its requests are in any state ----
+export type HoldingQuote = { price: number | null; change: number | null; date: string | null; delayed?: boolean; live?: string }
+/** loading: still waiting · ok: live trade or a fresh confirmed close · stale: an earlier good price · failed: nothing usable. */
+export type HoldingQuoteStatus = 'loading' | 'ok' | 'stale' | 'failed'
+/**
+ * Order: a valid live trade, the confirmed close, the last good close held in memory, then unknown. A live trade does not
+ * wait for the confirmed request. `undefined` = still loading with nothing to show. Cost is never used as a price.
+ */
+export function holdingQuote(market: 'KR' | 'US', input: {
+  confirmed: HoldingQuote | undefined; cached: HoldingQuote | undefined; trade: LastTrade | null | undefined
+  krPrevious?: KrPreviousDay; waited: boolean
+}): { quote: HoldingQuote | undefined; status: HoldingQuoteStatus } {
+  const usable = (value: HoldingQuote | undefined) => value?.price != null && value.date ? value : undefined
+  const close = usable(input.confirmed) ?? usable(input.cached)
+  const selected = selectQuote(market, close ? { price: close.price!, change: close.change, changePercent: null, tradingDate: close.date! } : undefined,
+    input.trade, input.krPrevious)
+  if (selected?.live) return { quote: { price: selected.price, change: selected.change ?? null, date: selected.tradingDate, live: selected.live.observedAt }, status: 'ok' }
+  if (usable(input.confirmed)) return { quote: input.confirmed, status: input.confirmed!.delayed ? 'stale' : 'ok' }
+  if (close && (input.confirmed || input.waited)) return { quote: { ...close, delayed: true }, status: 'stale' }
+  if (input.confirmed || input.waited) return { quote: { price: null, change: null, date: null }, status: 'failed' }
+  return { quote: undefined, status: 'loading' }
 }

@@ -11,7 +11,6 @@ import { lazy, Suspense, useEffect, useRef, useMemo, useState, type ReactNode } 
 import { FinanceApiError, getKrxAnalysis, getKrxStocks, marketRequestMessage } from '../services/apiFinanceService'
 import { calculatePriceReturns, emaWindows, smaWindows } from '../services/technicalIndicators'
 import type { KrxAnalysis as Analysis } from '../types/finance'
-import { Change } from './QuoteDisplay'
 import { krxStateLabels } from './KrxStocks'
 import { KrxAfterHoursStatus } from './KrxAfterHoursStatus'
 import { StockDisclosures } from './Disclosures'
@@ -22,7 +21,7 @@ import type { KrxStocks } from '../types/finance'
 import { selectDailyProvider } from '../services/priceBasis'
 import { useTossDaily } from '../services/useTossOwner'
 import { cachedName, useSymbolNames } from '../services/symbolNames'
-import { LiveTossQuote } from './LiveTossQuote'
+import { LiveTossQuote, StockPrice, useStockQuote } from './LiveTossQuote'
 import { InfoTip } from './InfoTip'
 
 const StockHistoryChart = lazy(() => import('./StockHistoryChart'))
@@ -90,6 +89,8 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
   }, [market, date, symbol])
   const tick = listing?.symbol === symbol && market && date ? confirmedKrxTick(listing.data, market, symbol, date) : undefined
   const quote = data?.quote
+  // One read of the live trade for the header and the line under the chart. Daily bars and indicators keep the confirmed close.
+  const price = useStockQuote(symbol, 'KR', quote ? { price: quote.price, change: quote.change, changePercent: quote.changePercent, tradingDate: quote.tradingDate } : undefined)
   const toss = useTossDaily(symbol)
   useSymbolNames()
   const knownName = cachedName({ market: 'KR', symbol })
@@ -124,7 +125,7 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
       : 'message' in result || !data ? <><div className="detail-state"><p role="alert">{'message' in result ? result.message : '자료 없음'}</p>
         <p>최신 위험 상태 확인 불가</p>
         <button className="button" onClick={() => { setResult(undefined); retry(value => value + 1) }}>다시 조회</button></div>
-        {invite}<LiveTossQuote symbol={symbol} />{chartExtra}{notes}</>
+        {invite}<LiveTossQuote state={price} header={false} />{chartExtra}{notes}</>
         : <>
           <header className="analysis-quote">
             <div className="stock-identity">
@@ -133,15 +134,10 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
               {data.fullName && data.fullName !== data.name && data.fullName.replace(/\s*보통주$/, '') !== data.name && <small>{data.fullName}</small>}
               <small>{data.symbol}, {data.market} (XKRX), KRW{data.shareClass && ' / ' + data.shareClass}</small>
             </div>
-            {quote ? <div className="analysis-price">
-              <small>KRX 정규장 종가</small>
-              <strong>{formatAnalysisPrice(quote.price, 'KRW')}</strong>
-              {quote.change !== null && quote.changePercent !== null &&
-                <Change market="KR" quote={{ change: quote.change, percent: quote.changePercent }} detailed />}
-            </div> : <p className="state">최신 공식 종가 없음</p>}
+            {price.selected ? <StockPrice state={price} closeLabel="KRX 정규장 종가" /> : <p className="state">최신 공식 종가 없음</p>}
             {actions}
             <div className="analysis-meta">
-              {quote && <span><Clock size={14} aria-hidden="true" /> 거래일 <time dateTime={quote.tradingDate}>{quote.tradingDate}</time></span>}
+              {quote && !price.selected?.live && <span><Clock size={14} aria-hidden="true" /> 거래일 <time dateTime={quote.tradingDate}>{quote.tradingDate}</time></span>}
               {(data.usingPreviousClose || (data.reason && data.reason !== 'before-collection' && data.reason !== 'weekend')) && <span className="detail-attention">{data.usingPreviousClose ? "이전 정상 종가 사용" : data.reason && krxStateLabels[data.reason]}</span>}
             </div>
           </header>
@@ -153,7 +149,7 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
             chart={<Suspense fallback={<LoadingSkeleton message="가격 차트를 준비하는 중입니다." shape="chart" />}>
               <StockHistoryChart history={history ?? data.history} symbol={symbol} minute={owner} />
             </Suspense>}
-            live={<LiveTossQuote symbol={symbol} reference={quote ? { price: quote.price, change: quote.change, tradingDate: quote.tradingDate } : null} />}
+            live={<LiveTossQuote state={price} />}
             more={<>
           <section className="technical-detail-group technical-tabs" aria-label="기술적 지표 상세">
             <h3>기술적 지표 상세</h3>

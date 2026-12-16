@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState } from 'react'
 import { BookOpen } from 'lucide-react'
 import { categories, interleave, loadPrefs, marketFilters, marketName, savePrefs, selectedMarkets, signals, stateNames, useScreenList, useScreenOverview,
-  type MarketMeta, type ScreenMarket, type ScreenOverview, type ScreenPrefs, type ScreenRow, type SignalState } from '../../services/screener'
+  signalAge, type MarketMeta, type ScreenMarket, type ScreenOverview, type ScreenPrefs, type ScreenRow, type SignalState } from '../../services/screener'
 import { LoadingSkeleton } from '../LoadingSkeleton'
 import { WatchContext } from '../watch/WatchStar'
 import { ScreenerRow } from './ScreenerRow'
@@ -32,8 +32,13 @@ function FullList({ path, markets, showAll, states, expected }: { path: string; 
   const items = interleave(markets.map(market => result.data!.items.filter(row => row.m === market && (!states || states.includes(row.st)))))
   const total = expected ?? markets.reduce((sum, market) => sum + (result.data!.total[market] ?? 0), 0)
   if (!items.length) return <p className="state" role="status">조건을 충족한 종목이 없습니다.</p>
+  const list = (rows: ScreenRow[]) => <ul className="screen-list">{rows.map(row => <ScreenerRow key={row.m + row.s + row.sig} row={row} />)}</ul>
+  const visible = items.slice(0, limit)
+  // 확인 holds both today's confirmations and one-day events from earlier bars: they are listed apart.
+  const parts = [['오늘 확인된 신호', visible.filter(row => signalAge(row) === 'fresh')], ['유지·관찰 중인 신호', visible.filter(row => ['held', 'approach'].includes(signalAge(row)))],
+    ['과거 신호', visible.filter(row => signalAge(row) === 'past')]] as const
   return <>
-    <ul className="screen-list">{items.slice(0, limit).map(row => <ScreenerRow key={row.m + row.s + row.sig} row={row} />)}</ul>
+    {parts.map(([title, rows]) => rows.length > 0 && <section key={title} className="screen-part"><h3 className="screen-part-title">{title}</h3>{list(rows)}</section>)}
     {items.length > limit && <button type="button" className="button button-sm" onClick={() => setLimit(value => value + 100)}>더 보기 ({limit}/{items.length})</button>}
     {total > items.length && <p className="heatmap-meta">전체 {total.toLocaleString('ko-KR')}건 중 시장별 거래대금·상태 순 상위를 표시합니다.</p>}
   </>

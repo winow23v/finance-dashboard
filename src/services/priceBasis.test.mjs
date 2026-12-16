@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { selectQuote } from './priceBasis.ts'
 import { test } from 'node:test'
-import { confirmedTossHistory, integratedChange, newerTrade, selectDailyProvider } from './priceBasis.ts'
+import { confirmedTossHistory, newerTrade, selectDailyProvider } from './priceBasis.ts'
 
 const bar = tradingDate => ({ tradingDate, open: 1, high: 2, low: 1, close: 1, volume: 1 })
 const history = dates => ({ currency: 'KRW', timeZone: 'Asia/Seoul', adjustment: 'split-adjusted', completeness: 'complete', bars: dates.map(bar) })
@@ -25,18 +25,6 @@ test('provider selection uses exactly one series and prefers longer, current Tos
   assert.equal(older.provider, 'krx'); assert.equal(older.reason, 'toss-older-than-krx')
   assert.equal(selectDailyProvider({ krx, toss: null }).provider, 'krx')
   assert.equal(selectDailyProvider({ krx: null, toss: null }).history, null)
-})
-
-test('integrated change is computed only against a reference close of a known date', () => {
-  const krx = { price: 70000, change: 1000, tradingDate: '2026-12-04' }
-  const next = integratedChange(71400, '2026-12-07T01:30:00Z', krx) // 10:30 KST on the next trading day
-  assert.equal(next.referenceKind, 'latest-close'); assert.equal(next.referenceDate, '2026-12-04')
-  assert.ok(Math.abs(next.percent - 2) < 1e-9)
-  const same = integratedChange(70500, '2026-12-04T10:00:00Z', krx) // 19:00 KST on the close date (after-hours)
-  assert.equal(same.referenceKind, 'previous-close'); assert.equal(same.referencePrice, 69000)
-  assert.equal(integratedChange(70500, '2026-12-03T01:00:00Z', krx).percent, null) // older than the close: no reference
-  assert.equal(integratedChange(70500, '2026-12-07T01:00:00Z', null).percent, null)
-  assert.equal(integratedChange(70500, '2026-12-04T01:00:00Z', { ...krx, change: null }).percent, null)
 })
 
 test('the newer trade time wins between stream and REST, and an untimed value never replaces a timed one', () => {
@@ -69,4 +57,17 @@ test('one price per symbol: later day wins, same day keeps the close, unverified
   assert.equal(selectQuote('US', close, trade('2026-12-15T06:00:00+09:00')).tradingDate, '2026-12-14')
   const unconfirmed = selectQuote('US', undefined, trade('2026-12-14T23:00:00Z'))
   assert.deepEqual([unconfirmed.price, unconfirmed.changePercent], [110, null])
+})
+
+test('a holding is priced by a live trade before its close arrives, and stops waiting on its own', async () => {
+  const { holdingQuote } = await import('./priceBasis.ts')
+  const trade = { price: 110, observedAt: '2026-12-16T02:17:20Z' }
+  const close = { price: 100, change: 1, date: '2026-12-15' }
+  const first = holdingQuote('KR', { confirmed: undefined, cached: undefined, trade, waited: false })
+  assert.deepEqual([first.status, first.quote.price, first.quote.change], ['ok', 110, null])
+  assert.equal(holdingQuote('KR', { confirmed: close, cached: undefined, trade, waited: false }).quote.change, 10)
+  assert.equal(holdingQuote('KR', { confirmed: undefined, cached: undefined, trade: null, waited: false }).status, 'loading')
+  assert.deepEqual(holdingQuote('KR', { confirmed: undefined, cached: close, trade: null, waited: true }), { quote: { ...close, delayed: true }, status: 'stale' })
+  assert.deepEqual(holdingQuote('KR', { confirmed: undefined, cached: undefined, trade: null, waited: true }), { quote: { price: null, change: null, date: null }, status: 'failed' })
+  assert.equal(holdingQuote('KR', { confirmed: { price: null, change: null, date: null }, cached: undefined, trade: null, waited: false }).status, 'failed')
 })

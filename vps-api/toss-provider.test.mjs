@@ -310,6 +310,15 @@ test('index change is null (never guessed) when the previous daily bar is missin
   assert.equal(kosdaq.value, 730); assert.equal(kosdaq.change, null); assert.ok(kosdaq.changeError)
 })
 
+test('an index price without a timestamp takes value, time and day from the newest minute bar; without bars the day stays unknown', async () => {
+  const bar = (time, close) => ({ timestamp: `2026-12-16T${time}:00+09:00`, openPrice: String(close), highPrice: String(close), lowPrice: String(close), closePrice: String(close), volume: '1' })
+  const { toss } = harness({ api: indicatorApi({ daily: { KOSPI: [dayBar('2026-12-15', 5000)] }, minute: { KOSPI: [bar('11:16', 4900), bar('11:15', 4910)] },
+    prices: [{ symbol: 'KOSPI', lastPrice: '4899', timestamp: null }, { symbol: 'KOSDAQ', lastPrice: '730' }] }) })
+  const [kospi, kosdaq] = await toss.indicators(['KOSPI', 'KOSDAQ'])
+  assert.deepEqual([kospi.value, kospi.observedAt, kospi.tradingDate, kospi.changePercent], [4900, '2026-12-16T02:16:00.000Z', '2026-12-16', -2])
+  assert.deepEqual([kosdaq.value, kosdaq.observedAt, kosdaq.tradingDate], [730, null, null])
+})
+
 test('indicator candle stamps are bar START times; bonds have no minute bars', async () => {
   const { toss } = harness({ api: indicatorApi({ minute: { KOSPI: [{ timestamp: '2026-12-10T09:00:00+09:00', openPrice: '1', highPrice: '1', lowPrice: '1', closePrice: '1', volume: '1' }] } }) })
   const { bars } = await toss.indicatorCandles('KOSPI', { interval: '1m', count: 10 })

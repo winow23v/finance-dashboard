@@ -36,7 +36,11 @@ export function useTossIndices(enabled: boolean, revision: number, everyMs = 30_
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
     let loaded = false
+    let run = 0
     const tick = async () => {
+      // A poll started by coming back to the tab replaces the waiting one; the older answer schedules nothing.
+      const own = ++run
+      clearTimeout(timer)
       if (!loaded || document.visibilityState === 'visible') {
         try {
           latestRevision = Math.max(latestRevision, revision)
@@ -47,10 +51,13 @@ export function useTossIndices(enabled: boolean, revision: number, everyMs = 30_
           if (active) setState(previous => ({ revision, data: previous?.data ?? null, failed: true }))
         }
       }
-      if (active) timer = setTimeout(tick, everyMs)
+      if (active && own === run) timer = setTimeout(tick, everyMs)
     }
+    // A hidden tab does not poll; coming back reads at once (the shared cache answers while it is still fresh).
+    const resume = () => { if (document.visibilityState === 'visible') void tick() }
+    document.addEventListener('visibilitychange', resume)
     void tick()
-    return () => { active = false; clearTimeout(timer) }
+    return () => { active = false; clearTimeout(timer); document.removeEventListener('visibilitychange', resume) }
   }, [enabled, revision, everyMs])
   return enabled ? state : undefined
 }

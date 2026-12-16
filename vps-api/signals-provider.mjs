@@ -349,6 +349,12 @@ function meta(snapshot, owner) {
   return { computedAt: snapshot.computedAt, computeMs: snapshot.computeMs, markets }
 }
 
+/**
+ * What a hit means for "today": `fresh` was confirmed on the latest confirmed bar, `held` was confirmed earlier and still
+ * holds on it, `past` is an earlier one-day confirmation or a signal that has been left. One rule for the counts and the screens.
+ */
+export const signalAge = row => row.st === 'approach' ? 'approach' : row.st === 'held' ? 'held'
+  : row.st === 'confirmed' && row.age === 0 ? 'fresh' : 'past'
 const stocks = (rows, keep) => new Set(rows.filter(keep).map(row => row.s)).size
 
 /** Counts, the first rows of every signal, and the rows of the asked watchlist symbols (`KR:005930`). */
@@ -372,7 +378,12 @@ export function overviewView(snapshot, { owner = false, watch = [], top = 10 } =
       risk: own.filter(isRisk).length,
       // Stocks, not hits: one stock with several signals counts once in its group (it can be in more than one group).
       unique: { up: stocks(own, row => !isRisk(row) && (row.st === 'confirmed' || row.st === 'held')),
-        down: stocks(own, isRisk), watch: stocks(own, row => !isRisk(row) && row.st === 'approach') } }
+        down: stocks(own, isRisk), watch: stocks(own, row => !isRisk(row) && row.st === 'approach'),
+        // The same non-risk stocks split by when they were confirmed. A stale result has nothing confirmed today.
+        fresh: snapshot.markets[m]?.status === 'stale' ? 0 : stocks(own, row => !isRisk(row) && signalAge(row) === 'fresh'),
+        held: stocks(own, row => !isRisk(row) && signalAge(row) === 'held'),
+        // Current risks only: a risk that was left or confirmed on an earlier day is not one of today's.
+        risk: stocks(own, row => isRisk(row) && signalAge(row) !== 'past') } }
   }
   const wanted = new Set(watch)
   return { ...meta(snapshot, owner), summary, counts, top: lists,

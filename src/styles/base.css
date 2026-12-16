@@ -907,6 +907,7 @@ span.chart-body { display: block; }
 .data-table tr[data-signal=triggered] > th{box-shadow:inset 3px 0 0 var(--warning)}
 .analysis-evidence{margin-top:6px;color:var(--muted);font-size:.8rem}.analysis-evidence summary{cursor:pointer}.analysis-evidence ul{margin:4px 0 0;padding-left:18px}.analysis-evidence p{margin:4px 0 0}
 /* Overseas movers: long names wrap inside the first column instead of widening the page on phones. */
+.analysis-price .analysis-price-basis, .analysis-price .analysis-price-close { display: block; margin-top: 2px; color: var(--muted); font-size: var(--text-caption); }
 .live-quote{margin:8px 0;padding:8px 12px;border-radius:8px;border:1px solid var(--line);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .live-quote[data-live="false"]{border-style:dashed}
 /* Diverging sector bars: 0% line in the centre, one shared scale. */
@@ -946,6 +947,12 @@ span.chart-body { display: block; }
 .insight-chart .recharts-tooltip-wrapper { z-index: 5; }
 .insight-chart .recharts-default-tooltip { background: var(--panel) !important; border-color: var(--line) !important; color: var(--text) !important; }
 .insight-chart + * { clear: both; }
+/* Vertical drags stay with the page; a tap or a horizontal drag belongs to the chart. */
+.flow-chart .insight-chart { touch-action: pan-y; }
+.flow-summary { display: grid; grid-template-columns: auto repeat(3, minmax(0, 1fr)); gap: 4px 8px; margin: 8px 0 0; font-size: var(--text-caption); }
+.flow-summary div { min-width: 0; }
+.flow-summary dt { color: var(--muted); }
+.flow-summary dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 
 /* Wide tables scroll inside themselves; they must not widen the page. */
 .data-table { display: block; max-width: 100%; overflow-x: auto; }
@@ -1174,3 +1181,10 @@ span.chart-body { display: block; }
 @media (pointer: coarse) {
   .ws-row-actions .icon-button { width: 44px; height: 44px; }
 }
+
+/* Shared basis list inside the fundamentals ⓘ. */
+.info-tip-body .fundamental-basis { display: grid; gap: 2px; }
+.info-tip-body .fundamental-basis + .fundamental-basis { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.info-tip-body .fundamental-basis h4 { margin: 0; font-size: var(--text-caption); }
+.info-tip-body .fundamental-basis small { overflow-wrap: anywhere; }
+.info-tip-content:has(.fundamental-basis) { max-height: min(60dvh, var(--radix-popover-content-available-height)); overflow-y: auto; }

@@ -205,7 +205,8 @@ test('the up, down and watch groups cover exactly the stocks with a signal, and 
     assert.ok(Math.max(unique.up, unique.down, unique.watch) <= symbols && unique.up + unique.down + unique.watch >= symbols)
     assert.equal(signals.reduce((sum, signal) => sum + Object.values(view.counts[signal.id][market]).reduce((a, b) => a + b, 0), 0), own.length)
   }
-  assert.deepEqual(view.summary.KR.unique, { up: 1, down: 2, watch: 1 })
+  const { up, down, watch } = view.summary.KR.unique
+  assert.deepEqual({ up, down, watch }, { up: 1, down: 2, watch: 1 })
 })
 
 test('a day figure is dated: the confirmation day for events, otherwise the latest bar', () => {
@@ -396,4 +397,17 @@ test('a KOSPI series short of the judged day is asked for again', async () => {
   now += 4_000_000
   await settle()
   assert.equal(reads, 2)
+})
+
+test('a confirmation from an earlier bar is past, not one of today\'s new signals', async () => {
+  const { overviewView, signalAge } = await import('./signals-provider.mjs')
+  const hit = (s, id, state, first, last, age) => ({ m: 'KR', s, n: s, id, sig: id, st: state, state, first, last, age, v: {}, money: 1 })
+  const hits = [hit('000001', 'volume-up', 'confirmed', '2026-12-15', '2026-12-15', 0), hit('000002', 'volume-up', 'confirmed', '2026-12-11', '2026-12-11', 2),
+    hit('000003', 'uptrend', 'held', '2026-12-11', '2026-12-15', 0), hit('000004', 'uptrend', 'exited', '2026-12-10', '2026-12-14', 1)]
+  assert.deepEqual(hits.map(signalAge), ['fresh', 'past', 'held', 'past'])
+  const view = overviewView({ computedAt: 'now', markets: { KR: { status: 'available' }, US: { status: 'available' } }, hits }, { owner: true })
+  const { fresh, held, risk } = view.summary.KR.unique
+  assert.deepEqual({ fresh, held, risk }, { fresh: 1, held: 1, risk: 0 })
+  const stale = overviewView({ computedAt: 'now', markets: { KR: { status: 'stale' }, US: { status: 'available' } }, hits }, { owner: true })
+  assert.equal(stale.summary.KR.unique.fresh, 0)
 })

@@ -1,4 +1,3 @@
-import { LiveTossQuote } from './LiveTossQuote'
 import { TossTechnical } from './TossTechnical'
 import { ArrowLeft, Plus, RefreshCw, Star } from 'lucide-react'
 import { queueTrade } from '../storage/usePortfolio'
@@ -45,7 +44,7 @@ export function StockDetail({ listing, saved, onToggle, liveQuote, usQuote, favo
   if (liveQuote) return <>{back}<KrxAnalysis key={listing.symbol} symbol={listing.symbol} actions={actions} refresh={revision} onRefreshResult={onRefreshResult} evidence={fundamentals}
     notes={notes} invite={invite} owner={owner} chartExtra={owner ? <TossTechnical key={'tt' + listing.symbol} symbol={listing.symbol} /> : undefined} /></>
   if (usQuote) return <>{back}<UsAnalysis key={listing.symbol} symbol={listing.symbol} stock={{ name: label, meta, actions }} refresh={revision} onRefreshResult={onRefreshResult} evidence={fundamentals}
-    notes={notes} owner={owner} watch={{ saved, add: onToggle, disabled: favoriteDisabled }} chartExtra={owner ? <LiveTossQuote symbol={listing.symbol} market="US" /> : undefined} /></>
+    notes={notes} owner={owner} watch={{ saved, add: onToggle, disabled: favoriteDisabled }} /></>
   return <>{back}<section className="panel stock-detail terminal-detail" aria-label="종목 정보">
     <header className="stock-identity"><h1>{label}</h1><small>{meta}</small>{actions}</header>
     <p className="state" role="status">실제 일봉 데이터가 연결되면 기술적 분석을 표시합니다.</p>

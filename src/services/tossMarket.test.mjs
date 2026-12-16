@@ -56,10 +56,24 @@ test('index labels: KRX confirmed or previous close; Toss is a close reference o
   assert.equal(tossIndexNote(reading, session), '토스 12-15 마감 참고')
   assert.equal(tossIndexNote(reading, { ...session, phase: 'after' }), '토스 12-15 마감 참고')
   assert.equal(tossIndexNote({ ...reading, observedAt: '2026-12-15T05:10:00.000Z' }, session), '토스 최근 시세 · 12-15 14:10')
-  assert.equal(tossIndexNote(reading, { ...session, phase: 'regular' }), '토스 최근 시세 · 12-15 15:31')
+  const soon = Date.parse(reading.observedAt) + 30_000, late = soon + 3_600_000
+  assert.equal(tossIndexNote(reading, { ...session, phase: 'regular' }, undefined, soon), '토스 장중 · 15:31')
+  assert.equal(tossIndexNote(reading, { ...session, phase: 'regular' }, { today: '2026-12-15' }, soon), '토스 장중 15:31')
+  assert.equal(tossIndexNote(reading, { ...session, phase: 'regular' }, undefined, late), '토스 최근 시세 · 12-15 15:31')
   assert.equal(tossIndexNote(reading, { ...session, date: '2026-12-16' }), '토스 최근 시세 · 12-15 15:31')
-  assert.equal(tossIndexNote(reading, { ...session, phase: 'regular' }, { today: '2026-12-15' }), '토스 최근 15:31')
+  assert.equal(tossIndexNote(reading, { ...session, phase: 'regular' }, { today: '2026-12-15' }, late), '토스 최근 15:31')
   assert.equal(tossIndexNote(reading, null, { today: '2026-12-16' }), '토스 최근 12-15')
   assert.equal(tossIndexNote(reading, null), '토스 최근 시세 · 12-15 15:31')
   assert.equal(tossIndexNote({ tradingDate: '2026-12-15', observedAt: null }, session), '토스 최근 시세 · 12-15 (관측 시각 미제공)')
+})
+
+test('during a running session the earlier KRX close is the previous close, and a missing live reading says why', async () => {
+  const { krxIndexNote, tossIndexGap } = await import('./tossMarket.ts')
+  assert.equal(krxIndexNote('2026-12-15', '2026-12-15', '2026-12-16'), 'KRX 12-15 이전 종가')
+  assert.equal(krxIndexNote('2026-12-16', '2026-12-16', null), 'KRX 12-16 확정')
+  const row = { symbol: 'KOSPI', value: 5000, tradingDate: null }
+  assert.equal(tossIndexGap(undefined, 'kospi'), null)
+  assert.equal(tossIndexGap({ data: null, failed: true }, 'kospi'), '실시간 조회 실패')
+  assert.equal(tossIndexGap({ data: { indices: [row] }, failed: false }, 'kospi'), '실시간 관측 시각 미제공')
+  assert.equal(tossIndexGap({ data: { indices: [row] }, failed: false }, 'kosdaq'), '실시간 지수 미제공')
 })

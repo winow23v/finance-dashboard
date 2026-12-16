@@ -1,6 +1,6 @@
 import { useContext } from 'react'
 import { stockHref } from '../../services/marketListings'
-import { confirmText, listingOf, marketName, metricText, rowName, signalById, stateNames, type ScreenRow } from '../../services/screener'
+import { confirmText, listingOf, marketName, metricText, rowName, signalById, stateText, type ScreenRow } from '../../services/screener'
 import { WatchContext, WatchStar } from '../watch/WatchStar'
 
 /** One stock row. The star sits outside the link, so adding to the watchlist never leaves the page. */
@@ -18,7 +18,7 @@ export function ScreenerRow({ row, extra = 0 }: { row: ScreenRow; extra?: number
       </span>
       <span className="screen-signal">
         <b>{signalById(row.sig)?.name ?? row.sig}{extra > 0 && <span className="screen-extra"> 외 {extra}개</span>}</b>
-        <small><span className="screen-state" data-state={row.st}>{stateNames[row.st]}</span> {confirmText(row)}</small>
+        <small><span className="screen-state" data-state={row.st}>{stateText(row)}</span> {confirmText(row)}</small>
       </span>
       <span className="screen-metric num">{metricText(row)}</span>
     </a>

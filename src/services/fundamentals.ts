@@ -1,4 +1,5 @@
-import { fetchMemberApi } from './memberTransport'
+import { fetchMemberApi, memberDataEpoch } from './memberTransport'
+import { createRequestCache } from './requestCache.ts'
 import { readKrxStockHistory } from './stockHistoryCache'
 
 export const fundamentalDefinitions = {
@@ -74,12 +75,19 @@ export function parseFundamentals(value: unknown, symbol: string): Fundamentals 
 export class FundamentalsApiError extends Error {
   constructor(readonly status: number, readonly code?: string) { super('Fundamentals request failed') }
 }
-export async function getStockFundamentals(symbol: string, signal: AbortSignal) {
+// One answer per stock and evaluation day, shared by the ratio section, the compare screen and reopening either. The
+// statements behind it change with a filing, so a short reuse is enough; failures are never stored.
+const answers = createRequestCache<Fundamentals>(16, 5 * 60_000)
+/** `revision` changes on a manual refresh or retry, which reads again. */
+export async function getStockFundamentals(symbol: string, signal: AbortSignal, revision = '') {
   const history = await readKrxStockHistory(symbol)
   const asOf = history.quote?.tradingDate
   if (!asOf || asOf !== history.history.bars.at(-1)?.tradingDate) throw new FundamentalsApiError(422, 'CONFIRMED_MARKET_DATE_UNAVAILABLE')
   signal.throwIfAborted()
-  return getFundamentals(symbol, signal, asOf)
+  // The shared request has its own timeout: one caller leaving must not cancel it for the others.
+  const value = await answers.load(JSON.stringify([memberDataEpoch(), symbol, asOf, revision]), () => getFundamentals(symbol, new AbortController().signal, asOf))
+  signal.throwIfAborted()
+  return value
 }
 export async function getFundamentals(symbol: string, signal: AbortSignal, asOf?: string): Promise<Fundamentals> {
   if (!/^[0-9A-Z]{6}$/.test(symbol)) throw new Error('Invalid KR symbol')
@@ -150,4 +158,14 @@ export function formatFundamentalValue(metric: FundamentalMetric) {
   const formatted = new Intl.NumberFormat('ko-KR').format(BigInt(integer)) + (fraction ? '.' + fraction.slice(0, digits).padEnd(2, '0') : '')
   const sign = integer === '-0' ? '-' : ''
   return sign + formatted + (metric.unit === 'multiple' ? '배' : metric.unit === 'percent' ? '%' : ' ' + (metric.currency === 'KRW' ? '원' : metric.currency))
+}
+
+/** The tile figure: won amounts in 만·억·조, everything else as formatFundamentalValue. The exact value stays available in the basis. */
+export function compactFundamentalValue(metric: FundamentalMetric) {
+  if (!['success', 'stale'].includes(metric.status) || metric.value === null || metric.unit !== 'currency' || metric.currency !== 'KRW') return formatFundamentalValue(metric)
+  const amount = Number(metric.value), size = Math.abs(amount)
+  // A value that rounds up to the next unit (9,999.96억) is written in that unit.
+  const unit = Math.round(size / 1e7) >= 100_000 ? [1e12, '조', 2] as const : Math.round(size / 1e4) >= 10_000 ? [1e8, '억', 1] as const : size >= 1e4 ? [1e4, '만', 0] as const : null
+  if (unit) return (amount < 0 ? '-' : '') + (size / unit[0]).toLocaleString('ko-KR', { maximumFractionDigits: unit[2] }) + unit[1] + ' 원'
+  return formatFundamentalValue(metric)
 }
