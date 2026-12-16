@@ -81,6 +81,20 @@ export function sessionLine(market: 'KR' | 'US', window: MarketWindow | null | u
   return `${name} 지금은 거래 불가 · ${window.known ? '다음 거래 시각은 공식 일정이 확인되면 안내됩니다.' : '공식 거래 일정이 확정되지 않았습니다.'}`
 }
 
+/**
+ * The same judgment as `sessionLine`, split for the progress view: the trading state and, apart from it, the time that
+ * matters next. Times always carry their date, because the next open is often another day.
+ */
+export function sessionParts(market: 'KR' | 'US', window: MarketWindow | null | undefined, now: number): { name: string; open: boolean; state: string; detail: string } {
+  const name = market === 'KR' ? '국내' : '미국'
+  const is = (state: string, detail = '', open = false) => ({ name, open, state, detail })
+  if (!window) return is('확인 불가', '거래 가능 여부를 확인하지 못했습니다.')
+  if (window.phase && window.closesAt && now < Date.parse(window.closesAt)) return is(`${phaseLabels[window.phase]} 거래 가능`, `${kstText(window.closesAt)}까지`, true)
+  if (!window.phase && window.nextOpen && now < Date.parse(window.nextOpen)) return is('거래 불가', `다음 거래 시작 ${kstText(window.nextOpen)}`)
+  if (window.phase || window.nextOpen) return is('확인 필요', '거래 상태가 바뀌었을 수 있습니다. 새로고침해 확인해 주세요.')
+  return is('거래 불가', window.known ? '다음 거래 시각은 공식 일정이 확인되면 안내됩니다.' : '공식 거래 일정이 확정되지 않았습니다.')
+}
+
 export type TradeGate = { ok: boolean; label: string; reason: string }
 export type TradeGateInput = {
   status: ChallengeStatus; endsAt: string; markets: ChallengeMarkets; now: number
