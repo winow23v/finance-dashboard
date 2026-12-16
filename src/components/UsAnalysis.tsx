@@ -62,7 +62,7 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
   const history = data && data.status !== 'unavailable' ? data.history : null
   const unit = indexId ? 'pt' : 'USD'
   const price = useStockQuote(owner && !indexId ? symbol : null, 'US', quote ? { price: quote.close, change: quote.change, changePercent: quote.changePercent, tradingDate: quote.tradingDate } : undefined)
-  const liveLine = owner && !indexId ? <LiveTossQuote state={price} /> : undefined
+  const liveLine = owner && !indexId ? <LiveTossQuote state={price} header={!!quote} /> : undefined
   const aligned = !!quote && history?.bars.at(-1)?.tradingDate === quote.tradingDate
   const stale = data?.status === 'stale'
   const collectedAt = data && data.status !== 'unavailable' ? data.collectedAt : null

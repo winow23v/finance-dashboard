@@ -71,10 +71,11 @@ export function StockPrice({ state, closeLabel }: { state: StockQuote; closeLabe
 }
 
 /** Connection state under the chart. It repeats a price only when the header is not already showing that trade. */
-export function LiveTossQuote({ state }: { state: StockQuote }) {
+/** `header`: a StockPrice is on screen above this line. Without one (no confirmed close) the trade is printed here. */
+export function LiveTossQuote({ state, header = true }: { state: StockQuote; header?: boolean }) {
   const { trade } = state
   if (!state.phase && !trade) return null
-  const headline = !!state.selected?.live
+  const headline = header && !!state.selected?.live
   return <div className="live-quote" role="status" data-live={state.connected} aria-live="off">
     {trade ? !headline && <strong>최근 체결 {trade.price.toLocaleString('ko-KR')} {trade.currency ?? ''} · </strong>
       : <strong>{state.closedLabel ?? '체결 대기'} · </strong>}

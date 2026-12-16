@@ -125,7 +125,7 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
       : 'message' in result || !data ? <><div className="detail-state"><p role="alert">{'message' in result ? result.message : '자료 없음'}</p>
         <p>최신 위험 상태 확인 불가</p>
         <button className="button" onClick={() => { setResult(undefined); retry(value => value + 1) }}>다시 조회</button></div>
-        {invite}<LiveTossQuote state={price} />{chartExtra}{notes}</>
+        {invite}<LiveTossQuote state={price} header={false} />{chartExtra}{notes}</>
         : <>
           <header className="analysis-quote">
             <div className="stock-identity">
