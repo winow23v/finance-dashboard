@@ -262,6 +262,14 @@ def main():
         assert answer['order']['status'] == 'rejected' and answer['order']['reason'] == 'INSUFFICIENT_CASH', answer
         case('the largest dollar order the validation allows is refused for cash, not by a numeric overflow')
 
+        answer = call(f"""public.finance_portfolio_trade('{u}', '{a}', 'create', null, null, '{new_id()}', jsonb_build_object(
+            'market', 'US', 'exchange', 'X', 'symbol', 'AAPL', 'side', 'buy', 'date', (now() at time zone 'Asia/Seoul')::date,
+            'quantity', 1000000000, 'price', 0.0000001, 'currency', 'USD', 'fxRate', 1400, 'fxDate', current_date, 'fxSource', 'synthetic'))""")
+        assert 'account' in answer, answer
+        huge = placed(u, 'paper', a, side='sell', market='US', symbol='AAPL', quantity=1000000000, price=1, rate=1400)
+        assert fill(huge, 1000000000, rate=1400)['error'] == 'INVALID_FILL' and status(huge) == 'accepted'
+        case('a sell fill whose amount would not fit the ledger is refused without a database error')
+
         # ---- idempotency and validation
         u = member(); a = paper(u); request = new_id()
         one = place(u, 'paper', a, request=request, quantity=5)

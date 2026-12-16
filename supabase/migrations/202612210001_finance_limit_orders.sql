@@ -438,7 +438,7 @@ declare
   v_close timestamptz;
   v_from timestamptz;
   v_now timestamptz;
-  v_amount numeric;
+  v_amount numeric(28, 8);
   v_cash numeric;
   v_held numeric;
   v_trade uuid;
@@ -510,6 +510,10 @@ begin
     return jsonb_build_object('error', 'PRICE_NOT_MET');
   end if;
 
+  -- Judged before the assignment: the amount columns hold fewer than 20 integer digits.
+  if ord.quantity * v_price * coalesce(v_rate, 1) >= 1e18 then
+    return jsonb_build_object('error', 'INVALID_FILL');
+  end if;
   v_amount := ord.quantity * v_price * coalesce(v_rate, 1);
   if v_amount <= 0 then
     return jsonb_build_object('error', 'INVALID_FILL');
