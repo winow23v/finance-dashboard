@@ -216,7 +216,7 @@ export function PriceChart({ bars = EMPTY_BARS, lines = EMPTY_LINES, mode = 'are
 
   return <figure className="price-chart">
     <CrosshairHeader bars={bars} intraday={intraday} timeZone={timeZone} formatPrice={formatPrice} readout={readout} publish={publish} pane={pane} />
-    <div ref={host} className="price-chart-canvas" role="img" aria-label={label} style={{ height: height + (pane ? PANE_HEIGHT : 0) }} />
+    <div ref={host} className="price-chart-canvas" role="img" aria-label={pane ? label + ' · 보조 지표 ' + pane.lines.map(line => line.label).join(', ') : label} style={{ height: height + (pane ? PANE_HEIGHT : 0) }} />
     {(lines.length > 0 || !!pane?.lines.length) && <ul className="chart-legend" aria-label="차트 범례">
       {[...lines, ...(pane?.lines ?? [])].map(line => <li key={line.id}><i className="chart-legend-swatch" data-dashed={line.scale === 'volume' || undefined} style={{ color: line.color }} aria-hidden="true" />{line.label}</li>)}
     </ul>}

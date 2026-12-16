@@ -121,6 +121,13 @@ export function Dialog({ title, onClose, children, variant, ownHistory, manualCl
         // StrictMode reopens the dialog before its synthetic cleanup's queued close event arrives.
         if (event.target === event.currentTarget && !event.currentTarget.open) onClose()
       }}
+      onCancel={event => {
+        // A platform close request (Android back) where closedby is not supported.
+        if (event.target !== event.currentTarget || !guarded && !manualClose) return
+        event.preventDefault()
+        if (manualClose) onClose()
+        else control.close()
+      }}
       onPointerDown={event => { backdropPress.current = event.target === event.currentTarget }}
       onClick={event => {
         if (backdropPress.current && event.target === event.currentTarget) control.close()

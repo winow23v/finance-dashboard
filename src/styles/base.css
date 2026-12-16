@@ -881,8 +881,7 @@ span.chart-body { display: block; }
 
 .us-heat{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:6px;margin-block:8px}
 .us-heat-tile{display:grid;gap:2px;padding:10px;border-radius:8px;border:1px solid var(--line)}
-.us-heat-tile small{color:var(--muted)}
-:root[data-theme="light"] .us-heat-tile small{color:var(--text)}
+.us-heat-tile small{color:var(--text)}
 .shock-state{margin:8px 0;padding:8px 12px;border-radius:8px;border:1px solid var(--border)}
 .shock-state[data-state="watch"]{border-color:var(--warning)}.shock-state[data-state="caution"]{border-color:var(--warning)}.shock-state[data-state="danger"]{border-color:var(--status-bad)}
 .stock-insights .data-table{display:block;max-width:100%;overflow-x:auto}

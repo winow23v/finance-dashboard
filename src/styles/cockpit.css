@@ -186,7 +186,6 @@ main { gap: 16px; padding-block: 20px 40px; }
 /* ---------- Market ---------- */
 .market-switch { margin-left: auto; }
 
-@container dashboard (min-width: 900px) { }
 
 /* ---------- Portfolio ---------- */
 .portfolio { display: grid; gap: 16px; padding: 0; border: 0; background: none; }

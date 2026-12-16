@@ -89,6 +89,7 @@ export function ChallengeTradeForm({ challenge, reserved, sessions, now, initial
     {quickMax > 0 && <div className="quick-quantity" role="group" aria-label={side === 'buy' ? '매수 수량 빠른 입력 (참고 가격 기준)' : '매도 수량 빠른 입력'}>
       {([['25%', 0.25], ['50%', 0.5], ['최대', 1]] as const).map(([label, share]) => <button key={label} type="button" className="chip"
         onClick={() => { setQuantity(String(Math.max(1, Math.floor(quickQuantity(quickMax, share))))); setMessage('') }}>{label}</button>)}
+      {side === 'buy' && <small className="muted">참고 가격 기준</small>}
     </div>}
     {stock && <p className="price-note challenge-trade-status" role="status" data-market-session={stock.market} data-open={gate.ok || undefined}>{sessionLine(stock.market, sessions?.[stock.market], now)}</p>}
     <dl className="trade-preview challenge-trade-info" aria-live="polite">
