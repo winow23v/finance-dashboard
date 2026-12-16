@@ -1069,3 +1069,8 @@ input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), se
 
 .screen-part + .screen-part { margin-top: 12px; }
 .screen-part-title { margin: 8px 0 2px; font-size: var(--text-caption); font-weight: 600; color: var(--muted); }
+
+/* The market pages keep their title row stuck under the header, so anything scrolled into view clears both. */
+:root { --market-heading-height: 64px; --fixed-header-height: 48px; }
+@media (max-width: 1199.98px) { :root { --fixed-header-height: 100px; } }
+html:has(.market-explorer .page-heading) { scroll-padding-top: calc(var(--fixed-header-height) + var(--market-heading-height) + env(safe-area-inset-top) + 8px); }

@@ -549,7 +549,8 @@ export function App({ member, signOut, accountBusy, accountError }: {
     const korean = id === 'kospi' || id === 'kosdaq'
     const toss = isApi && korean ? tossIndexFor(tossIndices?.data, id, quote?.status === 'unavailable' ? null : quote?.tradingDate) : null
     // The owner's newer reading did not arrive while the session runs: the close stays, and the line says why.
-    const gap = isApi && tossBoard && korean && !toss && tradingKrDay ? tossIndexGap(tossIndices, id) : null
+    const gap = isApi && tossBoard && korean && !toss && tradingKrDay && !(quote && quote.status !== 'unavailable' && quote.tradingDate >= tradingKrDay)
+      ? tossIndexGap(tossIndices, id) : null
     const close = isApi && quote && quote.status !== 'unavailable' ? quote : null
     // KRX closes arrive after the evening collection, so every close names its trading day and is not read as live.
     // The two KR indices also name the provider, as either one can be shown.
@@ -558,7 +559,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
     return { id, label: item.short, href: href('index/' + id), quote,
       ...(toss ? { live: toss, ...tossNote(toss, tossIndices?.data?.session, !!tossIndices?.failed) }
         : close ? { note: note!, basis: `${close.tradingDate} 종가 · ${korean ? 'KRX 일별 확정 자료' : close.source} · 수집 ${kstStamp(close.collectedAt)} · 전일 종가 대비${gap ? ` · ${gap} · 실시간 지수 대신 최근 확정 종가를 표시` : ''}`,
-          ...(gap && { short: `${close.tradingDate.slice(5)} 종가 · ${gap.includes('실패') ? '조회 실패' : '실시간 없음'}` }) } : {}) }
+          ...(gap && { short: `${close.tradingDate.slice(5)} ${gap.includes('실패') ? '조회 실패' : '이전 종가'}` }) } : {}) }
   })
   // The same readings as the top strip, for the briefing to order by session.
   const indexFigures = tickerItems.flatMap(item => {

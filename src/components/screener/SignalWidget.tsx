@@ -77,7 +77,7 @@ export function SignalWidget({ live, signedIn, first = 'KR', trading = false }: 
                 {([['오늘 확인된 신호', list.filter(fresh)], ['유지·관찰 중인 신호', list.filter(row => !fresh(row))]] as const).map(([title, part]) => <section key={title} className="screen-part">
                   <h3 className="screen-part-title">{title}</h3>
                   {part.length ? <ul className="screen-list">{part.map(row => <ScreenerRow key={key(row)} row={row} extra={(row.all?.length ?? 1) - 1} />)}</ul>
-                    : <p className="side-empty">{title.startsWith('오늘') ? '표시할 신규 확인 종목이 없습니다.' : '표시할 종목이 없습니다.'}</p>}
+                    : <p className="side-empty">{title.startsWith('오늘') ? '표시할 신규 확인 종목이 없습니다.' : '이 요약에 표시할 종목이 없습니다. 전체 목록은 더 보기에서 확인할 수 있습니다.'}</p>}
                 </section>)}
               </>}
   </section>
