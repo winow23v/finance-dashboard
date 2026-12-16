@@ -159,3 +159,13 @@ export function formatFundamentalValue(metric: FundamentalMetric) {
   const sign = integer === '-0' ? '-' : ''
   return sign + formatted + (metric.unit === 'multiple' ? '배' : metric.unit === 'percent' ? '%' : ' ' + (metric.currency === 'KRW' ? '원' : metric.currency))
 }
+
+/** The tile figure: won amounts in 만·억·조, everything else as formatFundamentalValue. The exact value stays available in the basis. */
+export function compactFundamentalValue(metric: FundamentalMetric) {
+  if (!['success', 'stale'].includes(metric.status) || metric.value === null || metric.unit !== 'currency' || metric.currency !== 'KRW') return formatFundamentalValue(metric)
+  const amount = Number(metric.value), size = Math.abs(amount)
+  // A value that rounds up to the next unit (9,999.96억) is written in that unit.
+  const unit = Math.round(size / 1e7) >= 100_000 ? [1e12, '조', 2] as const : Math.round(size / 1e4) >= 10_000 ? [1e8, '억', 1] as const : size >= 1e4 ? [1e4, '만', 0] as const : null
+  if (unit) return (amount < 0 ? '-' : '') + (size / unit[0]).toLocaleString('ko-KR', { maximumFractionDigits: unit[2] }) + unit[1] + ' 원'
+  return formatFundamentalValue(metric)
+}

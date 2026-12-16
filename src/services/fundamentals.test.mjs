@@ -22,7 +22,10 @@ test('uses the actual existing eight-metric engine contract without reimplementi
   assert.deepEqual(Object.fromEntries(parsed.metrics.map(metric => [metric.id, service.formatFundamentalValue(metric)])), {
     per: '10배', pbr: '2배', roe: '25%', fcf: '12 원', debtRatio: '35%', revenueGrowth: '20%', operatingMargin: '20%', fcfMargin: '10%',
   })
+  // The formulas, dates and sources are inside the shared ⓘ, which renders its content when opened.
   const html = renderToStaticMarkup(createElement(component.FundamentalMetrics, { data: parsed }))
+    + parsed.metrics.map(metric => renderToStaticMarkup(createElement(component.MetricBasis, { metric }))).join('')
+  assert.equal(html.split('<summary').length, 1, 'no per-tile basis toggles')
   for (const value of ['2025-12-31', '2026-03-28', '2026-11-26T00:00:00Z', '2026-11-27', '연결', '연간', 'TTM·분기 지표 미제공', 'Synthetic test only', '근거 공시', '갱신', '기초·기말 평균 자본']) {
     if (value === '갱신') assert.ok(!html.includes('갱신 지연'))
     else assert.ok(html.includes(value), value)
@@ -158,4 +161,15 @@ test('detail loading uses the cached price session for asOf rather than the cale
   await assert.rejects(service.getStockFundamentals('005930', new AbortController().signal), error =>
     service.fundamentalsErrorMessage(error).includes('확정 시세 기준일'))
   assert.equal(fetch.mock.callCount(), 4, 'no valuation request without a confirmed market date')
+})
+
+test('won amounts are shortened for display only', async () => {
+  const { compactFundamentalValue, formatFundamentalValue } = service
+  const won = value => ({ status: 'success', unit: 'currency', currency: 'KRW', value })
+  assert.equal(compactFundamentalValue(won('5720573888')), '57.2억 원')
+  assert.equal(compactFundamentalValue(won('1250000000000')), '1.25조 원')
+  assert.equal(compactFundamentalValue(won('-999999999999')), '-1조 원')
+  assert.equal(compactFundamentalValue(won('9500')), formatFundamentalValue(won('9500')))
+  assert.equal(compactFundamentalValue({ status: 'success', unit: 'percent', currency: null, value: '12.3' }), '12.30%')
+  assert.equal(compactFundamentalValue({ ...won('5720573888'), currency: 'USD' }), formatFundamentalValue({ ...won('5720573888'), currency: 'USD' }))
 })
