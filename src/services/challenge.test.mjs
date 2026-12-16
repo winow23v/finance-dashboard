@@ -124,6 +124,12 @@ test('the session line says what the server judged, never claims an open or a ne
   assert.match(challenge.sessionLine('KR', { ...shut, nextOpen: null }, at), /공식 일정이 확인되면/)
   assert.match(challenge.sessionLine('KR', { ...shut, nextOpen: null, known: false }, at), /확정되지 않았습니다/)
   assert.match(challenge.sessionLine('KR', undefined, at), /확인하지 못했습니다/)
+  // The progress view states the same judgment in two parts, and a next open on another day keeps its date.
+  assert.deepEqual(challenge.sessionParts('KR', open, at).open, true)
+  assert.equal(challenge.sessionParts('KR', shut, at).state, '거래 불가')
+  assert.match(challenge.sessionParts('KR', shut, at).detail, /^다음 거래 시작 \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/)
+  assert.equal(challenge.sessionParts('KR', open, Date.parse('2026-12-15T11:00:01Z')).open, false)
+  assert.equal(challenge.sessionParts('KR', undefined, at).state, '확인 불가')
 })
 
 test('the read keeps the server sessions and drops anything it cannot read', async () => {

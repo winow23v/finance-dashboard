@@ -6,6 +6,7 @@ import { LoadingSkeleton } from '../LoadingSkeleton'
 import { WatchContext } from '../watch/WatchStar'
 import { ScreenerRow } from './ScreenerRow'
 import { SignalGuide } from './SignalGuide'
+import { Discovery } from './Discovery'
 
 const preview = 5
 // What a category chip counts as meeting its rule; approaching and lost rows are left to the state view.
@@ -87,11 +88,16 @@ export function Screener({ live, signedIn }: { live: boolean; signedIn: boolean 
   const [prefs, setPrefs] = useState<ScreenPrefs>(loadPrefs)
   const [guide, setGuide] = useState(false)
   useEffect(() => { savePrefs(prefs) }, [prefs])
-  const result = useScreenOverview(live && signedIn, watch?.selected ?? [])
+  const result = useScreenOverview(live && signedIn && prefs.tab === 'signals', watch?.selected ?? [])
   const markets = selectedMarkets(prefs.market)
   const data = result?.data
   const total = data && markets.reduce((sum, market) => ({ symbols: sum.symbols + data.summary[market].symbols, hits: sum.hits + data.summary[market].hits }), { symbols: 0, hits: 0 })
+  const tabs = <div className="segmented account-switch" role="group" aria-label="스크리너 종류">
+    {([['signals', '투자 신호'], ['discovery', '자동발굴']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={prefs.tab === id} onClick={() => setPrefs({ ...prefs, tab: id })}>{label}</button>)}
+  </div>
+  if (prefs.tab === 'discovery') return <div className="screener">{tabs}<Discovery live={live} signedIn={signedIn} initial={prefs.market === 'US' ? 'US' : 'KR'} /></div>
   return <div className="screener">
+    {tabs}
     <div className="screen-toolbar">
       <div className="segmented segmented-sm" role="group" aria-label="시장 필터">
         {marketFilters.map(([id, label]) => <button key={id} type="button" aria-pressed={prefs.market === id} onClick={() => setPrefs({ ...prefs, market: id })}>{label}</button>)}
