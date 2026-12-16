@@ -5,6 +5,7 @@ import { interleave, isRisk, marketName, selectedMarkets, useScreenOverview, typ
 import { WatchContext } from '../watch/WatchStar'
 import { ScreenerRow } from './ScreenerRow'
 import { pickSignalRows } from '../../services/signalPick'
+import { DataSourceInfo } from '../InfoTip'
 
 const shown = 4
 const all = selectedMarkets('all')
@@ -42,7 +43,14 @@ export function SignalWidget({ live, signedIn, first = 'KR', trading = false }: 
   return <section className="panel signal-widget" aria-labelledby="signal-widget-title">
     <header className="side-card-head">
       <h2 id="signal-widget-title"><Radar size={16} strokeWidth={1.75} aria-hidden="true" />오늘의 투자 신호
-        {judged && <span className="signal-badge num" aria-label={'신호가 있는 종목 ' + count(total(item => item.symbols)) + '개'}>{count(total(item => item.symbols))}종목</span>}</h2>
+        {judged && <DataSourceInfo label="투자 신호 집계 기준">
+          {markets.map(market => <p key={market}><strong>{marketName[market]}</strong> {data.markets[market].analyzed != null && `분석 대상 ${count(data.markets[market].analyzed!)}종목 · `}신호 해당 {count(data.summary[market].symbols)}종목{data.markets[market].tradingDate && ` · 기준일 ${data.markets[market].tradingDate}`}</p>)}
+          <p><strong>신호 해당</strong> 접근·확인·유지·이탈 신호가 하나라도 있는 종목을 시장+종목코드로 한 번씩 센 수입니다. 두 시장의 값을 더해 표시합니다.</p>
+          {unique ? <><p><strong>상승</strong> 위험 신호가 아닌 신호가 확인·유지 중인 종목 · <strong>하락</strong> 하락·이탈 위험 신호가 있는 종목 · <strong>관찰</strong> 위험 신호가 아닌 신호에 접근 중인 종목</p>
+            <p>한 종목에 여러 신호가 있으면 여러 그룹에 함께 들어갑니다. 그래서 세 그룹의 합은 신호 해당 종목 수와 다르고, 이탈 상태만 있는 종목은 상승·관찰에 들어가지 않습니다.</p></>
+            : <p>아래 수치는 종목 수가 아니라 신호 건수입니다. 한 종목의 여러 신호가 각각 세어집니다.</p>}
+          <p>확정 일봉으로 계산하며 열람 권한에 따라 포함되는 신호가 같게 적용됩니다.</p>
+        </DataSourceInfo>}</h2>
       <a className="text-link" href={href('compare')}>더 보기<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a>
     </header>
     {!live ? <p className="side-empty">실제 시세가 연결된 환경에서 제공합니다.</p>
@@ -53,6 +61,7 @@ export function SignalWidget({ live, signedIn, first = 'KR', trading = false }: 
               : <>
                 <dl className="signal-summary">{groups.map(([id, label, value]) =>
                   <div key={id} data-field={id === 'down' ? 'risk' : id}><dt>{label}</dt><dd className="num">{count(value)}{unique ? '종목' : '건'}</dd></div>)}</dl>
+                <p className="heatmap-meta signal-overlap">신호 해당 고유 <b className="num">{count(total(item => item.symbols))}종목</b>{unique && ' · 그룹 간 중복 포함'}</p>
                 <p className="heatmap-meta">확정 일봉 기준일 · {markets.map(market => {
                   const meta = data.markets[market]
                   const state = meta.pendingBoards?.length ? `(${meta.pendingBoards.join('·')} 미수집)` : meta.status === 'stale' ? '(이전 결과)' : ''

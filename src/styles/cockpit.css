@@ -934,7 +934,6 @@ main > .panel:not(.state, .member-panel), main .portfolio > .panel, .portfolio-h
   border: 0; border-top: 1px solid var(--border-strong); border-radius: 0; background: none; box-shadow: none; padding-inline: 0;
 }
 .settings-workspace :is(.panel-heading, .setting), .watch-workspace > .panel-heading { padding-inline: 0; }
-.signal-badge { margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: var(--accent-bg); color: var(--accent); font-size: .75rem; font-weight: 700; }
 .economy-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .economy-rates { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; }
 .economy-rates dt { color: var(--muted); font-size: .75rem; }
@@ -1048,3 +1047,22 @@ input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), se
 .scorecard-table th, .scorecard-table td { padding: 6px 4px; text-align: right; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .scorecard-table th:first-child, .scorecard-table td:first-child { text-align: left; }
 .journal-filters input, .journal-filters select { width: 100%; min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface, transparent); color: inherit; font: inherit; }
+
+/* v3.21.1: data source lines, journal period filter. */
+.trade-basis { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; white-space: normal; }
+.trade-basis > span { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.info-tip-body p { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.index-basis-line { display: flex; align-items: center; gap: 4px; }
+.index-basis-line > span { min-width: 0; overflow-wrap: anywhere; }
+.scorecard h3.with-info { display: flex; align-items: center; gap: 6px; }
+.journal-period { grid-column: 1 / -1; min-width: 0; }
+.journal-period-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+.journal-period .button { min-height: 44px; }
+.journal-period-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-top: 8px; }
+.journal-period-fields > * { min-width: 0; }
+.journal-period-fields label { display: grid; gap: 4px; font-size: .75rem; color: var(--muted); }
+.journal-period-fields input { -webkit-appearance: none; appearance: none; color: var(--text); text-align: left; }
+.journal-period-fields input::-webkit-date-and-time-value { text-align: left; }
+.journal-period-fields > p, .journal-period-actions { grid-column: 1 / -1; margin: 0; }
+.side-card-head h2 .info-tip { flex: none; }
+.signal-overlap { margin-bottom: 0; }
