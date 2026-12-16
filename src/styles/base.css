@@ -1132,6 +1132,9 @@ span.chart-body { display: block; }
   .ws-table tbody tr:not(.ws-detail) > td[data-label="등락"] { grid-column: 2; grid-row: 2; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 0 6px; }
   .ws-table td[data-label="거래량"], .ws-table td[data-label="거래대금"] { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: baseline; font-size: .75rem; }
   .ws-table td[data-label="거래량"]::before, .ws-table td[data-label="거래대금"]::before { content: attr(data-label); color: var(--muted); }
+  .ws-table tbody tr:not(.ws-detail) > th { grid-row: 1 / span 2; }
+  .ws-table tbody tr:not(.ws-detail) > td[data-label="거래량"] { grid-column: 1; grid-row: 3; }
+  .ws-table tbody tr:not(.ws-detail) > td[data-label="거래대금"] { grid-column: 2 / -1; grid-row: 3; justify-self: end; }
   .ws-table tbody tr:not(.ws-detail) > td.ws-summary { grid-column: 1 / -1; max-width: none; }
   .ws-table tbody tr:not(.ws-detail) > td[data-empty] { display: none; }
   .ws-table tbody tr:not(.ws-detail) > td.ws-row-actions { grid-column: 3; grid-row: 1 / span 2; display: flex; align-items: center; margin-right: -12px; }
