@@ -1,16 +1,19 @@
-// Index closes for the scorecard benchmark. Reuses the existing reads: owner-only Toss daily index bars and the US index history.
-import { getUsAnalysis, isRecord } from './apiFinanceService'
+// Index closes for the scorecard benchmark. KOSPI/KOSDAQ: official KRX history first, owner-only Toss daily bars when it
+// does not cover the period. S&P 500/NASDAQ: the US index history of the index pages.
+import { getJson, getUsAnalysis, isRecord } from './apiFinanceService'
 import { isMemberOwner, memberDataEpoch } from './memberTransport'
 import { createRequestCache } from './requestCache'
 import { indexCandlesPath, readTossShared } from './tossIndicesShared'
-import { indexFailure, indexReturn, type IndexReturn } from './performance'
+import { indexFailure, indexReturn, krIndexReturn, type IndexRead, type IndexReturn } from './performance'
 
 type Points = { at: string; value: number }[]
 const usCache = createRequestCache<Points>(4, 5 * 60_000)
+const krxCache = createRequestCache<Points>(4, 5 * 60_000)
 const krSymbols: Record<string, string> = { kospi: 'KOSPI', kosdaq: 'KOSDAQ' }
 const kstToday = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10)
+const read = (load: () => Promise<Points>): Promise<IndexRead> => load().then(points => ({ points }), error => ({ error }))
 
-async function krPoints(symbol: string, start: string, revision: number): Promise<Points> {
+async function tossPoints(symbol: string, start: string, revision: number): Promise<Points> {
   // 240 bars are a bit under a year and share the index page's request; an older start needs the longest read the API allows.
   const count = Date.parse(kstToday()) - Date.parse(start) > 330 * 86_400_000 ? 400 : 240
   const value = await readTossShared(indexCandlesPath(symbol, false, count), revision)
@@ -18,6 +21,16 @@ async function krPoints(symbol: string, start: string, revision: number): Promis
   // The bar's trading day, not its timestamp: index bars are stamped at their start.
   return value.bars.flatMap(bar => isRecord(bar) && typeof bar.tradingDate === 'string' && typeof bar.close === 'number'
     ? [{ at: bar.tradingDate, value: bar.close }] : [])
+}
+
+/** One read per index, whatever the period: every account of the scorecard shares it. */
+export function krxIndexPoints(id: string, revision: number): Promise<Points> {
+  return krxCache.load(JSON.stringify([memberDataEpoch(), id, revision]), async () => {
+    const value = await getJson(`/api/v1/market/kr/indices/${id}/history`, false, undefined, 15_000)
+    if (!isRecord(value) || !Array.isArray(value.bars)) throw new Error('Invalid index history')
+    return value.bars.flatMap(bar => isRecord(bar) && typeof bar.tradingDate === 'string' && typeof bar.close === 'number'
+      ? [{ at: bar.tradingDate, value: bar.close }] : [])
+  })
 }
 
 function usPoints(id: string, revision: number): Promise<Points> {
@@ -33,13 +46,18 @@ function usPoints(id: string, revision: number): Promise<Points> {
 }
 
 export async function loadBenchmark(id: string, start: string, end: string, revision: number): Promise<IndexReturn> {
+  const today = kstToday()
+  const symbol = krSymbols[id]
+  if (symbol) {
+    const sample = import.meta.env.VITE_DATA_MODE === 'sample'
+    // Both Korean sources are owner-only; anyone else is answered here without a request (and without a provider error record).
+    if (!sample && !isMemberOwner()) return indexFailure({ status: 403 })
+    return krIndexReturn(await read(() => krxIndexPoints(id, revision)), () => read(() => tossPoints(symbol, start, revision)), start, end, today)
+  }
   try {
-    const symbol = krSymbols[id]
-    // Toss routes are owner-only; anyone else is answered here without a request (and without a provider error record).
-    if (symbol && import.meta.env.VITE_DATA_MODE !== 'sample' && !isMemberOwner()) return indexFailure({ status: 403 })
-    const points = symbol ? await krPoints(symbol, start, revision) : await usPoints(id, revision)
-    const today = kstToday()
-    return indexReturn(points.filter(point => point.at < today), start, end)
+    const points = await usPoints(id, revision)
+    const result = indexReturn(points.filter(point => point.at < today), start, end)
+    return result.percent === null ? result : { ...result, source: 'Yahoo' }
   } catch (error) {
     return indexFailure(error)
   }

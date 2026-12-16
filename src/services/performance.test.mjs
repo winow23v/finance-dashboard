@@ -112,3 +112,22 @@ test('index history: a failed request, a short history and a period outside the 
   assert.equal(perf.indexFailure({ status: 503 }).issue, 'error')
   assert.equal(perf.indexFailure(new Error('network')).issue, 'error')
 })
+
+test('KR benchmark: official closes win, today counts only when KRX has it, and providers are never spliced', async () => {
+  const { krIndexReturn } = await import('./performance.ts')
+  const points = rows => ({ points: rows.map(([at, value]) => ({ at, value })) })
+  let tossReads = 0
+  const toss = rows => async () => { tossReads++; return rows }
+  const official = points([['2026-12-01', 100], ['2026-12-16', 110]])
+  const today = await krIndexReturn(official, toss(points([['2026-12-01', 1], ['2026-12-16', 9]])), '2026-12-01', '2026-12-16', '2026-12-16')
+  assert.deepEqual([today.percent, today.to.date, today.source, tossReads], [10, '2026-12-16', 'KRX 공식', 0])
+  // KRX does not reach back to the start: the whole period comes from Toss, whose bar of today is left out.
+  const short = points([['2026-12-10', 100], ['2026-12-16', 110]])
+  const moved = await krIndexReturn(short, toss(points([['2026-12-01', 200], ['2026-12-15', 210], ['2026-12-16', 999]])), '2026-12-01', '2026-12-16', '2026-12-16')
+  assert.deepEqual([moved.from.close, moved.to.date, moved.source], [200, '2026-12-15', '토스 일봉'])
+  // Official history that stopped updating is used only when Toss cannot answer.
+  const stale = points([['2026-11-02', 100], ['2026-11-20', 120]])
+  assert.equal((await krIndexReturn(stale, toss({ error: new Error('down') }), '2026-11-02', '2026-12-16', '2026-12-16')).source, 'KRX 공식')
+  assert.equal((await krIndexReturn({ error: { status: 403 } }, toss({ error: { status: 403 } }), '2026-12-01', '2026-12-16', '2026-12-16')).issue, 'restricted')
+  assert.equal((await krIndexReturn(points([]), toss({ error: new Error('down') }), '2026-12-01', '2026-12-16', '2026-12-16')).issue, 'error')
+})
