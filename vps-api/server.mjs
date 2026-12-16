@@ -635,6 +635,15 @@ export async function buildApp({
     return result ?? reply.code(404).send({ code: 'KRX_LISTING_NOT_FOUND' })
   })
 
+  // Official KOSPI/KOSDAQ daily closes for the scorecard benchmark. Owner/admin only: the KRX OPEN API terms
+  // (article 11-2) do not allow passing the data on to third parties.
+  if (membership && memberKrx?.indexHistory) {
+    app.get('/api/v1/market/kr/indices/:id/history', {
+      config: { access: 'admin' },
+      schema: { querystring: noQuery, params: { type: 'object', required: ['id'], properties: { id: { enum: ['kospi', 'kosdaq'] } } } },
+    }, request => memberKrx.indexHistory(request.params.id.toUpperCase()))
+  }
+
   app.get('/api/v1/market/kr/overview', {
     schema: { querystring: noQuery },
   }, async (request, reply) => {
