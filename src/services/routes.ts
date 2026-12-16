@@ -88,8 +88,16 @@ export function goBack(parent: string) {
  */
 export function readEntry<T extends string>(key: string, allowed: readonly T[]): T | undefined {
   if (typeof location === 'undefined') return
-  const value = new URLSearchParams(location.search).get(key)
+  const value = new URLSearchParams(location.search).get(key) ?? entries()[key]
   return allowed.find(item => item === value)
+}
+
+const entries = () => (typeof history === 'undefined' ? null : (history.state as { financeEntry?: Record<string, string> } | null)?.financeEntry) ?? {}
+
+/** Keeps the screen's selection on its history entry, so coming back to that entry restores it. */
+export function rememberEntry(key: string, value: string) {
+  if (entries()[key] === value) return
+  history.replaceState({ ...(history.state as object | null), financeEntry: { ...entries(), [key]: value } }, '')
 }
 
 export function followEntry<T extends string>(key: string, allowed: readonly T[], take: (value: T) => void) {

@@ -1,4 +1,4 @@
-import { followEntry, readEntry } from '../services/routes'
+import { followEntry, readEntry, rememberEntry } from '../services/routes'
 import { FxBasis, type FxBasisInfo } from './FxBasis'
 import { track } from '../services/analytics'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -63,6 +63,7 @@ export function Portfolio({ live, userId, usdKrw, usdKrwDate, fxBasis, kospi }: 
     return () => window.removeEventListener(tradeQueuedEvent, take)
   }, [])
   const clearQueued = useCallback(() => setQueued(undefined), [])
+  useEffect(() => { rememberEntry('account', account) }, [account])
   useEffect(() => { track('portfolio_view', { account_type: account }) }, [account])
   const ledger = { live, userId, usdKrw, usdKrwDate, fxBasis, kospi }
   const retry = <button type="button" className="button button-sm" onClick={() => { if (userId) void loadPortfolio(userId, true) }}>다시 불러오기</button>
