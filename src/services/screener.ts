@@ -1,4 +1,4 @@
-import { categories, isRisk, signalById, signals, stateNames, type ScreenRow, type SignalState, dayFigureDate } from '../../vps-api/signals-provider.mjs'
+import { categories, isRisk, signalAge, signalById, signals, stateNames, type ScreenRow, type SignalState, dayFigureDate } from '../../vps-api/signals-provider.mjs'
 import { guestPreferences } from '../storage/guestStorage'
 import { createRequestCache } from './requestCache'
 import { findMarketListing, marketListings } from './marketListings'
@@ -8,7 +8,7 @@ import { usePublicData } from './usePublicData'
 import { useEffect, useState } from 'react'
 import { memberDataEpoch } from './memberTransport'
 
-export { categories, isRisk, signalById, signals, stateNames, type ScreenRow, type SignalState }
+export { categories, isRisk, signalAge, signalById, signals, stateNames, type ScreenRow, type SignalState }
 
 export type ScreenMarket = 'KR' | 'US'
 export type MarketMeta = { status: 'available' | 'stale' | 'failed' | 'unsupported'; tradingDate?: string | null; universe?: number; analyzed?: number
@@ -17,7 +17,7 @@ type Counts = Record<SignalState, number>
 export type ScreenOverview = { computedAt: string; markets: Record<ScreenMarket, MarketMeta>
   summary: Record<ScreenMarket, { symbols: number; hits: number; fresh: number; approach: number; held: number; risk: number
     /** Unique stocks per group; absent until the API that computes it is deployed. */
-    unique?: { up: number; down: number; watch: number } }>
+    unique?: { up: number; down: number; watch: number; fresh?: number; held?: number; risk?: number } }>
   counts: Record<string, Record<ScreenMarket, Counts>>; top: Record<string, Record<ScreenMarket, ScreenRow[]>>; watch: ScreenRow[] }
 export type ScreenList = { computedAt: string; total: Record<ScreenMarket, number>; items: ScreenRow[] }
 
@@ -122,6 +122,13 @@ export function metricText(row: ScreenRow): string {
     default: return ''
   }
 }
-export const confirmText = (row: ScreenRow) => row.st === 'approach' ? `${row.last} 기준`
-  : row.age > 0 ? `${row.age}거래일 전 확인 · ${row.last}`
-    : row.st === 'held' && row.first !== row.last ? `${row.first}부터 유지` : `${row.last} 확인`
+/** When the signal appeared and, separately, the confirmed day it was last evaluated on. */
+export function confirmText(row: ScreenRow) {
+  const age = signalAge(row)
+  if (age === 'approach') return `${row.last} 기준`
+  if (age === 'fresh') return `${row.last} 확인`
+  if (age === 'held') return row.first === row.last ? `${row.last} 기준 유지` : `${row.first} 발생 · ${row.last} 기준 유지`
+  if (row.st === 'exited') return `${row.first} 발생 · ${row.last}까지 유효`
+  return `${row.first} 발생 · ${row.age}거래일 전`
+}
+export const stateText = (row: ScreenRow) => row.st === 'confirmed' && row.age > 0 ? '과거 확인' : stateNames[row.st]

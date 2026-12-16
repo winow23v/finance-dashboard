@@ -1066,3 +1066,6 @@ input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), se
 .journal-period-fields > p, .journal-period-actions { grid-column: 1 / -1; margin: 0; }
 .side-card-head h2 .info-tip { flex: none; }
 .signal-overlap { margin-bottom: 0; }
+
+.screen-part + .screen-part { margin-top: 12px; }
+.screen-part-title { margin: 8px 0 2px; font-size: var(--text-caption); font-weight: 600; color: var(--muted); }
