@@ -18,13 +18,16 @@ async function referencePrice(stock: PickedStock): Promise<Omit<Reference, 'key'
 }
 
 type Props = {
-  challenge: Challenge; sessions: ChallengeSessions | null; now: number; initial: { stock: PickedStock | null; side: Side }; live: boolean; usdKrw: number | null; trading: ChallengeView['trading']
+  challenge: Challenge
+  /** What open limit orders hold: it is not available to a market order. */
+  reserved: { cash: number; shares: (stock: PickedStock) => number }
+  sessions: ChallengeSessions | null; now: number; initial: { stock: PickedStock | null; side: Side }; live: boolean; usdKrw: number | null; trading: ChallengeView['trading']
   onSave: (trade: { market: 'KR' | 'US'; exchange: string; symbol: string; name: string; side: Side; quantity: number; memo?: string }, requestId: string) => Promise<void>
   onCancel: () => void
 }
 
 /** A market order. There is no price field: the server fills at the quote it observes when the order arrives. */
-export function ChallengeTradeForm({ challenge, sessions, now, initial, live, usdKrw, trading, onSave, onCancel }: Props) {
+export function ChallengeTradeForm({ challenge, reserved, sessions, now, initial, live, usdKrw, trading, onSave, onCancel }: Props) {
   const [side, setSide] = useState<Side>(initial.side)
   const [stock, setStock] = useState<PickedStock | null>(initial.stock)
   const [quantity, setQuantity] = useState('')
@@ -45,7 +48,8 @@ export function ChallengeTradeForm({ challenge, sessions, now, initial, live, us
   }, [stock, live])
   const shown = reference?.key === key ? reference : undefined
 
-  const held = stock ? buildHoldings(challenge.trades).holdings.find(item => item.key === key)?.quantity ?? 0 : 0
+  const owned = stock ? buildHoldings(challenge.trades).holdings.find(item => item.key === key)?.quantity ?? 0 : 0
+  const held = side === 'sell' && stock ? Math.max(0, owned - reserved.shares(stock)) : owned
   const count = Number(quantity)
   const valid = Number.isInteger(count) && count > 0
   const rate = stock?.currency === 'USD' ? usdKrw : 1
@@ -78,7 +82,7 @@ export function ChallengeTradeForm({ challenge, sessions, now, initial, live, us
     </div>
     {stock && <p className="price-note challenge-trade-status" role="status" data-market-session={stock.market} data-open={gate.ok || undefined}>{sessionLine(stock.market, sessions?.[stock.market], now)}</p>}
     <dl className="trade-preview challenge-trade-info" aria-live="polite">
-      <div><dt>주문 가능 현금</dt><dd className="num">{formatMoney(challenge.cash, 'KRW')}</dd></div>
+      <div><dt>주문 가능 현금</dt><dd className="num">{formatMoney(Math.max(0, challenge.cash - reserved.cash), 'KRW')}</dd></div>
       <div><dt>{side === 'sell' ? '매도 가능 수량' : '보유 수량'}</dt><dd className="num">{stock ? `${financialNumber(held, 0)}주` : '—'}</dd></div>
       <div className="wide"><dt>참고 가격</dt><dd className="num">{!stock || !live ? '—' : !shown ? '조회 중' : shown.price ? formatMoney(shown.price, stock.currency) : '—'}</dd>
         {shown?.price && <small>{shown.date} 종가 기준 · 실제 체결가가 아닙니다</small>}</div>

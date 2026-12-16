@@ -18,6 +18,10 @@ import { financialNumber, financialPercent, financialRate } from '../services/fi
 import { formatMoney } from '../services/money'
 import { stockHref } from '../services/marketListings'
 import { usEndNote } from '../services/usSession'
+import { LimitOrderForm, OrderTypeToggle, type OrderType } from './orders/LimitOrderForm'
+import { OrdersPanel } from './orders/OrdersPanel'
+import { useOrders } from './orders/useOrders'
+import { reservedShares } from '../services/orders'
 
 type Tab = 'running' | 'join' | 'history'
 const tone = (value: number | null | undefined) => !value ? 'flat' : value > 0 ? 'up' : 'down'
@@ -181,8 +185,12 @@ function useSessionResync(userId: string | undefined, view: ChallengeView | unde
 }
 
 function Running({ challenge, view, userId, live, usdKrw, now }: { challenge: ChallengeData; view: ChallengeView; userId: string; live: boolean; usdKrw: number | null; now: number }) {
-  const { valued, totals, prices, quoted, status, retry } = usePortfolio({ transactions: challenge.trades, live, preview: false, ordered: true })
+  const { holdings, valued, totals, prices, quoted, status, retry } = usePortfolio({ transactions: challenge.trades, live, preview: false, ordered: true })
   const [sheet, setSheet] = useState<Sheet | null>(null)
+  const [orderType, setOrderType] = useState<OrderType>('market')
+  const reread = useCallback(() => { void loadChallenge(userId, true) }, [userId])
+  const orders = useOrders(userId, 'challenge', challenge.id, reread)
+  const reservedKrw = orders.data?.reservedKrw ?? 0
   const [giveUp, setGiveUp] = useState(false)
   const trading = challenge.status === 'active' && Date.parse(challenge.endsAt) > now
   const open = valued.filter(row => row.quantity > 0)
@@ -203,7 +211,7 @@ function Running({ challenge, view, userId, live, usdKrw, now }: { challenge: Ch
   const shown = shares && displayShares(shares)
   const { errors } = useMemo(() => buildHoldings(challenge.trades, true), [challenge.trades])
   const remaining = view.remaining
-  const openSheet = useCallback((next: Sheet) => setSheet(next), [])
+  const openSheet = useCallback((next: Sheet) => { setOrderType('market'); setSheet(next) }, [])
   const save = async (trade: Parameters<typeof tradeChallenge>[3], requestId: string) => {
     await tradeChallenge(userId, challenge, requestId, trade)
     setSheet(null)
@@ -216,7 +224,8 @@ function Running({ challenge, view, userId, live, usdKrw, now }: { challenge: Ch
         <InfoTip label="챌린지 규칙" className="challenge-rules-tip">
         <ul className="rule-list">
           <li>가상 자금만 쓰며 실제 주문·결제는 없습니다.</li>
-          <li>시장가 체결. 가격은 서버가 체결 시점의 시세로 정합니다.</li>
+          <li>시장가와 지정가(당일) 모의 주문. 가격은 서버가 관측한 시세로 정합니다.</li>
+          <li>종료·중도 포기 시 미체결 주문은 함께 종료되고 예약이 해제됩니다.</li>
           <li>체결된 거래는 수정·삭제할 수 없습니다.</li>
           <li>추가 충전·계좌 간 이전은 없습니다.</li>
           <li>수수료·세금은 0원으로 계산하고, 주식 분할·병합은 반영하지 않습니다.</li>
@@ -269,7 +278,9 @@ function Running({ challenge, view, userId, live, usdKrw, now }: { challenge: Ch
             <section aria-labelledby="challenge-cash"><h3 id="challenge-cash">현금</h3>
               <dl className="asset-figures">
                 <div><dt>최초 확정 투자금</dt><dd className="num">{won(challenge.principal)}</dd></div>
-                <div><dt>주문 가능 현금</dt><dd className="num">{won(challenge.cash)}</dd></div>
+                <div><dt>보유 현금</dt><dd className="num">{won(challenge.cash)}</dd></div>
+                {reservedKrw > 0 && <div><dt>주문 예약금</dt><dd className="num">{won(reservedKrw)}</dd></div>}
+                <div><dt>주문 가능 현금</dt><dd className="num">{won(Math.max(0, challenge.cash - reservedKrw))}</dd></div>
               </dl></section>
           </div>
           {open.some(row => row.currency === 'USD') && usdKrw && <small className="num">USD/KRW {financialRate(usdKrw, 'KRW')} 기준 환산 · 현재 평가용</small>}
@@ -323,6 +334,8 @@ function Running({ challenge, view, userId, live, usdKrw, now }: { challenge: Ch
       {errors.length > 0 && <p className="data-message" data-state="error" role="status">계산에서 제외된 기록 {errors.length}건이 있습니다.</p>}
     </section>
 
+    <OrdersPanel userId={userId} kind="challenge" account={challenge.id} state={orders} />
+
     <TradeList trades={challenge.trades} />
 
     {challenge.status === 'active' && <section className="panel account-manage" aria-labelledby="challenge-manage">
@@ -331,12 +344,17 @@ function Running({ challenge, view, userId, live, usdKrw, now }: { challenge: Ch
     </section>}
 
     {sheet && <Dialog title="챌린지 매매" onClose={() => setSheet(null)}>
-      <ChallengeTradeForm challenge={challenge} sessions={view.sessions} now={now} initial={sheet} live={live} usdKrw={usdKrw} trading={view.trading} onCancel={() => setSheet(null)} onSave={save} />
+      <OrderTypeToggle value={orderType} onChange={setOrderType} />
+      {orderType === 'market'
+        ? <ChallengeTradeForm challenge={challenge} reserved={{ cash: reservedKrw, shares: stock => orders.data ? reservedShares(orders.data.orders, stock) : 0 }}
+          sessions={view.sessions} now={now} initial={sheet} live={live} usdKrw={usdKrw} trading={view.trading} onCancel={() => setSheet(null)} onSave={save} />
+        : <LimitOrderForm userId={userId} kind="challenge" account={challenge.id} orders={orders} initial={sheet} live={live} usdKrw={usdKrw}
+          holdings={holdings} cash={challenge.cash} markets={challenge.markets} endsAt={challenge.endsAt} onDone={() => setSheet(null)} onCancel={() => setSheet(null)} />}
     </Dialog>}
     {giveUp && <Dialog title="챌린지 중도 포기" onClose={() => setGiveUp(false)}>
       <ConfirmForm action="중도 포기" acknowledge="포기 후에는 이 챌린지에서 더 이상 거래할 수 없고 되돌릴 수 없음을 확인했습니다." messageOf={challengeMessage} onCancel={() => setGiveUp(false)}
         onConfirm={async () => { await abandonChallenge(userId, challenge); setGiveUp(false); toast.success('챌린지를 중도 포기 처리했습니다.') }}>
-        <p>지금 챌린지를 종료합니다. 거래 기록은 지난 기록에 ‘중도 포기’로 보존되고, 남은 보유 종목은 포기한 날(장중이면 그날 장 마감, 장외면 직전 거래일)의 종가로 평가되며, 마감 후 결과가 확정됩니다. 다른 계좌에는 영향이 없습니다.</p>
+        <p>지금 챌린지를 종료합니다. 미체결 주문은 취소됩니다. 거래 기록은 지난 기록에 ‘중도 포기’로 보존되고, 남은 보유 종목은 포기한 날(장중이면 그날 장 마감, 장외면 직전 거래일)의 종가로 평가되며, 마감 후 결과가 확정됩니다. 다른 계좌에는 영향이 없습니다.</p>
         <ul className="price-note">
           <li>평가는 포기한 순간의 체결가가 아니라 종가 기준입니다. 포기 이후 마감까지의 가격 변동이 결과에 반영될 수 있습니다.</li>
           <li>프리마켓·애프터마켓에서 매수한 종목이 있으면, 그 매수 이후 처음 마감되는 정규장 종가(다음 정규장 종가일 수 있음)로 평가됩니다.</li>
