@@ -1069,13 +1069,18 @@ export function createKrxProvider({
   }
 
   // Confirmed closes for a valuation day, from the saved daily files only. The session is the last trading day on or
-  // before `date`; a day that was not collected makes the whole answer pending. A symbol that did not trade that
-  // session keeps its last saved close (with that day as its price date), at most 30 days back.
+  // before `date`; a day whose stock files were not collected makes the whole answer pending. A symbol's type is the
+  // file that lists it, with or without a trade. A symbol that did not trade keeps its last saved close (with that day
+  // as its price date), at most 30 days back: a stock regardless of the ETF/ETN files, a fund only while its own product
+  // file is present for every day walked. A symbol whose type cannot be told gets no price.
   async function closesOn(date, symbols) {
     const prices = new Map()
-    const open = new Set(symbols)
+    const open = new Map(symbols.map(symbol => [symbol, null]))
     let session = null
+    let sessionComplete = false
+    const missing = new Set()
     const groups = [...markets, ...krxProducts]
+    const kindOf = group => markets.includes(group) ? 'stock' : group
     const snapshots = new Map(await Promise.all(groups.map(async group => {
       const { data, previousData } = await readState(etpEndpoint[group] ?? endpoint[group].trades)
       return [group, [data, previousData].filter(Boolean)]
@@ -1086,9 +1091,13 @@ export function createKrxProvider({
       if (++walked > 45) break
       const days = await Promise.all(groups.map(async group => {
         const cached = await readHistory(group, candidate)
-        if (cached) return { rows: cached.rows.map(row => [row[0], row[4]]), empty: !cached.rows.length && !cached.noTrades?.length }
+        if (cached) return { rows: cached.rows.map(row => [row[0], row[4]]), idle: cached.noTrades ?? [],
+          empty: !cached.rows.length && !cached.noTrades?.length }
         const snapshot = snapshots.get(group).find(data => data.date === candidate)
-        return snapshot ? { rows: snapshot.rows.flatMap(row => toBar(row) ? [[row.symbol, row.price]] : []), empty: false } : null
+        if (!snapshot) return null
+        const rows = snapshot.rows.flatMap(row => toBar(row) ? [[row.symbol, row.price]] : [])
+        const traded = new Set(rows.map(([symbol]) => symbol))
+        return { rows, idle: snapshot.rows.map(row => row.symbol).filter(symbol => !traded.has(symbol)), empty: false }
       }))
       const stocks = days.slice(0, markets.length)
       if (stocks.every(day => day?.empty) && (!scheduledOnly || !calendar.known(candidate))) continue
@@ -1097,18 +1106,38 @@ export function createKrxProvider({
         if (!session) return { status: 'pending', session: candidate, prices }
         break
       }
-      session ??= candidate
-      for (const day of days) {
-        for (const [symbol, close] of day?.rows ?? []) {
-          if (open.delete(symbol)) prices.set(symbol, { close, date: candidate })
-        }
+      if (!session) {
+        session = candidate
+        sessionComplete = days.every(Boolean)
       }
-      // A fund whose product file for the session has not arrived must wait for it, not take an older close.
-      if (candidate === session && open.size && days.slice(markets.length).some(day => !day)) {
-        return { status: 'pending', session, prices }
+      const listed = new Map()
+      groups.forEach((group, index) => {
+        const day = days[index]
+        if (!day) return void missing.add(kindOf(group))
+        const entries = [...day.rows, ...day.idle.map(symbol => [symbol, null])]
+        for (const [symbol, close] of entries) {
+          if (!open.has(symbol)) continue
+          const found = listed.get(symbol) ?? { kinds: new Set(), close: null }
+          found.kinds.add(kindOf(group))
+          found.close ??= close
+          listed.set(symbol, found)
+        }
+      })
+      for (const [symbol, { kinds, close }] of listed) {
+        const kind = open.get(symbol) ?? [...kinds][0]
+        if (kinds.size > 1 || !kinds.has(kind)) { open.delete(symbol); continue }
+        // The fund may have traded on a day its product file is missing for: no older close can stand in for that.
+        if (missing.has(kind)) return { status: 'pending', session, prices }
+        open.set(symbol, kind)
+        if (close === null) continue
+        prices.set(symbol, { close, date: candidate })
+        open.delete(symbol)
       }
     }
-    return session ? { status: 'ready', session, prices } : { status: 'pending', session: null, prices }
+    if (!session) return { status: 'pending', session: null, prices }
+    // A symbol no file has listed may be a fund whose product file for the session has not arrived.
+    if (!sessionComplete && [...open.values()].includes(null)) return { status: 'pending', session, prices }
+    return { status: 'ready', session, prices }
   }
 
   function checkBatch(limit) {

@@ -126,3 +126,82 @@ test('a symlink in place of an index day is not followed', async t => {
   await krx.indices('KOSPI')
   assert.deepEqual((await krx.indexHistory('KOSPI')).bars.map(bar => bar.tradingDate), ['2026-12-10'])
 })
+
+// closesOn fixtures: per day, per file, the symbols that traded (symbol -> close) and those listed without a trade.
+// A file that is not named was not collected.
+async function closes(t, days, symbols) {
+  const root = await temp(t)
+  for (const [date, files] of Object.entries(days)) {
+    for (const [group, { traded = {}, idle = [] }] of Object.entries(files)) {
+      const rows = Object.entries(traded).map(([symbol, close]) => [symbol, close, close, close, close, 10])
+      await writeFile(join(root, `ohlcv-${group}-${date}.json`), JSON.stringify({ date, rows, noTrades: idle }))
+    }
+  }
+  return setup(root, {}).krx.closesOn('2026-12-09', symbols)
+}
+const some = { traded: { 999999: 1 } }
+const stockFiles = { KOSPI: some, KOSDAQ: some }
+const allFiles = { ...stockFiles, ETF: some, ETN: some }
+
+for (const [name, files] of [['neither fund file', stockFiles], ['only the ETF file', { ...stockFiles, ETF: some }], ['only the ETN file', { ...stockFiles, ETN: some }]]) {
+  test(`closesOn: a suspended stock keeps its last close with ${name}`, async t => {
+    const result = await closes(t, {
+      '2026-12-09': { ...files, KOSPI: { traded: { 999999: 1 }, idle: ['000100'] } },
+      '2026-12-08': { ...stockFiles, KOSPI: { traded: { '000100': 5000 } } },
+    }, ['000100'])
+    assert.equal(result.status, 'ready')
+    assert.deepEqual(result.prices.get('000100'), { close: 5000, date: '2026-12-08' })
+  })
+}
+
+for (const [fund, other] of [['ETF', 'ETN'], ['ETN', 'ETF']]) {
+  test(`closesOn: ${fund} waits for its own file, whether or not the ${other} file arrived`, async t => {
+    const result = await closes(t, {
+      '2026-12-09': { ...stockFiles, [other]: some },
+      '2026-12-08': { ...allFiles, [fund]: { traded: { 123450: 10000 } } },
+    }, ['123450'])
+    assert.equal(result.status, 'pending')
+    assert.equal(result.prices.has('123450'), false)
+  })
+
+  test(`closesOn: ${fund} without a trade keeps its last close even when the ${other} file is missing`, async t => {
+    const result = await closes(t, {
+      '2026-12-09': { ...stockFiles, [fund]: { traded: { 999999: 1 }, idle: ['123450'] } },
+      '2026-12-08': { ...stockFiles, [fund]: { traded: { 123450: 10000 } } },
+    }, ['123450'])
+    assert.equal(result.status, 'ready')
+    assert.deepEqual(result.prices.get('123450'), { close: 10000, date: '2026-12-08' })
+  })
+
+  test(`closesOn: ${fund} does not take a close from behind a day whose ${fund} file is missing`, async t => {
+    const result = await closes(t, {
+      '2026-12-09': { ...allFiles, [fund]: { traded: { 999999: 1 }, idle: ['123450'] } },
+      '2026-12-08': { ...stockFiles, [other]: some },
+      '2026-12-07': { ...allFiles, [fund]: { traded: { 123450: 10000 } } },
+    }, ['123450'])
+    assert.equal(result.status, 'pending')
+    assert.equal(result.prices.has('123450'), false)
+  })
+}
+
+test('closesOn: a suspended stock does not make a fund with a missing file ready', async t => {
+  const result = await closes(t, {
+    '2026-12-09': { ...stockFiles, KOSPI: { traded: { 999999: 1 }, idle: ['000100'] } },
+    '2026-12-08': { ...allFiles, KOSPI: { traded: { '000100': 5000 } }, ETF: { traded: { 123450: 10000 } } },
+  }, ['000100', '123450'])
+  assert.equal(result.status, 'pending')
+})
+
+test('closesOn: a symbol of unknown type gets no price', async t => {
+  assert.equal((await closes(t, { '2026-12-09': stockFiles }, ['777777'])).status, 'pending')
+  const complete = await closes(t, { '2026-12-09': allFiles }, ['777777'])
+  assert.equal(complete.status, 'ready')
+  assert.equal(complete.prices.has('777777'), false)
+})
+
+test('closesOn: a symbol listed as both a stock and a fund gets no price', async t => {
+  const result = await closes(t, {
+    '2026-12-09': { ...allFiles, KOSPI: { traded: { 555555: 3000 } }, ETF: { traded: { 555555: 9000 } } },
+  }, ['555555'])
+  assert.equal(result.prices.has('555555'), false)
+})
