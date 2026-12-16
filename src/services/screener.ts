@@ -126,7 +126,7 @@ export function metricText(row: ScreenRow): string {
 export function confirmText(row: ScreenRow) {
   const age = signalAge(row)
   if (age === 'approach') return `${row.last} 기준`
-  if (age === 'fresh') return `${row.last} 확인`
+  if (age === 'fresh') return `${row.last} 일봉 기준`
   if (age === 'held') return row.first === row.last ? `${row.last} 기준 유지` : `${row.first} 발생 · ${row.last} 기준 유지`
   if (row.st === 'exited') return `${row.first} 발생 · ${row.last}까지 유효`
   return `${row.first} 발생 · ${row.age}거래일 전`

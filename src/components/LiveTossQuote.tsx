@@ -79,8 +79,9 @@ export function LiveTossQuote({ state }: { state: StockQuote }) {
     {trade ? !headline && <strong>최근 체결 {trade.price.toLocaleString('ko-KR')} {trade.currency ?? ''} · </strong>
       : <strong>{state.closedLabel ?? '체결 대기'} · </strong>}
     <span>통합 체결가 · {trade && !state.fromStream ? '마지막 가격(REST 조회)' : state.phase ? '웹소켓 ' + (phaseText[state.phase] ?? state.phase) : '대기'}</span>
-    {trade && <span> · {trade.observedAt ? <>{state.fromStream ? '체결' : '시세 기준 시각'} <time dateTime={trade.observedAt}>{kst(trade.observedAt)} KST</time></> : '기준 시각 미제공'}
-      {state.fromStream && !state.connected && state.ageMs !== null && ` · 마지막 값(${Math.round(state.ageMs / 1000)}초 전, 실시간 아님)`}</span>}
+    {/* The header already carries the trade time while it shows this price. */}
+    {trade && !headline && <span> · {trade.observedAt ? <>{state.fromStream ? '체결' : '시세 기준 시각'} <time dateTime={trade.observedAt}>{kst(trade.observedAt)} KST</time></> : '기준 시각 미제공'}</span>}
+    {trade && state.fromStream && !state.connected && state.ageMs !== null && <span> · 마지막 값({Math.round(state.ageMs / 1000)}초 전, 실시간 아님)</span>}
     {state.resync && <span> · 재연결 후 REST 재확인 필요</span>}
     <InfoTip label="통합 체결가 안내"><p>토스증권 통합 시세(KRX+NXT)이며 체결 한 건에서는 거래소·세션이 구분되지 않습니다. 정규장 확정 종가가 아닙니다.</p></InfoTip>
   </div>

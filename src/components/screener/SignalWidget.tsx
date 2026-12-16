@@ -29,13 +29,17 @@ export function SignalWidget({ live, signedIn, first = 'KR', trading = false }: 
   const weight = (row: ScreenRow) => (fresh(row) ? (watched.has(key(row)) ? 0 : 1) : signalAge(row) === 'approach' ? 3 : 2) * 10 + (watched.has(key(row)) ? 0 : 1)
   // Earlier one-day confirmations and signals that were left are not today's signals; the full list shows them as past.
   const rows = (data ? [...data.watch, ...Object.values(data.top).flatMap(top => markets.flatMap(market => top[market] ?? []))] : []).filter(row => signalAge(row) !== 'past')
-  const pick = (risk: boolean) => {
-    const own = (market: ScreenRow['m']) => rows.filter(row => row.m === market && isRisk(row) === risk)
+  const pick = (from: ScreenRow[], risk: boolean) => {
+    const own = (market: ScreenRow['m']) => from.filter(row => row.m === market && isRisk(row) === risk)
       .sort((a, b) => weight(a) - weight(b) || a.age - b.age || b.money - a.money)
     // Each market keeps its own turnover order; the priority still decides across markets.
     return interleave(markets.map(own)).sort((a, b) => weight(a) - weight(b) || a.age - b.age)
   }
-  const list = pickSignalRows(pick(false), pick(true), key, shown)
+  // Each section has its own rows: with one shared cap, today's signals would use it up and the other section would look empty.
+  const part = (from: ScreenRow[], size: number) => pickSignalRows(pick(from, false), pick(from, true), key, size)
+  const today = part(rows.filter(fresh), shown)
+  const todayKeys = new Set(today.map(key))
+  const parts = [['오늘 확인된 신호', today], ['유지·관찰 중인 신호', part(rows.filter(row => !fresh(row) && !todayKeys.has(key(row))), 3)]] as const
   const total = (read: (summary: NonNullable<typeof data>['summary']['KR']) => number) => markets.reduce((sum, market) => sum + read(data!.summary[market]), 0)
   const judged = !!data && markets.some(market => data.markets[market].tradingDate && data.markets[market].status !== 'failed')
   const unique = !!data && markets.every(market => data.summary[market].unique)
@@ -74,8 +78,8 @@ export function SignalWidget({ live, signedIn, first = 'KR', trading = false }: 
                   const state = meta.pendingBoards?.length ? `(${meta.pendingBoards.join('·')} 미수집)` : meta.status === 'stale' ? '(이전 결과)' : ''
                   return `${marketName[market]} ${meta.status === 'failed' ? '계산 실패' : meta.status === 'unsupported' ? '미지원' : meta.tradingDate ?? '데이터 없음'}${state}`
                 }).join(' · ')}{trading && ' · 장중 가격 변화는 신호에 반영되지 않습니다'}</p>
-                {([['오늘 확인된 신호', list.filter(fresh)], ['유지·관찰 중인 신호', list.filter(row => !fresh(row))]] as const).map(([title, part]) => <section key={title} className="screen-part">
-                  <h3 className="screen-part-title">{title}</h3>
+                {parts.map(([title, part]) => <section key={title} className="screen-part">
+                  <h3 className="screen-part-title">{title}{part.length > 0 && <small> · {part.length}종목 표시</small>}</h3>
                   {part.length ? <ul className="screen-list">{part.map(row => <ScreenerRow key={key(row)} row={row} extra={(row.all?.length ?? 1) - 1} />)}</ul>
                     : <p className="side-empty">{title.startsWith('오늘') ? '표시할 신규 확인 종목이 없습니다.' : '이 요약에 표시할 종목이 없습니다. 전체 목록은 더 보기에서 확인할 수 있습니다.'}</p>}
                 </section>)}
