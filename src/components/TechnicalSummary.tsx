@@ -117,7 +117,7 @@ export function TechnicalSummary({ analysis, history, index, tick, chart, live, 
       </dl>
       <p className="detail-attention" role="status">{!source.aligned ? '확정 시세와 일봉 기준일 불일치 · 분석 N/A' : technicalQualityMessage(quality)}</p>
     </section>
-    <details className="technical-advanced" open><summary>상세 기술 지표 · 산출 현황 <ChevronDown size={16} aria-hidden="true" /></summary>
+    <details className="technical-advanced"><summary>상세 기술 지표 · 산출 현황 <ChevronDown size={16} aria-hidden="true" /></summary>
       <p className="heatmap-meta" role="status">분석 불가 · {risk.status} · {quality.issues.includes('missing-sessions') ? '거래일 데이터 누락'
         : quality.issues.includes('duplicate-session') ? '거래일 중복'
         : quality.issues.includes('missing-volume') ? '거래량 자료 누락'
@@ -160,7 +160,7 @@ export function TechnicalSummary({ analysis, history, index, tick, chart, live, 
     </section>
     {live}
     {/* Always mounted, so opening or closing it requests nothing. */}
-    <details className="technical-advanced" open>
+    <details className="technical-advanced">
       <summary>상세 기술 지표 · 지지·저항 · 시나리오 <ChevronDown size={16} aria-hidden="true" /></summary>
       <section className="technical-summary" aria-label="기술적 지표 수치">
         <IndicatorCoverage analysis={analysis} />

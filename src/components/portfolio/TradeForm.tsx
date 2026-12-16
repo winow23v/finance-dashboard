@@ -165,12 +165,16 @@ export function TradeForm({ initial, live, transactions, usdKrw, deposits, reser
     </div>}
     <StockPicker value={stock} onPick={next => { setStock(next); setEdited(false); set({ price: '', quantity: '' }) }} live={live} />
     <div className="trade-grid">
-      <label>거래일<input type="date" required max={today} value={form.date} onChange={event => { setEdited(false); set({ date: event.target.value }) }} /></label>
+      <label>거래일<input type="date" required max={today} value={form.date} onChange={event => {
+        // A price the reader typed is theirs until they ask for the automatic one.
+        if (form.price === '' || original && form.price === String(original.price)) setEdited(false)
+        set({ date: event.target.value })
+      }} /></label>
       <label>수량<input type="number" min="0" step="any" inputMode="decimal" placeholder="0" {...field('quantity')} /></label>
       <label>단가{stock && ` (${stock.currency})`}<input type="number" min="0" step="any" inputMode="decimal" placeholder="0" value={priceText}
         onChange={event => { setEdited(true); set({ price: event.target.value }) }} /></label>
-      <label>수수료<input type="number" min="0" step="any" inputMode="decimal" placeholder="0" {...field('fee')} /></label>
-      <label>세금<input type="number" min="0" step="any" inputMode="decimal" placeholder="0" {...field('tax')} /></label>
+      <label>수수료{stock && ` (${stock.currency})`}<input type="number" min="0" step="any" inputMode="decimal" placeholder="0" {...field('fee')} /></label>
+      <label>세금{stock && ` (${stock.currency})`}<input type="number" min="0" step="any" inputMode="decimal" placeholder="0" {...field('tax')} /></label>
     </div>
     {stock && live && <p className="price-note" role="status">
       {!history ? '가격 조회 중' : edited ? '직접 입력한 가격' : auto ? `${auto.date} ${auto.basis}${current && auto.price === current.price ? ' · 토스' : history.source && ' · ' + history.source}`

@@ -3,12 +3,13 @@ import { toast } from 'sonner'
 import { useCloseGuard, useDiscardGuard } from '../Dialog'
 import { StockPicker, type PickedStock } from '../StockPicker'
 import { holdingKey, type Holding, type Side } from '../../services/portfolio'
-import { limitGate, orderMessage, phaseText, reserveEstimate, reservedShares, validityText, OrderError, type OrderKind } from '../../services/orders'
+import { limitGate, maxReservableQuantity, orderMessage, phaseText, reserveEstimate, reservedShares, validityText, OrderError, type OrderKind } from '../../services/orders'
 import { placeOrder, type OrdersState } from '../../services/ordersApi'
 import { readKrxStockHistory, readUsStockHistory } from '../../services/stockHistoryCache'
 import { liveLabel, useLiveTrades } from '../../services/liveQuotes'
 import { selectQuote } from '../../services/priceBasis'
 import { financialNumber } from '../../services/financialNumbers'
+import { quickQuantity } from '../../services/tradeEntry'
 import { formatMoney } from '../../services/money'
 
 export type OrderType = 'market' | 'limit'
@@ -87,6 +88,7 @@ export function LimitOrderForm({ userId, kind, account, orders, initial, live, u
   const count = Number(quantity), limit = Number(price)
   const amount = count > 0 && limit > 0 ? count * limit : null
   const need = side === 'buy' ? reserveEstimate(count, limit, rate) : null
+  const quickMax = !stock ? 0 : side === 'sell' ? sellable : available === null ? 0 : maxReservableQuantity(available, limit, rate)
   const session = stock ? view?.sessions[stock.market] : undefined
   const validity = validityText(session, endsAt)
   const gate = limitGate({ view, now, stock, side, quantity, price, sellable, availableKrw: available, rate, markets, endsAt, saving })
@@ -133,6 +135,10 @@ export function LimitOrderForm({ userId, kind, account, orders, initial, live, u
       <label>수량(주)<input type="number" min="1" step="1" inputMode="numeric" placeholder="0" value={quantity}
         onChange={event => { setQuantity(event.target.value); setMessage('') }} /></label>
     </div>
+    {quickMax > 0 && <div className="quick-quantity" role="group" aria-label={side === 'buy' ? '매수 수량 빠른 입력' : '매도 수량 빠른 입력'}>
+      {([['25%', 0.25], ['50%', 0.5], ['최대', 1]] as const).map(([label, share]) => <button key={label} type="button" className="chip"
+        onClick={() => { setQuantity(String(Math.max(1, Math.floor(quickQuantity(quickMax, share))))); setMessage('') }}>{label}</button>)}
+    </div>}
     <dl className="trade-preview limit-preview" aria-live="polite">
       <div><dt>현재 기준 시세</dt><dd className="num">{!stock || !live ? '—' : !close ? '조회 중' : current ? formatMoney(current, stock.currency) : '—'}</dd>
         {stock && basis && <small>{basis}</small>}</div>
@@ -140,7 +146,7 @@ export function LimitOrderForm({ userId, kind, account, orders, initial, live, u
         <dd className="num">{side === 'sell' ? (stock ? `${financialNumber(sellable, 0)}주` : '—') : available === null ? '—' : formatMoney(available, 'KRW')}</dd>
         {side === 'sell' && reserved > 0 && <small className="num">보유 {financialNumber(held, held % 1 ? 4 : 0)}주 중 {financialNumber(reserved, 0)}주 예약</small>}</div>
       <div><dt>주문 예상금액</dt><dd className="num">{amount !== null && stock ? formatMoney(amount, stock.currency) : '—'}</dd>
-        {stock?.currency === 'USD' && need !== null && <small className="num">예약 약 {formatMoney(need, 'KRW')} · 예약 환율은 서버가 확정</small>}</div>
+        {need !== null && <small className="num">{stock?.currency === 'USD' ? `예약금 약 ${formatMoney(need, 'KRW')} · 예약 환율은 서버가 확정` : `예약금 ${formatMoney(need, 'KRW')} · 체결금액은 체결 시 확정`}</small>}</div>
       <div><dt>주문 유효기간</dt><dd className="num">{validity ?? '—'}</dd>
         {phaseText(session) && <small>현재 {phaseText(session)}</small>}</div>
     </dl>

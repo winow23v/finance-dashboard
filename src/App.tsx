@@ -619,7 +619,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           </>}
         </StatusDot>
         {/* Kept in place on stock pages (they have their own), so the header never reflows. */}
-        <button className={stock ? 'icon-button is-hidden' : 'icon-button'} onClick={refresh} disabled={refreshDisabled}
+        <button className={stock ? 'icon-button stock-refresh' : 'icon-button'} onClick={refresh} disabled={refreshDisabled}
           aria-label={refreshLabel} title={refreshLabel}><RefreshCw className={refreshing ? 'refresh-spin' : undefined} size={17} strokeWidth={1.75} /></button>
         <button className="icon-button" aria-label={themeLabel} title={themeLabel}
           onClick={() => setSettings(previous => ({ ...previous, theme: themeCycle[previous.theme] }))}>

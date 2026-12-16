@@ -5,6 +5,7 @@ import { challengeMessage, sessionLine, tradeGate, type Challenge, type Challeng
 import { holdingKey, buildHoldings, type Side } from '../../services/portfolio'
 import { readKrxStockHistory, readUsStockHistory } from '../../services/stockHistoryCache'
 import { financialNumber } from '../../services/financialNumbers'
+import { quickQuantity } from '../../services/tradeEntry'
 import { formatMoney } from '../../services/money'
 
 type Reference = { key: string; price?: number; date?: string }
@@ -57,6 +58,8 @@ export function ChallengeTradeForm({ challenge, reserved, sessions, now, initial
   const valid = Number.isInteger(count) && count > 0
   const rate = stock?.currency === 'USD' ? usdKrw : 1
   const estimate = valid && shown?.price && rate ? shown.price * count * rate : null
+  // For buying this is an estimate from the reference price; the server decides what the cash covers.
+  const quickMax = !stock ? 0 : side === 'sell' ? Math.floor(held) : shown?.price && rate ? Math.floor(Math.max(0, challenge.cash - reserved.cash) / (shown.price * rate)) : 0
   const gate = tradeGate({ status: challenge.status, endsAt: challenge.endsAt, markets: challenge.markets, now, trading, sessions, stock, side, quantity, held, saving })
 
   const submit = (event: FormEvent) => {
@@ -83,6 +86,10 @@ export function ChallengeTradeForm({ challenge, reserved, sessions, now, initial
       <label>수량(주)<input type="number" min="1" step="1" inputMode="numeric" placeholder="0" value={quantity}
         onChange={event => { setQuantity(event.target.value); setMessage('') }} /></label>
     </div>
+    {quickMax > 0 && <div className="quick-quantity" role="group" aria-label={side === 'buy' ? '매수 수량 빠른 입력 (참고 가격 기준)' : '매도 수량 빠른 입력'}>
+      {([['25%', 0.25], ['50%', 0.5], ['최대', 1]] as const).map(([label, share]) => <button key={label} type="button" className="chip"
+        onClick={() => { setQuantity(String(Math.max(1, Math.floor(quickQuantity(quickMax, share))))); setMessage('') }}>{label}</button>)}
+    </div>}
     {stock && <p className="price-note challenge-trade-status" role="status" data-market-session={stock.market} data-open={gate.ok || undefined}>{sessionLine(stock.market, sessions?.[stock.market], now)}</p>}
     <dl className="trade-preview challenge-trade-info" aria-live="polite">
       <div><dt>주문 가능 현금</dt><dd className="num">{formatMoney(Math.max(0, challenge.cash - reserved.cash), 'KRW')}</dd></div>

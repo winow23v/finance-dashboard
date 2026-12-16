@@ -9,6 +9,13 @@ import { financialNumber, financialPercent } from '../../services/financialNumbe
 export type ChartBar = { time: string; open?: number; high?: number; low?: number; close: number; volume?: number }
 /** `scale: 'volume'` draws the line on the volume histogram's overlay scale (e.g. volume moving averages). */
 export type ChartLine = { id: string; label: string; color: string; points: { time: string; value: number }[]; scale?: 'volume' }
+/** An indicator drawn in a second pane of the same chart, so it shares the time axis, the crosshair and the touch handling. */
+export type ChartPane = {
+  lines: ChartLine[]
+  histogram?: { label: string; points: { time: string; value: number }[] }
+  levels?: number[]
+  digits: 1 | 2
+}
 /** A level to emphasise on the main series (support, resistance). It never widens the price axis. */
 export type ChartMark = { price: number; label: string }
 
@@ -26,6 +33,8 @@ type Props = {
   label: string
   formatPrice?: (value: number) => string
   marks?: ChartMark[]
+  /** Must keep one identity between renders, like `bars` and `lines`. */
+  pane?: ChartPane
   /** 'value' for single-value series (rates, statistics): the header states date, value and change only. */
   readout?: 'price' | 'value'
 }
@@ -34,6 +43,7 @@ type Props = {
 // would destroy and rebuild the chart for ever.
 const EMPTY_BARS: ChartBar[] = []
 const EMPTY_LINES: ChartLine[] = []
+const PANE_HEIGHT = 160
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 /** Line colours may be given as `var(--token)`; the canvas needs the resolved value. */
@@ -61,7 +71,8 @@ function palette() {
 }
 
 // The values under the crosshair (else the latest bar). It owns its state, so moving the crosshair re-renders nothing else.
-function CrosshairHeader({ bars, intraday, timeZone, formatPrice, readout, publish }: {
+function CrosshairHeader({ bars, intraday, timeZone, formatPrice, readout, publish, pane }: {
+  pane?: ChartPane
   readout?: 'price' | 'value'; bars: ChartBar[]; intraday?: boolean; timeZone: string; formatPrice?: (value: number) => string; publish: { current: (time?: string) => void }
 }) {
   const [time, setTime] = useState<string>()
@@ -79,6 +90,10 @@ function CrosshairHeader({ bars, intraday, timeZone, formatPrice, readout, publi
       <div><dt>저</dt><dd>{price(bar.low)}</dd></div></>}<div><dt>{readout === 'value' ? '값' : '종'}</dt><dd>{price(bar.close)}</dd></div>
     <div title={intraday ? '직전 분봉 대비' : '직전 봉 종가 대비'}><dt>{intraday ? '직전봉' : '등락'}</dt>
       <dd className={change ? change.amount > 0 ? 'up' : change.amount < 0 ? 'down' : undefined : undefined}>{change ? financialPercent(change.percent, true) : '—'}</dd></div>
+    {pane && [...pane.lines, ...(pane.histogram ? [pane.histogram] : [])].map(series => {
+      const value = series.points.find(point => point.time === bar.time)?.value
+      return <div key={series.label}><dt>{series.label}</dt><dd>{financialNumber(value ?? null, pane.digits)}</dd></div>
+    })}
   </dl>
 }
 
@@ -86,7 +101,7 @@ function CrosshairHeader({ bars, intraday, timeZone, formatPrice, readout, publi
  * TradingView Lightweight Charts wrapper. The attribution logo is disabled because it injects a <style>
  * element the CSP blocks; the visible caption below every chart keeps the required TradingView attribution.
  */
-export function PriceChart({ bars = EMPTY_BARS, lines = EMPTY_LINES, mode = 'area', volume = false, height = 300, intraday, timeZone = 'Asia/Seoul', baseline, label, formatPrice, marks, readout }: Props) {
+export function PriceChart({ bars = EMPTY_BARS, lines = EMPTY_LINES, mode = 'area', volume = false, height = 300, intraday, timeZone = 'Asia/Seoul', baseline, label, formatPrice, marks, pane, readout }: Props) {
   const host = useRef<HTMLDivElement>(null)
   const publish = useRef<(time?: string) => void>(() => {})
   const main = useRef<ISeriesApi<SeriesType>>(null)
@@ -105,7 +120,7 @@ export function PriceChart({ bars = EMPTY_BARS, lines = EMPTY_LINES, mode = 'are
     } : {}
     const api = createChart(element, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: colors.text, fontFamily: colors.font, fontSize: 11, attributionLogo: false },
+      layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: colors.text, fontFamily: colors.font, fontSize: 12, attributionLogo: false },
       grid: { vertLines: { visible: false }, horzLines: { color: colors.grid } },
       // 5% of the visible price range above and below (more below when volume bars share the pane).
       rightPriceScale: { borderVisible: false, scaleMargins: { top: .05, bottom: volume ? .24 : .05 } },
@@ -160,6 +175,22 @@ export function PriceChart({ bars = EMPTY_BARS, lines = EMPTY_LINES, mode = 'are
       item.setData(line.points.map(point => ({ time: toTime(point.time, intraday), value: point.value })))
       series.lines.set(line.id, item)
     }
+    if (pane) {
+      const format = { type: 'custom' as const, minMove: 10 ** -pane.digits, formatter: (value: number) => financialNumber(value, pane.digits) }
+      let first: ISeriesApi<SeriesType> | undefined
+      if (pane.histogram) {
+        const item = api.addSeries(HistogramSeries, { color: colors.text + '80', priceFormat: format, lastValueVisible: false, priceLineVisible: false }, 1)
+        item.setData(pane.histogram.points.map(point => ({ time: toTime(point.time, intraday), value: point.value })))
+        first = item
+      }
+      for (const line of pane.lines) {
+        const item = api.addSeries(LineSeries, { color: resolveColor(line.color), lineWidth: 1, priceFormat: format, lastValueVisible: false, priceLineVisible: false }, 1)
+        item.setData(line.points.map(point => ({ time: toTime(point.time, intraday), value: point.value })))
+        first ??= item
+      }
+      for (const price of pane.levels ?? []) first?.createPriceLine({ price, color: colors.text, lineStyle: LineStyle.Dashed, lineWidth: 1, axisLabelVisible: true })
+      api.panes()[1]?.setHeight(PANE_HEIGHT)
+    }
     api.timeScale().fitContent()
     main.current = series.main ?? null
     setBuilt(value => value + 1)
@@ -173,7 +204,7 @@ export function PriceChart({ bars = EMPTY_BARS, lines = EMPTY_LINES, mode = 'are
       main.current = null
       api.remove()
     }
-  }, [bars, lines, mode, volume, intraday, timeZone, baseline, formatPrice, paletteVersion])
+  }, [bars, lines, mode, volume, intraday, timeZone, baseline, formatPrice, pane, paletteVersion])
 
   // Emphasised levels are added to the existing series: hovering them never rebuilds the chart.
   useEffect(() => {
@@ -184,10 +215,10 @@ export function PriceChart({ bars = EMPTY_BARS, lines = EMPTY_LINES, mode = 'are
   }, [marks, built])
 
   return <figure className="price-chart">
-    <CrosshairHeader bars={bars} intraday={intraday} timeZone={timeZone} formatPrice={formatPrice} readout={readout} publish={publish} />
-    <div ref={host} className="price-chart-canvas" role="img" aria-label={label} style={{ height }} />
-    {lines.length > 0 && <ul className="chart-legend" aria-label="차트 범례">
-      {lines.map(line => <li key={line.id}><i className="chart-legend-swatch" data-dashed={line.scale === 'volume' || undefined} style={{ color: line.color }} aria-hidden="true" />{line.label}</li>)}
+    <CrosshairHeader bars={bars} intraday={intraday} timeZone={timeZone} formatPrice={formatPrice} readout={readout} publish={publish} pane={pane} />
+    <div ref={host} className="price-chart-canvas" role="img" aria-label={label} style={{ height: height + (pane ? PANE_HEIGHT : 0) }} />
+    {(lines.length > 0 || !!pane?.lines.length) && <ul className="chart-legend" aria-label="차트 범례">
+      {[...lines, ...(pane?.lines ?? [])].map(line => <li key={line.id}><i className="chart-legend-swatch" data-dashed={line.scale === 'volume' || undefined} style={{ color: line.color }} aria-hidden="true" />{line.label}</li>)}
     </ul>}
     <figcaption className="chart-credit">
       <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">Charting by TradingView</a>

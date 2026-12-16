@@ -101,14 +101,14 @@
   --border-strong: rgba(15, 23, 42, .22);
   --text: #0f172a;
   --muted: #4b5563;
-  --accent: #2563eb;
+  --accent: #1d4ed8;
   --accent-strong: #2563eb;
   --accent-bg: rgba(37, 99, 235, .1);
-  /* Slightly deeper than the dark-theme hues so small text keeps 4.5:1 on white. */
-  --kr-up: #d92d3f;
+  /* Deeper than the dark-theme hues so small text keeps 4.5:1 on white, the canvas and elevated surfaces. */
+  --kr-up: #c8202f;
   --kr-down: #1f63d6;
   --gl-up: #0f7a45;
-  --gl-down: #d92d3f;
+  --gl-down: #c8202f;
   --green: #0f7a45;
   --favorite: #8a5600;
   --net-buy: #5b3fa8;
@@ -117,8 +117,8 @@
   --status-ok: #0f7a45;
   --status-info: #2563eb;
   --status-warn: #8a5600;
-  --status-bad: #d92d3f;
-  --disabled: #8b93a1;
+  --status-bad: #c8202f;
+  --disabled: #6b7280;
   --scrim: #0f172a8c;
   --subtle-scrim: #f6f7f9b3;
   --shadow-popover: 0 12px 32px #0f172a26, 0 0 0 1px var(--border-subtle);

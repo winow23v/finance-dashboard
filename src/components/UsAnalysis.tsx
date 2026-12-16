@@ -153,7 +153,7 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
               <button className="button" type="button" onClick={() => setRequestedAt(refresh)}>갱신 요청</button>}
           </>}
         </header>
-        {stock ? <SubTabs label="종목 상세 보기" items={[
+        {stock ? <SubTabs label="종목 상세 보기" sticky items={[
           { id: 'chart', label: '차트 · 시세', icon: CandlestickChart, content: chartTab },
           { id: 'finance', label: '재무 · 밸류', icon: Landmark, content: <>
           {!indexId && <StockInsights key={'insights' + symbol} symbol={symbol} market="US" evidence={evidence} />}

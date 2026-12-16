@@ -14,5 +14,9 @@ import { installModalHistory } from './services/modalHistory'
 applyDocumentPreferences(guestStorage.loadSettings())
 installRouter()
 installModalHistory()
+// Lets styles show a focus ring to keyboard users only, where :focus-visible cannot tell (text inputs).
+const inputMode = (mode: string) => () => { document.documentElement.dataset.input = mode }
+document.addEventListener('keydown', inputMode('keyboard'), true)
+document.addEventListener('pointerdown', inputMode('pointer'), true)
 
 createRoot(document.getElementById('root')!).render(<StrictMode><Membership /></StrictMode>)
