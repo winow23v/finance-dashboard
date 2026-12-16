@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
+import { useCloseGuard, useDiscardGuard } from '../Dialog'
 import { StockPicker, type PickedStock } from '../StockPicker'
 import { holdingKey, type Holding, type Side } from '../../services/portfolio'
 import { limitGate, orderMessage, phaseText, reserveEstimate, reservedShares, validityText, OrderError, type OrderKind } from '../../services/orders'
@@ -14,9 +15,12 @@ export type OrderType = 'market' | 'limit'
 
 /** 시장가 / 지정가. Shown above the trade form of the practice account and of a challenge. */
 export function OrderTypeToggle({ value, onChange }: { value: OrderType; onChange: (value: OrderType) => void }) {
+  // Switching replaces the form, and with it whatever was typed into it.
+  const discard = useDiscardGuard()
+  const choose = (next: OrderType) => { if (next !== value) discard(() => onChange(next)) }
   return <div className="segmented order-type" role="group" aria-label="주문 유형">
-    <button type="button" aria-pressed={value === 'market'} onClick={() => onChange('market')}>시장가</button>
-    <button type="button" aria-pressed={value === 'limit'} onClick={() => onChange('limit')}>지정가</button>
+    <button type="button" aria-pressed={value === 'market'} onClick={() => choose('market')}>시장가</button>
+    <button type="button" aria-pressed={value === 'limit'} onClick={() => choose('limit')}>지정가</button>
   </div>
 }
 
@@ -51,6 +55,8 @@ export function LimitOrderForm({ userId, kind, account, orders, initial, live, u
   const [message, setMessage] = useState('')
   const [saving, setSaving] = useState(false)
   const submitted = useRef(false)
+  const dirty = side !== initial.side || !!quantity || !!price || !!memo || (stock ? holdingKey(stock) : '') !== (initial.stock ? holdingKey(initial.stock) : '')
+  const cancel = useCloseGuard(dirty, saving, onCancel)
   const request = useRef<{ signature: string; id: string }>(undefined)
   // The server's clock, carried forward, so a session that closes while the sheet is open is not offered.
   const [, tick] = useState(0)
@@ -146,7 +152,7 @@ export function LimitOrderForm({ userId, kind, account, orders, initial, live, u
     <label>한 줄 메모<input type="text" maxLength={120} placeholder="주문 이유를 한 줄로" value={memo} onChange={event => setMemo(event.target.value)} /></label>
     <div className="sheet-footer">
       {message && <p role="alert" className="data-message" data-state="error">{message}</p>}
-      <button type="button" className="button" onClick={onCancel}>취소</button>
+      <button type="button" className="button" onClick={cancel}>취소</button>
       <button className="button button-primary" type="submit" disabled={!gate.ok} aria-disabled={!gate.ok}>{gate.label}</button>
     </div>
   </form>

@@ -780,7 +780,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
             <a key={id} href={'#' + id} aria-current={information === id ? 'page' : undefined}>{label}</a>)}
         </nav>
       </footer>
-      {information && <Dialog key={information} title={informationPages[information]} variant="document" onClose={closeInformation}>
+      {information && <Dialog key={information} title={informationPages[information]} variant="document" ownHistory onClose={closeInformation}>
         <SiteInformation page={information} />
         {information === 'sources' && <section className="provider-status-panel" aria-label="공급자별 데이터 상태">
           <DataStatus api={isApi} indices={marketQuotes} indexCheck={indices.check} krx={krxOverview?.display} krxCheck={krx.check} />

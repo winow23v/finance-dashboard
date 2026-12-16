@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCloseGuard } from '../Dialog'
 import { StockPicker, type PickedStock } from '../StockPicker'
 import { portfolioMessage, principalOf, type CashEntry, type TradeInput } from '../../services/portfolioApi'
 import { buildHoldings, charges, paperSummary, parseTags, rateOn, holdingKey, type Side, type Transaction } from '../../services/portfolio'
@@ -45,14 +46,18 @@ export function TradeForm({ initial, live, transactions, usdKrw, deposits, reser
   // The server judges dates in Korean time, so the form does too.
   const today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10)
   const original = initial.trade
-  const [form, setForm] = useState(() => ({ side: initial.side, date: original?.date ?? today, quantity: original ? String(original.quantity) : '',
+  const [first] = useState(() => ({ side: initial.side, date: original?.date ?? today, quantity: original ? String(original.quantity) : '',
     price: original ? String(original.price) : '', fee: original?.fee ? String(original.fee) : '', tax: original?.tax ? String(original.tax) : '',
     memo: original?.memo ?? '', tags: original?.tags?.join(' ') ?? '' }))
+  const [form, setForm] = useState(first)
   const [stock, setStock] = useState<PickedStock | null>(initial.stock)
   // A price the reader typed stays until they change the stock or the date, or ask for the automatic one.
   const [edited, setEdited] = useState(!!original)
   const [message, setMessage] = useState('')
   const [saving, setSaving] = useState(false)
+  // A price filled in automatically is not the reader's input; `form.price` changes only when they type one.
+  const dirty = JSON.stringify(form) !== JSON.stringify(first) || (stock ? holdingKey(stock) : '') !== (initial.stock ? holdingKey(initial.stock) : '')
+  const cancel = useCloseGuard(dirty, saving, onCancel)
   const submitted = useRef(false)
   const request = useRef<{ signature: string; id: string }>(undefined)
 
@@ -189,7 +194,7 @@ export function TradeForm({ initial, live, transactions, usdKrw, deposits, reser
     <label>태그<input type="text" placeholder="#저평가 #실적 #분할매수" {...field('tags')} /></label>
     <div className="sheet-footer">
       {message && <p role="alert" className="data-message" data-state="error">{message}</p>}
-      <button type="button" className="button" onClick={onCancel}>취소</button>
+      <button type="button" className="button" onClick={cancel}>취소</button>
       <button className="button button-primary" type="submit" disabled={saving}>{saving ? '저장 중…' : original ? '수정 저장' : form.side === 'buy' ? '매수 기록' : '매도 기록'}</button>
     </div>
   </form>

@@ -50,7 +50,9 @@ const announce = () => window.dispatchEvent(new PopStateEvent('popstate'))
 
 export function navigate(url: string, { replace = false } = {}) {
   if (url === location.pathname + location.search + location.hash) return
-  history[replace ? 'replaceState' : 'pushState'](null, '', url)
+  // A link followed from an open sheet takes over the entry the sheet was holding (services/modalHistory.ts).
+  const sheet = !!(history.state as { financeModal?: boolean } | null)?.financeModal
+  history[replace || sheet ? 'replaceState' : 'pushState'](null, '', url)
   announce()
 }
 

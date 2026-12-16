@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useCloseGuard } from '../Dialog'
 import { StockPicker, type PickedStock } from '../StockPicker'
 import { challengeMessage, sessionLine, tradeGate, type Challenge, type ChallengeSessions, type ChallengeView } from '../../services/challenge'
 import { holdingKey, buildHoldings, type Side } from '../../services/portfolio'
@@ -35,6 +36,8 @@ export function ChallengeTradeForm({ challenge, reserved, sessions, now, initial
   const [message, setMessage] = useState('')
   const [saving, setSaving] = useState(false)
   const submitted = useRef(false)
+  const dirty = side !== initial.side || !!quantity || !!memo || (stock ? holdingKey(stock) : '') !== (initial.stock ? holdingKey(initial.stock) : '')
+  const cancel = useCloseGuard(dirty, saving, onCancel)
   const request = useRef<{ signature: string; id: string }>(undefined)
 
   const key = stock ? holdingKey(stock) : ''
@@ -95,7 +98,7 @@ export function ChallengeTradeForm({ challenge, reserved, sessions, now, initial
     <label>한 줄 메모<input type="text" maxLength={120} placeholder="거래 이유를 한 줄로 (체결 정보와 별도로 저장)" value={memo} onChange={event => setMemo(event.target.value)} /></label>
     <div className="sheet-footer">
       {message && <p role="alert" className="data-message" data-state="error">{message}</p>}
-      <button type="button" className="button" onClick={onCancel}>취소</button>
+      <button type="button" className="button" onClick={cancel}>취소</button>
       <button className="button button-primary" type="submit" disabled={!gate.ok} aria-disabled={!gate.ok}>{gate.label}</button>
     </div>
   </form>
