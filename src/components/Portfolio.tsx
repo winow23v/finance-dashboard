@@ -29,7 +29,6 @@ const quantityText = (value: number) => financialNumber(value, value % 1 ? 4 : 0
 /** Where a row's price comes from, for the label line of the narrow card (the wide table keeps it under the price). */
 const priceSource = (quote: { date?: string | null; live?: string; delayed?: boolean } | undefined, price: number | null) =>
   price === null || !quote?.date ? undefined : quote.live ? liveLabel(quote.live) : `${quote.date} 종가${quote.delayed ? ' · 지연' : ''}`
-const picked = (row: Valued): PickedStock => ({ market: row.market, exchange: row.exchange, symbol: row.symbol, name: row.name ?? row.symbol, currency: row.currency })
 
 // Read-only sample for '샘플 포트폴리오로 둘러보기': fictional trades, priced with the current quotes, never saved.
 const sampleTrades: Transaction[] = [
@@ -93,7 +92,7 @@ export function Portfolio({ live, userId, usdKrw, usdKrwDate, fxBasis, kospi }: 
 
 type Sheet = { stock: PickedStock | null; side: Side; trade?: Transaction }
 
-function Ledger({ state, loading, live, userId, usdKrw, usdKrwDate, fxBasis, preview, startAdd, onStarted, onPreview, kospi, queued, onQueued }: {
+function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, startAdd, onStarted, onPreview, kospi, queued, onQueued }: {
   fxBasis?: FxBasisInfo; kospi?: { date: string; close: number }; state?: AccountState; loading?: boolean; live: boolean; userId?: string; usdKrw: number | null; usdKrwDate?: string
   preview?: Transaction[]; startAdd?: number; onStarted?: () => void; onPreview: () => void; queued?: QueuedTrade; onQueued?: () => void
 }) {
@@ -131,7 +130,6 @@ function Ledger({ state, loading, live, userId, usdKrw, usdKrwDate, fxBasis, pre
   // Practice account: the topped-up won pays for both markets (never merged with the real account). Every stored dollar
   // trade carries its own rate, so the rate history is read only for a real trade recorded without one.
   const usdLedger = transactions.some(tx => tx.currency === 'USD')
-  const usdTrades = paper && usdLedger
   const unrated = transactions.some(tx => tx.currency === 'USD' && !tx.fxRate)
   const history = usePublicData(unrated && live && !preview ? historyPath('USD/KRW', '1Y') : undefined, 0, parseHistory, undefined, false, historyCache)
   const rates = history?.data?.points ?? (!live && usdKrw ? transactions.map(tx => ({ observationDate: tx.date, rate: usdKrw })) : [])

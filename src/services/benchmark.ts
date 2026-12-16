@@ -16,12 +16,6 @@ export type TradeRates = Record<string, { rate: number; observationDate: string 
 
 const dayMs = 86_400_000
 
-export function parseTradeRates(value: unknown): TradeRates {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
-  return Object.fromEntries(Object.entries(value as TradeRates).filter(([date, entry]) => /^\d{4}-\d{2}-\d{2}$/.test(date)
-    && Number.isFinite(entry?.rate) && entry.rate > 0 && /^\d{4}-\d{2}-\d{2}$/.test(entry.observationDate)))
-}
-
 /**
  * Fixes a rate for each USD trade date that has none yet: the last publication on or before that day, at most 10 days
  * earlier (weekends and holidays). A rate once fixed is never replaced; a date outside the history stays without one.

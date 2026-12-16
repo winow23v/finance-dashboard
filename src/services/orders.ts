@@ -91,6 +91,17 @@ export function reserveEstimate(quantity: number, price: number, rate: number | 
   return Math.ceil(Math.round(quantity * price * rate * 1e6) / 1e6)
 }
 
+/** The most whole shares whose reservation at this price fits in `availableKrw`. */
+export function maxReservableQuantity(availableKrw: number, price: number, rate: number | null): number {
+  if (!(availableKrw > 0) || !(price > 0) || !rate || !(rate > 0)) return 0
+  const most = Math.floor(availableKrw / (price * rate))
+  // A price being typed can be absurdly small: a count that is not a safe integer cannot be stepped down.
+  if (!Number.isSafeInteger(most)) return 0
+  // Only rounding separates `most` from the answer, so a few steps are enough.
+  for (let count = most; count > 0 && count > most - 8; count--) if (reserveEstimate(count, price, rate)! <= availableKrw) return count
+  return 0
+}
+
 export type LimitGateInput = {
   view: OrdersView | undefined; now: number; stock: { market: 'KR' | 'US' } | null; side: Side
   quantity: string; price: string; sellable: number; availableKrw: number | null; rate: number | null

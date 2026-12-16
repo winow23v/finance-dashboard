@@ -1,6 +1,5 @@
 import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { InfoTip } from './InfoTip'
-import { LoadingSkeleton } from "./LoadingSkeleton"
 import { useEffect, useState } from 'react'
 import { ChartNoAxesCombined } from 'lucide-react'
 import { FinanceApiError, getEconomyIndicators } from '../services/apiFinanceService'

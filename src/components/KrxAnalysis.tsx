@@ -141,7 +141,7 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
               {(data.usingPreviousClose || (data.reason && data.reason !== 'before-collection' && data.reason !== 'weekend')) && <span className="detail-attention">{data.usingPreviousClose ? "이전 정상 종가 사용" : data.reason && krxStateLabels[data.reason]}</span>}
             </div>
           </header>
-          <SubTabs label="종목 상세 보기" items={[
+          <SubTabs label="종목 상세 보기" sticky items={[
             { id: 'chart', label: '차트 · 시세', icon: CandlestickChart, content: <>
           <TechnicalSummary analysis={analysis!} history={history ?? data.history} tick={tick}
             company={{ symbol, market: 'KR', fund: data.market === 'ETF' || data.market === 'ETN',

@@ -197,7 +197,7 @@ function MemberGate() {
         {error && <p className="notice" role="alert">{error}</p>}
       </div>
     </section>
-    {information && <Dialog title={informationPages[information]} variant="document"
+    {information && <Dialog title={informationPages[information]} variant="document" ownHistory
       onClose={() => { if (gatePage(location.hash.slice(1))) history.replaceState(null, '', location.pathname + location.search); setPage('') }}>
       <SiteInformation page={information} />
     </Dialog>}

@@ -8,7 +8,7 @@ import { challengeView, loadChallenge, readChallengeDetail, subscribeChallenge }
 import { ConfirmForm } from './portfolio/AccountDialogs'
 import { StockPicker, type PickedStock } from './StockPicker'
 import { LoadingSkeleton } from './LoadingSkeleton'
-import { Dialog } from './Dialog'
+import { Dialog, useCloseGuard } from './Dialog'
 import { SubTabs } from './SubTabs'
 import { Scorecard } from './Scorecard'
 import { financialNumber } from '../services/financialNumbers'
@@ -60,6 +60,8 @@ function EntryForm({ userId, entry, onDone, onCancel }: { userId: string; entry?
   const [tagText, setTagText] = useState(() => (entry?.tags ?? []).join(', '))
   const [message, setMessage] = useState('')
   const [saving, setSaving] = useState(false)
+  const [first] = useState(() => JSON.stringify([draft, tagText]))
+  const cancel = useCloseGuard(JSON.stringify([draft, tagText]) !== first, saving, onCancel)
   const pending = useRef<PendingCreate>({ requestId: crypto.randomUUID() })
   const busy = useRef(false)
   const [challengeId, setChallengeId] = useState<string>()
@@ -108,7 +110,7 @@ function EntryForm({ userId, entry, onDone, onCancel }: { userId: string; entry?
     <label>태그 (쉼표·공백으로 구분, 최대 8개)<input type="text" value={tagText} placeholder="분할매수, 실적" onChange={event => { setTagText(event.target.value); setMessage('') }} /></label>
     <div className="sheet-footer">
       {message && <p role="alert" className="data-message" data-state="error">{message}</p>}
-      <button type="button" className="button" onClick={onCancel}>취소</button>
+      <button type="button" className="button" onClick={cancel}>취소</button>
       <button className="button button-primary" type="submit" disabled={saving || !filled} aria-disabled={saving || !filled}>{saving ? '저장 중…' : !filled ? '내용 입력 필요' : '저장'}</button>
     </div>
   </form>

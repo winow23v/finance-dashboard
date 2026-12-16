@@ -1,7 +1,7 @@
 import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { SearchButton, useSearchComposition } from './SearchButton'
-import { useCallback, useEffect, useId, useRef, useState, useMemo } from 'react'
+import { useEffect, useId, useRef, useState, useMemo } from 'react'
 import { ArrowUpRight, Plus, Search, Star, X } from 'lucide-react'
 import { Sparkline } from './watch/Sparkline'
 import type { KrxListingMarket, KrxStock } from '../types/finance'

@@ -1,7 +1,6 @@
 import { track } from '../services/analytics'
-import { FinancialTooltip } from './FinancialTooltip'
-import { PriceChart, type ChartLine } from './charts/PriceChart'
-import { financialAxis, financialNumber } from '../services/financialNumbers'
+import { PriceChart, type ChartLine, type ChartPane } from './charts/PriceChart'
+import { financialNumber } from '../services/financialNumbers'
 import { ChartNoAxesCombined } from 'lucide-react'
 import { useContext, useEffect, useId, useMemo, useState } from 'react'
 import { LevelsContext, minuteBasisMatches } from './detail/levels'
@@ -10,9 +9,8 @@ import { LoadingSkeleton } from './LoadingSkeleton'
 import { isNumber, isRecord } from '../services/apiFinanceService'
 import { usePublicData } from '../services/usePublicData'
 import { codeReason } from '../services/insights'
-import { Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { formatAnalysisPrice, formatVolume } from '../services/analysisPrices'
-import { monthlyBars, ohlcvQuality, periodBars, technicalChartSeries, weeklyBars } from '../services/technicalIndicators'
+import { monthlyBars, periodBars, technicalChartSeries, weeklyBars } from '../services/technicalIndicators'
 import type { MarketDailyHistory } from '../types/marketDataProvider'
 
 const periods = [20, 60, 120] as const
@@ -27,11 +25,6 @@ const averages = [
   { days: 200, key: 'ema200', name: 'EMA 200', color: 'var(--red)' },
   { days: 365, key: 'sma365', name: 'SMA 365', color: 'var(--muted)' },
 ] as const
-
-const axisTick = { fill: 'var(--muted)', fontSize: 12 }
-const grid = { stroke: 'var(--line)', strokeDasharray: '4 5', vertical: false }
-// Room for the top tick label and for the first date, which is centred on the left edge.
-const momentumMargin = { top: 10, right: 4, left: 18, bottom: 0 }
 
 // `minute`: minute bars come from the owner-only Toss feed; other accounts see the choice disabled with the reason.
 export default function StockHistoryChart({ history, symbol, minute, index }: { history: MarketDailyHistory; symbol?: string; minute?: boolean; index?: boolean }) {
@@ -48,11 +41,9 @@ export default function StockHistoryChart({ history, symbol, minute, index }: { 
   const [momentum, setMomentum] = useState<'off' | 'rsi' | 'macd'>('off')
   const [selected, setSelected] = useState(new Set<string>(['ema20', 'ema50']))
   const id = useId()
-  const tooltipTrigger = matchMedia('(hover: none)').matches ? 'click' : 'hover'
   const { bars, currency } = history
   const basis = history.adjustment === 'total-return-adjusted' ? '배당·분할 조정 종가'
     : history.adjustment === 'split-adjusted' ? '분할 조정 종가' : history.adjustment === 'unknown' ? '조정 여부 미확인 종가' : '미수정 종가'
-  const quality = useMemo(() => ohlcvQuality(history), [history])
   const excludedWeeks = useMemo(() => weekly ? (frame === 'month' ? monthlyBars : weeklyBars)(history).filter(week => week.status === 'corporate-action-unverified').length : 0, [history, weekly, frame])
   const series = useMemo(() => technicalChartSeries(history), [history])
   const weeklySeries = useMemo(() => weekly
@@ -78,11 +69,14 @@ export default function StockHistoryChart({ history, symbol, minute, index }: { 
       : { min: Math.min(...points.map(point => point.close)), max: Math.max(...points.map(point => point.close)) } : null)
   }, [points, priceView, setRange, frame])
   const momentumAvailable = points.some(point => momentum === 'rsi' ? point.rsi !== null : point.histogram !== null)
-  const dateAxis = <XAxis dataKey="tradingDate" tickFormatter={value => String(value).slice(5)} minTickGap={24}
-    interval="preserveStartEnd" tick={axisTick} tickMargin={7} tickLine={false} axisLine={false} />
-  const axis = { orientation: 'right' as const, width: 52, tickFormatter: (value: number) => financialAxis(value, currency === 'KRW' ? 0 : 2),
-    tick: axisTick, tickLine: false, axisLine: false }
-
+  const pane = useMemo((): ChartPane | undefined => {
+    if (weekly || momentum === 'off' || !momentumAvailable) return
+    const values = (key: 'rsi' | 'macd' | 'signal' | 'histogram') => points.flatMap(point => point[key] === null ? [] : [{ time: point.tradingDate, value: point[key]! }])
+    return momentum === 'rsi'
+      ? { digits: 1, levels: [30, 70], lines: [{ id: 'rsi', label: 'RSI 14', color: 'var(--accent)', points: values('rsi') }] }
+      : { digits: 2, histogram: { label: '히스토그램', points: values('histogram') },
+        lines: [{ id: 'macd', label: 'MACD', color: 'var(--accent)', points: values('macd') }, { id: 'signal', label: '시그널', color: 'var(--favorite)', points: values('signal') }] }
+  }, [points, momentum, momentumAvailable, weekly])
   const frames = [['day', '일', '일봉', '1D'], ['week', '주', '주봉', '1W'], ['month', '월', '월봉', '1M'], ['minute', '분', '분봉', 'minute']] as const
   return <section className="stock-history" aria-labelledby={id}>
     <div className="analysis-heading">
@@ -133,27 +127,8 @@ export default function StockHistoryChart({ history, symbol, minute, index }: { 
     </div>}
     {frame === 'minute' ? <MinuteChartPanel currency={currency} symbol={symbol} timeZone={history.timeZone} adjustment={history.adjustment} daily={history.bars} /> : <>
     {points.length > 0 && <PriceChart label={basis + ' 차트 · 거래량 포함'} height={340} mode={priceView === 'candle' ? 'candle' : 'line'} volume={hasVolume}
-      bars={chartBars} lines={chartLines} formatPrice={formatPrice} marks={levels?.marks} />}
-      {!weekly && momentum !== 'off' && (momentumAvailable ? <div className="stock-volume-plot momentum-plot">
-        <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-          <ComposedChart data={points} margin={momentumMargin} title={momentum === 'rsi' ? 'RSI 14' : 'MACD'} accessibilityLayer>
-            <CartesianGrid {...grid} />{dateAxis}{/* 'auto' widens the axis to its longest label (large-price MACD values were cut at a fixed 52px). */}
-            <YAxis {...axis} width="auto" tickFormatter={value => financialAxis(value, momentum === 'rsi' || Math.abs(value) >= 100 ? 0 : 2)}
-              {...(momentum === 'rsi' ? { domain: [0, 100], ticks: [0, 30, 50, 70, 100], interval: 'preserveStartEnd' as const } : { domain: ['auto', 'auto'] })} />
-            <Tooltip trigger={tooltipTrigger} isAnimationActive={false} wrapperClassName="terminal-chart-tooltip" allowEscapeViewBox={{ x: false, y: false }}
-              content={props => <FinancialTooltip {...props} formatValue={value => financialNumber(typeof value === 'number' ? value : null, momentum === 'rsi' ? 1 : 2)} />} />
-            {momentum === 'rsi' ? <>
-              <ReferenceLine y={30} stroke="var(--muted)" strokeDasharray="4 4" />
-              <ReferenceLine y={70} stroke="var(--muted)" strokeDasharray="4 4" />
-              <Line dataKey="rsi" name="RSI 14" stroke="var(--accent)" dot={false} isAnimationActive={false} />
-            </> : <>
-              <Bar dataKey="histogram" name="히스토그램" fill="var(--muted)" isAnimationActive={false} />
-              <Line dataKey="macd" name="MACD" stroke="var(--accent)" dot={false} isAnimationActive={false} />
-              <Line dataKey="signal" name="시그널" stroke="var(--favorite)" dot={false} isAnimationActive={false} />
-            </>}
-          </ComposedChart>
-        </ResponsiveContainer>
-      </div> : <p role="status" className="state">지표 산출 자료 부족</p>)}
+      bars={chartBars} lines={chartLines} formatPrice={formatPrice} marks={levels?.marks} pane={pane} />}
+      {!weekly && momentum !== 'off' && !momentumAvailable && <p role="status" className="state">지표 산출 자료 부족</p>}
     {excludedWeeks > 0 && <p className="detail-attention" role="status">가격 기준이 섞인 {unit}봉 {excludedWeeks}개는 집계에서 제외했습니다.</p>}
     <p className="stock-history-range">{points.length ? <>
       {weekly ? `일봉에서 집계한 ${unit}봉 ${points.length}개 ·` : `확보한 일봉 ${bars.length}개 중 ${points.length}거래일 ·`} <time dateTime={points[0].tradingDate}>{points[0].tradingDate}</time>

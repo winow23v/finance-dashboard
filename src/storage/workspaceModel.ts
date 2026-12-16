@@ -15,7 +15,6 @@ export type Workspace = {
 }
 
 export const UNASSIGNED = 'unassigned'
-export const UNASSIGNED_NAME = '미분류'
 export const defaultGroupNames = ['반도체·AI', '전력 인프라', '원자력·에너지', '사이버보안', '방산·우주항공', '조선·해양', '이차전지',
   '바이오·헬스케어', '금융·보험', '로봇·자동화', '플랫폼·소프트웨어', '미국 기술주', 'ETF'] as const
 export const limits = { groups: 40, groupName: 30, members: 200, note: 2000, notes: 500 }
@@ -73,9 +72,6 @@ export function removeGroup(workspace: Workspace, id: string, now: string): Work
 }
 export function moveGroup(workspace: Workspace, id: string, offset: number, now: string): Workspace {
   return touch(workspace, now, { groups: moveItem(workspace.groups, workspace.groups.findIndex(group => group.id === id), offset) })
-}
-export function setCollapsed(workspace: Workspace, id: string, collapsed: boolean, now: string): Workspace {
-  return mapGroup(workspace, id, now, group => ({ ...group, collapsed }))
 }
 export function addMember(workspace: Workspace, id: string, key: string, now: string): Workspace {
   if (!keyPattern.test(key)) return workspace

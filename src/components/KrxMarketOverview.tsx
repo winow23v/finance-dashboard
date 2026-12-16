@@ -237,7 +237,5 @@ function KrxTileInfo({ row }: { row: KrxMarketRow }) {
   </>
 }
 
-const marketNames: readonly KrxMarket[] = ['KOSPI', 'KOSDAQ']
-const share = (part: number, whole: number) => whole > 0 ? (part / whole) * 100 : 0
 // Advance/decline counts and turnover totals of the same closing day as the movers and heatmap. Hidden (not guessed) when the
 // server did not send breadth, e.g. before the API that computes it is deployed.

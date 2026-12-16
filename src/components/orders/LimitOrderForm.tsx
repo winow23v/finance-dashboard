@@ -1,22 +1,27 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
+import { useCloseGuard, useDiscardGuard } from '../Dialog'
 import { StockPicker, type PickedStock } from '../StockPicker'
 import { holdingKey, type Holding, type Side } from '../../services/portfolio'
-import { limitGate, orderMessage, phaseText, reserveEstimate, reservedShares, validityText, OrderError, type OrderKind } from '../../services/orders'
+import { limitGate, maxReservableQuantity, orderMessage, phaseText, reserveEstimate, reservedShares, validityText, OrderError, type OrderKind } from '../../services/orders'
 import { placeOrder, type OrdersState } from '../../services/ordersApi'
 import { readKrxStockHistory, readUsStockHistory } from '../../services/stockHistoryCache'
 import { liveLabel, useLiveTrades } from '../../services/liveQuotes'
 import { selectQuote } from '../../services/priceBasis'
 import { financialNumber } from '../../services/financialNumbers'
+import { quickQuantity } from '../../services/tradeEntry'
 import { formatMoney } from '../../services/money'
 
 export type OrderType = 'market' | 'limit'
 
 /** 시장가 / 지정가. Shown above the trade form of the practice account and of a challenge. */
 export function OrderTypeToggle({ value, onChange }: { value: OrderType; onChange: (value: OrderType) => void }) {
+  // Switching replaces the form, and with it whatever was typed into it.
+  const discard = useDiscardGuard()
+  const choose = (next: OrderType) => { if (next !== value) discard(() => onChange(next)) }
   return <div className="segmented order-type" role="group" aria-label="주문 유형">
-    <button type="button" aria-pressed={value === 'market'} onClick={() => onChange('market')}>시장가</button>
-    <button type="button" aria-pressed={value === 'limit'} onClick={() => onChange('limit')}>지정가</button>
+    <button type="button" aria-pressed={value === 'market'} onClick={() => choose('market')}>시장가</button>
+    <button type="button" aria-pressed={value === 'limit'} onClick={() => choose('limit')}>지정가</button>
   </div>
 }
 
@@ -51,6 +56,8 @@ export function LimitOrderForm({ userId, kind, account, orders, initial, live, u
   const [message, setMessage] = useState('')
   const [saving, setSaving] = useState(false)
   const submitted = useRef(false)
+  const dirty = side !== initial.side || !!quantity || !!price || !!memo || (stock ? holdingKey(stock) : '') !== (initial.stock ? holdingKey(initial.stock) : '')
+  const cancel = useCloseGuard(dirty, saving, onCancel)
   const request = useRef<{ signature: string; id: string }>(undefined)
   // The server's clock, carried forward, so a session that closes while the sheet is open is not offered.
   const [, tick] = useState(0)
@@ -81,6 +88,7 @@ export function LimitOrderForm({ userId, kind, account, orders, initial, live, u
   const count = Number(quantity), limit = Number(price)
   const amount = count > 0 && limit > 0 ? count * limit : null
   const need = side === 'buy' ? reserveEstimate(count, limit, rate) : null
+  const quickMax = !stock ? 0 : side === 'sell' ? sellable : available === null ? 0 : maxReservableQuantity(available, limit, rate)
   const session = stock ? view?.sessions[stock.market] : undefined
   const validity = validityText(session, endsAt)
   const gate = limitGate({ view, now, stock, side, quantity, price, sellable, availableKrw: available, rate, markets, endsAt, saving })
@@ -127,6 +135,10 @@ export function LimitOrderForm({ userId, kind, account, orders, initial, live, u
       <label>수량(주)<input type="number" min="1" step="1" inputMode="numeric" placeholder="0" value={quantity}
         onChange={event => { setQuantity(event.target.value); setMessage('') }} /></label>
     </div>
+    {quickMax > 0 && <div className="quick-quantity" role="group" aria-label={side === 'buy' ? '매수 수량 빠른 입력' : '매도 수량 빠른 입력'}>
+      {([['25%', 0.25], ['50%', 0.5], ['최대', 1]] as const).map(([label, share]) => <button key={label} type="button" className="chip"
+        onClick={() => { setQuantity(String(Math.max(1, Math.floor(quickQuantity(quickMax, share))))); setMessage('') }}>{label}</button>)}
+    </div>}
     <dl className="trade-preview limit-preview" aria-live="polite">
       <div><dt>현재 기준 시세</dt><dd className="num">{!stock || !live ? '—' : !close ? '조회 중' : current ? formatMoney(current, stock.currency) : '—'}</dd>
         {stock && basis && <small>{basis}</small>}</div>
@@ -134,7 +146,7 @@ export function LimitOrderForm({ userId, kind, account, orders, initial, live, u
         <dd className="num">{side === 'sell' ? (stock ? `${financialNumber(sellable, 0)}주` : '—') : available === null ? '—' : formatMoney(available, 'KRW')}</dd>
         {side === 'sell' && reserved > 0 && <small className="num">보유 {financialNumber(held, held % 1 ? 4 : 0)}주 중 {financialNumber(reserved, 0)}주 예약</small>}</div>
       <div><dt>주문 예상금액</dt><dd className="num">{amount !== null && stock ? formatMoney(amount, stock.currency) : '—'}</dd>
-        {stock?.currency === 'USD' && need !== null && <small className="num">예약 약 {formatMoney(need, 'KRW')} · 예약 환율은 서버가 확정</small>}</div>
+        {need !== null && <small className="num">{stock?.currency === 'USD' ? `예약금 약 ${formatMoney(need, 'KRW')} · 예약 환율은 서버가 확정` : `예약금 ${formatMoney(need, 'KRW')} · 체결금액은 체결 시 확정`}</small>}</div>
       <div><dt>주문 유효기간</dt><dd className="num">{validity ?? '—'}</dd>
         {phaseText(session) && <small>현재 {phaseText(session)}</small>}</div>
     </dl>
@@ -146,7 +158,7 @@ export function LimitOrderForm({ userId, kind, account, orders, initial, live, u
     <label>한 줄 메모<input type="text" maxLength={120} placeholder="주문 이유를 한 줄로" value={memo} onChange={event => setMemo(event.target.value)} /></label>
     <div className="sheet-footer">
       {message && <p role="alert" className="data-message" data-state="error">{message}</p>}
-      <button type="button" className="button" onClick={onCancel}>취소</button>
+      <button type="button" className="button" onClick={cancel}>취소</button>
       <button className="button button-primary" type="submit" disabled={!gate.ok} aria-disabled={!gate.ok}>{gate.label}</button>
     </div>
   </form>

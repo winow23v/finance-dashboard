@@ -4,12 +4,12 @@ import { PriceChart } from './charts/PriceChart'
 import { InfoTip } from './InfoTip'
 import { financialRate } from '../services/financialNumbers'
 import { LoadingSkeleton } from "./LoadingSkeleton"
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Settings2 } from 'lucide-react'
 import { guestPreferences } from '../storage/guestStorage'
 import { usePublicData } from '../services/usePublicData'
 import { basisLabel, currencies, fxKey, historyCache, historyPath, isCurrency, pairs, refreshError, loadPreferences, maxCurrencies,
-  parseHistory, periods, useFxLatest, type Currency } from '../services/fxRates'
+  parseHistory, periods, useFxLatest } from '../services/fxRates'
 export default function FxDashboard({ revision, requestedPair, onRefreshReady, onRefreshResult }: {
   revision: number; requestedPair?: string; onRefreshReady: (ready: boolean) => void; onRefreshResult?: (key: string, failed: boolean) => void
 }) {
@@ -47,8 +47,7 @@ export default function FxDashboard({ revision, requestedPair, onRefreshReady, o
     <p className="fx-settings-link"><a className="text-link" href={href('settings/fx')}><Settings2 size={14} strokeWidth={1.75} aria-hidden="true" />환율 표시 설정</a></p>
     <div className="panel chart-panel">
       <div className="panel-heading">
-        <div><h2>환율 추이</h2><p>{pair} · {basisLabel(base, chartMultiplier)} {quote === 'KRW' ? '원' : quote}</p></div>
-        <div className="chart-selects"><InfoTip label="환율 데이터 기준">
+        <div><div className="heading-with-tip"><h2>환율 추이</h2><InfoTip label="환율 데이터 기준">
           <dl className="info-list">
           <div><dt>단위</dt><dd>{basisLabel(base, chartMultiplier)} {quote === 'KRW' ? '원' : quote}</dd></div>
           <div><dt>산출 방식</dt><dd>{!lastChartDate || history?.calculated === undefined ? '미확인'
@@ -56,7 +55,8 @@ export default function FxDashboard({ revision, requestedPair, onRefreshReady, o
           {lastChartDate && history?.source && <div><dt>출처</dt><dd>{history.source}</dd></div>}
           {lastChartDate && <div><dt>이력 마지막 ECB 기준일</dt><dd><time dateTime={lastChartDate}>{lastChartDate}</time></dd></div>}
         </dl>
-        </InfoTip><select aria-label="통화쌍 선택" value={pair} onChange={event => {
+        </InfoTip></div><p>{pair} · {basisLabel(base, chartMultiplier)} {quote === 'KRW' ? '원' : quote}</p></div>
+        <div className="chart-selects"><select aria-label="통화쌍 선택" value={pair} onChange={event => {
           if (directPair) navigate(href('economy/fx/' + event.target.value))
           else setPair(event.target.value)
         }}>
