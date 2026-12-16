@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
-import { BookOpen, Plus, Trophy } from 'lucide-react'
+import { BookOpen, CalendarRange, Plus, Trophy } from 'lucide-react'
 import { toast } from 'sonner'
 import { JournalError, deleteEntry, saveNewEntry, type PendingCreate, journalKinds, journalMessage, journalTextFields, listJournal, updateEntry, type JournalDraft, type JournalEntry, type JournalFilter, type JournalKind, type JournalPage } from '../services/journalApi'
 import { loadPortfolio, portfolioView, subscribePortfolio } from '../services/portfolioApi'
@@ -114,6 +114,30 @@ function EntryForm({ userId, entry, onDone, onCancel }: { userId: string; entry?
   </form>
 }
 
+/** One button until a period is wanted: an empty date input draws as a blank box on phones, so none is shown before that. */
+function PeriodFilter({ from, to, onApply }: { from?: string; to?: string; onApply: (next: { from?: string; to?: string }) => void }) {
+  const [open, setOpen] = useState(false)
+  const [start, setStart] = useState('')
+  const [end, setEnd] = useState('')
+  const invalid = !!start && !!end && start > end
+  const toggle = () => { if (!open) { setStart(from ?? ''); setEnd(to ?? '') } setOpen(!open) }
+  const applied = !!from || !!to
+  return <div className="journal-period">
+    <div className="journal-period-bar">
+      <button type="button" className="button button-sm" aria-expanded={open} onClick={toggle}>
+        <CalendarRange size={15} strokeWidth={1.75} aria-hidden="true" />{applied ? <span className="num">{from ?? '처음'} ~ {to ?? '현재'}</span> : '기간 필터'}</button>
+      {applied && <button type="button" className="button button-sm" onClick={() => { setOpen(false); onApply({ from: undefined, to: undefined }) }}>기간 초기화</button>}
+    </div>
+    {open && <div className="journal-period-fields">
+      <label><span>시작일</span><input type="date" value={start} max={end || undefined} aria-invalid={invalid} onChange={event => setStart(event.target.value)} /></label>
+      <label><span>종료일</span><input type="date" value={end} min={start || undefined} aria-invalid={invalid} onChange={event => setEnd(event.target.value)} /></label>
+      {invalid && <p className="data-message" data-state="error" role="alert">시작일이 종료일보다 늦습니다.</p>}
+      <div className="journal-period-actions"><button type="button" className="button button-sm button-primary" disabled={invalid || (!start && !end)}
+        onClick={() => { setOpen(false); onApply({ from: start || undefined, to: end || undefined }) }}>적용</button></div>
+    </div>}
+  </div>
+}
+
 export function JournalList({ userId }: { userId: string }) {
   const [filter, setFilter] = useState<JournalFilter>({})
   const [search, setSearch] = useState('')
@@ -140,8 +164,7 @@ export function JournalList({ userId }: { userId: string }) {
       <select aria-label="계좌 구분" value={filter.accountKind ?? ''} onChange={event => patch({ accountKind: (event.target.value || undefined) as JournalKind | undefined })}>
         <option value="">전체 계좌</option>{(Object.keys(journalKinds) as JournalKind[]).map(kind => <option key={kind} value={kind}>{journalKinds[kind]}</option>)}</select>
       <input type="search" aria-label="일지 검색" placeholder="제목·내용·종목 검색" value={search} onChange={event => setSearch(event.target.value)} />
-      <input type="date" aria-label="시작일" value={filter.from ?? ''} onChange={event => patch({ from: event.target.value || undefined })} />
-      <input type="date" aria-label="종료일" value={filter.to ?? ''} onChange={event => patch({ to: event.target.value || undefined })} />
+      <PeriodFilter from={filter.from} to={filter.to} onApply={patch} />
       {filter.tag && <button type="button" className="button button-sm" onClick={() => patch({ tag: undefined })}>#{filter.tag} ✕</button>}
     </div>
     {state === 'loading' && !page && <LoadingSkeleton message="일지를 불러오는 중…" />}

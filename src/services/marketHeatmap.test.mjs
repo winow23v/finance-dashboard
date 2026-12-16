@@ -72,3 +72,11 @@ test('palettes follow market direction and saturate only the color beyond 3%', (
   assert.equal(heatmapTextColor('#2CC95C'), '#000')
   assert.equal(heatmapTextColor('#414B58'), '#fff')
 })
+
+test('heatmap basis follows the rows on screen: all live, partly live, or the close and its day', async () => {
+  const { displayedBasis } = await import('./priceBasis.ts')
+  assert.deepEqual(displayedBasis([null, null], '2026-12-14', '2026-12-15'), { label: 'KRX 12-14 이전 정상 종가', kind: 'previous' })
+  assert.deepEqual(displayedBasis([null, null], '2026-12-15', '2026-12-15'), { label: 'KRX 12-15 확정 종가', kind: 'close' })
+  assert.deepEqual(displayedBasis(['2026-12-15', '2026-12-15'], '2026-12-14', '2026-12-15'), { label: '토스 12-15 최근 체결가 · 확정 종가 아님', kind: 'live' })
+  assert.deepEqual(displayedBasis(['2026-12-15', null, null], '2026-12-14', '2026-12-15'), { label: '부분 갱신 · 토스 12-15 체결가 1종목 + KRX 12-14 이전 정상 종가 2종목', kind: 'mixed' })
+})

@@ -5,12 +5,13 @@ import type { KrxMarket, KrxOverview } from '../../types/finance'
 import { financialNumber, financialPercent } from '../../services/financialNumbers'
 import { formatWon } from '../../services/formatWon'
 import { useKrSectors } from '../MarketExtras'
+import { DataSourceInfo } from '../InfoTip'
 import { focusMarket, type Focus, type MarketClock } from '../../services/marketSession'
 
 export type Mover = { name: string; href: string; percent: number }
 type Line = { key: string; label: string; body: ReactNode; basis?: string }
 /** One index reading with its own basis: a confirmed close names its day, a Toss reading says so. */
-export type IndexFigure = { id: string; market: 'KR' | 'US'; label: string; percent: number | null; price: number; basis: string }
+export type IndexFigure = { id: string; market: 'KR' | 'US'; label: string; percent: number | null; price: number; basis: string; source?: string }
 
 // Which summaries lead in each session; the rest stay behind the expander.
 const order: Record<Focus, readonly string[]> = {
@@ -66,7 +67,10 @@ export function MarketBriefing({ krx, movers, notes, sectors, clock, indices }: 
   // All states share one line after the summaries: they are always seen and never push a summary out of view.
   const shown = notes.length ? [...lines.slice(0, visible), { key: 'status', label: '데이터 상태', body: notes.join(' · ') }] : lines.slice(0, visible)
   return <section className="panel market-briefing" aria-labelledby="market-briefing-title">
-    <header className="side-card-head"><h2 id="market-briefing-title">시장 브리핑</h2>
+    <header className="side-card-head"><h2 id="market-briefing-title">시장 브리핑{(indices.length > 0 || krx?.tradingDate) && <DataSourceInfo label="시장 브리핑 데이터 출처">
+      {indices.map(item => item.source && <p key={item.id}><strong>{item.label}</strong> {item.source}</p>)}
+      {krx?.tradingDate && <p><strong>등락 분포·거래대금</strong> {krx.source} · {krx.tradingDate} 종가</p>}
+    </DataSourceInfo>}</h2>
       <a className="text-link" href={href(focusMarket(clock.focus) === 'US' ? 'global' : 'domestic')}>더 보기<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a></header>
     <p className="heatmap-meta briefing-session">국내 {clock.kr.label} · 미국 {clock.us.label}
       {clock.kr.venues && ' · ' + clock.kr.venues}{unprovided[clock.focus] && ' · ' + unprovided[clock.focus]}</p>

@@ -5,7 +5,7 @@ import { href } from '../../services/routes'
 
 // `live` (owner Toss value) replaces the KRX close when it is at least as recent; `note` marks the basis (장중, 전일, MM-DD).
 export type TickerItem = { id: string; label: string; href: string; quote?: MarketIndex | null
-  live?: { price: number; changePercent: number | null }; note?: string; basis?: string }
+  live?: { price: number; changePercent: number | null }; note?: string; short?: string; basis?: string }
 type FxItem = { rate: number | null; observationDate: string | null } | null | undefined
 
 function Delta({ percent }: { percent: number | null | undefined }) {
@@ -18,10 +18,10 @@ function Delta({ percent }: { percent: number | null | undefined }) {
 export function TickerStrip({ items, fx, loading }: { items: TickerItem[]; fx: FxItem; loading: boolean }) {
   // The same row on every screen, so switching tabs never changes the header height.
   return <nav className="ticker-strip slim" aria-label="핵심 지표">
-    {items.map(({ id, label, href, quote, live, note, basis }) => {
+    {items.map(({ id, label, href, quote, live, note, short, basis }) => {
       const value = live ?? (quote && quote.status !== 'unavailable' ? quote : undefined)
       return <a key={id} className="ticker-item" href={href} title={basis} aria-busy={loading && !quote && !live ? true : undefined}>
-        <span className="ticker-label">{label}{note && <small className="ticker-note">{note}</small>}</span>
+        <span className="ticker-label">{label}{note && <small className="ticker-note">{short ?? note}</small>}</span>
         <span className="ticker-price num">{value ? financialNumber(value.price) : '—'}</span>
         <Delta percent={value?.changePercent} />
       </a>

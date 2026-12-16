@@ -56,6 +56,28 @@ export function parseTossRanking(value: unknown): TossRanking {
       changePercent: numberOrNull(row.changePercent), tradingVolume: numberOrNull(row.tradingVolume), tradingAmount: numberOrNull(row.tradingAmount) }] : []) }
 }
 
+const kstMoment = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+/** A KRX close is "확정" for its own day; once a later session has closed it is only the previous close. */
+export function krxIndexNote(tradingDate: string, lastClosedDay: string) {
+  return `KRX ${tradingDate.slice(5)} ${tradingDate < lastClosedDay ? '이전 종가' : '확정'}`
+}
+/**
+ * A Toss index reading is never called confirmed. It is "마감 참고" only when the Toss calendar says that day's regular
+ * session is over and the value was observed at or after its end; every other reading is the latest quote with its time.
+ */
+export function tossIndexNote(reading: { tradingDate: string; observedAt: string | null }, session: KrSession | null | undefined,
+  /** The top strip has room for about 14 characters: today's reading shows its time, an older one its day. */
+  compact?: { today: string }) {
+  const day = reading.tradingDate.slice(5)
+  const closed = !!session && session.date === reading.tradingDate && (session.phase === 'after' || session.phase === 'closed')
+    && !!reading.observedAt && !!session.regularEnd && Date.parse(reading.observedAt) >= Date.parse(session.regularEnd)
+  if (closed) return `토스 ${day} 마감 참고`
+  if (!reading.observedAt) return compact ? `토스 최근 ${day}` : `토스 최근 시세 · ${day} (관측 시각 미제공)`
+  const part = Object.fromEntries(kstMoment.formatToParts(new Date(reading.observedAt)).map(item => [item.type, item.value]))
+  if (compact) return `토스 최근 ${reading.tradingDate === compact.today ? `${part.hour}:${part.minute}` : day}`
+  return `토스 최근 시세 · ${part.month}-${part.day} ${part.hour}:${part.minute}`
+}
+
 const kst = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 export const kstStamp = (value: string | null) => value ? kst.format(new Date(value)) + ' KST' : '시각 미제공'
 

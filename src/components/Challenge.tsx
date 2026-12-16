@@ -13,7 +13,7 @@ import { ChallengeTradeForm } from './challenge/ChallengeTradeForm'
 import { type PickedStock } from './StockPicker'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { Dialog } from './Dialog'
-import { InfoTip } from './InfoTip'
+import { DataSourceInfo, InfoTip } from './InfoTip'
 import { financialNumber, financialPercent, financialRate } from '../services/financialNumbers'
 import { formatMoney } from '../services/money'
 import { stockHref } from '../services/marketListings'
@@ -333,8 +333,14 @@ function TradeList({ trades }: { trades: ChallengeData['trades'] }) {
       <span className="num">{kstText(tx.executedAt)}</span> <b className={tx.side === 'buy' ? 'up' : 'down'}>{tx.side === 'buy' ? '매수' : '매도'}</b>{' '}
       {tx.name ?? tx.symbol} <span className="num">{quantityText(tx.quantity)}주 @ {formatMoney(tx.price, tx.currency)}</span>
       <small className="num">체결 금액 {won(tx.amountKrw)}{charges(tx) > 0 && ` · 수수료·세금 ${formatMoney(charges(tx), tx.currency)}`}</small>
-      <small className="num">가격 출처 {tx.priceSource} · 시세 관측 {kstText(tx.priceObservedAt)}</small>
-      {tx.fxRate && <small className="num">적용 환율 {financialRate(tx.fxRate, 'KRW')} ({tx.fxDate} · {tx.fxSource})</small>}
+      <small className="num trade-basis"><span>시세 관측 {kstText(tx.priceObservedAt)}</span>
+        {tx.fxRate && <span>적용 환율 {financialRate(tx.fxRate, 'KRW')}{tx.fxDate && ` · ${tx.fxDate}`}</span>}
+        <DataSourceInfo label="체결 데이터 출처">
+          <p><strong>가격 출처</strong> {tx.priceSource}</p>
+          <p><strong>시세 관측</strong> {kstText(tx.priceObservedAt)}</p>
+          {tx.fxRate && <p><strong>적용 환율</strong> {financialRate(tx.fxRate, 'KRW')}{tx.fxDate && ` · ${tx.fxDate}`}</p>}
+          {tx.fxRate && tx.fxSource && <p><strong>환율 출처</strong> {tx.fxSource}</p>}
+        </DataSourceInfo></small>
       {tx.memo && <p className="trade-review">{tx.memo}</p>}
     </div></li>)}</ul>
   </section>

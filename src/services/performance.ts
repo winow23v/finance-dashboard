@@ -153,20 +153,31 @@ export function accountResult(ledger: ReturnType<typeof replayLedger>, prices: R
     returnPercent: totalKrw !== null && baseKrw !== null && baseKrw > 0 ? round(totalKrw / baseKrw * 100) : null }
 }
 
-export type IndexReturn = { percent: number; from: { date: string; close: number }; to: { date: string; close: number } } | { percent: null; reason: string }
+export type IndexIssue = 'restricted' | 'rate-limited' | 'error' | 'insufficient' | 'out-of-range'
+export type IndexReturn = { percent: number; from: { date: string; close: number }; to: { date: string; close: number } }
+  | { percent: null; issue: IndexIssue; reason: string }
 /**
  * Price return of an index between two dates: the last close on or before each date. The base must exist on or before the start
- * date, otherwise the history does not cover the period and the comparison is reported as unconfirmed. Currency: the index's own
+ * date, otherwise the history does not cover the period and nothing is calculated. Currency: the index's own
  * (KRW points for KOSPI/KOSDAQ, USD points for S&P 500/NASDAQ); no exchange rate is applied.
  */
 export function indexReturn(points: readonly { at: string; value: number }[], start: string, end: string): IndexReturn {
   const days = points.filter(point => point.value > 0 && Number.isFinite(Date.parse(point.at))).map(point => ({ date: point.at.slice(0, 10), close: point.value })).sort((a, b) => a.date.localeCompare(b.date))
   const at = (date: string) => days.filter(day => day.date <= date).at(-1)
-  if (!days.length) return { percent: null, reason: '지수 이력을 불러오지 못했습니다.' }
+  if (!days.length) return { percent: null, issue: 'insufficient', reason: '제공된 확정 일봉이 없습니다.' }
   const from = at(start), to = at(end)
-  if (!from) return { percent: null, reason: '지수 이력이 투자 시작일을 포함하지 않습니다.' }
-  if (!to || to.date <= from.date) return { percent: null, reason: '지수의 종료 시점 값을 확인하지 못했습니다.' }
+  if (!from) return { percent: null, issue: 'out-of-range', reason: `지수 이력이 ${days[0]!.date}부터라 투자 시작일을 포함하지 않습니다.` }
+  if (!to || to.date <= from.date) return { percent: null, issue: 'insufficient', reason: `${from.date} 이후의 확정 종가가 아직 없습니다.` }
   return { percent: round((to.close / from.close - 1) * 100), from, to }
+}
+
+/** Why a history request failed, from its HTTP status. A failed request is never reported as "no history". */
+export function indexFailure(error: unknown): IndexReturn {
+  const status = typeof error === 'object' && error !== null && 'status' in error ? (error as { status: unknown }).status : undefined
+  if (status === 401) return { percent: null, issue: 'restricted', reason: '로그인 세션을 확인해 주세요.' }
+  if (status === 403) return { percent: null, issue: 'restricted', reason: '이 지수 이력은 관리자 계정에만 제공됩니다.' }
+  if (status === 429) return { percent: null, issue: 'rate-limited', reason: '요청 한도에 도달했습니다. 잠시 후 다시 시도해 주세요.' }
+  return { percent: null, issue: 'error', reason: '지수 이력 조회에 실패했습니다. 이력이 없다는 뜻이 아닙니다.' }
 }
 
 const dayOf = (iso: string) => new Date(Date.parse(iso) + 9 * 3_600_000).toISOString().slice(0, 10)

@@ -10,17 +10,15 @@ import { availableCash } from '../services/tradeEntry'
 import { ConfirmForm, TopupForm } from './portfolio/AccountDialogs'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { toast } from 'sonner'
-import { charges, totalsByCurrency, allocation, assetShares, averageAfterBuy, displayShares, displayWeights, buildHoldings, combinedKrw, paperSummary, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
+import { charges, allocation, assetShares, averageAfterBuy, displayShares, displayWeights, combinedKrw, paperSummary, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
 import { liveLabel } from '../services/liveQuotes'
-import BenchmarkChart from './BenchmarkChart'
-import { dailySnapshot, fixTradeRates, holdReasons, netInvested, usdAtTradeRates } from '../services/benchmark'
 import { stockHref } from '../services/marketListings'
 import { financialNumber, financialRate, financialPercent } from '../services/financialNumbers'
 import { formatMoney } from '../services/money'
 import { type PickedStock } from './StockPicker'
 import { TradeForm } from './portfolio/TradeForm'
 import { Dialog } from './Dialog'
-import { InfoTip } from './InfoTip'
+import { DataSourceInfo, InfoTip } from './InfoTip'
 
 const tone = (value: number | null | undefined) => !value ? 'flat' : value > 0 ? 'up' : 'down'
 const quantityText = (value: number) => financialNumber(value, value % 1 ? 4 : 0)
@@ -100,7 +98,7 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
   const transactions = preview ?? state?.transactions ?? []
   const deposits = state?.cash ?? []
   const principal = principalOf(deposits)
-  const { errors, valued, totals, prices, quoted, closes, closeValued } = usePortfolio({ transactions, live, preview: !!preview, asOf: preview ? undefined : kospi?.date })
+  const { errors, valued, totals, prices, quoted } = usePortfolio({ transactions, live, preview: !!preview, asOf: preview ? undefined : kospi?.date })
   const [sheet, setSheet] = useState<Sheet | null>(null)
   useEffect(() => {
     if (!queued || preview || (queued.account ?? 'real') !== account) return
@@ -111,7 +109,6 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
   useEffect(() => { if (startAdd && !preview) { setSheet({ stock: null, side: 'buy' }); onStarted?.() } }, [startAdd, preview, onStarted])
   const [calculator, setCalculator] = useState<Valued | null>(null)
   const [dialog, setDialog] = useState<{ kind: 'topup' } | { kind: 'deposits' } | { kind: 'reset' } | { kind: 'delete'; trade: Transaction } | null>(null)
-  const [chart, setChart] = useState(false)
   const [view, setView] = useState<'krw' | 'split'>('krw')
   const open = valued.filter(row => row.quantity > 0)
   const combined = combinedKrw(totals, usdKrw)
@@ -130,28 +127,6 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
   const practice = paperSummary(transactions, principal, valued, rates, usdKrw)
   const today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10)
   const buyingPower = paper ? availableCash(transactions, deposits, rates, today) : null
-  // Today's row for the benchmark chart: only a complete valuation of that trading day is recorded.
-  // The daily record uses confirmed closes, so an intraday price is never saved as a day's value.
-  const closeOpen = closeValued.filter(row => row.quantity > 0)
-  const accountValue = paper ? paperSummary(transactions, principal, closeValued, rates, usdKrw).total
-    : closeOpen.length && closeOpen.every(row => row.marketValue !== null) ? combinedKrw(totalsByCurrency(closeValued), usdKrw)?.marketValue ?? null : null
-  const invested = paper ? { KRW: principal, USD: 0 } : netInvested(buildHoldings(transactions).applied, new Set())
-  // Trade-date rates recorded with the trades; a moving one-year window only fills the ones that have none.
-  const historyPoints = history?.data?.points
-  const book = useMemo(() => {
-    const recorded = Object.fromEntries(transactions.flatMap(tx => tx.fxRate && tx.fxDate ? [[tx.date, { rate: tx.fxRate, observationDate: tx.fxDate }]] : []))
-    return historyPoints ? fixTradeRates(recorded, transactions, historyPoints) : recorded
-  }, [historyPoints, transactions])
-  const day = {
-    kospi, value: accountValue, invested, usdKrw, usdKrwDate, usdLedger,
-    usdAtTrade: !paper && usdLedger ? usdAtTradeRates(buildHoldings(transactions).applied, new Set(), book) : undefined,
-    // A day is not recorded without the trade-date rates it needs: still being read, or the read failed.
-    ratesLoading: !paper && !history && transactions.some(tx => tx.currency === 'USD' && !book[tx.date]),
-    ratesFailed: !paper && !!history && !history.data && transactions.some(tx => tx.currency === 'USD' && !book[tx.date]),
-    holdings: open.map(row => ({ name: row.name ?? row.symbol, market: row.market, priceDate: closes[row.key]?.date, loading: !(row.key in closes) })),
-  }
-  const snapshot = preview ? null : dailySnapshot(day)
-  const holds = preview || !kospi ? [] : holdReasons(day)
   const weights = useMemo(() => allocation(valued, usdKrw), [valued, usdKrw])
   const shares = practice.total === null ? null : assetShares(practice.holdingsValue ?? 0, practice.cash ?? 0)
   const shown = shares && displayShares(shares)
@@ -295,7 +270,11 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
 
     <section className="panel" aria-labelledby={account + '-holdings'}>
       <div className="panel-heading">
-        <div><h2 id={account + '-holdings'}>보유 종목</h2>
+        <div><h2 id={account + '-holdings'}>보유 종목{open.length > 0 && <DataSourceInfo label="보유 종목 시세 기준">
+          <p><strong>현재가</strong> 종목별로 확정 일봉 종가 또는 더 최근 거래일의 체결가를 쓰며, 어느 값인지와 기준일·시각은 각 종목의 현재가 아래에 표시합니다.</p>
+          <p><strong>공급자</strong> 국내 확정 종가: KRX OPEN API · 미국 확정 종가: Yahoo Finance via yfinance · 최근 체결가: 토스증권 Open API (관리자 계정 전용)</p>
+          <p><strong>계산 기준</strong> 평가금액 = 현재가 × 수량. 시세를 확인하지 못한 종목은 평가하지 않습니다.</p>
+        </DataSourceInfo>}</h2>
           {paper && <p>모의 계좌는 실전 자산에 합산하지 않습니다.</p>}</div>
         {!preview && <button type="button" className="button button-primary" onClick={() => setSheet({ stock: null, side: 'buy' })}><Plus size={16} aria-hidden="true" />거래 추가</button>}
       </div>
@@ -321,12 +300,6 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
         </table>}
       {errors.length > 0 && <p className="data-message" data-state="error" role="status">계산에서 제외된 기록 {errors.length}건 (보유 수량 초과 매도). 거래 내역에서 매수 기록을 확인하거나 해당 매도를 수정해 주세요.</p>}
     </section>
-
-    {/* The chart stays mounted so the day is recorded; it is drawn only when asked for. */}
-    {state && live && transactions.length > 0 && <>
-      <div className="member-actions"><button type="button" className="button" aria-expanded={chart} onClick={() => setChart(value => !value)}>차트 분석</button></div>
-      <div hidden={!chart}><BenchmarkChart key={state.id} storageKey={'finance.performance.' + state.id} current={snapshot} day={kospi?.date} holds={holds} /></div>
-    </>}
 
     {transactions.length > 0 && <section className="panel" aria-labelledby={account + '-history'}>
       <div className="panel-heading"><h2 id={account + '-history'}>거래 내역 · 복기</h2><p>{transactions.length}건</p></div>
