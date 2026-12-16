@@ -94,9 +94,12 @@ export function reserveEstimate(quantity: number, price: number, rate: number | 
 /** The most whole shares whose reservation at this price fits in `availableKrw`. */
 export function maxReservableQuantity(availableKrw: number, price: number, rate: number | null): number {
   if (!(availableKrw > 0) || !(price > 0) || !rate || !(rate > 0)) return 0
-  let count = Math.floor(availableKrw / (price * rate))
-  while (count > 0 && reserveEstimate(count, price, rate)! > availableKrw) count--
-  return count
+  const most = Math.floor(availableKrw / (price * rate))
+  // A price being typed can be absurdly small: a count that is not a safe integer cannot be stepped down.
+  if (!Number.isSafeInteger(most)) return 0
+  // Only rounding separates `most` from the answer, so a few steps are enough.
+  for (let count = most; count > 0 && count > most - 8; count--) if (reserveEstimate(count, price, rate)! <= availableKrw) return count
+  return 0
 }
 
 export type LimitGateInput = {

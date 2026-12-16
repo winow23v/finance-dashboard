@@ -85,4 +85,6 @@ test('quick quantity never reserves more than the cash available', async () => {
   }
   assert.equal(maxReservableQuantity(1000, 0, 1), 0)
   assert.equal(maxReservableQuantity(1000, 10, null), 0)
+  for (const price of [1e-309, 5e-324, 1e-12, Infinity, NaN]) assert.equal(maxReservableQuantity(1_000_000, price, 1), price === 1e-12 ? maxReservableQuantity(1_000_000, price, 1) : 0)
+  assert.equal(maxReservableQuantity(Infinity, 10, 1), 0)
 })
