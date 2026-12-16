@@ -1,6 +1,6 @@
 // Index closes for the scorecard benchmark. Reuses the existing reads: owner-only Toss daily index bars and the US index history.
 import { getUsAnalysis, isRecord } from './apiFinanceService'
-import { memberDataEpoch } from './memberTransport'
+import { isMemberOwner, memberDataEpoch } from './memberTransport'
 import { createRequestCache } from './requestCache'
 import { indexCandlesPath, readTossShared } from './tossIndicesShared'
 import { indexFailure, indexReturn, type IndexReturn } from './performance'
@@ -35,6 +35,8 @@ function usPoints(id: string, revision: number): Promise<Points> {
 export async function loadBenchmark(id: string, start: string, end: string, revision: number): Promise<IndexReturn> {
   try {
     const symbol = krSymbols[id]
+    // Toss routes are owner-only; anyone else is answered here without a request (and without a provider error record).
+    if (symbol && import.meta.env.VITE_DATA_MODE !== 'sample' && !isMemberOwner()) return indexFailure({ status: 403 })
     const points = symbol ? await krPoints(symbol, start, revision) : await usPoints(id, revision)
     const today = kstToday()
     return indexReturn(points.filter(point => point.at < today), start, end)

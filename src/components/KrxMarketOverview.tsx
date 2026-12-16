@@ -191,7 +191,7 @@ export function KrxHeatmap({ data, message, sectorBubbles }: { data?: KrxOvervie
           {selected.some(row => row.changePercent === null) && <span><i aria-hidden="true" style={{ background: UNRATED_FILL }} />등락률 미확인</span>}
         </div>}
       </div>
-      {basis && <p className="heatmap-meta heatmap-basis" role="status">{basis.label}</p>}
+      {basis && <p className="heatmap-meta heatmap-basis" role="status">{basis.label}{(data.reason === 'provider-error' || data.reason === 'provider-not-configured' || data.reason === 'not-published') && ' · ' + krxStateLabels[data.reason]}</p>}
       {groups.length ? <div className="krx-heatmap-layout">
         {showMap && treemap}
         {showList && <details className="krx-heatmap-list" open><summary>종가·등락률을 종목 목록으로 보기</summary>

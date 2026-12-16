@@ -329,7 +329,9 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const isMarket = tab === 'overview' || market !== undefined
   const showKrxOverview = isMarket && market !== 'US'
   // The ticker strip shows the core indices on every page, so the index feed is always active in API mode.
-  const indices = useMarketEntry(isApi ? tab : undefined, request,
+  // The index feed alone is re-read while a KRX close is awaited: the shared counter would reload every screen.
+  const [indexPoll, setIndexPoll] = useState(0)
+  const indices = useMarketEntry(isApi ? tab : undefined, request + indexPoll,
     getMarketIndices, assessIndices, '시장지수 조회 실패', 'indices', onRefreshResult, resolveIndexSnapshot)
   const krx = useMarketEntry(isApi && showKrxOverview ? tab : undefined, request,
     getKrxOverview, assessKrx, 'KRX 조회 실패', 'krx', onRefreshResult)
@@ -535,7 +537,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const awaitingKrxClose = isApi && !!kospiQuote && (kospiQuote.status === 'unavailable' || kospiQuote.tradingDate < closedKrDay)
   useEffect(() => {
     if (!awaitingKrxClose) return
-    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') setRequest(value => value + 1) }, 600_000)
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') setIndexPoll(value => value + 1) }, 600_000)
     return () => window.clearInterval(timer)
   }, [awaitingKrxClose])
 
