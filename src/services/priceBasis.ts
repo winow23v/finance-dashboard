@@ -50,29 +50,6 @@ export function selectDailyProvider({ krx, toss, now = Date.now() }: {
   return { provider: 'krx', history: krx ?? null, reason: !longer ? 'toss-shorter-than-krx' : 'toss-older-than-krx', excludedUnconfirmed: candidate.excludedUnconfirmed }
 }
 
-export type IntegratedChange = {
-  referencePrice: number | null
-  referenceDate: string | null
-  referenceKind: 'previous-close' | 'latest-close' | null
-  change: number | null
-  percent: number | null
-  tradeDate: string
-}
-// krx: the latest confirmed KRX close with its own change versus the previous close.
-// A trade on the close date is compared with the previous close (same-day move); a later trade is compared with that close.
-export function integratedChange(tradePrice: number, observedAt: string, krx: { price: number; change: number | null; tradingDate: string } | null | undefined): IntegratedChange {
-  const tradeDate = kstDate(observedAt)
-  const none = { referencePrice: null, referenceDate: null, referenceKind: null, change: null, percent: null, tradeDate }
-  if (!krx || !Number.isFinite(tradePrice) || tradePrice <= 0 || !(krx.price > 0)) return none
-  let reference: number, referenceKind: IntegratedChange['referenceKind'], referenceDate: string | null
-  if (tradeDate > krx.tradingDate) { reference = krx.price; referenceKind = 'latest-close'; referenceDate = krx.tradingDate }
-  else if (tradeDate === krx.tradingDate && krx.change !== null) { reference = krx.price - krx.change; referenceKind = 'previous-close'; referenceDate = null }
-  else return none
-  if (!(reference > 0)) return none
-  const change = tradePrice - reference
-  return { referencePrice: reference, referenceDate, referenceKind, change, percent: (change / reference) * 100, tradeDate }
-}
-
 // The WebSocket trade and the REST last trade are the same kind of observation: the one with the newer
 // trade time wins. A value without a trade time never replaces one that has it.
 export function newerTrade<T extends { observedAt: string | null }>(stream: T | null | undefined, rest: T | null | undefined): { trade: T; via: 'stream' | 'rest' } | null {

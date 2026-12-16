@@ -70,7 +70,9 @@ export function useTossLive(focus: readonly string[], watch: readonly string[] =
         } catch (error) {
           delay = nextPollDelay(intervalMs, null, quiet)
           if (error instanceof FinanceApiError && error.status === 429) delay = Math.max(delay, error.retryAfterMs) // keep the last quotes, wait out the limit
-          else if (!stopped) setLive(null)
+          // A refusal drops the value. Any other failure keeps the last trade and its time, marked as not live.
+          else if (!stopped) setLive(previous => !previous || error instanceof FinanceApiError && [401, 403, 404].includes(error.status) ? null
+            : { ...previous, phase: 'reconnecting', quotes: new Map([...previous.quotes].map(([symbol, quote]) => [symbol, { ...quote, live: false }])) })
         }
       }
       busy = false
@@ -92,7 +94,7 @@ export type TossLastTrade = { price: number; observedAt: string | null; currency
 export function useTossLastTrade(symbol: string, intervalMs = 30_000): TossLastTrade | null {
   const [state, setState] = useState<{ symbol: string; trade: TossLastTrade | null }>()
   useEffect(() => {
-    if (import.meta.env.VITE_DATA_MODE === 'sample') return
+    if (import.meta.env.VITE_DATA_MODE === 'sample' || !symbol) return
     const controller = new AbortController()
     let stopped = false
     let timer: ReturnType<typeof setTimeout> | undefined

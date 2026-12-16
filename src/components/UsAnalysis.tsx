@@ -1,3 +1,4 @@
+import { LiveTossQuote, StockPrice, useStockQuote } from './LiveTossQuote'
 import { financialNumber } from '../services/financialNumbers'
 import { invalidateStockHistory, readUsStockHistory } from '../services/stockHistoryCache'
 import { StockInsights } from './StockInsights'
@@ -29,8 +30,8 @@ const messages = {
 // Funds have no company financials to read.
 const usFunds = /^(XL[A-Z]{1,2}|VOO|SCHD|SPY|QQQ|DIA|IWM|VTI)$/
 
-export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResult, evidence, notes, chartExtra, owner = false, watch }: {
-  owner?: boolean; watch?: { saved: boolean; add: () => void; disabled?: boolean }; evidence?: ReactNode; notes?: ReactNode; chartExtra?: ReactNode; symbol: string; indexId?: string; stock?: { name: string; meta: string; actions: ReactNode }; refresh?: number; onRefreshResult?: (key: string, failed: boolean) => void
+export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResult, evidence, notes, owner = false, watch }: {
+  owner?: boolean; watch?: { saved: boolean; add: () => void; disabled?: boolean }; evidence?: ReactNode; notes?: ReactNode; symbol: string; indexId?: string; stock?: { name: string; meta: string; actions: ReactNode }; refresh?: number; onRefreshResult?: (key: string, failed: boolean) => void
 }) {
   const [state, setState] = useState<{ data: Awaited<ReturnType<typeof getUsAnalysis>> } | { error: string }>()
   const [requestedAt, setRequestedAt] = useState<number>()
@@ -60,6 +61,8 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
   const quote = data && data.status !== 'unavailable' ? data.quote : null
   const history = data && data.status !== 'unavailable' ? data.history : null
   const unit = indexId ? 'pt' : 'USD'
+  const price = useStockQuote(owner && !indexId ? symbol : null, 'US', quote ? { price: quote.close, change: quote.change, changePercent: quote.changePercent, tradingDate: quote.tradingDate } : undefined)
+  const liveLine = owner && !indexId ? <LiveTossQuote state={price} /> : undefined
   const aligned = !!quote && history?.bars.at(-1)?.tradingDate === quote.tradingDate
   const stale = data?.status === 'stale'
   const collectedAt = data && data.status !== 'unavailable' ? data.collectedAt : null
@@ -115,9 +118,9 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
             ]} />
           </section> : null
   // The same layout for a stock and for an index page.
-  const chartTab = history ? <TechnicalSummary analysis={analysis!} history={history} index={!!indexId} chart={priceChart} live={chartExtra}
+  const chartTab = history ? <TechnicalSummary analysis={analysis!} history={history} index={!!indexId} chart={priceChart} live={liveLine}
     company={stock && !indexId ? { symbol, market: 'US', fund: usFunds.test(symbol) } : undefined}
-    more={<>{technicalTabs}{recentTable}</>} /> : <>{recentTable}{chartExtra}</>
+    more={<>{technicalTabs}{recentTable}</>} /> : <>{recentTable}{liveLine}</>
   return <section className={stock ? "panel stock-detail krx-analysis terminal-detail" : "panel stock-detail krx-analysis"}
     aria-label={stock ? "종목 상세" : "기술적 분석"}>
     {stock && !quote && <header className="stock-identity"><h1>{stock.name}</h1><small>{stock.meta}</small>{stock.actions}</header>}
@@ -137,13 +140,13 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
         <header className="analysis-quote us-analysis-quote">
           {stock ? <div className="stock-identity"><h1>{stock.name}</h1><small>{stock.meta}</small></div>
             : !indexId && <h3>{symbol} 일별 종가</h3>}
-          <div className="analysis-price"><small>최근 확인 종가</small>
+          {price.selected?.live ? <StockPrice state={price} closeLabel="최근 확인 종가" /> : <div className="analysis-price"><small>최근 확인 종가</small>
           <strong className="us-quote-price" title={String(quote.close)}>{formatAnalysisPrice(quote.close, unit)}</strong>
           {quote.change !== null && quote.changePercent !== null && <Change market="US" quote={{ change: quote.change, percent: quote.changePercent }} detailed />}
-          </div>{stock?.actions}
-          <p className="heatmap-meta analysis-meta">
+          </div>}{stock?.actions}
+          {!price.selected?.live && <p className="heatmap-meta analysis-meta">
             <span>거래일 <time dateTime={quote.tradingDate}>{quote.tradingDate}</time></span>
-          </p>
+          </p>}
           {data.status === 'stale' && data.reason !== 'collecting' && <>
             <p className="detail-attention" role="status">{data.reason ? ({ 'not-published': '공표 대기', 'provider-error': '마지막 유효값', 'rate-limited': '요청 제한', 'provider-not-configured': '공급 미연결', unsupported: '지원되지 않음' })[data.reason] : '갱신 지연'}</p>
             {!indexId && !requested && data.reason === 'not-published' &&
@@ -162,6 +165,6 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
         </>}
       </>}
     {/* Without stored daily bars the owner's live price and the notes still work. */}
-    {!indexId && state && !quote && <>{chartExtra}{notes}</>}
+    {!indexId && state && !quote && <>{liveLine}{notes}</>}
   </section>
 }

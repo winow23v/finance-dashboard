@@ -4,7 +4,7 @@ export type TossIndexSymbol = 'KOSPI' | 'KOSDAQ' | 'KR_BOND_3Y' | 'KR_BOND_10Y'
 export type TossIndex = { symbol: TossIndexSymbol; value: number | null; observedAt: string | null; tradingDate: string | null
   unit: 'point' | 'percent'; previousClose: number | null; previousTradingDate: string | null; change: number | null; changePercent: number | null }
 export type KrSessionPhase = 'pre' | 'before-open' | 'regular' | 'after' | 'closed' | 'holiday' | 'unknown'
-export type KrSession = { phase: KrSessionPhase; date: string | null; regularStart: string | null; regularEnd: string | null; nextBusinessDay: string | null }
+export type KrSession = { phase: KrSessionPhase; date: string | null; regularStart: string | null; regularEnd: string | null; nextBusinessDay: string | null; previousBusinessDay?: string | null }
 export type TossIndices = { indices: TossIndex[]; session: KrSession | null }
 export type TossIntraday = { symbol: 'KOSPI' | 'KOSDAQ'; tradingDate: string | null; bars: { time: string; close: number }[] }
 export type TossRankRow = { rank: number; symbol: string; name: string | null; listedMarket: string | null
@@ -38,7 +38,7 @@ export function parseTossIndices(value: unknown): TossIndices {
   if (!indices.some(row => row.symbol === 'KOSPI' || row.symbol === 'KOSDAQ')) throw new Error('Empty Toss indicators')
   const raw = record(value.session) ? value.session : null
   const session = raw && phases.includes(raw.phase as KrSessionPhase) ? { phase: raw.phase as KrSessionPhase, date: dayOrNull(raw.date),
-    regularStart: timeOrNull(raw.regularStart), regularEnd: timeOrNull(raw.regularEnd), nextBusinessDay: dayOrNull(raw.nextBusinessDay) } : null
+    regularStart: timeOrNull(raw.regularStart), regularEnd: timeOrNull(raw.regularEnd), nextBusinessDay: dayOrNull(raw.nextBusinessDay), previousBusinessDay: dayOrNull(raw.previousBusinessDay) } : null
   return { indices, session }
 }
 export function parseTossIntraday(value: unknown): TossIntraday {
