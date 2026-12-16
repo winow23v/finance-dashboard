@@ -11,6 +11,7 @@ export type DiscoveryMarket = {
   status: 'available' | 'stale' | 'preparing' | 'failed' | 'unsupported'
   tradingDate?: string; analyzedAt?: string; universe?: number; analyzed?: number; partial?: boolean; pendingDate?: string
   excluded?: Record<string, number>; found?: number; states?: Record<DiscoveryState, number>; counts?: Record<string, number>; rows?: DiscoveryRow[]
+  totals?: Record<string, Record<DiscoveryState, number>>
 }
 export type DiscoveryResult = { markets: Record<'KR' | 'US', DiscoveryMarket> }
 
@@ -44,16 +45,28 @@ export function filterRows(rows: readonly DiscoveryRow[], strategy: StrategyFilt
 export function shownState(row: DiscoveryRow, strategy: StrategyFilter): { st: DiscoveryState; first: string } {
   return (strategy !== 'all' && row.strategies.find(item => item.id === strategy)) || { st: row.st, first: row.first }
 }
-/** Strategies named on the row: the ones met now, or for a released stock the ones it used to meet. */
-export const shownStrategies = (row: DiscoveryRow) => row.strategies.filter(item => (item.st === 'released') === (row.st === 'released'))
+/**
+ * Strategies named on the row: the ones met now, or for a released stock the ones it used to meet. A selected strategy
+ * that was released while the stock still meets another is named alone, so its 해제 is not attached to the others.
+ */
+export function shownStrategies(row: DiscoveryRow, strategy: StrategyFilter) {
+  const released = shownState(row, strategy).st === 'released'
+  return row.strategies.filter(item => (item.st === 'released') === released && (!released || row.st === 'released' || item.id === strategy))
+}
+/** How many stocks match a filter before the server's row cap; null when the response carries no totals. */
+export function totalOf(market: DiscoveryMarket, strategy: StrategyFilter, state: DiscoveryState | 'current'): number | null {
+  const totals = market.totals?.[strategy]
+  if (!totals) return null
+  return state === 'current' ? totals.new + totals.kept : totals[state]
+}
 
 const price = (value: number, market: 'KR' | 'US') => formatMoney(value, market === 'KR' ? 'KRW' : 'USD')
 export const closeText = (row: DiscoveryRow) => price(row.close, row.m)
 export const changeText = (row: DiscoveryRow) => financialPercent(row.change, true)
 /** One line of measured evidence for the first strategy the row names. */
 export function reasonText(row: DiscoveryRow, strategy: StrategyFilter): string {
-  if (row.st === 'released') return '최근 확정 종가에서 조건을 벗어났습니다'
-  const id = strategy !== 'all' ? strategy : shownStrategies(row)[0]?.id
+  if (shownState(row, strategy).st === 'released') return '최근 확정 종가에서 조건을 벗어났습니다'
+  const id = strategy !== 'all' ? strategy : shownStrategies(row, strategy)[0]?.id
   const v = row.values, ratio = v.volumeRatio === null ? '—' : financialNumber(v.volumeRatio, 1) + '배'
   switch (id) {
     case 'uptrend': return 'EMA 20 > 50 > 100 정배열'
@@ -62,7 +75,7 @@ export function reasonText(row: DiscoveryRow, strategy: StrategyFilter): string 
     case 'volume': return `거래량 ${ratio} · 가격 동반 상승`
     case 'breakout': return `60일 고가 대비 ${financialPercent((row.close / v.high60 - 1) * 100, true)} · 거래량 ${ratio}`
     case 'oversold': return `RSI ${financialNumber(v.rsi, 1)}까지 회복 · 가격 반등`
-    case 'composite': return shownStrategies(row).filter(item => item.id !== 'composite').map(item => strategyById(item.id)?.name ?? item.id).join(' + ') + ' 동시 충족'
+    case 'composite': return shownStrategies(row, strategy).filter(item => item.id !== 'composite').map(item => strategyById(item.id)?.name ?? item.id).join(' + ') + ' 동시 충족'
     default: return ''
   }
 }

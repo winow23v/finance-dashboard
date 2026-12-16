@@ -135,11 +135,16 @@ export function createDiscovery({ file, clock = Date.now, log = () => {} } = {})
       const sorted = [...rows].sort((a, b) => rank[a.st] - rank[b.st] || live(b) - live(a) || b.money - a.money || a.s.localeCompare(b.s))
       const counts = Object.fromEntries(strategies.map(({ id }) => [id, rows.filter(row => row.strategies.some(item => item.id === id && item.st !== 'released')).length]))
       const found = rows.filter(row => row.st !== 'released')
+      // Counted before the cap below, per filter the screen offers, so it can tell shown rows from all matching stocks.
+      const totals = Object.fromEntries(['all', ...strategies.map(({ id }) => id)].map(id => {
+        const states = id === 'all' ? rows.map(row => row.st) : rows.flatMap(row => row.strategies.filter(item => item.id === id).map(item => item.st))
+        return [id, Object.fromEntries(Object.keys(rank).map(state => [state, states.filter(value => value === state).length]))]
+      }))
       // Each state keeps its own share of the cap, so released rows cannot be pushed out by a long candidate list.
       const taken = ['new', 'kept', 'released'].flatMap(state => sorted.filter(row => row.st === state).slice(0, limit))
       out[market] = { status: behind ? 'stale' : 'available', ...meta, ...(pending[market] && { pendingDate: pending[market] }),
         found: found.length, states: { new: found.filter(row => row.st === 'new').length, kept: found.filter(row => row.st === 'kept').length,
-          released: rows.length - found.length }, counts, rows: taken }
+          released: rows.length - found.length }, counts, totals, rows: taken }
     }
     return { markets: out }
   }

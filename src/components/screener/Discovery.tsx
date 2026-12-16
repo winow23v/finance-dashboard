@@ -1,7 +1,7 @@
 import { useContext, useState, useSyncExternalStore } from 'react'
 import { listingOf, rowName, signalById, stateNames, type SignalState } from '../../services/screener'
 import { changeText, closeText, excludedText, filterRows, reasonText, riskLabels, shownState, shownStrategies, stateLabels, strategies, strategyById,
-  useDiscovery, valueLines, type DiscoveryMarket, type DiscoveryRow, type DiscoveryState, type StrategyFilter } from '../../services/discovery'
+  totalOf, useDiscovery, valueLines, type DiscoveryMarket, type DiscoveryRow, type DiscoveryState, type StrategyFilter } from '../../services/discovery'
 import { stockHref } from '../../services/marketListings'
 import { LoadingSkeleton } from '../LoadingSkeleton'
 import { InfoTip } from '../InfoTip'
@@ -45,7 +45,7 @@ function Table({ rows, strategy, date }: { rows: DiscoveryRow[]; strategy: Strat
     <thead><tr><th scope="col"><span className="sr-only">관심종목</span></th><th scope="col">종목</th><th scope="col">기준 종가</th><th scope="col">등락률</th>
       <th scope="col">발굴 전략</th><th scope="col">선정 근거</th><th scope="col">위험 요소</th><th scope="col">최초 발굴일</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
     <tbody>{rows.map(row => {
-      const listing = listingOf(row, watch?.selected ?? []), name = named(row), shown = shownState(row, strategy), list = shownStrategies(row)
+      const listing = listingOf(row, watch?.selected ?? []), name = named(row), shown = shownState(row, strategy), list = shownStrategies(row, strategy)
       return <tr key={row.s}>
         <td><WatchStar item={listing} name={name} /></td>
         <th scope="row"><a href={stockHref(listing)}>{name}</a><small>{row.m === 'KR' ? row.x : '미국'} · {row.s}</small></th>
@@ -65,7 +65,7 @@ function Table({ rows, strategy, date }: { rows: DiscoveryRow[]; strategy: Strat
 function Rows({ rows, strategy, date }: { rows: DiscoveryRow[]; strategy: StrategyFilter; date: string }) {
   const watch = useContext(WatchContext)
   return <ul className="screen-list">{rows.map(row => {
-    const listing = listingOf(row, watch?.selected ?? []), name = named(row), shown = shownState(row, strategy), list = shownStrategies(row)
+    const listing = listingOf(row, watch?.selected ?? []), name = named(row), shown = shownState(row, strategy), list = shownStrategies(row, strategy)
     return <li key={row.s} className="screen-row discovery-row">
       <WatchStar item={listing} name={name} />
       <a href={stockHref(listing)}>
@@ -95,6 +95,7 @@ function Result({ market, data }: { market: Market; data: DiscoveryMarket }) {
   if (data.status === 'preparing') return <p className="panel state" role="status">첫 분석을 기다리는 중입니다. 일별 수집 데이터로 서버가 계산하면 표시됩니다.</p>
   if (!data.rows || !data.tradingDate) return <p className="panel state" role="status">자동발굴 분석에 실패했습니다. 발굴 종목이 0개라는 뜻이 아닙니다.</p>
   const rows = filterRows(data.rows, strategy, state), date = data.tradingDate, excluded = excludedText(data.excluded)
+  const total = totalOf(data, strategy, state) ?? rows.length
   return <>
     <div className="discovery-meta">
       <dl>
@@ -125,7 +126,8 @@ function Result({ market, data }: { market: Market; data: DiscoveryMarket }) {
     </div>
     <section className="panel discovery-list" aria-label="발굴 종목">
       {rows.length ? (phone ? <Rows rows={rows.slice(0, limit)} strategy={strategy} date={date} /> : <Table rows={rows.slice(0, limit)} strategy={strategy} date={date} />)
-        : <p className="state" role="status">{state === 'released' ? '해제된 종목이 없습니다.' : '조건을 충족한 종목이 없습니다.'}</p>}
+        : <p className="state" role="status">{total > 0 ? '해당 종목이 조회 범위 밖에 있습니다.' : state === 'released' ? '해제된 종목이 없습니다.' : '조건을 충족한 종목이 없습니다.'}</p>}
+      {total > rows.length && <p className="heatmap-meta" role="status">전체 {total.toLocaleString('ko-KR')}종목 중 {rows.length.toLocaleString('ko-KR')}종목을 조회할 수 있습니다. 응답 크기 제한으로 상태별 상위 600종목까지만 제공합니다.</p>}
       {rows.length > limit && <button type="button" className="button button-sm" onClick={() => setLimit(value => value + 100)}>더 보기 ({limit}/{rows.length})</button>}
     </section>
   </>

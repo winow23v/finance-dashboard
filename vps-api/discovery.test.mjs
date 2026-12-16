@@ -174,3 +174,15 @@ test('the screener batch feeds discovery from the bars it already loaded', async
 test('every strategy has at least two conditions or combines strategies', () => {
   for (const strategy of strategies) assert.ok(strategy.id === 'composite' || strategy.rules.length >= 2, strategy.id)
 })
+
+test('the row cap never changes the totals of a strategy and state', async () => {
+  const discovery = createDiscovery()
+  const bars = rising(), date = bars.at(-1).date
+  await run(discovery, 'KR', 'v1', [['A', bars], ['B', bars], ['C', bars]], date)
+  const { KR } = (await discovery.view({ supported, limit: 2 })).markets
+  assert.equal(KR.rows.length, 2)
+  assert.equal(KR.found, 3)
+  assert.deepEqual(KR.totals.all, { new: 0, kept: 3, released: 0 })
+  assert.deepEqual(KR.totals.uptrend, { new: 0, kept: 3, released: 0 })
+  assert.deepEqual(KR.totals.volume, { new: 0, kept: 0, released: 0 })
+})
