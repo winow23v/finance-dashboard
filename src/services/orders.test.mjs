@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { endedSince, limitGate, orderMessage, orderNote, parseOrdersView, reservedShares, reserveEstimate, validityText, OrderError } from './orders.ts'
+import { endedSince, limitGate, nextSessionChange, orderMessage, orderNote, parseOrdersView, reservedShares, reserveEstimate, validityText, OrderError } from './orders.ts'
 
 const now = Date.parse('2026-12-15T01:00:00Z')
 const open = { phase: 'regular', known: true, closesAt: '2026-12-15T06:20:00Z', nextOpen: null, expiresAt: '2026-12-15T11:00:00Z' }
@@ -45,6 +45,13 @@ test('validity is the day order end, capped by the end of a challenge', () => {
   assert.equal(validityText(view.sessions.KR), '당일 · 2026-12-15 20:00(KST)까지')
   assert.equal(validityText(view.sessions.KR, '2026-12-15T07:00:00Z'), '당일 · 2026-12-15 16:00(KST)까지')
   assert.equal(validityText(view.sessions.US), null)
+})
+
+test('the next read is due at the nearest session boundary ahead of the server clock', () => {
+  assert.equal(nextSessionChange(view, 0), Date.parse(open.closesAt) - now)
+  const before = { ...view, sessions: { KR: { ...open, phase: null, closesAt: null, nextOpen: '2026-12-15T01:30:00Z' }, US: view.sessions.US } }
+  assert.equal(nextSessionChange(before, 60_000), 29 * 60_000)
+  assert.equal(nextSessionChange(before, 31 * 60_000), null)
 })
 
 test('only orders seen waiting before are announced as filled or expired', () => {

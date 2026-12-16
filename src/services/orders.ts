@@ -124,6 +124,14 @@ export function limitGate(input: LimitGateInput): LimitGate {
   return { ok: true, label: side === 'buy' ? '지정가 매수 주문' : '지정가 매도 주문', reason: '' }
 }
 
+/** Milliseconds until a session next opens or closes, by the server's clock; null when no such moment is known. */
+export function nextSessionChange(view: OrdersView, elapsed: number): number | null {
+  const now = Date.parse(view.serverTime) + elapsed
+  const ahead = [view.sessions.KR, view.sessions.US].flatMap(window => [window.closesAt, window.nextOpen])
+    .flatMap(time => time && Date.parse(time) > now ? [Date.parse(time) - now] : [])
+  return ahead.length ? Math.min(...ahead) : null
+}
+
 /** When an order placed now would stop waiting, as text; null outside a session. */
 export function validityText(window: OrderWindow | undefined, endsAt?: string): string | null {
   if (!window?.phase || !window.expiresAt) return null

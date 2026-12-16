@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
-import { endedSince, isActive, type Order, type OrderKind } from '../../services/orders'
+import { endedSince, isActive, nextSessionChange, type Order, type OrderKind } from '../../services/orders'
 import { loadOrders, ordersState, subscribeOrders, type OrdersState } from '../../services/ordersApi'
 
 const none: OrdersState = { failed: false, readAt: 0 }
@@ -24,6 +24,15 @@ export function useOrders(userId: string | undefined, kind: OrderKind, account: 
     const timer = window.setInterval(() => { if (!document.hidden) void loadOrders(userId, kind, account) }, 30_000)
     return () => window.clearInterval(timer)
   }, [userId, kind, account, waiting])
+
+  // With nothing waiting there is no polling, but the sessions the order form is judged by still change at their boundaries.
+  useEffect(() => {
+    if (!userId || !account || !state.data) return
+    const wait = nextSessionChange(state.data, Date.now() - state.readAt)
+    if (wait === null) return
+    const timer = window.setTimeout(() => { void loadOrders(userId, kind, account, true) }, Math.min(wait + 1000, 6 * 3_600_000))
+    return () => window.clearTimeout(timer)
+  }, [userId, kind, account, state.data, state.readAt])
 
   const seen = useRef<{ account?: string; orders: readonly Order[] }>({ orders: [] })
   const filled = useRef(onFilled)
