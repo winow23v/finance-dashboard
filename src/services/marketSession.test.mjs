@@ -58,5 +58,6 @@ test('the index re-read continues until both KR closes are in', async () => {
   assert.equal(awaitingKrIndexClose([quote('kospi', '2026-12-14'), quote('kosdaq', day)], day), true)
   assert.equal(awaitingKrIndexClose([quote('kospi', day), quote('kosdaq', null, 'unavailable')], day), true)
   assert.equal(awaitingKrIndexClose([quote('kospi', day), quote('kosdaq', day)], day), false)
-  assert.equal(awaitingKrIndexClose([quote('spx', '2026-12-11')], day), false)
+  assert.equal(awaitingKrIndexClose([quote('kospi', day), quote('spx', '2026-12-11')], day), true)
+  assert.equal(awaitingKrIndexClose([], day), true)
 })

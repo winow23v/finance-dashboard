@@ -302,9 +302,21 @@ export function createTossProvider({
       if (!list.every(symbol => indicatorPattern.test(symbol))) fail(400, 'TOSS_UNSUPPORTED_SYMBOL')
       const rows = await cached('mi:' + list.join(), 5000, () => request('/api/v1/market-indicators/prices', { symbols: list.join(',') }))
       return Promise.all(rows.map(async row => {
-        const value = number(row.lastPrice), observedAt = iso(row.timestamp), tradingDate = kstDay(row.timestamp)
+        let value = number(row.lastPrice), observedAt = iso(row.timestamp), tradingDate = kstDay(row.timestamp)
         const bond = bondIndicator(String(row.symbol))
         let previous = null, changeError = null
+        // `timestamp` is optional in the official schema (null = not provided). Without it an index value has no trading day,
+        // so the newest 1-minute bar supplies value, time and day together. If that fails the day stays unknown.
+        const minuteKey = 'minute:' + row.symbol
+        if (value !== null && !tradingDate && !bond && indicatorPattern.test(String(row.symbol)) && !(candleMisses.get(minuteKey)?.until > clock())) {
+          try {
+            const last = (await api.indicatorCandles(row.symbol, { interval: '1m', count: 2 })).bars.at(-1)
+            if (last) { value = last.close; observedAt = last.time; tradingDate = last.tradingDate }
+            else candleMisses.set(minuteKey, { until: clock() + MISS_TTL_MS })
+          } catch {
+            candleMisses.set(minuteKey, { until: clock() + MISS_TTL_MS })
+          }
+        }
         const miss = candleMisses.get(row.symbol)
         if (miss && miss.until > clock()) changeError = miss.code
         else if (value !== null && tradingDate && indicatorPattern.test(String(row.symbol))) {

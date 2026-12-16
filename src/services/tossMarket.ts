@@ -58,22 +58,29 @@ export function parseTossRanking(value: unknown): TossRanking {
 
 const kstMoment = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 /** A KRX close is "확정" for its own day; once a later session has closed it is only the previous close. */
-export function krxIndexNote(tradingDate: string, lastClosedDay: string) {
-  return `KRX ${tradingDate.slice(5)} ${tradingDate < lastClosedDay ? '이전 종가' : '확정'}`
+export function krxIndexNote(tradingDate: string, lastClosedDay: string,
+  /** The KST day whose regular session is running now: a close from before it is already the previous close. */
+  tradingNow: string | null = null) {
+  return `KRX ${tradingDate.slice(5)} ${tradingDate < (tradingNow ?? lastClosedDay) ? '이전 종가' : '확정'}`
 }
+// A reading older than this during the regular session is the latest quote, not a live one.
+const LIVE_MAX_AGE_MS = 10 * 60_000
 /**
  * A Toss index reading is never called confirmed. It is "마감 참고" only when the Toss calendar says that day's regular
  * session is over and the value was observed at or after its end; every other reading is the latest quote with its time.
  */
 export function tossIndexNote(reading: { tradingDate: string; observedAt: string | null }, session: KrSession | null | undefined,
   /** The top strip has room for about 14 characters: today's reading shows its time, an older one its day. */
-  compact?: { today: string }) {
+  compact?: { today: string },
+  now = Date.now()) {
   const day = reading.tradingDate.slice(5)
   const closed = !!session && session.date === reading.tradingDate && (session.phase === 'after' || session.phase === 'closed')
     && !!reading.observedAt && !!session.regularEnd && Date.parse(reading.observedAt) >= Date.parse(session.regularEnd)
   if (closed) return `토스 ${day} 마감 참고`
   if (!reading.observedAt) return compact ? `토스 최근 ${day}` : `토스 최근 시세 · ${day} (관측 시각 미제공)`
   const part = Object.fromEntries(kstMoment.formatToParts(new Date(reading.observedAt)).map(item => [item.type, item.value]))
+  if (session?.phase === 'regular' && session.date === reading.tradingDate && now - Date.parse(reading.observedAt) < LIVE_MAX_AGE_MS)
+    return compact ? `토스 장중 ${part.hour}:${part.minute}` : `토스 장중 · ${part.hour}:${part.minute}`
   if (compact) return `토스 최근 ${reading.tradingDate === compact.today ? `${part.hour}:${part.minute}` : day}`
   return `토스 최근 시세 · ${part.month}-${part.day} ${part.hour}:${part.minute}`
 }
@@ -91,4 +98,14 @@ export function tossIndexFor(data: TossIndices | null | undefined, id: 'kospi' |
   if (krxTradingDate && row.tradingDate <= krxTradingDate) return null
   return { price: row.value, changePercent: row.changePercent, tradingDate: row.tradingDate, observedAt: row.observedAt ?? null,
     live: !!data?.session && liveTossPhases.includes(data.session.phase) }
+}
+
+/** Why the owner's newer index reading is not on screen; null when nothing is wrong or nothing is expected. */
+export function tossIndexGap(state: { data: TossIndices | null; failed: boolean } | undefined, id: 'kospi' | 'kosdaq') {
+  if (!state) return null
+  if (!state.data) return state.failed ? '실시간 조회 실패' : null
+  const row = state.data.indices.find(index => index.symbol === id.toUpperCase())
+  if (!row || row.value === null) return '실시간 지수 미제공'
+  if (!row.tradingDate) return '실시간 관측 시각 미제공'
+  return state.failed ? '실시간 조회 실패' : '당일 실시간 값 미수신'
 }

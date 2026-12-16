@@ -11,7 +11,7 @@ import {
 import { apiBacked } from './services/financeService'
 import { getKrxOverview, getMarketIndices } from './services/apiFinanceService'
 import { DataSourceInfo } from './components/InfoTip'
-import { kstStamp, krxIndexNote, tossIndexNote, type KrSession } from './services/tossMarket'
+import { kstStamp, krxIndexNote, tossIndexGap, tossIndexNote, type KrSession } from './services/tossMarket'
 import { awaitingKrIndexClose, lastClosedKrDay } from './services/marketSession'
 import { kstDate } from './services/priceBasis'
 import { mockFinanceService } from './mocks/mockFinance'
@@ -532,6 +532,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   }
 
   const closedKrDay = lastClosedKrDay()
+  const tradingKrDay = clock.kr.id === 'regular' ? clock.kr.date : null
   // While the latest closed session has no KRX close yet, the index snapshot is read again every 10 minutes, so the
   // official value replaces a Toss or previous reading without the viewer pressing refresh.
   const awaitingKrxClose = isApi && !!marketQuotes && awaitingKrIndexClose(marketQuotes, closedKrDay)
@@ -547,17 +548,17 @@ export function App({ member, signOut, accountBusy, accountError }: {
     // KR indices: the owner's Toss value replaces an older KRX close; otherwise the KRX close is marked with its day.
     const korean = id === 'kospi' || id === 'kosdaq'
     const toss = isApi && korean ? tossIndexFor(tossIndices?.data, id, quote?.status === 'unavailable' ? null : quote?.tradingDate) : null
-    // The owner's newer reading did not arrive: say so instead of showing the KRX close as if nothing were missing.
-    const tossMissing = isApi && tossBoard && korean && !!tossIndices && !toss
-      && !tossIndices.data?.indices.some(row => row.symbol === id.toUpperCase() && row.value !== null && row.tradingDate)
+    // The owner's newer reading did not arrive while the session runs: the close stays, and the line says why.
+    const gap = isApi && tossBoard && korean && !toss && tradingKrDay ? tossIndexGap(tossIndices, id) : null
     const close = isApi && quote && quote.status !== 'unavailable' ? quote : null
     // KRX closes arrive after the evening collection, so every close names its trading day and is not read as live.
     // The two KR indices also name the provider, as either one can be shown.
-    const note = close && (korean ? krxIndexNote(close.tradingDate, closedKrDay)
+    const note = close && (korean ? krxIndexNote(close.tradingDate, closedKrDay, tradingKrDay) + (gap ? ' · ' + gap : '')
       : close.tradingDate.slice(5) + ' 종가' + (close.status === 'stale' ? ' 이전 값' : ''))
     return { id, label: item.short, href: href('index/' + id), quote,
       ...(toss ? { live: toss, ...tossNote(toss, tossIndices?.data?.session, !!tossIndices?.failed) }
-        : close ? { note: note!, basis: `${close.tradingDate} 종가 · ${korean ? 'KRX 일별 확정 자료' : close.source} · 수집 ${kstStamp(close.collectedAt)} · 전일 종가 대비${tossMissing ? ' · 실시간 지수 대신 최근 확정 종가를 표시' : ''}` } : {}) }
+        : close ? { note: note!, basis: `${close.tradingDate} 종가 · ${korean ? 'KRX 일별 확정 자료' : close.source} · 수집 ${kstStamp(close.collectedAt)} · 전일 종가 대비${gap ? ` · ${gap} · 실시간 지수 대신 최근 확정 종가를 표시` : ''}`,
+          ...(gap && { short: `${close.tradingDate.slice(5)} 종가 · ${gap.includes('실패') ? '조회 실패' : '실시간 없음'}` }) } : {}) }
   })
   // The same readings as the top strip, for the briefing to order by session.
   const indexFigures = tickerItems.flatMap(item => {

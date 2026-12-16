@@ -61,8 +61,11 @@ export function lastClosedKrDay(at = new Date()): string {
 
 /** True while either KR index has no close for the last closed session. The two KRX files can arrive hours apart. */
 export function awaitingKrIndexClose(quotes: readonly { id: string; status: string; tradingDate?: string | null }[], lastClosedDay: string) {
-  return quotes.some(quote => (quote.id === 'kospi' || quote.id === 'kosdaq')
-    && (quote.status === 'unavailable' || !quote.tradingDate || quote.tradingDate < lastClosedDay))
+  // An index that is missing from the response is as unavailable as one that says so.
+  return ['kospi', 'kosdaq'].some(id => {
+    const quote = quotes.find(item => item.id === id)
+    return !quote || quote.status === 'unavailable' || !quote.tradingDate || quote.tradingDate < lastClosedDay
+  })
 }
 
 export type Focus = 'kr-before' | 'kr-pre' | 'kr-regular' | 'kr-close' | 'kr-after' | 'us-before' | 'us-regular' | 'us-close' | 'holiday'
