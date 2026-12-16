@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { endedSince, limitGate, nextSessionChange, orderMessage, orderNote, parseOrdersView, reservedShares, reserveEstimate, validityText, OrderError } from './orders.ts'
+import { endedSince, limitGate, missingFills, nextSessionChange, orderMessage, orderNote, parseOrdersView, reservedShares, reserveEstimate, validityText, OrderError } from './orders.ts'
 
 const now = Date.parse('2026-12-15T01:00:00Z')
 const open = { phase: 'regular', known: true, closesAt: '2026-12-15T06:20:00Z', nextOpen: null, expiresAt: '2026-12-15T11:00:00Z' }
@@ -59,6 +59,13 @@ test('only orders seen waiting before are announced as filled or expired', () =>
   assert.deepEqual(endedSince(before, [{ ...before[0], status: 'filled' }]).map(order => order.status), ['filled'])
   assert.deepEqual(endedSince(before, [{ ...before[0], status: 'cancelled' }]), [])
   assert.deepEqual(endedSince([], [{ ...before[0], status: 'filled' }]), [])
+})
+
+test('a fill already there at the first read still marks the account as behind', () => {
+  const orders = [{ ...view.orders[0], status: 'filled', tradeId: 't1' }, { ...view.orders[0], id: 'o2' }]
+  assert.deepEqual(endedSince([], orders), [])
+  assert.deepEqual(missingFills(orders, new Set()), ['t1'])
+  assert.deepEqual(missingFills(orders, new Set(['t1'])), [])
 })
 
 test('notes and messages name the reason', () => {

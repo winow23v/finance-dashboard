@@ -72,7 +72,7 @@ export function Challenge({ userId, live, usdKrw }: { userId?: string; live: boo
     {data ? <>
       {state.failed && <p className="data-message" data-state="error" role="alert">최신 내용을 확인하지 못해 마지막으로 불러온 내용을 표시합니다. {retry}</p>}
       {chosen === 'running' && (data.current
-        ? <Running key={data.current.id} challenge={data.current} view={data} userId={userId} live={live} usdKrw={usdKrw} now={now} />
+        ? <Running key={data.current.id} challenge={data.current} view={data} loading={state.loading} userId={userId} live={live} usdKrw={usdKrw} now={now} />
         : <section className="panel portfolio-empty"><Wallet size={28} strokeWidth={1.5} aria-hidden="true" />
           <h2>진행 중인 챌린지가 없습니다</h2><p>기간과 가상 투자금을 고르면 바로 시작합니다.</p>
           <div className="member-actions"><button type="button" className="button button-primary" onClick={() => setTab('join')}>참가 신청</button></div></section>)}
@@ -184,12 +184,12 @@ function useSessionResync(userId: string | undefined, view: ChallengeView | unde
   }, [userId, view, now])
 }
 
-function Running({ challenge, view, userId, live, usdKrw, now }: { challenge: ChallengeData; view: ChallengeView; userId: string; live: boolean; usdKrw: number | null; now: number }) {
+function Running({ challenge, view, loading, userId, live, usdKrw, now }: { challenge: ChallengeData; view: ChallengeView; loading: boolean; userId: string; live: boolean; usdKrw: number | null; now: number }) {
   const { holdings, valued, totals, prices, quoted, status, retry } = usePortfolio({ transactions: challenge.trades, live, preview: false, ordered: true })
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [orderType, setOrderType] = useState<OrderType>('market')
   const reread = useCallback(() => { void loadChallenge(userId, true) }, [userId])
-  const orders = useOrders(userId, 'challenge', challenge.id, reread)
+  const orders = useOrders(userId, 'challenge', challenge.id, loading ? undefined : challenge.trades, reread)
   const reservedKrw = orders.data?.reservedKrw ?? 0
   const [giveUp, setGiveUp] = useState(false)
   const trading = challenge.status === 'active' && Date.parse(challenge.endsAt) > now

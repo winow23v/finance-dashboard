@@ -80,6 +80,11 @@ export function endedSince(before: readonly Order[], after: readonly Order[]) {
   return after.filter(order => waiting.has(order.id) && (order.status === 'filled' || order.status === 'expired'))
 }
 
+/** Trades of filled orders that the account on screen does not show yet, whether or not the fill was seen happening. */
+export function missingFills(orders: readonly Order[], shown: ReadonlySet<string>): string[] {
+  return orders.flatMap(order => order.status === 'filled' && order.tradeId && !shown.has(order.tradeId) ? [order.tradeId] : [])
+}
+
 /** Won a buy order will reserve: the same rounding as the server. Null while the rate is unknown. */
 export function reserveEstimate(quantity: number, price: number, rate: number | null): number | null {
   if (!(quantity > 0) || !(price > 0) || !rate) return null

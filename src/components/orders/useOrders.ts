@@ -1,15 +1,17 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { toast } from 'sonner'
-import { endedSince, isActive, nextSessionChange, type Order, type OrderKind } from '../../services/orders'
+import { endedSince, isActive, missingFills, nextSessionChange, type Order, type OrderKind } from '../../services/orders'
 import { loadOrders, ordersState, subscribeOrders, type OrdersState } from '../../services/ordersApi'
 
 const none: OrdersState = { failed: false, readAt: 0 }
 
 /**
  * The orders of one account. Read on mount and when the tab comes back; while something is waiting, read again every
- * half minute (the pace of the server's fill engine). A fill seen here reloads the account through `onFilled`.
+ * half minute (the pace of the server's fill engine). A filled order whose trade is not among `trades` reloads the account
+ * through `onFilled`, once per trade. `trades` is undefined while the account itself is being read: that read may predate the fill.
  */
-export function useOrders(userId: string | undefined, kind: OrderKind, account: string | undefined, onFilled: () => void) {
+export function useOrders(userId: string | undefined, kind: OrderKind, account: string | undefined,
+  trades: readonly { id: string }[] | undefined, onFilled: () => void) {
   const state = useSyncExternalStore(subscribeOrders, () => userId && account ? ordersState(userId, kind, account) : none)
   useEffect(() => {
     if (!userId || !account) return
@@ -47,7 +49,14 @@ export function useOrders(userId: string | undefined, kind: OrderKind, account: 
       if (order.status === 'filled') toast.success('주문이 체결되었습니다.', { description: name })
       else toast('주문 유효기간이 종료되었습니다.', { description: name })
     }
-    if (ended.some(order => order.status === 'filled')) filled.current()
   }, [state.data, account])
+  const asked = useRef(new Set<string>())
+  useEffect(() => {
+    if (!state.data || !trades) return
+    const missing = missingFills(state.data.orders, new Set(trades.map(trade => trade.id))).filter(id => !asked.current.has(id))
+    if (!missing.length) return
+    for (const id of missing) asked.current.add(id)
+    filled.current()
+  }, [state.data, trades])
   return state
 }

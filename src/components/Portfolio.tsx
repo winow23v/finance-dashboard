@@ -81,7 +81,7 @@ export function Portfolio({ live, userId, usdKrw, usdKrwDate, fxBasis, kospi }: 
       <Ledger key="sample" {...ledger} preview={sampleTrades} onPreview={() => setPreview(true)} />
     </> : view.data ? <>
       {view.failed && <p className="data-message" data-state="error" role="alert">최신 내용을 확인하지 못해 마지막으로 불러온 계좌를 표시합니다. {retry}</p>}
-      <Ledger key={view.data[account].id} {...ledger} state={view.data[account]} queued={queued} onQueued={clearQueued}
+      <Ledger key={view.data[account].id} {...ledger} state={view.data[account]} loading={view.loading} queued={queued} onQueued={clearQueued}
         startAdd={startAdd} onStarted={() => setStartAdd(0)} onPreview={() => setPreview(true)} />
     </> : view.failed ? <section className="panel portfolio-empty">
       <h2>계좌를 불러오지 못했습니다</h2>
@@ -93,8 +93,8 @@ export function Portfolio({ live, userId, usdKrw, usdKrwDate, fxBasis, kospi }: 
 
 type Sheet = { stock: PickedStock | null; side: Side; trade?: Transaction }
 
-function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, startAdd, onStarted, onPreview, kospi, queued, onQueued }: {
-  fxBasis?: FxBasisInfo; kospi?: { date: string; close: number }; state?: AccountState; live: boolean; userId?: string; usdKrw: number | null; usdKrwDate?: string
+function Ledger({ state, loading, live, userId, usdKrw, usdKrwDate, fxBasis, preview, startAdd, onStarted, onPreview, kospi, queued, onQueued }: {
+  fxBasis?: FxBasisInfo; kospi?: { date: string; close: number }; state?: AccountState; loading?: boolean; live: boolean; userId?: string; usdKrw: number | null; usdKrwDate?: string
   preview?: Transaction[]; startAdd?: number; onStarted?: () => void; onPreview: () => void; queued?: QueuedTrade; onQueued?: () => void
 }) {
   const account: PortfolioAccount = state?.kind ?? 'real'
@@ -108,7 +108,7 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
   const closeSheet = () => { setSheet(null); setOrderType('market') }
   const reread = useCallback(() => { if (userId) void loadPortfolio(userId, true) }, [userId])
   // Limit orders belong to the practice account only; the real ledger records trades made elsewhere.
-  const orders = useOrders(paper && !preview ? userId : undefined, 'paper', paper ? state?.id : undefined, reread)
+  const orders = useOrders(paper && !preview ? userId : undefined, 'paper', paper ? state?.id : undefined, loading ? undefined : state?.transactions, reread)
   const reservedKrw = orders.data?.reservedKrw ?? 0
   const orderTrades = useMemo(() => new Set((orders.data?.orders ?? []).flatMap(order => order.tradeId ?? [])), [orders.data])
   useEffect(() => {
