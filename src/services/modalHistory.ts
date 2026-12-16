@@ -5,7 +5,7 @@ export const closeRequest = 'finance:close-request'
 
 const marker = 'financeModal'
 const holding = () => !!(history.state as Record<string, unknown> | null)?.[marker]
-const hold = () => history.pushState({ [marker]: true }, '', location.href)
+const hold = () => history.pushState({ ...(history.state as object | null), [marker]: true }, '', location.href)
 
 export function installModalHistory() {
   // Open sheets in the order they were opened, which is their top-layer order (DOM order is not).
@@ -31,7 +31,7 @@ export function installModalHistory() {
     settle()
   }
   // A reload keeps history.state, but not the sheet that owned it.
-  if (holding()) history.replaceState(null, '', location.href)
+  if (holding()) history.replaceState({ ...(history.state as object), [marker]: false }, '', location.href)
   new MutationObserver(scan).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] })
   window.addEventListener('popstate', event => {
     // Route changes made by the app announce themselves with a synthetic event.

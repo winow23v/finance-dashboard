@@ -94,7 +94,7 @@ try {
   record('Ctrl+K 검색·즉시 표시·포커스 복귀·키보드 탐색')
 
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.locator('.mobile-navigation').getByRole('button', { name: '전체', exact: true }).click()
+  await page.locator('.mobile-navigation').getByRole('button', { name: '더보기', exact: true }).click()
   const menu = page.getByRole('dialog', { name: '전체 메뉴', exact: true })
   assert(await menu.isVisible())
   for (let i = 0; i < 14; i++) {
