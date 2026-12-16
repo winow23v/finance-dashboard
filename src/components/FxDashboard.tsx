@@ -4,12 +4,12 @@ import { PriceChart } from './charts/PriceChart'
 import { InfoTip } from './InfoTip'
 import { financialRate } from '../services/financialNumbers'
 import { LoadingSkeleton } from "./LoadingSkeleton"
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Settings2 } from 'lucide-react'
 import { guestPreferences } from '../storage/guestStorage'
 import { usePublicData } from '../services/usePublicData'
 import { basisLabel, currencies, fxKey, historyCache, historyPath, isCurrency, pairs, refreshError, loadPreferences, maxCurrencies,
-  parseHistory, periods, useFxLatest, type Currency } from '../services/fxRates'
+  parseHistory, periods, useFxLatest } from '../services/fxRates'
 export default function FxDashboard({ revision, requestedPair, onRefreshReady, onRefreshResult }: {
   revision: number; requestedPair?: string; onRefreshReady: (ready: boolean) => void; onRefreshResult?: (key: string, failed: boolean) => void
 }) {

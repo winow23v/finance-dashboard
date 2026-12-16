@@ -7,7 +7,6 @@ import kr from 'circle-flags/flags/kr.svg?no-inline'
 import us from 'circle-flags/flags/us.svg?no-inline'
 
 const flags = { USD: us, KRW: kr, JPY: jp, EUR: eu, CNY: cn, US: us, KR: kr } as const
-export type FlagCode = keyof typeof flags
 
 export function Flag({ code, size = 16 }: { code: string; size?: number }) {
   const src = (flags as Record<string, string>)[code]

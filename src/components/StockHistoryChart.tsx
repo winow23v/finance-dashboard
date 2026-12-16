@@ -10,7 +10,7 @@ import { isNumber, isRecord } from '../services/apiFinanceService'
 import { usePublicData } from '../services/usePublicData'
 import { codeReason } from '../services/insights'
 import { formatAnalysisPrice, formatVolume } from '../services/analysisPrices'
-import { monthlyBars, ohlcvQuality, periodBars, technicalChartSeries, weeklyBars } from '../services/technicalIndicators'
+import { monthlyBars, periodBars, technicalChartSeries, weeklyBars } from '../services/technicalIndicators'
 import type { MarketDailyHistory } from '../types/marketDataProvider'
 
 const periods = [20, 60, 120] as const
@@ -44,7 +44,6 @@ export default function StockHistoryChart({ history, symbol, minute, index }: { 
   const { bars, currency } = history
   const basis = history.adjustment === 'total-return-adjusted' ? '배당·분할 조정 종가'
     : history.adjustment === 'split-adjusted' ? '분할 조정 종가' : history.adjustment === 'unknown' ? '조정 여부 미확인 종가' : '미수정 종가'
-  const quality = useMemo(() => ohlcvQuality(history), [history])
   const excludedWeeks = useMemo(() => weekly ? (frame === 'month' ? monthlyBars : weeklyBars)(history).filter(week => week.status === 'corporate-action-unverified').length : 0, [history, weekly, frame])
   const series = useMemo(() => technicalChartSeries(history), [history])
   const weeklySeries = useMemo(() => weekly

@@ -75,3 +75,14 @@ test('notes and messages name the reason', () => {
   assert.match(orderMessage(new OrderError('ORDER_FILLED')), /이미 체결/)
   assert.match(orderMessage(new Error('?')), /처리 여부를 확인하지 못했습니다/)
 })
+
+test('quick quantity never reserves more than the cash available', async () => {
+  const { maxReservableQuantity, reserveEstimate } = await import('./orders.ts')
+  for (const [cash, price, rate] of [[1_000_000, 72_400, 1], [1_000_000, 228.37, 1382.5], [999, 1000, 1], [1000, 1000, 1], [5_000_000, 0.0001234, 1382.51]]) {
+    const count = maxReservableQuantity(cash, price, rate)
+    assert.ok(count === 0 || reserveEstimate(count, price, rate) <= cash)
+    assert.ok(reserveEstimate(count + 1, price, rate) > cash)
+  }
+  assert.equal(maxReservableQuantity(1000, 0, 1), 0)
+  assert.equal(maxReservableQuantity(1000, 10, null), 0)
+})

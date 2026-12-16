@@ -1,7 +1,6 @@
 import { FxBasis } from './components/FxBasis'
 import { resolveIndexSnapshot } from './services/indexSnapshot'
 import { useMarketEntry, type MarketAssessment } from './services/useMarketEntry'
-import { CompactMarketQuote } from './components/CompactMarketQuote'
 import { LoadingSkeleton } from './components/LoadingSkeleton'
 import { CommandPalette, type PaletteEntry } from './components/CommandPalette'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
@@ -38,11 +37,11 @@ import { Watchlist } from './components/Watchlist'
 import { useWatchlist } from './storage/useWatchlist'
 import { favoriteKey, isWatchlistSymbol } from './services/watchlist'
 import { ActivityNotice, WatchlistStatus } from './components/WatchlistStatus'
-import { Change, marketNames } from './components/QuoteDisplay'
+import { marketNames } from './components/QuoteDisplay'
 import { guestPreferences, guestStorage, type SettingsState } from './storage/guestStorage'
 import { applyDocumentPreferences, themeCycle, themeLabels, useResolvedTheme } from './services/theme'
 import { type EquityMarket } from './types/marketSymbol'
-import { financialNumber, financialRate, financialPercent } from './services/financialNumbers'
+import { financialNumber, financialPercent } from './services/financialNumbers'
 import { latestRate, useFxLatest } from './services/fxRates'
 import { EconomyCompare, type KoreaRow } from './components/economy/EconomyCompare'
 import { MacroThermometer } from './components/economy/MacroThermometer'
@@ -164,27 +163,6 @@ function assessKrx(data: KrxOverview): MarketAssessment {
 }
 
 /** Price and change lead; the trading date stays one line below, never a provider diagnosis beside the number. */
-function MarketIndexValue({ quote, message, market }: { quote?: MarketIndex; message?: string; market: 'KR' | 'US' }) {
-  if (message) return <small role="status">{message}</small>
-  if (!quote) return <LoadingSkeleton message="지수 시세를 불러오는 중입니다." shape="value" />
-  if (quote.status === 'unavailable') return <><strong className="num">—</strong><small>{indexUnavailable[quote.reason]}</small></>
-  return <>
-    <strong>{financialNumber(quote.price)}</strong>
-    {quote.change !== null && quote.changePercent !== null
-      ? <Change market={market} quote={{ change: quote.change, percent: quote.changePercent }} detailed />
-      : <small>{quote.change !== null ? '등락폭 ' + financialNumber(quote.change, 2, true)
-        : quote.changePercent !== null ? '등락률 ' + financialPercent(quote.changePercent, true) : '등락 비교 불가'}</small>}
-    <small className="quote-basis"><time dateTime={quote.tradingDate}>{quote.tradingDate}</time> 종가{quote.status === 'stale' && ' · 이전 값'}</small>
-  </>
-}
-function MarketQuote({ index, quote, message, missing }: {
-  index: typeof marketIndices[number]; quote?: MarketIndex; message?: string; missing: boolean
-}) {
-  return <CompactMarketQuote market={index.market} title={<a className="stock-detail-link" href={href('index/' + index.id)}>{index.name}</a>}>
-    {missing ? <small>지수 응답 없음</small> : isApi ? <MarketIndexValue quote={quote} message={message} market={index.market} />
-      : <small>지수 시세 공급자 미연결</small>}
-  </CompactMarketQuote>
-}
 
 // Footer documents open as a layer over the current page; they never replace the route.
 const informationHash = () => {
@@ -347,10 +325,6 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const kospiQuote = isApi ? marketQuotes?.find(quote => quote.id === 'kospi') : undefined
   const kospiClose = kospiQuote && kospiQuote.status !== 'unavailable' && kospiQuote.tradingDate && kospiQuote.price
     ? { date: kospiQuote.tradingDate, close: kospiQuote.price } : undefined
-  const quoteProps = (index: typeof marketIndices[number]) => ({
-    index, message: marketQuotes === null ? '지수 응답 없음' : undefined, quote: marketQuotes?.find(quote => quote.id === index.id),
-    missing: !!marketQuotes && !marketQuotes.some(quote => quote.id === index.id),
-  })
   // Toss data is personal-use: only the owner account (or the fixture-only sample preview) renders or requests it.
   const tossBoard = isApi && (sampleMode || !!member?.admin)
   // Shared with the market board's index cards (one cached request per ~30 s), owner only.

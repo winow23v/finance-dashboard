@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { getJson } from './apiFinanceService'
 import { memberDataEpoch } from './memberTransport'
 import { createRequestCache } from './requestCache'
-import { liveTossPhases, parseTossIndices, type TossIndices } from './tossMarket'
+import { parseTossIndices, type TossIndices } from './tossMarket'
 
 export { liveTossPhases, tossIndexFor } from './tossMarket'
 

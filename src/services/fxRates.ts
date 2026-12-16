@@ -25,7 +25,6 @@ export function loadPreferences() {
   return { reference, selected: selected.length ? selected : defaults.filter(code => code !== reference), yen100: value.yen100 !== false }
 }
 export const periods = { '1W': '7일', '1M': '1개월', '3M': '3개월', '1Y': '1년' }
-export const detailFormat = new Intl.NumberFormat('ko-KR', { maximumSignificantDigits: 15 })
 export const historyPath = (pair: string, period: keyof typeof periods) => {
   const [base, quote] = pair.split('/')
   return '/api/v1/fx/history?' + new URLSearchParams({ base, quote, period })

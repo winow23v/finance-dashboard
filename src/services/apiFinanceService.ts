@@ -1,5 +1,5 @@
 import type { DailyOhlcvBar, MarketDailyHistory } from '../types/marketDataProvider'
-import type { EconomyIndicators, FredIndicator, KrxAnalysis, KrxListingMarket, KrxMarket, KrxMarketRow, KrxOverview, KrxStock, KrxStocks, MarketIndex, Period, SeriesPoint } from '../types/finance'
+import type { EconomyIndicators, FredIndicator, KrxAnalysis, KrxListingMarket, KrxMarketRow, KrxOverview, KrxStock, KrxStocks, MarketIndex, Period, SeriesPoint } from '../types/finance'
 import type { FinanceService } from './financeService'
 import { fetchMemberApi } from './memberTransport'
 import { recordProviderStatus } from './providerStatus'

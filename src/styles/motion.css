@@ -147,19 +147,18 @@ dialog.sheet:not(.sheet-dragging) { transition: translate 180ms var(--ease-out);
 @media (min-width: 768px) { .member-filter { grid-template-columns: minmax(220px, 1fr) auto 160px; } .member-filter .status-field { grid-column: auto; } }
 
 /* ---- Market breadth (advance/decline, turnover) ---- */
-.breadth-markets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
-.breadth-markets article { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-control); }
-.breadth-markets h3 { margin: 0; font-size: .875rem; }
-.breadth-bar { display: flex; height: 10px; overflow: hidden; border-radius: 999px; background: var(--control); }
-.breadth-bar i { display: block; height: 100%; }
-.breadth-bar .krx-up-bg { background: var(--up); }
-.breadth-bar .krx-down-bg { background: var(--down); }
-.breadth-bar .breadth-flat { background: var(--muted); opacity: .5; }
-.breadth-counts, .breadth-totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 8px; margin: 0; }
-.breadth-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.breadth-counts div, .breadth-totals div { display: grid; gap: 0; min-width: 0; }
-.breadth-counts dt, .breadth-totals dt { color: var(--muted); font-size: var(--text-caption); }
-.breadth-counts dd, .breadth-totals dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+
+
+
+
+
+
+
+
+
+
+
 
 /* Keyboard actions and market updates never wait for a visual transition. */
 .ws-chips button { transition: background-color var(--t-fade), color var(--t-fade); }
