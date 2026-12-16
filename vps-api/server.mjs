@@ -27,6 +27,7 @@ import { createMembership, memberStatuses, uuidPattern } from './membership-prov
 import { registerPortfolio } from './portfolio-provider.mjs'
 import { registerChallenge } from './challenge-provider.mjs'
 import { registerJournal } from './journal-provider.mjs'
+import { createValuationJob, registerValuations } from './valuation-provider.mjs'
 import { ProviderError, withHealthMetadata } from './public-provider.mjs'
 import { createIndexSnapshot, marketIndices } from './market-index-provider.mjs'
 import { configureMemberUsMarket, usTickerSchema } from './us-market-provider.mjs'
@@ -109,6 +110,8 @@ export async function buildApp({
   challengeClock,
   challengeSettleMs = 0,
   challengeFills,
+  // Daily account valuation job (FINANCE_DAILY_VALUATION=1). 0 keeps it off; the read route exists either way.
+  valuationEveryMs = 0,
   consentRateLimit = 20,
   fx = createFxProvider(),
   ecos = createEcosProvider(),
@@ -129,6 +132,7 @@ export async function buildApp({
     throw new Error('Member KRX requires membership authentication')
   }
   if (memberUs && (!membership || privateOnly)) throw new Error('Member US market requires membership authentication')
+  const usValuation = memberUs
   if (memberUs) {
     const provider = memberUs
     memberUs = Object.fromEntries(['index', 'indexAnalysis', 'history', 'stock', 'request'].flatMap(method =>
@@ -292,6 +296,9 @@ export async function buildApp({
     registerPortfolio(app, { membership,
       rateHistory: () => providerHealth.observe('fx', () => fx.history('USD/KRW', '1Y')) })
     registerJournal(app, { membership })
+    registerValuations(app, { membership, everyMs: valuationEveryMs, job: valuationEveryMs > 0 ? createValuationJob({ membership,
+      krx: memberKrx, memberUs: usValuation, rateHistory: () => fx.history('USD/KRW', '1Y'),
+      log: entry => console.info(JSON.stringify(entry)) }) : null })
     registerChallenge(app, { membership, toss, clock: challengeClock, ...(challengeFills !== undefined && { fillsEnabled: challengeFills }), settleEveryMs: challengeSettleMs,
       rateHistory: () => providerHealth.observe('fx', () => fx.history('USD/KRW', '1Y')),
       log: entry => app.log.warn(entry) })
@@ -975,6 +982,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       memberKrx,
       memberUs,
       challengeSettleMs: 60_000,
+      valuationEveryMs: process.env.FINANCE_DAILY_VALUATION === '1' ? 30 * 60_000 : 0,
       // Opt-in (US_INTRADAY_QUOTES=1 or FINNHUB_API_KEY); without either the US screens keep the daily close.
       usIntraday: memberUs ? configureUsIntraday() : undefined,
       // Opt-in (CBOE_VIX_DAILY=1, off by default pending Cboe consent): admin-only VIX daily close, memory cache only.

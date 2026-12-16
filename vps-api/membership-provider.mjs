@@ -142,6 +142,10 @@ export function createMembership({
     challenge(operation, args) {
       return rest('rpc/finance_challenge_' + operation, {}, { method: 'POST', body: args, failureCode: 'CHALLENGE_UNAVAILABLE' })
     },
+    // Daily account valuations. A missing table or function reads as "unavailable", never as an account without history.
+    valuation(operation, args) {
+      return rest('rpc/finance_valuation_' + operation, {}, { method: 'POST', body: args, failureCode: 'VALUATIONS_UNAVAILABLE' })
+    },
     // Investment journal. A missing table or function reads as "unavailable", never as an empty journal.
     journal(operation, args) {
       return rest('rpc/finance_journal_' + operation, {}, { method: 'POST', body: args, failureCode: 'JOURNAL_UNAVAILABLE' })
