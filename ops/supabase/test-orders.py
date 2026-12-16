@@ -268,7 +268,8 @@ def main():
         assert 'account' in answer, answer
         huge = placed(u, 'paper', a, side='sell', market='US', symbol='AAPL', quantity=1000000000, price=1, rate=1400)
         assert fill(huge, 1000000000, rate=1400)['error'] == 'INVALID_FILL' and status(huge) == 'accepted'
-        case('a sell fill whose amount would not fit the ledger is refused without a database error')
+        assert fill(huge, 1000000, rate=1400)['order']['status'] == 'filled'
+        case('a sell fill is refused only when its amount would not fit the ledger, without a database error')
 
         # ---- idempotency and validation
         u = member(); a = paper(u); request = new_id()

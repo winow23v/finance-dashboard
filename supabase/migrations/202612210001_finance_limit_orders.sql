@@ -511,7 +511,7 @@ begin
   end if;
 
   -- Judged before the assignment: the amount columns hold fewer than 20 integer digits.
-  if ord.quantity * v_price * coalesce(v_rate, 1) >= 1e18 then
+  if round(ord.quantity * v_price * coalesce(v_rate, 1), 8) >= 1e20 then
     return jsonb_build_object('error', 'INVALID_FILL');
   end if;
   v_amount := ord.quantity * v_price * coalesce(v_rate, 1);
