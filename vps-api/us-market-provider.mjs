@@ -111,6 +111,30 @@ export function createUsMarketProvider({ root, queue, clock = Date.now }) {
   const asBars = bars => bars.map(({ tradingDate, open, high, low, close, volume }) => ({ date: tradingDate, open, high, low, close, volume }))
 
   return {
+    // Closes for a valuation day, from the collected files only. The session is the last S&P 500 bar on or before `date`;
+    // until the index shows that the day is over (a bar of it, or a next session later than it) the answer is pending.
+    async closesOn(date, symbols) {
+      const prices = new Map()
+      const index = await load('^GSPC', true)
+      const bars = index.raw ?? []
+      const session = bars.findLast(bar => bar.tradingDate <= date)?.tradingDate ?? null
+      let covered = bars.length > 0 && bars.at(-1).tradingDate >= date
+      if (!covered && session) {
+        // Not a session day itself (a US holiday): covered once the next scheduled close lies after it.
+        const next = JSON.parse(await readFile(join(root, 'indices', '^GSPC.json'), 'utf8')).snapshot.nextSessionClose
+        covered = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(Date.parse(next)) > date
+      }
+      if (!covered || !session) return { status: 'pending', session, prices }
+      for (const symbol of symbols) {
+        if (!tickerPattern.test(symbol)) continue
+        const data = await load(symbol, false)
+        if (!data.raw) continue
+        if (data.raw.at(-1).tradingDate < session) return { status: 'pending', session, prices }
+        const bar = data.raw.find(row => row.tradingDate === session)
+        if (bar) prices.set(symbol, { close: bar.close, date: session })
+      }
+      return { status: 'ready', session, prices }
+    },
     // Screener input: every collected stock/ETF (adjusted bars) and the S&P 500. Reads the cache only, never queues.
     async screenerSeries(sessions = 260) {
       const stocks = []

@@ -35,7 +35,7 @@ function FullList({ path, markets, showAll, states, expected }: { path: string; 
   const list = (rows: ScreenRow[]) => <ul className="screen-list">{rows.map(row => <ScreenerRow key={row.m + row.s + row.sig} row={row} />)}</ul>
   const visible = items.slice(0, limit)
   // 확인 holds both today's confirmations and one-day events from earlier bars: they are listed apart.
-  const parts = [['오늘 확인된 신호', visible.filter(row => signalAge(row) === 'fresh')], ['유지·관찰 중인 신호', visible.filter(row => ['held', 'approach'].includes(signalAge(row)))],
+  const parts = [['신규 확인', visible.filter(row => signalAge(row) === 'fresh')], ['유지·관찰', visible.filter(row => ['held', 'approach'].includes(signalAge(row)))],
     ['과거 신호', visible.filter(row => signalAge(row) === 'past')]] as const
   return <>
     {parts.map(([title, rows]) => rows.length > 0 && <section key={title} className="screen-part"><h3 className="screen-part-title">{title}</h3>{list(rows)}</section>)}

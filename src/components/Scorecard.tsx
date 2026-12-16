@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { loadPortfolio, portfolioView, principalOf, subscribePortfolio } from '../services/portfolioApi'
 import { challengeView, loadChallenge, readChallengeDetail, subscribeChallenge } from '../services/challengeApi'
 import { loadBenchmark } from '../services/benchmarkHistory'
+import { getJson } from '../services/apiFinanceService'
+import { parseValuationRows, valuationStats, type PeriodResult, type ValuationRow } from '../services/valuationStats'
 import { DataSourceInfo } from './InfoTip'
 import { accountResult, challengeValuationDay, fxSplit, replayLedger, tradeStats, type ClosedTrade, type IndexIssue, type IndexReturn } from '../services/performance'
 import { usePortfolio } from '../storage/usePortfolio'
@@ -25,9 +27,9 @@ function Row({ label, value, note, state }: { label: string; value: string; note
 }
 
 /**
- * Benchmarks over the same dates. KOSPI/KOSDAQ: the owner-only Toss daily index bars (the API has no KRX index history).
- * S&P 500/NASDAQ: the US index history of the index pages. Each index succeeds or fails on its own, and only closes of
- * days that are over are used: today's (KST) bar may still be a live value.
+ * Benchmarks over the same dates. KOSPI/KOSDAQ: official KRX closes, or the Toss daily index bars where those do not cover
+ * the period (both owner-only). S&P 500/NASDAQ: the US index history of the index pages. Each index succeeds or fails on
+ * its own. Today's (KST) close is used only when KRX has published it.
  */
 function useIndexReturns(live: boolean, start: string | null, end: string, retry: number) {
   const [state, setState] = useState<Record<string, IndexReturn | 'loading'>>({})
@@ -42,6 +44,74 @@ function useIndexReturns(live: boolean, start: string | null, end: string, retry
     return () => { active = false }
   }, [live, start, end, retry])
   return state
+}
+
+type Records = { key: string; rows?: ValuationRow[]; state: 'loading' | 'ready' | 'unavailable' | 'failed' }
+/** The server's daily valuation records of the picked account. A server without the feature is not a failed read. */
+function useValuations(userId: string, pick: Pick, live: boolean, retry: number) {
+  const key = `${userId}:${pick}`
+  const [state, setState] = useState<Records>({ key, state: 'loading' })
+  useEffect(() => {
+    if (!live) return
+    let active = true
+    setState({ key, state: 'loading' })
+    const query = pick === 'real' || pick === 'paper' ? `kind=${pick}` : `kind=challenge&id=${encodeURIComponent(pick)}`
+    getJson('/api/v1/performance/valuations?' + query)
+      .then(value => { if (active) setState({ key, rows: parseValuationRows(value), state: 'ready' }) })
+      .catch(error => {
+        const status = typeof error === 'object' && error !== null && 'status' in error ? (error as { status: unknown }).status : undefined
+        if (active) setState({ key, state: status === 404 || status === 503 ? 'unavailable' : 'failed' })
+      })
+    return () => { active = false }
+  }, [key, pick, live, retry])
+  return state.key === key ? state : { key, state: 'loading' as const }
+}
+
+/** KOSPI over exactly the recorded period, for the excess return. */
+function useRecordedIndex(from: string | null | undefined, to: string | null | undefined) {
+  const [state, setState] = useState<{ key: string; value: IndexReturn }>()
+  const key = from && to ? `${from}:${to}` : null
+  useEffect(() => {
+    if (!from || !to) return
+    let active = true
+    loadBenchmark('kospi', from, to, 0).then(value => { if (active) setState({ key: `${from}:${to}`, value }) })
+    return () => { active = false }
+  }, [from, to])
+  return state && state.key === key ? state.value : null
+}
+
+function PeriodRow({ label, value }: { label: string; value: PeriodResult | null }) {
+  return <Row label={label} value={value ? financialPercent(value.returnPercent, true) : '데이터 축적 중'} state={value ? tone(value.returnPercent) : undefined}
+    note={value ? `${won(value.pnl)} · ${value.from.slice(5)} → ${value.to.slice(5)}` : undefined} />
+}
+
+function PeriodResults({ records, onRetry }: { records: Records; onRetry: () => void }) {
+  const stats = useMemo(() => records.rows ? valuationStats(records.rows) : null, [records.rows])
+  const index = useRecordedIndex(stats?.cumulative?.from, stats?.cumulative?.to)
+  const excess = stats?.cumulative && index && index.percent !== null ? stats.cumulative.returnPercent - index.percent : null
+  return <>
+    <h3 className="with-info">기간 성과<DataSourceInfo label="기간 성과 계산 기준">
+      <p><strong>기록</strong> 평일마다 국내·미국 장 마감 후(다음 날 08:00 KST 이후) 서버가 평가합니다. 국내는 KRX 종가, 미국은 수집된 일 종가, 환율은 ECB 기준환율입니다.</p>
+      <p><strong>수익률</strong> 기록 사이의 (평가액 변화 − 순입금) ÷ (이전 평가액 + 입금)을 이어 곱합니다. 충전·입금은 수익이 아닙니다. 실전 계좌는 매수를 입금, 매도를 출금으로 봅니다.</p>
+      <p><strong>최대 낙폭</strong> 자금 유출입을 조정한 누적 성과의 고점 대비 최대 하락률입니다.</p>
+      <p><strong>제한</strong> 기록 시작 이전은 계산하지 않고, 기록이 없는 날은 채우지 않습니다. 종가나 환율이 없는 날은 제외되어 실제 낙폭이 더 클 수 있습니다.</p>
+    </DataSourceInfo></h3>
+    {records.state === 'loading' ? <p className="state" role="status">일별 기록을 불러오는 중…</p>
+      : records.state === 'unavailable' ? <p className="state" role="status">일별 평가 기록을 아직 사용할 수 없습니다.</p>
+        : records.state === 'failed' || !stats ? <p className="data-message" data-state="error" role="alert">일별 평가 기록을 불러오지 못했습니다.
+          <button type="button" className="button button-sm" onClick={onRetry}>다시 시도</button></p>
+          : stats.days < 2 ? <p className="state" role="status">데이터 축적 중 · 완료된 평가 {stats.days}일{stats.incomplete ? ` · 평가 보류 ${stats.incomplete}일` : ''}</p>
+            : <dl className="trade-preview scorecard-grid">
+              <PeriodRow label="일간" value={stats.daily} />
+              <PeriodRow label="주간" value={stats.weekly} />
+              <PeriodRow label="월간" value={stats.monthly} />
+              <PeriodRow label="누적" value={stats.cumulative} />
+              <Row label="최대 낙폭(MDD)" value={stats.drawdown ? financialPercent(stats.drawdown.percent) : '데이터 축적 중'} state={stats.drawdown ? tone(stats.drawdown.percent) : undefined}
+                note={stats.drawdown && stats.drawdown.percent < 0 ? `${stats.drawdown.peak.slice(5)} → ${stats.drawdown.trough.slice(5)}` : `완료된 평가 ${stats.days}일${stats.incomplete ? ` · 보류 ${stats.incomplete}일` : ''}`} />
+              <Row label="KOSPI 대비 초과수익률" value={excess === null ? '—' : financialPercent(excess, true) + 'p'} state={tone(excess)}
+                note={!index ? undefined : index.percent === null ? index.reason : `KOSPI ${financialPercent(index.percent, true)} · ${index.source ?? ''}`} />
+            </dl>}
+  </>
 }
 
 type Detail = { key: string; trades?: Challenge['trades']; failed?: boolean }
@@ -101,6 +171,8 @@ export function Scorecard({ userId, live, usdKrw }: { userId: string; live: bool
   // The valuation day is the last price day the settlement used, not the moment the server finished processing it (settledAt).
   const end = finished ? challengeValuationDay(chosenChallenge!) : kstDay(new Date().toISOString())
   const [indexRetry, setIndexRetry] = useState(0)
+  const [recordRetry, setRecordRetry] = useState(0)
+  const records = useValuations(userId, pick, live, recordRetry)
   const indexes = useIndexReturns(live, start, end, indexRetry)
   // A settled challenge has the server's own final figures; they are what the member sees as the result.
   const settled = finished && chosenChallenge?.returnPercent !== undefined
@@ -116,7 +188,6 @@ export function Scorecard({ userId, live, usdKrw }: { userId: string; live: bool
 
   return <section className="portfolio scorecard" aria-label="투자 성적표">
     <div className="panel-heading"><h2>투자 성적표</h2></div>
-    <p className="price-note">계좌별로 따로 계산합니다. 실전·모의·챌린지를 합산하지 않으며, 기록으로 확인되는 값만 표시합니다.</p>
     <label className="scorecard-pick">계좌<select value={pick} onChange={event => setPick(event.target.value)}>
       <option value="paper">내 모의 계좌</option><option value="real">실전 계좌</option>
       {challenges.map(item => <option key={item.id} value={item.id}>챌린지 · {kstText(item.startedAt).slice(0, 10)} 시작 · {item.weeks}주</option>)}</select></label>
@@ -139,6 +210,8 @@ export function Scorecard({ userId, live, usdKrw }: { userId: string; live: bool
       {finished && !settled && <p className="data-message" data-state="info" role="status">정산이 아직 확정되지 않아 최종 수익률과 손익은 표시하지 않습니다. 현재 시세로 대신 계산하지 않습니다.</p>}
       {!finished && result.gaps.map(gap => <p key={gap} className="data-message" data-state="info" role="status">{gap}</p>)}
 
+      {live && <PeriodResults records={records} onRetry={() => setRecordRetry(value => value + 1)} />}
+
       <h3>매도 완료 거래 통계 <small>(원화 환산 기준)</small></h3>
       {krwStats.count === 0 ? <p className="state" role="status">매도로 마무리된 거래가 아직 없어 승률·손익비를 계산할 수 없습니다.</p> : <dl className="trade-preview scorecard-grid">
         <Row label="승률" value={financialPercent(krwStats.winRate)} note={`${krwStats.wins}승 ${krwStats.losses}패${krwStats.flat ? ` ${krwStats.flat}무` : ''} · 매도 거래 기준`} />
@@ -146,7 +219,6 @@ export function Scorecard({ userId, live, usdKrw }: { userId: string; live: bool
         <Row label="평균 손실" value={won(krwStats.averageLoss)} state="down" />
         <Row label="손익비" value={krwStats.payoffRatio === null ? '—' : financialNumber(krwStats.payoffRatio, 2)} note={krwStats.payoffRatio === null ? '수익·손실 거래가 모두 있어야 계산됩니다' : '평균 수익 ÷ 평균 손실'} />
         <Row label="Profit Factor" value={krwStats.profitFactor === null ? '—' : financialNumber(krwStats.profitFactor, 2)} note={krwStats.profitFactor === null ? '수익·손실 거래가 모두 있어야 계산됩니다' : '총 수익 ÷ 총 손실'} />
-        <Row label="최대 낙폭(MDD)" value="미확인" note="일별 자산 평가 기록이 서버에 저장되어 있지 않아 계산하지 않습니다" />
         <div className="wide"><dt>최대 수익 거래</dt><dd>{tradeText(krwStats.best)}</dd></div>
         <div className="wide"><dt>최대 손실 거래</dt><dd>{tradeText(krwStats.worst)}</dd></div>
       </dl>}
@@ -169,9 +241,9 @@ export function Scorecard({ userId, live, usdKrw }: { userId: string; live: bool
       </>}
 
       <h3 className="with-info">벤치마크 비교<DataSourceInfo label="벤치마크 데이터 출처">
-        <p><strong>KOSPI·KOSDAQ</strong> 토스증권 지수 일봉 종가(관리자 계정 전용) · 최대 400거래일 · KRX 확정 지수 이력이 아님</p>
+        <p><strong>KOSPI·KOSDAQ</strong> 한국거래소 통계정보(KRX 확정 종가)를 우선 사용하고, 저장된 이력이 기간을 포함하지 못하면 토스증권 지수 일봉으로 계산합니다. 두 출처를 섞지 않습니다. 관리자 계정 전용입니다.</p>
         <p><strong>S&P 500·NASDAQ</strong> Yahoo Finance via yfinance 일봉 종가 · 달러 지수, 환율 미적용 · 최대 550거래일</p>
-        <p><strong>계산 기준</strong> 시작일·종료일 당일 또는 그 이전 마지막 거래일 종가의 가격 수익률입니다. 오늘(KST) 봉은 쓰지 않습니다.</p>
+        <p><strong>계산 기준</strong> 시작일·종료일 당일 또는 그 이전 마지막 거래일 종가의 가격 수익률입니다. 오늘(KST) 종가는 KRX 확정값이 있을 때만 씁니다.</p>
         <p><strong>초과수익률</strong> 내 수익률(원화) − 지수 수익률(%p). 원화 지수(KOSPI·KOSDAQ)에만 계산하며, 수익률이 확정되지 않았거나 지수를 확인하지 못하면 표시하지 않습니다.</p>
       </DataSourceInfo></h3>
       {!start ? null : <p className="price-note">기간 {start} ~ {end}{finished ? '' : ' (오늘 기준)'}{chosenChallenge ? '' : ' · 계좌 수익률은 거래·충전 시점이 달라 단순 비교 참고용'}</p>}
@@ -184,7 +256,7 @@ export function Scorecard({ userId, live, usdKrw }: { userId: string; live: bool
           const excess = sameCurrency && known && accountReturn !== null ? accountReturn - known.percent! : null
           return <tr key={id}><td>{name}<small>{basis}</small></td>
             <td className="num">{!value || value === 'loading' ? (live ? '조회 중' : '—') : known ? financialPercent(known.percent, true) : value.percent === null ? issueLabels[value.issue] : '미확인'}
-              {value && value !== 'loading' && (value.percent === null ? <small>{value.reason}</small> : <small>{value.from.date} → {value.to.date}</small>)}</td>
+              {value && value !== 'loading' && (value.percent === null ? <small>{value.reason}</small> : <small>{value.from.date} → {value.to.date}{value.source ? ` · ${value.source}` : ''}</small>)}</td>
             <td className="num" data-tone={tone(excess)}>{excess === null ? '—' : `${financialPercent(excess, true)}p`}{!sameCurrency && <small>통화가 달라 초과수익률 미계산</small>}</td></tr>
         })}</tbody></table>
       {Object.values(indexes).some(value => value !== 'loading' && value.percent === null && (value.issue === 'error' || value.issue === 'rate-limited'))

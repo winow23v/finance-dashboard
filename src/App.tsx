@@ -676,7 +676,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         <Suspense fallback={<LoadingSkeleton message="차트를 준비하는 중입니다." shape="chart" />}>
         {overview && <div className="home-flow">
           <MarketBriefing krx={isApi ? krxOverview?.display : null} movers={movers} notes={briefingNotes} sectors={tossBoard} clock={clock} indices={indexFigures} />
-          <LazySection title="오늘의 투자 신호"><SignalWidget live={isApi} signedIn={!!member || sampleMode} first={focusMarket(clock.focus)}
+          <LazySection title="투자 신호"><SignalWidget live={isApi} signedIn={!!member || sampleMode} first={focusMarket(clock.focus)}
             trading={clock.focus === 'kr-regular' || clock.focus === 'kr-after' || clock.focus === 'us-regular'} /></LazySection>
           <PortfolioSnapshot userId={member?.userId} live={isApi} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />
           <Watchlist {...watchlistProps} summary onObservations={onWatchObservations} />

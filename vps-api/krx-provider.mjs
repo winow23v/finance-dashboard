@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { get as httpsGet } from 'node:https'
-import { link, mkdir, readFile, rename, unlink, writeFile, readdir, stat } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { link, mkdir, open, readFile, rename, unlink, writeFile, readdir, stat } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -530,6 +531,45 @@ export function createKrxProvider({
     else await stored.catch(() => {})
   }
 
+  const indexFile = (market, date) => join(root, 'index-' + market + '-' + date + '.json')
+  const validIndexRow = (row, market, date) => row?.tradingDate === date && row.indexClass === market &&
+    row.indexName === endpoint[market].name && row.source === source && Number.isFinite(row.price) && row.price > 0
+
+  // One file per official index day. Like readHistory: undefined is a day never saved, null a file that cannot be
+  // trusted, and { row: null } a weekday KRX answered with no session (only written outside the known calendar).
+  async function readIndexDay(market, date) {
+    let stored
+    try {
+      // One open without following links, and type and size read from that same handle.
+      const handle = await open(indexFile(market, date), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+      try {
+        const info = await handle.stat()
+        if (!info.isFile() || info.size > 65_536) return null
+        stored = JSON.parse(await handle.readFile('utf8'))
+      } finally {
+        await handle.close()
+      }
+    } catch (error) {
+      return error.code === 'ENOENT' ? undefined : null
+    }
+    if (stored?.row === null && stored.date === date) return stored
+    return validIndexRow(stored?.row, market, date) ? stored : null
+  }
+
+  async function saveIndexDay(market, date, rows, collectedAt = new Date(clock()).toISOString(), options) {
+    const row = rows[0] ?? null
+    if (row && !validIndexRow(row, market, date)) throw new ProviderError(502, 'KRX_INVALID_OBSERVATIONS')
+    const stored = await save(indexFile(market, date), row ? { row, collectedAt } : { row: null, date }, options)
+    if (!stored) throw new ProviderError(503, 'KRX_HISTORY_CACHE_FAILED')
+  }
+
+  // The history is a by-product of the regular collection: failing to keep a day must not fail the snapshot itself.
+  async function saveLatestIndex(path, date, rows, collectedAt) {
+    const market = markets.find(name => endpoint[name].index === path)
+    if (!market || (await readIndexDay(market, date))?.row) return
+    await saveIndexDay(market, date, rows, collectedAt).catch(() => log({ event: 'krx-index-history', market, date, persisted: false }))
+  }
+
   async function readSnapshot(path) {
     const file = join(root, path.replaceAll('/', '-') + '.json')
     const stored = await readFile(file, 'utf8').then(JSON.parse).catch(() => null)
@@ -598,8 +638,10 @@ export function createKrxProvider({
             throw new ProviderError(502, 'KRX_INCOMPLETE_MASTER')
         }
         await saveLatestHistory(path, date, rows)
+        const collectedAt = new Date(clock()).toISOString()
+        await saveLatestIndex(path, date, rows, collectedAt)
         if (state.data && state.data.date < date) state.previousData = state.data
-        state.data = { date, collectedAt: new Date(clock()).toISOString(), rows }
+        state.data = { date, collectedAt, rows }
         attempt.result = date === target.date ? 'available' : 'fallback'
         break
       }
@@ -848,9 +890,24 @@ export function createKrxProvider({
         completeness: coverage.contiguous ? 'complete' : 'missing-observations', bars: bars.reverse() } }
   }
 
-  const etpProgressFile = join(root, 'etp-backfill.json')
+  // Past-day backfill of one-request-per-day series. ETF/ETN trades and the official KOSPI/KOSDAQ index share the
+  // planner and every limit; each keeps its own progress file and rolling daily allowance.
+  const etpSeries = {
+    names: krxProducts, event: 'krx-etp-backfill', progressFile: join(root, 'etp-backfill.json'),
+    path: name => etpEndpoint[name], read: readHistory, save: saveHistory,
+    saved: cached => Boolean(cached.rows.length || cached.noTrades?.length),
+    snapshotRows: (snapshot, date) => [snapshot.data, snapshot.previousData].find(data => data?.date === date)?.rows,
+  }
+  const indexSeries = {
+    names: markets, event: 'krx-index-backfill', progressFile: join(root, 'index-backfill.json'),
+    path: name => endpoint[name].index, read: readIndexDay,
+    save: (market, date, rows, options) => saveIndexDay(market, date, rows, undefined, options),
+    saved: cached => Boolean(cached.row),
+    // Fetched again rather than copied from a snapshot: the stored day carries its own collection time.
+    snapshotRows: () => undefined,
+  }
 
-  async function readEtpProgress() {
+  async function readEtpProgress(etpProgressFile) {
     const saved = await readJson(etpProgressFile).catch(() => { throw new ProviderError(503, 'KRX_HISTORY_CACHE_FAILED') })
     if (saved === undefined) return { version: 1, requests: [], pausedUntil: 0, resumeFrom: null, dates: {} }
     if (saved?.version !== 1 || !Array.isArray(saved.requests) || !saved.requests.every(Number.isFinite) ||
@@ -862,34 +919,33 @@ export function createKrxProvider({
 
   // Newest to oldest from the latest ETF/ETN snapshot. A day already saved (with rows, or confirmed empty) is skipped;
   // a product stops once it has targetSessions saved or planned sessions. Days that failed in the last 20 hours wait.
-  async function planEtpBackfill({ targetSessions = etpTargetSessions, progress } = {}) {
+  async function planEtpBackfill(series, { targetSessions = etpTargetSessions, progress } = {}) {
     if (!Number.isInteger(targetSessions) || targetSessions < 1 || targetSessions > historySessions) {
       throw new ProviderError(400, 'KRX_INVALID_RECOVERY_PLAN')
     }
-    const snapshots = await Promise.all(krxProducts.map(product => readSnapshot(etpEndpoint[product])))
+    const snapshots = await Promise.all(series.names.map(product => readSnapshot(series.path(product))))
     const latestDate = snapshots.map(state => state.data?.date).filter(Boolean).sort().at(-1) ?? null
-    const products = Object.fromEntries(krxProducts.map(product => [product,
+    const products = Object.fromEntries(series.names.map(product => [product,
       { cachedSessions: 0, emptyDays: 0, plannedSessions: 0, waiting: 0, oldestCached: null }]))
     const tasks = []
     if (!latestDate) return { latestDate, targetSessions, products, tasks }
     const progressDates = progress?.dates ?? {}
     for (const date of tradingCandidates(latestDate, historyClosed)) {
-      const open = krxProducts.filter(product => {
+      const open = series.names.filter(product => {
         const { cachedSessions, plannedSessions, waiting } = products[product]
         return cachedSessions + plannedSessions + waiting < targetSessions
       })
       if (!open.length) break
       for (const product of open) {
         const summary = products[product]
-        const cached = await readHistory(product, date)
+        const cached = await series.read(product, date)
         if (cached === null) throw new ProviderError(503, 'KRX_HISTORY_CACHE_FAILED')
         if (cached) {
-          if (cached.rows.length || cached.noTrades?.length) { summary.cachedSessions++; summary.oldestCached = date }
+          if (series.saved(cached)) { summary.cachedSessions++; summary.oldestCached = date }
           else summary.emptyDays++
           continue
         }
-        const snapshot = snapshots[krxProducts.indexOf(product)]
-        const snapshotRows = [snapshot.data, snapshot.previousData].find(data => data?.date === date)?.rows
+        const snapshotRows = series.snapshotRows(snapshots[series.names.indexOf(product)], date)
         const previous = progressDates[product + ':' + date]
         if (!snapshotRows && ['pending', 'error', 'not-published'].includes(previous?.status)
             && Date.parse(previous.at) > clock() - 20 * 3_600_000) { summary.waiting++; continue }
@@ -900,11 +956,11 @@ export function createKrxProvider({
     return { latestDate, targetSessions, products, tasks }
   }
 
-  async function runEtpBackfill({ maxRequests = etpDailyRequests, targetSessions = etpTargetSessions, dryRun = true, internal = false, signal } = {}) {
+  async function runEtpBackfill(series, { maxRequests = etpDailyRequests, targetSessions = etpTargetSessions, dryRun = true, internal = false, signal } = {}) {
     if (!Number.isInteger(maxRequests) || maxRequests < 1 || maxRequests > etpDailyRequests) {
       throw new ProviderError(400, 'KRX_INVALID_RECOVERY_PLAN')
     }
-    const progress = await readEtpProgress()
+    const progress = await readEtpProgress(series.progressFile)
     const now = clock()
     const budget = dryRun ? await readLedger() : ledger
     const usedToday = progress.requests.filter(at => at > now - dayMs).length
@@ -914,7 +970,7 @@ export function createKrxProvider({
     // Which bound ends this run: the run cap, the 100/day ETF/ETN cap, or the reserve kept for the scheduled collection.
     const limitReason = [['RUN_LIMIT', maxRequests], ['KRX_ETP_DAILY_LIMIT', etpDailyRequests - usedToday],
       ['KRX_SHARED_RESERVE', sharedRemaining - etpReserve]].sort((a, b) => a[1] - b[1])[0][0]
-    const plan = await planEtpBackfill({ targetSessions, progress })
+    const plan = await planEtpBackfill(series, { targetSessions, progress })
     const requestTasks = plan.tasks.filter(task => !task.snapshotRows).length
     const result = {
       dryRun, latestDate: plan.latestDate, targetSessions, products: plan.products,
@@ -935,14 +991,14 @@ export function createKrxProvider({
     if (now < pausedUntil) { result.stopped = 'PROVIDER_RATE_LIMITED'; return result }
     const persist = async () => {
       progress.requests = progress.requests.filter(at => at > clock() - dayMs)
-      if (!(await save(etpProgressFile, progress))) throw new ProviderError(503, 'KRX_HISTORY_CACHE_FAILED')
+      if (!(await save(series.progressFile, progress))) throw new ProviderError(503, 'KRX_HISTORY_CACHE_FAILED')
     }
     for (const { product, date, snapshotRows } of plan.tasks) {
       if (signal?.aborted) { result.stopped = 'ABORTED'; break }
       if (inCollectionWindow()) { result.stopped = 'KRX_BACKFILL_COLLECTION_WINDOW'; break }
-      if (await readHistory(product, date)) continue
+      if (await series.read(product, date)) continue
       if (snapshotRows) {
-        await saveHistory(product, date, snapshotRows, { createOnly: true })
+        await series.save(product, date, snapshotRows, { createOnly: true })
         result.saved++
         continue
       }
@@ -959,16 +1015,16 @@ export function createKrxProvider({
       await persist()
       result.requested++
       try {
-        const rows = await request(etpEndpoint[product], date)
-        if (await readHistory(product, date)) outcome.status = 'already-saved'
+        const rows = await request(series.path(product), date)
+        if (await series.read(product, date)) outcome.status = 'already-saved'
         else if (rows.length) {
-          await saveHistory(product, date, rows, { createOnly: true })
+          await series.save(product, date, rows, { createOnly: true })
           outcome.status = 'available'
           result.saved++
         } else {
           // The member calendar identifies actual trading sessions. An empty
           // response there is provisional, not a permanent holiday marker.
-          if (!scheduledOnly || !calendar.known(date)) await saveHistory(product, date, [], { createOnly: true })
+          if (!scheduledOnly || !calendar.known(date)) await series.save(product, date, [], { createOnly: true })
           outcome.status = 'not-published'
           result.notPublished++
         }
@@ -985,8 +1041,103 @@ export function createKrxProvider({
       await persist()
       if (result.stopped) break
     }
-    log({ event: 'krx-etp-backfill', ...result, products: undefined })
+    log({ event: series.event, ...result, products: undefined })
     return result
+  }
+
+  // Official daily index history, newest saved day backwards until the first day that was never collected, so a
+  // return measured over it cannot silently start from an older close than the real one. Reads files only.
+  async function indexHistory(market) {
+    const state = await readState(endpoint[market].index)
+    const snapshots = new Map([state.previousData, state.data].filter(Boolean)
+      .map(data => [data.date, { row: data.rows[0], collectedAt: data.collectedAt ?? null }])
+      .filter(([date, entry]) => validIndexRow(entry.row, market, date)))
+    const latestDate = [...snapshots.keys()].sort().at(-1) ?? null
+    const bars = []
+    let stoppedAt = null
+    for (const date of latestDate ? tradingCandidates(latestDate, historyClosed) : []) {
+      if (bars.length >= historySessions) break
+      const stored = await readIndexDay(market, date)
+      if (stored?.row === null && (!scheduledOnly || !calendar.known(date))) continue
+      const entry = stored?.row ? stored : snapshots.get(date)
+      if (!entry) { stoppedAt = date; break }
+      bars.push({ tradingDate: date, close: entry.row.price, changePercent: entry.row.changePercent ?? null,
+        source, collectedAt: entry.collectedAt ?? null })
+    }
+    return { market, source, status: bars.length ? 'available' : 'unavailable', latestDate, stoppedAt,
+      firstDate: bars.at(-1)?.tradingDate ?? null, bars: bars.reverse() }
+  }
+
+  // Confirmed closes for a valuation day, from the saved daily files only. The session is the last trading day on or
+  // before `date`; a day whose stock files were not collected makes the whole answer pending. A symbol's type is the
+  // file that lists it, with or without a trade. A symbol that did not trade keeps its last saved close (with that day
+  // as its price date), at most 30 days back: a stock regardless of the ETF/ETN files, a fund only while its own product
+  // file is present for every day walked. A symbol whose type cannot be told gets no price.
+  async function closesOn(date, symbols) {
+    const prices = new Map()
+    const open = new Map(symbols.map(symbol => [symbol, null]))
+    let session = null
+    let sessionComplete = false
+    const missing = new Set()
+    const groups = [...markets, ...krxProducts]
+    const kindOf = group => markets.includes(group) ? 'stock' : group
+    const snapshots = new Map(await Promise.all(groups.map(async group => {
+      const { data, previousData } = await readState(etpEndpoint[group] ?? endpoint[group].trades)
+      return [group, [data, previousData].filter(Boolean)]
+    })))
+    let walked = 0
+    for (const candidate of tradingCandidates(date, historyClosed)) {
+      if (session && (!open.size || Date.parse(date) - Date.parse(candidate) > 30 * dayMs)) break
+      if (++walked > 45) break
+      const days = await Promise.all(groups.map(async group => {
+        const cached = await readHistory(group, candidate)
+        if (cached) return { rows: cached.rows.map(row => [row[0], row[4]]), idle: cached.noTrades ?? [],
+          empty: !cached.rows.length && !cached.noTrades?.length }
+        const snapshot = snapshots.get(group).find(data => data.date === candidate)
+        if (!snapshot) return null
+        const rows = snapshot.rows.flatMap(row => toBar(row) ? [[row.symbol, row.price]] : [])
+        const traded = new Set(rows.map(([symbol]) => symbol))
+        return { rows, idle: snapshot.rows.map(row => row.symbol).filter(symbol => !traded.has(symbol)), empty: false }
+      }))
+      const stocks = days.slice(0, markets.length)
+      if (stocks.every(day => day?.empty) && (!scheduledOnly || !calendar.known(candidate))) continue
+      // Both stock markets must be in for the session to count as collected; ETF/ETN files may still be missing.
+      if (stocks.some(day => !day || day.empty)) {
+        if (!session) return { status: 'pending', session: candidate, prices }
+        break
+      }
+      if (!session) {
+        session = candidate
+        sessionComplete = days.every(Boolean)
+      }
+      const listed = new Map()
+      groups.forEach((group, index) => {
+        const day = days[index]
+        if (!day) return void missing.add(kindOf(group))
+        const entries = [...day.rows, ...day.idle.map(symbol => [symbol, null])]
+        for (const [symbol, close] of entries) {
+          if (!open.has(symbol)) continue
+          const found = listed.get(symbol) ?? { kinds: new Set(), close: null }
+          found.kinds.add(kindOf(group))
+          found.close ??= close
+          listed.set(symbol, found)
+        }
+      })
+      for (const [symbol, { kinds, close }] of listed) {
+        const kind = open.get(symbol) ?? [...kinds][0]
+        if (kinds.size > 1 || !kinds.has(kind)) { open.delete(symbol); continue }
+        // The fund may have traded on a day its product file is missing for: no older close can stand in for that.
+        if (missing.has(kind)) return { status: 'pending', session, prices }
+        open.set(symbol, kind)
+        if (close === null) continue
+        prices.set(symbol, { close, date: candidate })
+        open.delete(symbol)
+      }
+    }
+    if (!session) return { status: 'pending', session: null, prices }
+    // A symbol no file has listed may be a fund whose product file for the session has not arrived.
+    if (!sessionComplete && [...open.values()].includes(null)) return { status: 'pending', session, prices }
+    return { status: 'ready', session, prices }
   }
 
   function checkBatch(limit) {
@@ -1061,8 +1212,6 @@ export function createKrxProvider({
     }
     return results
   }
-
-  const indexFile = (market, date) => join(root, 'index-' + market + '-' + date + '.json')
 
   async function planMissing({ target, dates, selectedMarkets = markets, kinds = ['trades', 'index'], automatic = false }) {
     if (!Array.isArray(selectedMarkets) || !selectedMarkets.length ||
@@ -1168,9 +1317,7 @@ export function createKrxProvider({
             throw new ProviderError(503, 'KRX_HISTORY_CACHE_FAILED')
           }
           if (kind === 'trades') await saveHistory(market, date, rows)
-          else if (!(await save(indexFile(market, date), { row: rows[0] }))) {
-            throw new ProviderError(503, 'KRX_HISTORY_CACHE_FAILED')
-          }
+          else await saveIndexDay(market, date, rows)
           outcome.status = 'available'
         }
       } catch (error) {
@@ -1315,7 +1462,7 @@ export function createKrxProvider({
     if (scheduledOnly) completedSlot = target.slotStart
     // Opt-in gradual ETF/ETN history: one capped batch after the evening slot, only when stock recovery is healthy.
     if (scheduledOnly && etpBackfillAuto && recoveryAllowed && etpAllowed && target.slot >= 18 * 60 && !signal?.aborted) {
-      await runEtpBackfill({ dryRun: false, internal: true, signal })
+      await runEtpBackfill(etpSeries, { dryRun: false, internal: true, signal })
         .catch(error => log({ event: 'krx-etp-backfill', stopped: error.code ?? 'KRX_UNAVAILABLE' }))
     }
   }
@@ -1402,9 +1549,15 @@ export function createKrxProvider({
       return dryRun ? recover() : exclusive(recover)
     },
     etpBackfill({ dryRun = true, maxRequests, targetSessions, signal } = {}) {
-      const run = () => runEtpBackfill({ dryRun: dryRun !== false, maxRequests, targetSessions, signal })
+      const run = () => runEtpBackfill(etpSeries, { dryRun: dryRun !== false, maxRequests, targetSessions, signal })
       return dryRun === false ? exclusive(run) : run()
     },
+    indexBackfill({ dryRun = true, maxRequests, targetSessions, signal } = {}) {
+      const run = () => runEtpBackfill(indexSeries, { dryRun: dryRun !== false, maxRequests, targetSessions, signal })
+      return dryRun === false ? exclusive(run) : run()
+    },
+    indexHistory,
+    closesOn,
     backfill(limit = 140) {
       checkBatch(limit)
       if (backfillPending) throw new ProviderError(503, 'KRX_BACKFILL_BUSY')

@@ -154,7 +154,7 @@ export function accountResult(ledger: ReturnType<typeof replayLedger>, prices: R
 }
 
 export type IndexIssue = 'restricted' | 'rate-limited' | 'error' | 'insufficient' | 'out-of-range'
-export type IndexReturn = { percent: number; from: { date: string; close: number }; to: { date: string; close: number } }
+export type IndexReturn = { percent: number; from: { date: string; close: number }; to: { date: string; close: number }; source?: string }
   | { percent: null; issue: IndexIssue; reason: string }
 /**
  * Price return of an index between two dates: the last close on or before each date. The base must exist on or before the start
@@ -169,6 +169,32 @@ export function indexReturn(points: readonly { at: string; value: number }[], st
   if (!from) return { percent: null, issue: 'out-of-range', reason: `지수 이력이 ${days[0]!.date}부터라 투자 시작일을 포함하지 않습니다.` }
   if (!to || to.date <= from.date) return { percent: null, issue: 'insufficient', reason: `${from.date} 이후의 확정 종가가 아직 없습니다.` }
   return { percent: round((to.close / from.close - 1) * 100), from, to }
+}
+
+type IndexPoints = readonly { at: string; value: number }[]
+/** A read of one provider's history: its points, or why it could not be read. */
+export type IndexRead = { points: IndexPoints } | { error: unknown }
+
+/**
+ * KOSPI/KOSDAQ return. The official KRX closes are used when they cover the period and reach (nearly) its end, including
+ * today once KRX has published it. Otherwise the whole calculation moves to the Toss daily bars, whose bar of `today`
+ * may still be live and is left out. One return is always computed from one provider: the two are never spliced.
+ */
+export async function krIndexReturn(krx: IndexRead, toss: () => Promise<IndexRead>, start: string, end: string, today: string): Promise<IndexReturn> {
+  const from = (read: IndexRead, source: string, keep: (date: string) => boolean): IndexReturn => {
+    if ('error' in read) return indexFailure(read.error)
+    const result = indexReturn(read.points.filter(point => keep(point.at.slice(0, 10))), start, end)
+    return result.percent === null ? result : { ...result, source }
+  }
+  const official = from(krx, 'KRX 공식', date => date <= today)
+  // Four days: a weekend plus one day of publication delay. An official series that ends earlier has stopped updating.
+  if (official.percent !== null && Date.parse(end) - Date.parse(official.to.date) <= 4 * 86_400_000) return official
+  const reference = from(await toss(), '토스 일봉', date => date < today)
+  if (reference.percent !== null) return reference
+  if (official.percent !== null) return official
+  // Neither worked: a failed read is worth retrying, so it wins over "not enough history".
+  const failed = [reference, official].find(result => result.percent === null && (result.issue === 'error' || result.issue === 'rate-limited'))
+  return failed ?? reference
 }
 
 /** Why a history request failed, from its HTTP status. A failed request is never reported as "no history". */

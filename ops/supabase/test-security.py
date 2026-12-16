@@ -56,7 +56,10 @@ JOURNAL_TABLES = ['finance_journal_entries']
 JOURNAL_GRANTS = dict(finance_journal_entries="array['INSERT','SELECT','UPDATE']")
 JOURNAL_FUNCTIONS = ['finance_journal_json(uuid)', 'finance_journal_save(uuid,text,uuid,integer,uuid,jsonb)', 'finance_journal_delete(uuid,uuid,integer)',
                       'finance_journal_list(uuid,jsonb)']
-AFTER_DENY = [WORKSPACE, CONSENT, PORTFOLIO, CHALLENGE, CHALLENGE_GUARD, JOURNAL]
+VALUATION = MIGRATIONS / '202612200001_finance_account_valuations.sql'
+VALUATION_TABLE = 'finance_account_valuations'
+VALUATION_FUNCTIONS = ['finance_valuation_targets(uuid,integer)', 'finance_valuation_save(uuid,text,uuid,integer,jsonb)', 'finance_valuation_read(uuid,text,uuid)']
+AFTER_DENY = [WORKSPACE, CONSENT, PORTFOLIO, CHALLENGE, CHALLENGE_GUARD, JOURNAL, VALUATION]
 
 
 def migration_order():
@@ -498,6 +501,63 @@ def challenge_concurrency(sql, start):
     sql(f"delete from public.finance_members where user_id in ('{CHALLENGE_MEMBER}','{CHALLENGE_OTHER}');\n"
         f"delete from auth.users where id in ('{CHALLENGE_MEMBER}','{CHALLENGE_OTHER}');")
 
+def valuation_catalog_sql():
+    # Migration 202612200001: RLS on, restrictive deny, least privilege, invoker functions executable by service_role only.
+    t = 'public.' + VALUATION_TABLE
+    sql = check(f"(select relrowsecurity from pg_class where oid='{t}'::regclass)", VALUATION_TABLE + ' RLS on')
+    for role in ['public', 'anon', 'authenticated']:
+        sql += check(f"not exists (select 1 from aclexplode((select relacl from pg_class where oid='{t}'::regclass)) a where a.grantee="
+                     + ("0" if role == 'public' else f"'{role}'::regrole") + ")", 'no valuation table grant to ' + role)
+    sql += check(f"(select array_agg(a.privilege_type::text order by a.privilege_type) from aclexplode((select relacl from pg_class where oid='{t}'::regclass)) a"
+                 f" where a.grantee='service_role'::regrole)=array['INSERT','SELECT','UPDATE']", VALUATION_TABLE + ' service_role least privilege (no delete)')
+    sql += check(f"not exists (select 1 from pg_attribute where attrelid='{t}'::regclass and attacl is not null)", 'no column grants on ' + VALUATION_TABLE)
+    for fn in VALUATION_FUNCTIONS:
+        f = f"'public.{fn}'::regprocedure"
+        sql += check(f"(select not prosecdef and proconfig=array['search_path=\"\"'] from pg_proc where oid={f})", fn + ' invoker, empty search_path')
+        sql += check(f"(select array_agg(distinct a.grantee::regrole::text) from aclexplode((select proacl from pg_proc where oid={f})) a"
+                     " where a.grantee<>(select proowner from pg_proc where oid=" + f + "))=array['service_role']", fn + ' executable by service_role only')
+    return sql
+
+
+def valuation_runtime_sql():
+    """Owner separation, one row per day, completed days stable, revision check, ledgers untouched, clients locked out."""
+    a, b = CHALLENGE_MEMBER, CHALLENGE_OTHER
+    r = lambda n: f'99999999-0000-4000-9000-0000000004{n:02d}'
+    account = portfolio_account('paper', a)
+    revision = f"(select revision from public.finance_portfolio_accounts where id={account})"
+    def save(uid, expected, total, fingerprint='a', status='complete'):
+        entry = dict(date='2026-12-01', status=status, total=total, stockValue=0, cash=total, netFlow=total, hash=fingerprint * 64)
+        if status != 'complete':
+            entry['reason'] = 'KR_CLOSE_PENDING'
+        return f"public.finance_valuation_save('{uid}','paper',{account},{expected},{literal(json.dumps([entry]))}::jsonb)"
+    sql = 'begin; set local role postgres;\n' + challenge_members_sql() + 'set local role service_role;\n'
+    sql += check(f"public.finance_portfolio_read('{a}') ? 'paper'", 'valuation fixture accounts')
+    sql += check(portfolio_topup(r(1), uid=a, account=account) + " ? 'account'", 'valuation fixture top-up')
+    sql += check("jsonb_array_length(public.finance_valuation_targets())=1", 'only accounts with records are listed')
+    sql += check(save(a, revision, None, status='pending') + "->>'saved'='1'", 'pending day stored')
+    sql += check(save(a, revision, 100) + "->>'saved'='1'", 'pending day completed by a retry')
+    sql += check(save(a, revision, 999) + "->>'saved'='0'", 'completed day with the same ledger is not rewritten')
+    sql += check("(select count(*)=1 and min(total_krw)=100 from public.finance_account_valuations)", 'one row per day')
+    sql += check(save(a, revision, 200, fingerprint='b') + "->>'saved'='1'", 'a changed ledger recalculates the day')
+    sql += check(save(a, '0', 300) + "->>'error'='REVISION_CONFLICT'", 'stale revision refused')
+    sql += check(save(b, revision, 300) + "->>'error'='ACCOUNT_NOT_FOUND'", 'foreign account refused')
+    sql += check(f"jsonb_array_length(public.finance_valuation_read('{a}','paper')->'rows')=1", 'owner reads the series')
+    sql += check(f"jsonb_array_length(public.finance_valuation_read('{b}','paper')->'rows')=0", 'other member reads nothing')
+    sql += check(f"public.finance_valuation_read('{b}','challenge',{account})->>'error'='ACCOUNT_NOT_FOUND'", 'foreign id refused')
+    sql += denied('delete from public.finance_account_valuations')
+    sql += 'reset role; set local role postgres;\n'
+    claims = literal(json.dumps(dict(sub=a, role='authenticated', app_metadata=dict(provider='google'))))
+    for role in ['anon', 'authenticated']:
+        sql += f'set local role {role};\n'
+        sql += "select set_config('request.jwt.claims'," + claims + ',true);\n'
+        sql += denied('select * from public.finance_account_valuations')
+        sql += denied('delete from public.finance_account_valuations')
+        sql += denied(f"select public.finance_valuation_read('{a}','paper')")
+        sql += denied("select public.finance_valuation_targets()")
+        sql += 'reset role; set local role postgres;\n'
+    return sql + 'rollback;\n'
+
+
 JOURNAL_MEMBER = '99999999-0000-4000-8000-000000000008'
 JOURNAL_OTHER = '99999999-0000-4000-8000-000000000009'
 
@@ -907,6 +967,35 @@ where c.relkind='r' and (n.nspname in ('auth','supabase_migrations') or (n.nspna
         assert schema() == before_j and fingerprint() == before_j_data and sql(acl) == before_j_acl
         summary['journalMigrationSha256'] = hashlib.sha256(JOURNAL.read_bytes()).hexdigest()
         summary['journalMigrationRlsGrantsDenyOwnershipIdempotencyRollbackReapply'] = 'PASS'
+        # Daily valuation migration 202612200001 (prepared, never applied to production). Reads the portfolio and challenge ledgers.
+        for earlier in (PORTFOLIO, CHALLENGE, CHALLENGE_GUARD):
+            sql('set role postgres;\n' + earlier.read_text())
+        before_v, before_v_data = schema(), fingerprint()
+        failure = re.sub(r'\ncommit;\s*$', '\nselect 1/0;\ncommit;\n', VALUATION.read_text())
+        sql('set role postgres;\n' + failure, 'division by zero')
+        assert schema() == before_v and fingerprint() == before_v_data
+        sql('set role postgres;\n' + VALUATION.read_text())
+        assert [x for x in fingerprint().splitlines() if VALUATION_TABLE not in x] == before_v_data.splitlines()
+        sql(deny_result_sql(DENY_TABLES + PORTFOLIO_TABLES + CHALLENGE_TABLES + [VALUATION_TABLE], 'eight existing deny policies plus portfolio, challenge and valuation'))
+        sql(valuation_catalog_sql())
+        sql(valuation_runtime_sql())
+        sql(deny_policy_sql([VALUATION_TABLE]))
+        assert sql("select count(*) from public.finance_account_valuations").strip() == '0', 'valuation fixtures left rows behind'
+        after_v = schema()
+        sql('set role postgres;\n' + VALUATION.read_text(), 'finance_account_valuations already exists')
+        assert schema() == after_v
+        valuation_rollback = 'set role postgres;\n' + (HERE / 'valuation/rollback-202612200001.sql').read_text()
+        sql(valuation_rollback)
+        assert schema() == before_v and fingerprint() == before_v_data
+        sql('set role postgres;\n' + VALUATION.read_text())  # applying again after the rollback works
+        assert schema() == after_v
+        sql(valuation_rollback)
+        sql('set role postgres;\n' + (HERE / 'challenge/rollback-202612180001.sql').read_text())
+        sql('set role postgres;\n' + (HERE / 'challenge/rollback-202612170001.sql').read_text())
+        sql('set role postgres;\n' + (HERE / 'portfolio/rollback-202612160001.sql').read_text())
+        assert schema() == before_j and fingerprint() == before_j_data and sql(acl) == before_j_acl
+        summary['valuationMigrationSha256'] = hashlib.sha256(VALUATION.read_bytes()).hexdigest()
+        summary['valuationMigrationRlsGrantsDenyOwnershipIdempotencyRollbackReapply'] = 'PASS'
         summary['status'] = 'PASS'
     finally:
         if started or (data / 'postmaster.pid').exists():
