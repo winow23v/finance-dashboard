@@ -53,6 +53,12 @@ export function navigate(url: string, { replace = false } = {}) {
   if (url === location.pathname + location.search + location.hash) return
   // A link followed from an open sheet takes over the entry the sheet was holding (services/modalHistory.ts).
   const sheet = !!(history.state as { financeModal?: boolean } | null)?.financeModal
+  // A tab or account on the screen already open is not another place to go back to. The state is kept, so an open
+  // sheet's entry is still released by modalHistory.
+  if (new URL(url, location.href).pathname === location.pathname && url.includes('?')) {
+    history.replaceState(history.state, '', url)
+    return announce()
+  }
   const next = depth() + (replace && !sheet ? 0 : 1)
   history[replace || sheet ? 'replaceState' : 'pushState'](next ? { financeDepth: next } : null, '', url)
   announce()
