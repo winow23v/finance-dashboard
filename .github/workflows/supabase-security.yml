@@ -24,6 +24,10 @@ jobs:
         env:
           PATH: /usr/lib/postgresql/17/bin:/usr/local/bin:/usr/bin:/bin
         run: python3 ops/supabase/test-security.py
+      - name: Rehearse simulated limit orders (reservations, fills, concurrent sessions, rollback)
+        env:
+          PATH: /usr/lib/postgresql/17/bin:/usr/local/bin:/usr/bin:/bin
+        run: python3 -B ops/supabase/test-orders.py
       - name: Rehearse actual Phase 18 and SEC migrations in both orders
         env:
           PATH: /usr/lib/postgresql/17/bin:/usr/local/bin:/usr/bin:/bin

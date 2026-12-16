@@ -35,11 +35,13 @@ type Props = {
   initial: { stock: PickedStock | null; side: Side; trade?: Transaction }; live: boolean; transactions: Transaction[]; usdKrw: number | null
   /** Top-ups of the practice account; absent for the real ledger, which has no cash. */
   deposits?: readonly CashEntry[]
+  /** What open limit orders of the practice account hold: it is not available to a new market trade. */
+  reserved?: { cash: number; shares: (stock: PickedStock) => number }
   /** Resolves once the server has stored the trade. `requestId` stays the same while the entry does. */
   onSave: (trade: TradeInput, requestId: string) => Promise<void>; onCancel: () => void
 }
 
-export function TradeForm({ initial, live, transactions, usdKrw, deposits, onSave, onCancel }: Props) {
+export function TradeForm({ initial, live, transactions, usdKrw, deposits, reserved, onSave, onCancel }: Props) {
   // The server judges dates in Korean time, so the form does too.
   const today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10)
   const original = initial.trade
@@ -85,10 +87,13 @@ export function TradeForm({ initial, live, transactions, usdKrw, deposits, onSav
   const valid = form.quantity !== '' && priceText !== '' && quantity > 0 && price >= 0 && fee >= 0 && tax >= 0
   const amount = valid ? quantity * price + (form.side === 'buy' ? costs : -costs) : null
   const others = original ? transactions.filter(tx => tx.id !== original.id) : transactions
-  const cash = paper ? availableCash(transactions, deposits, rates, form.date, original?.id) : null
   const balance = paper ? paperSummary(transactions, principalOf(deposits), [], rates, usdKrw).cash : null
-  const sellable = stock ? sellableQuantity(others, stock, form.date) : 0
+  const dated = paper ? availableCash(transactions, deposits, rates, form.date, original?.id) : null
+  // An edited trade is judged by the server as a whole; a new one may not touch what open orders reserve.
+  const cash = dated === null || balance === null || original || !reserved?.cash ? dated : Math.max(0, Math.min(dated, balance - reserved.cash))
   const ledger = buildHoldings(transactions)
+  const owned = stock ? ledger.holdings.find(item => item.key === key)?.quantity ?? 0 : 0
+  const sellable = !stock ? 0 : Math.max(0, Math.min(sellableQuantity(others, stock, form.date), owned - (original ? 0 : reserved?.shares(stock) ?? 0) + (original?.side === 'sell' ? original.quantity : 0)))
   // Only this account's own open positions: the ledger given is the account's, never another's.
   const heldStocks: PickedStock[] = ledger.holdings.filter(item => item.quantity > 0)
     .map(item => ({ market: item.market, exchange: item.exchange, symbol: item.symbol, name: item.name ?? item.symbol, currency: item.currency }))

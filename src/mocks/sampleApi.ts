@@ -5,6 +5,7 @@ import { sampleExtras } from './sampleExtras'
 import { samplePortfolio } from './samplePortfolio'
 import { sampleJournal, sampleJournalList } from './sampleJournal'
 import { sampleChallenge } from './sampleChallenge'
+import { sampleOrders } from './sampleOrders'
 import { sampleDiscovery, sampleScreener } from './sampleScreener'
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -123,6 +124,7 @@ export function sampleResponse(path: string, method: string, body?: string): Res
   if (route === '/api/v1/journal' && method === 'GET') return json(sampleJournalList(q))
   if (route.startsWith('/api/v1/journal')) { const result = sampleJournal(route, method, body); if (result) return json(result) }
   if (route.startsWith('/api/v1/challenge')) { const result = sampleChallenge(route, method, body); if (result) return json(result) }
+  if (route.startsWith('/api/v1/orders/')) { const result = sampleOrders(route, method, body); if (result) return json(result) }
   if (route.startsWith('/api/v1/portfolio')) { const result = samplePortfolio(route, method, body); if (result) return json(result) }
   if (route === '/api/v1/discovery') return json(sampleDiscovery())
   if (route.startsWith('/api/v1/screener')) { const body = sampleScreener(route, q); if (body) return json(body) }

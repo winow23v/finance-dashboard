@@ -59,7 +59,8 @@ JOURNAL_FUNCTIONS = ['finance_journal_json(uuid)', 'finance_journal_save(uuid,te
 VALUATION = MIGRATIONS / '202612200001_finance_account_valuations.sql'
 VALUATION_TABLE = 'finance_account_valuations'
 VALUATION_FUNCTIONS = ['finance_valuation_targets(uuid,integer)', 'finance_valuation_save(uuid,text,uuid,integer,jsonb)', 'finance_valuation_read(uuid,text,uuid)']
-AFTER_DENY = [WORKSPACE, CONSENT, PORTFOLIO, CHALLENGE, CHALLENGE_GUARD, JOURNAL, VALUATION]
+ORDERS = MIGRATIONS / '202612210001_finance_limit_orders.sql'
+AFTER_DENY = [WORKSPACE, CONSENT, PORTFOLIO, CHALLENGE, CHALLENGE_GUARD, JOURNAL, VALUATION, ORDERS]
 
 
 def migration_order():
@@ -989,6 +990,27 @@ where c.relkind='r' and (n.nspname in ('auth','supabase_migrations') or (n.nspna
         assert schema() == before_v and fingerprint() == before_v_data
         sql('set role postgres;\n' + VALUATION.read_text())  # applying again after the rollback works
         assert schema() == after_v
+        # Limit order migration 202612210001 (prepared, never applied to production). Its behaviour and concurrency are
+        # rehearsed in test-orders.py; here: atomic apply on the production-shaped schema, RLS/deny, and exact rollback.
+        before_o, before_o_data = schema(), fingerprint()
+        failure = re.sub(r'\ncommit;\s*$', '\nselect 1/0;\ncommit;\n', ORDERS.read_text())
+        sql('set role postgres;\n' + failure, 'division by zero')
+        assert schema() == before_o and fingerprint() == before_o_data
+        sql('set role postgres;\n' + ORDERS.read_text())
+        assert [x for x in fingerprint().splitlines() if 'finance_orders' not in x] == before_o_data.splitlines()
+        sql(deny_result_sql(DENY_TABLES + PORTFOLIO_TABLES + CHALLENGE_TABLES + [VALUATION_TABLE, 'finance_orders'], 'earlier deny policies plus orders'))
+        sql(deny_policy_sql(['finance_orders']))
+        sql(check("(select array_agg(a.privilege_type::text order by a.privilege_type) from aclexplode((select relacl from pg_class where oid='public.finance_orders'::regclass)) a"
+                  " where a.grantee='service_role'::regrole)=array['INSERT','SELECT','UPDATE']", 'finance_orders service_role least privilege (no delete)'))
+        sql(check("(select bool_and(not prosecdef and proconfig=array['search_path=\"\"']) from pg_proc where pronamespace='public'::regnamespace and (proname like 'finance_order%'))", 'order functions invoker, empty search_path'))
+        sql(check("not exists (select 1 from pg_proc p, aclexplode(p.proacl) a where p.pronamespace='public'::regnamespace and p.proname like 'finance_order%' and a.grantee in (0, 'anon'::regrole, 'authenticated'::regrole))", 'order functions closed to clients'))
+        after_o = schema()
+        sql('set role postgres;\n' + ORDERS.read_text(), 'finance_orders already exists')
+        assert schema() == after_o
+        sql('set role postgres;\n' + (HERE / 'orders/rollback-202612210001.sql').read_text())
+        assert schema() == before_o and fingerprint() == before_o_data
+        summary['ordersMigrationSha256'] = hashlib.sha256(ORDERS.read_bytes()).hexdigest()
+        summary['ordersMigrationRlsGrantsDenyAtomicRollback'] = 'PASS'
         sql(valuation_rollback)
         sql('set role postgres;\n' + (HERE / 'challenge/rollback-202612180001.sql').read_text())
         sql('set role postgres;\n' + (HERE / 'challenge/rollback-202612170001.sql').read_text())

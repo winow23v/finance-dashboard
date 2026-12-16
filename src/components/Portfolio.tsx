@@ -19,6 +19,10 @@ import { type PickedStock } from './StockPicker'
 import { TradeForm } from './portfolio/TradeForm'
 import { Dialog } from './Dialog'
 import { DataSourceInfo, InfoTip } from './InfoTip'
+import { LimitOrderForm, OrderTypeToggle, type OrderType } from './orders/LimitOrderForm'
+import { OrdersPanel } from './orders/OrdersPanel'
+import { useOrders } from './orders/useOrders'
+import { reservedShares } from '../services/orders'
 
 const tone = (value: number | null | undefined) => !value ? 'flat' : value > 0 ? 'up' : 'down'
 const quantityText = (value: number) => financialNumber(value, value % 1 ? 4 : 0)
@@ -77,7 +81,7 @@ export function Portfolio({ live, userId, usdKrw, usdKrwDate, fxBasis, kospi }: 
       <Ledger key="sample" {...ledger} preview={sampleTrades} onPreview={() => setPreview(true)} />
     </> : view.data ? <>
       {view.failed && <p className="data-message" data-state="error" role="alert">최신 내용을 확인하지 못해 마지막으로 불러온 계좌를 표시합니다. {retry}</p>}
-      <Ledger key={view.data[account].id} {...ledger} state={view.data[account]} queued={queued} onQueued={clearQueued}
+      <Ledger key={view.data[account].id} {...ledger} state={view.data[account]} loading={view.loading} queued={queued} onQueued={clearQueued}
         startAdd={startAdd} onStarted={() => setStartAdd(0)} onPreview={() => setPreview(true)} />
     </> : view.failed ? <section className="panel portfolio-empty">
       <h2>계좌를 불러오지 못했습니다</h2>
@@ -89,8 +93,8 @@ export function Portfolio({ live, userId, usdKrw, usdKrwDate, fxBasis, kospi }: 
 
 type Sheet = { stock: PickedStock | null; side: Side; trade?: Transaction }
 
-function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, startAdd, onStarted, onPreview, kospi, queued, onQueued }: {
-  fxBasis?: FxBasisInfo; kospi?: { date: string; close: number }; state?: AccountState; live: boolean; userId?: string; usdKrw: number | null; usdKrwDate?: string
+function Ledger({ state, loading, live, userId, usdKrw, usdKrwDate, fxBasis, preview, startAdd, onStarted, onPreview, kospi, queued, onQueued }: {
+  fxBasis?: FxBasisInfo; kospi?: { date: string; close: number }; state?: AccountState; loading?: boolean; live: boolean; userId?: string; usdKrw: number | null; usdKrwDate?: string
   preview?: Transaction[]; startAdd?: number; onStarted?: () => void; onPreview: () => void; queued?: QueuedTrade; onQueued?: () => void
 }) {
   const account: PortfolioAccount = state?.kind ?? 'real'
@@ -98,8 +102,15 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
   const transactions = preview ?? state?.transactions ?? []
   const deposits = state?.cash ?? []
   const principal = principalOf(deposits)
-  const { errors, valued, totals, prices, quoted } = usePortfolio({ transactions, live, preview: !!preview, asOf: preview ? undefined : kospi?.date })
+  const { holdings, errors, valued, totals, prices, quoted } = usePortfolio({ transactions, live, preview: !!preview, asOf: preview ? undefined : kospi?.date })
   const [sheet, setSheet] = useState<Sheet | null>(null)
+  const [orderType, setOrderType] = useState<OrderType>('market')
+  const closeSheet = () => { setSheet(null); setOrderType('market') }
+  const reread = useCallback(() => { if (userId) void loadPortfolio(userId, true) }, [userId])
+  // Limit orders belong to the practice account only; the real ledger records trades made elsewhere.
+  const orders = useOrders(paper && !preview ? userId : undefined, 'paper', paper ? state?.id : undefined, loading ? undefined : state?.transactions, reread)
+  const reservedKrw = orders.data?.reservedKrw ?? 0
+  const orderTrades = useMemo(() => new Set((orders.data?.orders ?? []).flatMap(order => order.tradeId ?? [])), [orders.data])
   useEffect(() => {
     if (!queued || preview || (queued.account ?? 'real') !== account) return
     setSheet({ stock: queued, side: queued.side ?? 'buy' })
@@ -145,9 +156,14 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
     toast.success(sheet?.trade ? '거래를 수정했습니다.' : '거래를 저장했습니다.')
   }
   const dialogs = <>
-    {sheet && <Dialog title={(paper ? '모의 거래 ' : '거래 ') + (sheet.trade ? '수정' : '추가')} onClose={() => setSheet(null)}>
-      <TradeForm initial={sheet} live={live} transactions={transactions}
-        usdKrw={usdKrw} deposits={paper ? deposits : undefined} onCancel={() => setSheet(null)} onSave={save} />
+    {sheet && <Dialog title={(paper ? '모의 거래 ' : '거래 ') + (sheet.trade ? '수정' : '추가')} onClose={closeSheet}>
+      {paper && !sheet.trade && state && userId && <OrderTypeToggle value={orderType} onChange={setOrderType} />}
+      {paper && !sheet.trade && state && userId && orderType === 'limit'
+        ? <LimitOrderForm userId={userId} kind="paper" account={state.id} orders={orders} initial={sheet} live={live} usdKrw={usdKrw}
+          holdings={holdings} cash={practice.cash} onDone={closeSheet} onCancel={closeSheet} />
+        : <TradeForm initial={sheet} live={live} transactions={transactions}
+          reserved={paper ? { cash: reservedKrw, shares: stock => orders.data ? reservedShares(orders.data.orders, stock) : 0 } : undefined}
+          usdKrw={usdKrw} deposits={paper ? deposits : undefined} onCancel={closeSheet} onSave={save} />}
     </Dialog>}
     {dialog?.kind === 'topup' && state && userId && <Dialog title="가상 자금 충전" onClose={() => setDialog(null)}>
       <TopupForm onCancel={() => setDialog(null)} onTopup={async (requestId, amount) => {
@@ -165,7 +181,7 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
     {dialog?.kind === 'reset' && state && userId && <Dialog title="모의 계좌 초기화" onClose={() => setDialog(null)}>
       <ConfirmForm action="초기화" acknowledge="거래 내역과 충전 기록이 초기화되는 것을 확인했습니다." onCancel={() => setDialog(null)}
         onConfirm={async () => { await resetAccount(userId, state); setDialog(null); toast.success('모의 계좌를 초기화했습니다.') }}>
-        <p>지금 계좌를 종료하고 누적 충전 금액 0원의 새 모의 계좌를 만듭니다. 이전 거래와 충전 기록은 새 계좌의 자산과 손익에 합산되지 않으며 화면에서 되돌릴 수 없습니다. 실전 계좌에는 영향이 없습니다.</p>
+        <p>지금 계좌를 종료하고 누적 충전 금액 0원의 새 모의 계좌를 만듭니다. 미체결 주문은 취소됩니다. 이전 거래와 충전 기록은 새 계좌의 자산과 손익에 합산되지 않으며 화면에서 되돌릴 수 없습니다. 실전 계좌에는 영향이 없습니다.</p>
       </ConfirmForm>
     </Dialog>}
     {dialog?.kind === 'delete' && state && userId && <Dialog title="거래 삭제" onClose={() => setDialog(null)}>
@@ -239,8 +255,10 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
           {paper && <section aria-labelledby={account + '-cash'}>
             <h3 id={account + '-cash'}>현금</h3>
             <dl className="asset-figures">
-              <div><dt>주문 가능 현금</dt><dd className="num">{buyingPower === null ? '—' : formatMoney(buyingPower, 'KRW')}</dd></div>
               <div><dt>누적 충전 금액</dt><dd className="num">{formatMoney(principal, 'KRW')}</dd></div>
+              <div><dt>보유 현금</dt><dd className="num">{practice.cash === null ? '—' : formatMoney(practice.cash, 'KRW')}</dd></div>
+              {reservedKrw > 0 && <div><dt>주문 예약금</dt><dd className="num">{formatMoney(reservedKrw, 'KRW')}</dd></div>}
+              <div><dt>주문 가능 현금</dt><dd className="num">{buyingPower === null ? '—' : formatMoney(Math.max(0, buyingPower - reservedKrw), 'KRW')}</dd></div>
             </dl>
             <div className="member-actions">{topupButton}
               {deposits.length > 0 && <button type="button" className="button" onClick={() => setDialog({ kind: 'deposits' })}>충전 내역 {deposits.length}건</button>}</div>
@@ -301,6 +319,8 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
       {errors.length > 0 && <p className="data-message" data-state="error" role="status">계산에서 제외된 기록 {errors.length}건 (보유 수량 초과 매도). 거래 내역에서 매수 기록을 확인하거나 해당 매도를 수정해 주세요.</p>}
     </section>
 
+    {paper && !preview && state && userId && <OrdersPanel userId={userId} kind="paper" account={state.id} state={orders} />}
+
     {transactions.length > 0 && <section className="panel" aria-labelledby={account + '-history'}>
       <div className="panel-heading"><h2 id={account + '-history'}>거래 내역 · 복기</h2><p>{transactions.length}건</p></div>
       <ul className="transaction-list">{[...transactions].sort((a, b) => b.date.localeCompare(a.date)).map(tx => <li key={tx.id}>
@@ -309,12 +329,13 @@ function Ledger({ state, live, userId, usdKrw, usdKrwDate, fxBasis, preview, sta
           {tx.name ?? tx.symbol} <span className="num">{quantityText(tx.quantity)}주 @ {formatMoney(tx.price, tx.currency)}</span>
           {charges(tx) > 0 && <small className="num">수수료·세금 {formatMoney(charges(tx), tx.currency)}</small>}
           {tx.fxRate && <small className="num">적용 환율 {financialRate(tx.fxRate, 'KRW')} ({tx.fxDate})</small>}
+          {orderTrades.has(tx.id) && <small>지정가 모의 체결</small>}
           {(tx.memo || tx.tags?.length) && <p className="trade-review">{tx.memo}{tx.tags?.map(tag => <span key={tag} className="tag">#{tag}</span>)}</p>}
         </div>
         {!preview && <div className="row-actions">
           <button type="button" className="icon-button" aria-label="거래 수정" title="거래 수정"
             onClick={() => setSheet({ stock: { market: tx.market, exchange: tx.exchange, symbol: tx.symbol, name: tx.name ?? tx.symbol, currency: tx.currency }, side: tx.side, trade: tx })}><Pencil size={15} aria-hidden="true" /></button>
-          <button type="button" className="icon-button" aria-label="거래 삭제" title="거래 삭제" onClick={() => setDialog({ kind: 'delete', trade: tx })}><Trash2 size={15} aria-hidden="true" /></button>
+          {!orderTrades.has(tx.id) && <button type="button" className="icon-button" aria-label="거래 삭제" title="거래 삭제" onClick={() => setDialog({ kind: 'delete', trade: tx })}><Trash2 size={15} aria-hidden="true" /></button>}
         </div>}
       </li>)}</ul>
       <p className="heatmap-meta">{paper ? '배당과 환전 수수료는 반영하지 않는 연습용 계산입니다.' : '배당·환전 손익은 반영하지 않는 기록용 계산입니다.'}</p>

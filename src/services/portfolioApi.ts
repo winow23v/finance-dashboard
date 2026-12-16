@@ -45,6 +45,7 @@ export function portfolioMessage(error: unknown): string {
     case 'ACCOUNT_CLOSED': case 'ACCOUNT_NOT_FOUND': case 'TRADE_NOT_FOUND': return '계좌나 기록이 이미 바뀌었습니다. 최신 내용을 확인해 주세요.'
     case 'FX_UNAVAILABLE': return '거래일 환율을 확인하지 못해 저장하지 않았습니다. 잠시 후 다시 시도해 주세요.'
     case 'FUTURE_DATE': return '미래 거래일은 기록할 수 없습니다.'
+    case 'ORDER_FILLED_TRADE': return '지정가 주문으로 체결된 거래는 삭제하거나 내용을 바꿀 수 없습니다. 메모와 태그만 수정할 수 있습니다.'
     case 'TRADE_LIMIT': return '이 계좌에 기록할 수 있는 거래 수를 넘었습니다.'
     case 'PRINCIPAL_LIMIT': return '누적 충전 한도를 넘었습니다.'
     case 'INVALID_TRADE': case 'INVALID_AMOUNT': return '수량·가격·수수료·날짜를 확인해 주세요.'
