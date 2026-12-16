@@ -49,6 +49,16 @@ export function krSession(at = new Date()): KrClock {
   return state('done')
 }
 
+/** The latest KR trading day whose regular session has ended at `at`: the day a confirmed close can exist for. */
+export function lastClosedKrDay(at = new Date()): string {
+  const now = krSession(at)
+  if (['closing', 'aftermarket', 'done'].includes(now.id)) return now.date
+  const day = new Date(now.date + 'T00:00:00Z')
+  do day.setUTCDate(day.getUTCDate() - 1)
+  while ([0, 6].includes(day.getUTCDay()) || krxHolidays.includes(day.toISOString().slice(0, 10)))
+  return day.toISOString().slice(0, 10)
+}
+
 export type Focus = 'kr-before' | 'kr-pre' | 'kr-regular' | 'kr-close' | 'kr-after' | 'us-before' | 'us-regular' | 'us-close' | 'holiday'
 /** A trading Korean session wins until 20:00 KST; after that, and on Korean holidays, the US session leads. */
 export function briefingFocus(kr: KrClock, us: UsSession): Focus {

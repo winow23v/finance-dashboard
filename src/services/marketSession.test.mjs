@@ -41,3 +41,11 @@ test('a label that changes within one session id still re-renders', () => {
   // Monday 14:00 KST: the US goes from the weekend closure to "before the open", both closed.
   assert.notEqual(clockKey(marketClock(kst('2026-12-14T13:59'))), clockKey(marketClock(kst('2026-12-14T14:00'))))
 })
+
+test('the last closed KR session: today only after the regular close, skipping weekends', async () => {
+  const { lastClosedKrDay } = await import('./marketSession.ts')
+  assert.equal(lastClosedKrDay(new Date('2026-12-15T21:47:00+09:00')), '2026-12-15')
+  assert.equal(lastClosedKrDay(new Date('2026-12-15T11:00:00+09:00')), '2026-12-14')
+  assert.equal(lastClosedKrDay(new Date('2026-12-14T08:30:00+09:00')), '2026-12-11')
+  assert.equal(lastClosedKrDay(new Date('2026-12-13T12:00:00+09:00')), '2026-12-11')
+})

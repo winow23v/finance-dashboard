@@ -19,8 +19,8 @@ export function readTossShared(path: string, revision: number) {
   const reads = path.includes('interval=1d') ? dailyReads : liveReads
   return reads.load(JSON.stringify([memberDataEpoch(), path, revision]), () => getJson(path, false, undefined, 20_000))
 }
-export const indexCandlesPath = (symbol: string, minute: boolean) =>
-  `/api/v1/toss/kr/indicators/${symbol}/candles?interval=${minute ? '1m&count=400' : '1d&count=240'}`
+export const indexCandlesPath = (symbol: string, minute: boolean, count = 240) =>
+  `/api/v1/toss/kr/indicators/${symbol}/candles?interval=${minute ? '1m&count=400' : '1d&count=' + count}`
 
 
 // Consumers without the page's refresh counter (stock detail, index page) pass 0 and share the newest one, so a manual

@@ -13,7 +13,9 @@ import { stockHref } from '../services/marketListings'
 import type { KrxMarket, KrxMarketRow, KrxOverview } from '../types/finance'
 import { krxStateLabels } from './KrxStocks'
 import { useLiveTrades } from '../services/liveQuotes'
-import { selectQuote } from '../services/priceBasis'
+import { displayedBasis, selectQuote } from '../services/priceBasis'
+import { kstStamp } from '../services/tossMarket'
+import { lastClosedKrDay } from '../services/marketSession'
 
 const SectorBubbles = lazy(() => import('./SectorBubbles'))
 const link = (row: KrxMarketRow) => stockHref({ market: 'KR', exchange: 'XKRX', symbol: row.symbol })
@@ -39,12 +41,12 @@ const isMobileHeatmap = () => matchMedia(mobileHeatmap).matches
 const desktopHeatmap = () => false
 const movementClass = (value: number | null) => value === null || value === 0 ? 'krx-flat' : value > 0 ? 'krx-up' : 'krx-down'
 
-function MarketBasis({ data, statusOnly }: { data: KrxOverview; statusOnly?: boolean }) {
+function MarketBasis({ data }: { data: KrxOverview }) {
   const { reason } = data
   const status = data.usingPreviousClose ? '이전 정상 종가 사용'
     : reason === 'provider-error' || reason === 'provider-not-configured' || reason === 'not-published' ? krxStateLabels[reason] : null
   return <>{status && <p className="heatmap-meta" role="status">{status}</p>}
-    {!statusOnly && data.tradingDate && <details className="heatmap-meta"><summary>시장 데이터 기준</summary><time dateTime={data.tradingDate}>{data.tradingDate}</time> 종가 · {data.source}</details>}</>
+    {data.tradingDate && <details className="heatmap-meta"><summary>시장 데이터 기준</summary><time dateTime={data.tradingDate}>{data.tradingDate}</time> 종가 · {data.source}</details>}</>
 }
 
 const rankings = [
@@ -100,13 +102,13 @@ export function KrxHeatmap({ data, message, sectorBubbles }: { data?: KrxOvervie
   const trades = useLiveTrades(view === 'bubbles' ? [] : shownRows.map(row => row.symbol))
   const priced = useMemo(() => {
     let count = 0
-    const apply = (rows: KrxMarketRow[]) => rows.map((row): KrxMarketRow & { unrated?: boolean } => {
+    const apply = (rows: KrxMarketRow[]) => rows.map((row): KrxMarketRow & { unrated?: boolean; liveDate?: string } => {
       const quote = data?.tradingDate && row.price !== null ? selectQuote('KR', { price: row.price, changePercent: row.changePercent, tradingDate: data.tradingDate },
         trades.trades.get(row.symbol), trades.krPrevious) : undefined
       if (!quote?.live) return row
       count++
       // Without a verified reference the price still matches the other screens; the rate is unknown, not 0%.
-      return { ...row, price: quote.price, changePercent: quote.changePercent, unrated: quote.changePercent === null }
+      return { ...row, price: quote.price, changePercent: quote.changePercent, unrated: quote.changePercent === null, liveDate: quote.tradingDate }
     })
     const rows = apply((filter ? data?.marketTiles[filter] : data?.tiles) ?? [])
     return { rows, live: count }
@@ -118,6 +120,9 @@ export function KrxHeatmap({ data, message, sectorBubbles }: { data?: KrxOvervie
     return [...rows].sort((a, b) => value(b) - value(a) || a.symbol.localeCompare(b.symbol))
   }, [priced, order])
   const selected = useMemo(() => priced.rows.slice(0, mobile ? 20 : 60), [priced, mobile])
+  // The notice describes the rows on screen: the map draws fewer of them on a phone, the list pages through all.
+  const displayed = showList ? listRows : selected
+  const basis = data?.tradingDate && displayed.length ? displayedBasis(displayed.map(row => row.liveDate ?? null), data.tradingDate, lastClosedKrDay()) : null
   const key = (row: KrxMarketRow) => row.market + ':' + row.symbol
   const focused = selected?.find(row => key(row) === active?.key)
   const groups = useMemo(() => layoutHeatmap(['KOSPI', 'KOSDAQ'].flatMap(market => {
@@ -164,8 +169,11 @@ export function KrxHeatmap({ data, message, sectorBubbles }: { data?: KrxOvervie
   </div>
   {view === 'bubbles' ? <Suspense fallback={<p className="state" role="status">업종 자료를 불러오는 중입니다.</p>}><SectorBubbles /></Suspense> : <section className="panel market-heatmap" aria-label="국내 시장 히트맵">
     <div className="section-heading"><h2>{showMap ? '국내 시장 히트맵' : '시가총액 상위 종목'}{data?.tradingDate && <InfoTip label="자료 기준">
-      {priced.live > 0 && <p>{priced.live}종목의 가격·등락률은 토스 최신 체결가 기준 · 그 외와 면적(시가총액)은 {data.tradingDate} KRX 종가</p>}
-      <p>{filter || 'KOSPI·KOSDAQ'} 시가총액 상위 {showMap ? selected?.length : listRows.length}종목 · <time dateTime={data.tradingDate}>{data.tradingDate}</time> 종가 · {data.source}</p>
+      <p><strong>표시 기준</strong> {basis?.label}</p>
+      <p><strong>대상</strong> {filter || 'KOSPI·KOSDAQ'} 시가총액 상위 {displayed.length}종목</p>
+      <p><strong>공급자</strong> {data.source}{basis && (basis.kind === 'live' || basis.kind === 'mixed') && ' · 체결가: 토스증권 Open API (관리자 계정 전용)'}</p>
+      <p><strong>면적(시가총액) 기준일</strong> <time dateTime={data.tradingDate}>{data.tradingDate}</time> KRX 종가</p>
+      {data.collectedAt && <p><strong>수집 완료</strong> {kstStamp(data.collectedAt)}</p>}
     </InfoTip>}</h2>
       {showMap && groups.length > 0 && <button type="button" className="button button-sm" onClick={() => { setActive(undefined); setExpanded(true); track('heatmap_view', { market: 'KR' }) }}><Maximize2 size={14} aria-hidden="true" /> 크게 보기</button>}
     </div>
@@ -183,7 +191,7 @@ export function KrxHeatmap({ data, message, sectorBubbles }: { data?: KrxOvervie
           {selected.some(row => row.changePercent === null) && <span><i aria-hidden="true" style={{ background: UNRATED_FILL }} />등락률 미확인</span>}
         </div>}
       </div>
-      <MarketBasis data={data} statusOnly />
+      {basis && <p className="heatmap-meta heatmap-basis" role="status">{basis.label}</p>}
       {groups.length ? <div className="krx-heatmap-layout">
         {showMap && treemap}
         {showList && <details className="krx-heatmap-list" open><summary>종가·등락률을 종목 목록으로 보기</summary>

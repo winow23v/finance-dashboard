@@ -100,3 +100,15 @@ test('a finished challenge is compared up to its valuation day, never the settle
   assert.equal(perf.challengeValuationDay({ ...base, status: 'abandoned', abandonedAt: '2026-12-10T03:00:00Z', result: null }), '2026-12-10')
   assert.equal(perf.challengeValuationDay({ ...base, status: 'completed', result: null }), '2026-12-14')
 })
+
+test('index history: a failed request, a short history and a period outside the history are told apart', () => {
+  const points = [{ at: '2026-12-01', value: 100 }, { at: '2026-12-10', value: 110 }]
+  assert.equal(perf.indexReturn([], '2026-12-02', '2026-12-10').issue, 'insufficient')
+  assert.equal(perf.indexReturn(points, '2026-11-01', '2026-12-10').issue, 'out-of-range')
+  assert.equal(perf.indexReturn(points, '2026-12-10', '2026-12-10').issue, 'insufficient')
+  assert.equal(perf.indexFailure({ status: 403 }).issue, 'restricted')
+  assert.equal(perf.indexFailure({ status: 401 }).issue, 'restricted')
+  assert.equal(perf.indexFailure({ status: 429 }).issue, 'rate-limited')
+  assert.equal(perf.indexFailure({ status: 503 }).issue, 'error')
+  assert.equal(perf.indexFailure(new Error('network')).issue, 'error')
+})

@@ -117,3 +117,17 @@ export function selectQuote(market: 'KR' | 'US', confirmed: ConfirmedQuote | und
     // Today's volume is not the confirmed day's volume.
     volume: null, turnover: null }
 }
+
+/**
+ * The basis line of a list of stocks, from the rows actually shown: how many carry a later Toss trade and of which day, and
+ * how many still show the confirmed close. A delay of some other dataset (the index, today's KRX file) says nothing about them.
+ */
+export function displayedBasis(liveDates: readonly (string | null)[], closeDate: string, lastClosedDay: string): { label: string; kind: 'live' | 'mixed' | 'close' | 'previous' } {
+  const live = liveDates.filter((date): date is string => !!date).sort()
+  const short = (date: string) => date.slice(5)
+  const close = `KRX ${short(closeDate)} ${closeDate < lastClosedDay ? '이전 정상 종가' : '확정 종가'}`
+  if (!live.length) return { label: close, kind: closeDate < lastClosedDay ? 'previous' : 'close' }
+  const days = live[0] === live.at(-1) ? short(live[0]!) : `${short(live[0]!)}~${short(live.at(-1)!)}`
+  return live.length === liveDates.length ? { label: `토스 ${days} 최근 체결가 · 확정 종가 아님`, kind: 'live' }
+    : { label: `부분 갱신 · 토스 ${days} 체결가 ${live.length}종목 + ${close} ${liveDates.length - live.length}종목`, kind: 'mixed' }
+}

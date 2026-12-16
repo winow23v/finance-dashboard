@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { loadPortfolio, portfolioView, principalOf, subscribePortfolio } from '../services/portfolioApi'
 import { challengeView, loadChallenge, readChallengeDetail, subscribeChallenge } from '../services/challengeApi'
-import { financeService } from '../services/financeService'
-import { accountResult, challengeValuationDay, fxSplit, indexReturn, replayLedger, tradeStats, type ClosedTrade, type IndexReturn } from '../services/performance'
+import { loadBenchmark } from '../services/benchmarkHistory'
+import { DataSourceInfo } from './InfoTip'
+import { accountResult, challengeValuationDay, fxSplit, replayLedger, tradeStats, type ClosedTrade, type IndexIssue, type IndexReturn } from '../services/performance'
 import { usePortfolio } from '../storage/usePortfolio'
 import { kstText } from '../services/challenge'
 import { LoadingSkeleton } from './LoadingSkeleton'
@@ -14,6 +15,7 @@ import type { Challenge } from '../services/challenge'
 type Pick = 'real' | 'paper' | string // a challenge id
 const benchmarks = [['kospi', 'KOSPI', '지수 포인트(원화 지수)'], ['kosdaq', 'KOSDAQ', '지수 포인트(원화 지수)'], ['spx', 'S&P 500', '달러 지수, 환율 미적용'], ['nasdaq', 'NASDAQ', '달러 지수, 환율 미적용']] as const
 const won = (value: number | null, signed = true) => value === null ? '—' : formatMoney(value, 'KRW', signed)
+const issueLabels: Record<IndexIssue, string> = { restricted: '접근 제한', 'rate-limited': '요청 한도', error: '조회 오류', insufficient: '데이터 부족', 'out-of-range': '기간 미충족' }
 const tone = (value: number | null) => !value ? 'flat' : value > 0 ? 'up' : 'down'
 const kstDay = (iso: string) => new Date(Date.parse(iso) + 9 * 3_600_000).toISOString().slice(0, 10)
 const tradeText = (trade: ClosedTrade | null) => trade ? `${trade.name ?? trade.symbol} · ${trade.date} · ${formatMoney(trade.pnl, trade.currency, true)}` : '해당 거래 없음'
@@ -22,19 +24,23 @@ function Row({ label, value, note, state }: { label: string; value: string; note
   return <div><dt>{label}</dt><dd className="num" data-tone={state}>{value}</dd>{note && <small>{note}</small>}</div>
 }
 
-/** Benchmarks over the same dates, from the index history the site already serves. Anything it cannot cover is shown as unconfirmed. */
-function useIndexReturns(live: boolean, start: string | null, end: string) {
+/**
+ * Benchmarks over the same dates. KOSPI/KOSDAQ: the owner-only Toss daily index bars (the API has no KRX index history).
+ * S&P 500/NASDAQ: the US index history of the index pages. Each index succeeds or fails on its own, and only closes of
+ * days that are over are used: today's (KST) bar may still be a live value.
+ */
+function useIndexReturns(live: boolean, start: string | null, end: string, retry: number) {
   const [state, setState] = useState<Record<string, IndexReturn | 'loading'>>({})
   useEffect(() => {
     if (!live || !start) return
     let active = true
     setState(Object.fromEntries(benchmarks.map(([id]) => [id, 'loading'])))
     for (const [id] of benchmarks) {
-      financeService.getPriceHistory(id, '1Y').then(points => points, () => [])
-        .then(points => { if (active) setState(current => ({ ...current, [id]: indexReturn(points, start, end) })) })
+      loadBenchmark(id, start, end, retry)
+        .then(value => { if (active) setState(current => ({ ...current, [id]: value })) })
     }
     return () => { active = false }
-  }, [live, start, end])
+  }, [live, start, end, retry])
   return state
 }
 
@@ -94,7 +100,8 @@ export function Scorecard({ userId, live, usdKrw }: { userId: string; live: bool
   const start = chosenChallenge ? kstDay(chosenChallenge.startedAt) : account?.kind === 'paper' ? (account.cash.map(entry => entry.date).concat(first ?? []).sort()[0] ?? null) : first
   // The valuation day is the last price day the settlement used, not the moment the server finished processing it (settledAt).
   const end = finished ? challengeValuationDay(chosenChallenge!) : kstDay(new Date().toISOString())
-  const indexes = useIndexReturns(live, start, end)
+  const [indexRetry, setIndexRetry] = useState(0)
+  const indexes = useIndexReturns(live, start, end, indexRetry)
   // A settled challenge has the server's own final figures; they are what the member sees as the result.
   const settled = finished && chosenChallenge?.returnPercent !== undefined
   const accountReturn = settled ? chosenChallenge!.returnPercent! : finished ? null : result.returnPercent
@@ -161,8 +168,13 @@ export function Scorecard({ userId, live, usdKrw }: { userId: string; live: bool
         {split.unknown > 0 && <p className="data-message" data-state="info" role="status">환율 기록이나 현재 시세가 없는 {split.unknown}건은 제외했습니다. 현재 환율로 대체하지 않습니다.</p>}
       </>}
 
-      <h3>벤치마크 비교</h3>
-      {!start ? null : <p className="price-note">기간 {start} ~ {end}{finished ? '' : ' (오늘 기준)'} · 지수는 이 기간의 종가 기준 가격 수익률입니다. {chosenChallenge ? '' : '계좌 수익률은 거래·충전 시점이 달라 단순 비교 참고용입니다. '}지수 이력은 최근 1년까지 제공됩니다.</p>}
+      <h3 className="with-info">벤치마크 비교<DataSourceInfo label="벤치마크 데이터 출처">
+        <p><strong>KOSPI·KOSDAQ</strong> 토스증권 지수 일봉 종가(관리자 계정 전용) · 최대 400거래일 · KRX 확정 지수 이력이 아님</p>
+        <p><strong>S&P 500·NASDAQ</strong> Yahoo Finance via yfinance 일봉 종가 · 달러 지수, 환율 미적용 · 최대 550거래일</p>
+        <p><strong>계산 기준</strong> 시작일·종료일 당일 또는 그 이전 마지막 거래일 종가의 가격 수익률입니다. 오늘(KST) 봉은 쓰지 않습니다.</p>
+        <p><strong>초과수익률</strong> 내 수익률(원화) − 지수 수익률(%p). 원화 지수(KOSPI·KOSDAQ)에만 계산하며, 수익률이 확정되지 않았거나 지수를 확인하지 못하면 표시하지 않습니다.</p>
+      </DataSourceInfo></h3>
+      {!start ? null : <p className="price-note">기간 {start} ~ {end}{finished ? '' : ' (오늘 기준)'}{chosenChallenge ? '' : ' · 계좌 수익률은 거래·충전 시점이 달라 단순 비교 참고용'}</p>}
       <table className="scorecard-table"><thead><tr><th>지수</th><th>지수 수익률</th><th>내 수익률 대비</th></tr></thead><tbody>
         {benchmarks.map(([id, name, basis]) => {
           const value = indexes[id]
@@ -171,11 +183,12 @@ export function Scorecard({ userId, live, usdKrw }: { userId: string; live: bool
           const sameCurrency = id === 'kospi' || id === 'kosdaq'
           const excess = sameCurrency && known && accountReturn !== null ? accountReturn - known.percent! : null
           return <tr key={id}><td>{name}<small>{basis}</small></td>
-            <td className="num">{!value || value === 'loading' ? (live ? '조회 중' : '—') : known ? financialPercent(known.percent, true) : '미확인'}
-              {value && value !== 'loading' && value.percent === null && <small>{value.reason}</small>}</td>
+            <td className="num">{!value || value === 'loading' ? (live ? '조회 중' : '—') : known ? financialPercent(known.percent, true) : value.percent === null ? issueLabels[value.issue] : '미확인'}
+              {value && value !== 'loading' && (value.percent === null ? <small>{value.reason}</small> : <small>{value.from.date} → {value.to.date}</small>)}</td>
             <td className="num" data-tone={tone(excess)}>{excess === null ? '—' : `${financialPercent(excess, true)}p`}{!sameCurrency && <small>통화가 달라 초과수익률 미계산</small>}</td></tr>
         })}</tbody></table>
-      <p className="price-note">초과수익률 = 내 수익률(원화) − 지수 수익률(%p)이며 원화 지수(KOSPI·KOSDAQ)에만 계산합니다. S&P 500·NASDAQ은 달러 지수라 환율 변동을 반영한 비교가 아니므로 지수 수익률만 표시합니다. 수익률이 확정되지 않았거나 지수를 확인하지 못하면 표시하지 않습니다.</p>
+      {Object.values(indexes).some(value => value !== 'loading' && value.percent === null && (value.issue === 'error' || value.issue === 'rate-limited'))
+        && <p className="member-actions"><button type="button" className="button button-sm" onClick={() => setIndexRetry(value => value + 1)}>실패한 지수 다시 조회</button></p>}
     </>)}
   </section>
 }
