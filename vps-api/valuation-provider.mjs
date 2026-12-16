@@ -205,7 +205,10 @@ export function createValuationJob({ membership, krx, memberUs, rateHistory, clo
             if (before && before.hash === row.hash && before.status === row.status && before.reason === row.reason && row.status !== 'complete') continue
             entries.push(row)
           }
-          if (!entries.length) continue
+          if (!entries.length) {
+            if (summary.evaluated >= perRunCap) { resume = target.accountId; break pages }
+            continue
+          }
           const result = await membership.valuation('save', { member_id: target.userId, kind: target.kind, target: target.accountId,
             expected: target.revision, entries })
           if (result?.error === 'REVISION_CONFLICT' || result?.error === 'ACCOUNT_NOT_FOUND') summary.conflicts++

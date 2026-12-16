@@ -228,3 +228,21 @@ test('the fingerprint of a day changes with entries up to that day and with noth
   assert.notEqual(ledgerAt(later, '2026-12-14').hash, ledgerAt(before, '2026-12-14').hash)
   assert.notEqual(ledgerAt(edited, '2026-12-11').hash, ledgerAt(before, '2026-12-11').hash)
 })
+
+test('unchanged pending accounts, which save nothing, do not keep a later account waiting', async () => {
+  const waiting = paper([buy('2026-12-10', 1, 1000)], [])
+  const saved = [{ date: '2026-12-14', status: 'pending', reason: 'KR_CLOSE_PENDING', hash: ledgerAt(waiting, '2026-12-14').hash }]
+  const accounts = Array.from({ length: 401 }, (_, i) => ({ ...waiting, saved: i < 400 ? saved : [], userId: alice,
+    accountId: String(i).padStart(4, '0'), revision: 1 }))
+  const reached = []
+  const membership = { valuation: async (operation, args) => {
+    if (operation === 'targets') return accounts.filter(a => args.after_id === null || a.accountId > args.after_id).slice(0, 50)
+    reached.push(args.target)
+    return { saved: args.entries.length }
+  } }
+  const job = createValuationJob({ membership, krx: { closesOn: async () => ({ status: 'pending' }) }, clock: () => Date.parse('2026-12-15T00:00:00Z'), rateHistory: async () => null })
+  await job.run()
+  assert.deepEqual(reached, [])
+  await job.run()
+  assert.deepEqual(reached, ['0400'])
+})

@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { get as httpsGet } from 'node:https'
-import { link, lstat, mkdir, readFile, rename, unlink, writeFile, readdir, stat } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { link, mkdir, open, readFile, rename, unlink, writeFile, readdir, stat } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -539,9 +540,15 @@ export function createKrxProvider({
   async function readIndexDay(market, date) {
     let stored
     try {
-      const info = await lstat(indexFile(market, date))
-      if (!info.isFile() || info.size > 65_536) return null
-      stored = JSON.parse(await readFile(indexFile(market, date), 'utf8'))
+      // One open without following links, and type and size read from that same handle.
+      const handle = await open(indexFile(market, date), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+      try {
+        const info = await handle.stat()
+        if (!info.isFile() || info.size > 65_536) return null
+        stored = JSON.parse(await handle.readFile('utf8'))
+      } finally {
+        await handle.close()
+      }
     } catch (error) {
       return error.code === 'ENOENT' ? undefined : null
     }
