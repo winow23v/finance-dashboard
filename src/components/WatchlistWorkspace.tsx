@@ -269,7 +269,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
 </td>
               <td data-label="등락" className={'num-col ' + (direction(quote?.changePercent) ?? '')} data-market={item.market}>
                 {quote?.changePercent != null ? <><span className="sr-only">{quote.changePercent > 0 ? '상승 ' : quote.changePercent < 0 ? '하락 ' : '보합 '}</span>{financialPercent(quote.changePercent, true)}</> : '—'}
-                {quote?.change != null && <small>{financialNumber(quote.change, item.market === 'US' ? 2 : 0, true)}</small>}</td>
+                {quote?.change != null && <small>{financialNumber(quote.change, item.market === 'US' ? 2 : 0, true)}{item.market === 'KR' && '원'}</small>}</td>
               <td data-label="거래량" data-empty={(quote?.volume ?? quote?.confirmed?.volume) == null || undefined} className="num-col">{(quote?.volume ?? quote?.confirmed?.volume) != null
                 ? <>{financialNumber((quote!.volume ?? quote!.confirmed!.volume)!, 0)}{quote!.live && <small>{quote!.confirmed!.tradingDate.slice(5)}</small>}</> : <span className="muted" aria-label="자료 없음">—</span>}</td>
               <td data-label="거래대금" data-empty={(quote?.turnover ?? quote?.confirmed?.turnover) == null || undefined} className="num-col">{(quote?.turnover ?? quote?.confirmed?.turnover) != null
@@ -277,7 +277,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
               <td data-label="핵심 사업" data-empty={!owner || undefined} className="ws-summary">{!owner ? <small>—</small>
                 : <BusinessLine comment={comments.get(key)} profile={profile} loading={commentState === 'loading'} />}</td>
               <td className="ws-row-actions">
-                <button type="button" className="icon-button" aria-expanded={expanded} aria-label={nameOf(key) + ' 상세 정보'} onClick={() => setOpen(expanded ? undefined : section.id + key)}><Info size={15} aria-hidden="true" /></button>
+                <button type="button" className="icon-button" aria-expanded={expanded} aria-label={nameOf(key) + ' 상세 정보'} onClick={() => setOpen(expanded ? undefined : section.id + key)}><Info size={14} strokeWidth={1.75} aria-hidden="true" /></button>
                 {/* The whole row is the link; the arrow only says so (the name is the keyboard target). */}
                 <ChevronRight className="ws-go" size={18} aria-hidden="true" />
               </td>

@@ -1105,7 +1105,7 @@ span.chart-body { display: block; }
 .ws-name { display: inline-flex; align-items: center; min-height: 32px; font-weight: 700; }
 .ws-table td.ws-summary { white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .ws-row-actions { text-align: right; white-space: normal; }
-.ws-row-actions .icon-button { width: 32px; height: 32px; border-color: transparent; }
+.ws-row-actions .icon-button { width: 32px; height: 32px; border-color: transparent; background: transparent; color: var(--muted); }
 .ws-table tr[data-open] > * { background: var(--surface-elevated); }
 .ws-table tr:has(:focus-visible) > * { box-shadow: inset 0 1px var(--focus-ring); }
 .ws-table .ws-detail > td { padding: var(--space-4); background: var(--background); text-align: left; white-space: normal; }
@@ -1122,17 +1122,22 @@ span.chart-body { display: block; }
 @container dashboard (max-width: 1100px) {
   .ws-table, .ws-table tbody { display: block; }
   .ws-table thead { display: none; }
-  .ws-table tbody tr:not(.ws-detail) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-3); padding: var(--space-4) 0; border-bottom: 1px solid var(--line); }
+  .ws-table tbody tr:not(.ws-detail) { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+  .ws-table tbody tr:not(.ws-detail) > th small { line-height: 1.35; }
+  .ws-table tbody tr:not(.ws-detail) > td[data-label] small { line-height: 1.35; }
+  .ws-row th .sparkline { display: block; height: 18px; margin-top: 2px; }
   .ws-table tbody tr:not(.ws-detail) > * { padding: 0; border: 0; text-align: left; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
   .ws-table tbody tr:not(.ws-detail) > th { grid-column: 1; }
   .ws-table tbody tr:not(.ws-detail) > td[data-label="현재가"] { grid-column: 2; grid-row: 1; text-align: right; font-size: .9375rem; font-weight: 600; }
-  .ws-table tbody tr:not(.ws-detail) > td[data-label="등락"] { grid-column: 2; grid-row: 2; text-align: right; }
+  .ws-table tbody tr:not(.ws-detail) > td[data-label="등락"] { grid-column: 2; grid-row: 2; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 0 6px; }
   .ws-table td[data-label="거래량"], .ws-table td[data-label="거래대금"] { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: baseline; font-size: .75rem; }
   .ws-table td[data-label="거래량"]::before, .ws-table td[data-label="거래대금"]::before { content: attr(data-label); color: var(--muted); }
   .ws-table tbody tr:not(.ws-detail) > td.ws-summary { grid-column: 1 / -1; max-width: none; }
   .ws-table tbody tr:not(.ws-detail) > td[data-empty] { display: none; }
-  .ws-table tbody tr:not(.ws-detail) > td.ws-row-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: var(--space-2); }
-  .ws-row-actions .icon-button { width: 44px; height: 44px; border-color: var(--line); }
+  .ws-table tbody tr:not(.ws-detail) > td.ws-row-actions { grid-column: 3; grid-row: 1 / span 2; display: flex; align-items: center; margin-right: -12px; }
+  .ws-row-actions .icon-button { width: 44px; height: 44px; }
+  .ws-row-actions .ws-go { display: none; }
+  .ws-table td.ws-summary .ws-comment strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .ws-detail, .ws-detail > td { display: block; }
   .ws-overview .data-table, .ws-overview tbody { display: block; }
   .ws-overview thead { display: none; }

@@ -745,7 +745,7 @@ details[open] > summary > .lucide-chevron-down { transform: rotate(180deg); }
   /* Volume and turnover share one line under the name and price. */
   .ws-table tbody tr:not(.ws-detail) > th { grid-row: 1 / span 2; }
   .ws-table tbody tr:not(.ws-detail) > td[data-label="거래량"] { grid-column: 1; grid-row: 3; flex-wrap: nowrap; white-space: nowrap; }
-  .ws-table tbody tr:not(.ws-detail) > td[data-label="거래대금"] { grid-column: 2; grid-row: 3; flex-wrap: nowrap; white-space: nowrap; justify-self: end; }
+  .ws-table tbody tr:not(.ws-detail) > td[data-label="거래대금"] { grid-column: 2 / -1; grid-row: 3; flex-wrap: nowrap; white-space: nowrap; justify-self: end; }
 }
 
 /* ---- v3.9: stock detail: chart controls, closed advanced section, level actions, invite, scroll to top ---- */
@@ -1065,7 +1065,6 @@ input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), se
 .journal-period-fields input::-webkit-date-and-time-value { text-align: left; }
 .journal-period-fields > p, .journal-period-actions { grid-column: 1 / -1; margin: 0; }
 .side-card-head h2 .info-tip { flex: none; }
-.signal-overlap { margin-bottom: 0; }
 
 .screen-part + .screen-part { margin-top: 12px; }
 .screen-part-title { margin: 8px 0 2px; font-size: var(--text-caption); font-weight: 600; color: var(--muted); }
