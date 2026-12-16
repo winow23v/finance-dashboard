@@ -80,24 +80,25 @@ export const groups: readonly { id: string; name: string; signals: string[] }[] 
   { id: 'flow', name: '기관·외국인 수급', signals: ['flow-joint', 'flow-streak'] },
 ]
 
-export type ScreenPrefs = { market: MarketFilter; view: 'signal' | 'state'; group: string }
+export type ScreenPrefs = { market: MarketFilter; view: 'signal' | 'state'; group: string; tab: 'signals' | 'discovery' }
 const prefsKey = 'finance.screener.view'
 export function loadPrefs(): ScreenPrefs {
   const value = guestPreferences.load(prefsKey) as Partial<ScreenPrefs> | undefined
   return { market: value?.market === 'KR' || value?.market === 'US' ? value.market : 'all',
+    tab: value?.tab === 'discovery' ? 'discovery' : 'signals',
     view: value?.view === 'state' ? 'state' : 'signal', group: groups.some(group => group.id === value?.group) ? value!.group! : 'all' }
 }
 export const savePrefs = (prefs: ScreenPrefs) => { guestPreferences.save(prefsKey, prefs) }
 
 const etfExchange = /^(XL[A-Z]{1,2}|VOO|SCHD)$/
 /** The listing a row links to and stars: the member's own watchlist entry first, then the known catalog. */
-export function listingOf(row: ScreenRow, watchlist: readonly MarketSymbol[]): MarketSymbol {
+export function listingOf(row: Pick<ScreenRow, 'm' | 's'>, watchlist: readonly MarketSymbol[]): MarketSymbol {
   if (row.m === 'KR') return { market: 'KR', exchange: 'XKRX', symbol: row.s }
   return watchlist.find(item => item.market === 'US' && item.symbol === row.s)
     ?? marketListings.find(entry => entry.listing.market === 'US' && entry.listing.symbol === row.s)?.listing
     ?? { market: 'US', exchange: etfExchange.test(row.s) ? 'ARCX' : 'XNAS', symbol: row.s }
 }
-export const rowName = (row: ScreenRow) => row.n !== row.s ? row.n
+export const rowName = (row: Pick<ScreenRow, 'm' | 's' | 'n'>) => row.n !== row.s ? row.n
   : findMarketListing(listingOf(row, []))?.name ?? row.n
 
 const signed = (value: unknown, suffix = '%') => typeof value === 'number' ? financialPercent(value, true).replace('%', suffix) : '—'

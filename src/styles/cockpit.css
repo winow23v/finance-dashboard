@@ -1073,3 +1073,71 @@ input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), se
 :root { --market-heading-height: 64px; --fixed-header-height: 48px; }
 @media (max-width: 1199.98px) { :root { --fixed-header-height: 100px; } }
 html:has(.market-explorer .page-heading) { scroll-padding-top: calc(var(--fixed-header-height) + var(--market-heading-height) + env(safe-area-inset-top) + 8px); }
+
+/* v3.22 auto-discovery */
+.discovery-meta { display: flex; align-items: center; gap: 4px 14px; }
+.discovery-meta dl { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; font-size: .8125rem; }
+.discovery-meta dl > div { display: flex; gap: 6px; align-items: baseline; }
+.discovery-meta dt { color: var(--muted); }
+.discovery-meta dd { margin: 0; font-weight: 650; }
+.discovery-states { justify-self: start; }
+.discovery-list { min-width: 0; }
+.discovery-list > .button { justify-self: start; margin-top: 8px; }
+.discovery-scroll { max-width: 100%; overflow-x: auto; }
+.discovery-table { width: 100%; border-collapse: collapse; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.discovery-table :is(th, td) { padding: 6px 6px; border-bottom: 1px solid var(--border-subtle); text-align: left; vertical-align: middle; }
+.discovery-table thead th { color: var(--muted); font-size: .75rem; font-weight: 650; white-space: nowrap; }
+.discovery-table td.num, .discovery-table thead th:is(:nth-child(3), :nth-child(4)) { text-align: right; white-space: nowrap; }
+.discovery-table tbody th { min-width: 108px; }
+.discovery-table tbody th a { display: block; font-weight: 700; color: inherit; overflow-wrap: anywhere; }
+.discovery-table tbody th small { display: block; color: var(--muted); font-size: var(--text-caption); font-weight: 400; }
+.discovery-table td:first-child { padding: 0; width: 44px; }
+.discovery-table .watch-star { min-width: 44px; min-height: 44px; }
+.discovery-reason { min-width: 130px; color: var(--muted); }
+.discovery-none { color: var(--muted); }
+.discovery-actions { white-space: nowrap; text-align: right !important; width: 1%; }
+.discovery-actions .info-tip { margin: -12px -6px -12px -10px; vertical-align: middle; }
+.discovery-actions .button { display: inline-flex; align-items: center; margin-left: 10px; }
+.discovery-state { font-weight: 700; white-space: nowrap; }
+.discovery-state[data-state="new"] { color: var(--accent-text, var(--text)); }
+.discovery-state[data-state="kept"] { color: var(--text); }
+.discovery-state[data-state="released"] { color: var(--muted); }
+.discovery-risks { display: flex; flex-wrap: wrap; gap: 2px 6px; font-size: var(--text-caption); color: var(--muted); }
+.discovery-row { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+.discovery-row > .info-tip { margin: 0; }
+.discovery-evidence ul { margin: 2px 0 0; padding-left: 1.1em; }
+.discovery-values { display: grid; gap: 2px; margin: 0; }
+.discovery-values > div { display: flex; justify-content: space-between; gap: 12px; }
+.discovery-values dt { color: var(--muted); }
+.discovery-values dd { margin: 0; font-variant-numeric: tabular-nums; }
+.info-tip-content:has(.discovery-evidence) { max-height: min(60dvh, var(--radix-popover-content-available-height)); overflow-y: auto; }
+
+/* v3.22 challenge progress: assets and the trade button first, schedule beside them on wide screens */
+.challenge-main { gap: 14px; }
+.challenge-head { display: flex; align-items: center; gap: 4px 6px; min-width: 0; }
+.challenge-head h2 { margin: 0; min-width: 0; font-size: 1rem; }
+.challenge-head > b { margin-left: auto; flex: none; font-size: .8125rem; }
+.info-tip.challenge-rules-tip { flex: none; margin: -12px -14px; border: 0; background: none; }
+.info-tip-content:has(.rule-list) { max-height: min(70dvh, var(--radix-popover-content-available-height)); overflow-y: auto; }
+.challenge-layout { display: grid; gap: 16px 32px; grid-template-columns: minmax(0, 1fr); }
+.challenge-assets { display: grid; gap: 10px; min-width: 0; align-content: start; }
+.challenge-core { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px 16px; }
+.challenge-core-figures { display: grid; gap: 4px; min-width: 0; }
+.challenge-core-figures h3 { margin: 0; font-size: .8125rem; font-weight: 600; color: var(--muted); }
+.challenge-core-figures .account-return { margin: 0; }
+.challenge-progress { display: grid; gap: 12px; min-width: 0; align-content: start; padding-top: 14px; border-top: 1px solid var(--border-subtle); }
+.challenge-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 0; }
+.challenge-facts > div { display: grid; gap: 2px; min-width: 0; align-content: start; }
+.challenge-facts dt { color: var(--muted); font-size: .75rem; }
+.challenge-facts dd { margin: 0; font-size: .875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.challenge-facts .challenge-left { grid-column: 1 / -1; }
+.challenge-facts .challenge-left dd { font-size: 1.125rem; font-weight: 700; }
+.challenge-markets { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.challenge-markets li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 8px; font-size: .8125rem; }
+.challenge-markets span { color: var(--muted); }
+.challenge-markets small { flex-basis: 100%; color: var(--muted); font-size: var(--text-caption); font-variant-numeric: tabular-nums; }
+.challenge-zone { margin: 0; color: var(--muted); font-size: var(--text-caption); }
+@container dashboard (min-width: 820px) {
+  .challenge-layout { grid-template-columns: minmax(0, 1.75fr) minmax(250px, 1fr); }
+  .challenge-progress { padding-top: 0; border-top: 0; padding-left: 24px; border-left: 1px solid var(--border-subtle); }
+}
