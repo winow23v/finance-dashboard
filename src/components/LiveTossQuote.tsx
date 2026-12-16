@@ -50,7 +50,7 @@ export function StockPrice({ state, closeLabel }: { state: StockQuote; closeLabe
   const quote = state.selected
   if (!quote) return null
   const change = quote.change != null && quote.changePercent != null
-    ? <Change market={state.market} quote={{ change: quote.change, percent: quote.changePercent }} detailed /> : null
+    ? <Change market={state.market} won={state.market === 'KR'} quote={{ change: quote.change, percent: quote.changePercent }} detailed /> : null
   if (!quote.live) return <div className="analysis-price">
     <small>{closeLabel}</small>
     <strong className={state.market === 'US' ? 'us-quote-price' : undefined} title={String(quote.price)}>{formatAnalysisPrice(quote.price, unit(state.market))}</strong>

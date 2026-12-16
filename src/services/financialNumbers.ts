@@ -22,8 +22,14 @@ export function financialNumber(value: number | null | undefined, digits: Precis
   return (value < 0 ? '-' : value > 0 && signed ? '+' : '') + format.format(amount)
 }
 
+const percent = new Intl.NumberFormat('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+/** Returns and change rates are rounded to two places for display (-1.2999 → -1.30%); callers keep the unrounded value.
+ * A value that rounds to zero carries no sign. */
 export function financialPercent(value: number | null | undefined, signed = false) {
-  return value == null || !Number.isFinite(value) ? missing : financialNumber(value, 2, signed) + '%'
+  if (value == null || !Number.isFinite(value)) return missing
+  const amount = percent.format(Math.abs(value))
+  const sign = amount === '0.00' ? '' : value < 0 ? '-' : signed ? '+' : ''
+  return sign + amount + '%'
 }
 
 export function shareVolume(value: number | null | undefined) {
