@@ -51,7 +51,8 @@ function Table({ rows, strategy, date }: { rows: DiscoveryRow[]; strategy: Strat
         <th scope="row"><a href={stockHref(listing)}>{name}</a><small>{row.m === 'KR' ? row.x : '미국'} · {row.s}</small></th>
         <td className="num">{closeText(row)}</td>
         <td className={'num ' + tone(row.change)}>{changeText(row)}</td>
-        <td><span className="discovery-state" data-state={shown.st}>{stateLabels[shown.st]}</span> {list.map(item => strategyById(item.id)?.name ?? item.id).join(', ')}</td>
+        <td className="discovery-strategies"><span className="discovery-state" data-state={shown.st}>{stateLabels[shown.st]}</span>
+          {list.map(item => <span key={item.id} className="discovery-strategy">{strategyById(item.id)?.name ?? item.id}</span>)}</td>
         <td className="discovery-reason">{reasonText(row, strategy)}</td>
         <td>{row.risks.length ? <Risks row={row} /> : <span className="discovery-none">—</span>}</td>
         <td className="num">{shown.first}</td>
@@ -73,8 +74,8 @@ function Rows({ rows, strategy, date }: { rows: DiscoveryRow[]; strategy: Strate
         <span className="screen-name"><strong>{name}</strong><small>{row.m === 'KR' ? row.x : '미국'} · {row.s}</small></span>
         <span className="screen-signal">
           <b>{strategyById((strategy !== 'all' ? strategy : list[0]?.id) ?? '')?.name}{strategy === 'all' && list.length > 1 && <span className="screen-extra"> 외 {list.length - 1}개</span>}</b>
-          <small><span className="discovery-state" data-state={shown.st}>{stateLabels[shown.st]}</span> {reasonText(row, strategy)}</small>
-          <small className="num">최초 발굴 {shown.first}</small>
+          <small><span className="discovery-state" data-state={shown.st}>{stateLabels[shown.st]}</span> <span className="num">· 최초 {shown.first}</span></small>
+          <small className="discovery-reason">{reasonText(row, strategy)}</small>
           <Risks row={row} />
         </span>
         <span className="screen-metric num">{closeText(row)} <span className={tone(row.change)}>{changeText(row)}</span></span>
