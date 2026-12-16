@@ -32,6 +32,7 @@ import { ProviderError, withHealthMetadata } from './public-provider.mjs'
 import { createIndexSnapshot, marketIndices } from './market-index-provider.mjs'
 import { configureMemberUsMarket, usTickerSchema } from './us-market-provider.mjs'
 import { createScreener } from './screener-provider.mjs'
+import { createDiscovery } from './discovery-store-provider.mjs'
 import { listView, overviewView, signals, stateNames } from './signals-provider.mjs'
 import { configureMemberKrx, createKrxProvider, memberKrxCacheDir } from './krx-provider.mjs'
 import { createAnalysisProvider } from './analysis-provider.mjs'
@@ -112,6 +113,7 @@ export async function buildApp({
   challengeFills,
   // Daily account valuation job (FINANCE_DAILY_VALUATION=1). 0 keeps it off; the read route exists either way.
   valuationEveryMs = 0,
+  discoveryFile,
   consentRateLimit = 20,
   fx = createFxProvider(),
   ecos = createEcosProvider(),
@@ -696,7 +698,14 @@ export async function buildApp({
 
   // Signal screener: approved members only; the KOSPI-relative signals use the owner-only feed and stay with the owner.
   if (membership && (memberKrx?.screenerSeries || memberUs?.screenerSeries)) {
-    const screener = createScreener({ krx: memberKrx?.screenerSeries ? memberKrx : undefined, memberUs: memberUs?.screenerSeries ? memberUs : undefined, toss, log: entry => console.info(JSON.stringify(entry)) })
+    const log = entry => console.info(JSON.stringify(entry))
+    const discovery = createDiscovery({ file: discoveryFile, log })
+    const screener = createScreener({ krx: memberKrx?.screenerSeries ? memberKrx : undefined, memberUs: memberUs?.screenerSeries ? memberUs : undefined, toss, discovery, log })
+    // Auto-discovery only reads what the screener's batch run stored: a request here never calculates.
+    app.get('/api/v1/discovery', { schema: { querystring: noQuery } }, () => discovery.view({
+      supported: { KR: Boolean(memberKrx?.screenerSeries), US: Boolean(memberUs?.screenerSeries) },
+      stale: { KR: memberKrx?.screenerStale && (() => memberKrx.screenerStale()) },
+    }))
     const owner = request => Boolean(membership.isAdmin(request.memberUser?.id))
     // Signals follow newly collected bars without waiting for a member to open the screen. The check reads saved
     // files only, and a market is recalculated only when its data version changed.
@@ -983,6 +992,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       memberUs,
       challengeSettleMs: 60_000,
       valuationEveryMs: process.env.FINANCE_DAILY_VALUATION === '1' ? 30 * 60_000 : 0,
+      discoveryFile: process.env.FINANCE_MEMBER_KRX === '1' ? join(memberKrxCacheDir(), 'discovery-v1.json') : undefined,
       // Opt-in (US_INTRADAY_QUOTES=1 or FINNHUB_API_KEY); without either the US screens keep the daily close.
       usIntraday: memberUs ? configureUsIntraday() : undefined,
       // Opt-in (CBOE_VIX_DAILY=1, off by default pending Cboe consent): admin-only VIX daily close, memory cache only.

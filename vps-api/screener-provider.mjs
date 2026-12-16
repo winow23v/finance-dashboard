@@ -12,28 +12,32 @@ const checkEveryMs = 5 * 60_000
 const retryMs = 60 * 60_000
 const krMarkets = ['KOSPI', 'KOSDAQ']
 
-export function createScreener({ krx, memberUs, toss, clock = Date.now, log = () => {} }) {
+export function createScreener({ krx, memberUs, toss, discovery, clock = Date.now, log = () => {} }) {
   let snapshot, checkedAt = -Infinity, building
   const results = {} // market -> { version, meta, hits, computedAt, computeMs, staleAt, failed }
 
-  async function screen(stocks, market, exchange, context, date, hits, undetermined) {
+  // `sink` is the auto-discovery collector of this run: it judges the same loaded bars, so nothing is read twice.
+  async function screen(stocks, market, exchange, context, date, hits, undetermined, sink) {
     let analyzed = 0, insufficient = 0, delayed = 0, estimated = 0, count = 0
     const staleAt = []
     for (const stock of stocks) {
       if (++count % 50 === 0) await yieldLoop()
       // A series that does not reach the market's latest confirmed day is not judged as if it did.
-      if (stock.bars.at(-1)?.date !== date) { delayed++; continue }
+      const info = { m: market, x: typeof exchange === 'function' ? exchange(stock.symbol) : exchange, s: stock.symbol, n: stock.name }
+      if (stock.bars.at(-1)?.date !== date) { sink?.add(info, stock.bars, date); delayed++; continue }
       if (stock.bars.length < thresholds.emaMinBars) insufficient++
-      if (stock.bars.length < 2) continue
+      if (stock.bars.length < 2) { sink?.add(info, stock.bars, date); continue }
       analyzed++
       if (stock.staleAt !== undefined) staleAt.push(stock.staleAt)
       if (!stock.bars.slice(-(thresholds.turnoverAverage + 1)).every(bar => Number.isFinite(bar.turnover))) estimated++
-      hits.push(...screenSymbol({ m: market, x: typeof exchange === 'function' ? exchange(stock.symbol) : exchange, s: stock.symbol, n: stock.name }, stock.bars, context, undetermined))
+      const found = screenSymbol(info, stock.bars, context, undetermined)
+      hits.push(...found)
+      sink?.add(info, stock.bars, date, found, stock.staleAt)
     }
     return { counts: { analyzed, insufficient, delayed, estimated }, staleAt }
   }
 
-  async function korea() {
+  async function korea(sink) {
     let index
     if (toss?.enabled && toss.configured) {
       index = await toss.indicatorCandles('KOSPI', { interval: '1d', count: 200 })
@@ -50,7 +54,7 @@ export function createScreener({ krx, memberUs, toss, clock = Date.now, log = ()
     // Both boards are judged on the same latest day; a board collected later is counted as delayed, not as current.
     total.tradingDate = series.map(([, found]) => found.date).sort().at(-1)
     for (const [market, found] of series) {
-      const { counts } = await screen(found.stocks, 'KR', market, { index }, total.tradingDate, hits, undetermined)
+      const { counts } = await screen(found.stocks, 'KR', market, { index }, total.tradingDate, hits, undetermined, sink)
       total.universe += found.stocks.length + found.suspended
       total.suspended += found.suspended
       total.basisBreak += found.basisBreak
@@ -58,18 +62,20 @@ export function createScreener({ krx, memberUs, toss, clock = Date.now, log = ()
     }
     // A board that has not reached the judged day is named, so a partial result is never read as the whole market.
     const pendingBoards = series.filter(([, found]) => found.date !== total.tradingDate).map(([market]) => market)
+    await sink?.finish({ date: total.tradingDate, suspended: total.suspended, complete: !pendingBoards.length })
     return { meta: { ...total, undetermined, index: index ? 'KOSPI' : null, flows: false, pendingBoards }, hits,
       // A series that has not reached the judged day yet is asked for again as well.
       retry: !index?.has(total.tradingDate) && Boolean(toss?.enabled && toss.configured) }
   }
 
-  async function america() {
+  async function america(sink) {
     const series = await memberUs.screenerSeries()
     const date = series.stocks.map(stock => stock.bars.at(-1)?.date).filter(Boolean).sort().at(-1) ?? null
     const index = series.index.length ? new Map(series.index.map(bar => [bar.date, bar.close])) : undefined
     const hits = [], undetermined = {}
     const stocks = series.stocks.map(stock => ({ ...stock, name: usNames[stock.symbol] ?? stock.symbol }))
-    const { counts, staleAt } = await screen(stocks, 'US', 'US', { index }, date, hits, undetermined)
+    const { counts, staleAt } = await screen(stocks, 'US', 'US', { index }, date, hits, undetermined, sink)
+    await sink?.finish({ date, unreadable: series.failed })
     return { meta: { tradingDate: date, universe: series.stocks.length + series.failed, suspended: 0, basisBreak: 0, failed: series.failed, ...counts, undetermined,
       index: index ? 'S&P 500' : null, flows: false }, hits, staleAt, retry: series.failed > 0 }
   }
@@ -85,9 +91,10 @@ export function createScreener({ krx, memberUs, toss, clock = Date.now, log = ()
       if (previous && !previous.failed && previous.version === version && !(previous.retry && clock() - previous.computedAt > retryMs)) continue
       const started = clock()
       try {
-        const result = await run()
+        const result = await run(await discovery?.begin(market, version))
         results[market] = { ...result, version, computedAt: clock(), computeMs: clock() - started }
       } catch (error) {
+        discovery?.fail(market)
         log({ event: 'screener-failed', market, code: error?.code ?? 'SCREENER_FAILED' })
         // The last good result stays, marked with its own date; it is never presented as the newest.
         results[market] = { ...(previous?.meta?.tradingDate ? previous : { hits: [] }), failed: true }

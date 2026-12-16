@@ -301,6 +301,8 @@ test('screener routes are for approved members only and collect nothing', async 
   const headers = { authorization: 'Bearer test.ok.token' }
   assert.equal((await app.inject('/api/v1/screener')).statusCode, 401)
   assert.equal((await app.inject({ url: '/api/v1/screener', headers })).statusCode, 403)
+  assert.equal((await app.inject('/api/v1/discovery')).statusCode, 401)
+  assert.equal((await app.inject({ url: '/api/v1/discovery', headers })).statusCode, 403)
   status = 'approved'
   const response = await app.inject({ url: '/api/v1/screener?watch=US:AAPL', headers })
   assert.equal(response.statusCode, 200, response.body)
@@ -313,6 +315,8 @@ test('screener routes are for approved members only and collect nothing', async 
   assert.equal((await app.inject({ url: '/api/v1/screener/signals/nope', headers })).statusCode, 400)
   assert.equal((await app.inject({ url: '/api/v1/screener/states/held', headers })).statusCode, 200)
   assert.equal((await app.inject({ url: '/api/v1/screener?watch=../x', headers })).statusCode, 400)
+  // Auto-discovery sits behind the same approval gate and serves the stored result only.
+  assert.equal((await app.inject({ url: '/api/v1/discovery', headers })).json().markets.KR.status, 'unsupported')
 })
 
 test('a later bar without turnover does not change an earlier judgment, and a held break keeps its line', () => {
