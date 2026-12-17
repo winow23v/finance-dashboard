@@ -11,7 +11,7 @@ import { discoveryConfig, exclusionOf, usFunds } from './discovery-signals-provi
 import { createDiscovery } from './discovery-store-provider.mjs'
 import { listView, overviewView, screenSymbol, thresholds } from './signals-provider.mjs'
 import { usNames } from './us-overview-provider.mjs'
-import { appSymbol, lastFinalUsDay, lastTradingDayOnOrBefore } from './us-master-provider.mjs'
+import { appSymbol, lastFinalUsDay, lastTradingDayOnOrBefore, missingBetween } from './us-master-provider.mjs'
 
 export const tossDiscoveryLimits = Object.freeze({
   symbols: 400, bars: 260, pauseMs: 800,
@@ -30,8 +30,10 @@ const transientErrors = new Set(['TOSS_UNAVAILABLE', 'TOSS_CONNECTION_ERROR', 'T
 const validSnapshot = value => value?.version === 1 && typeof value.date === 'string' && value.meta && typeof value.meta === 'object'
   && Array.isArray(value.hits) && Array.isArray(value.yahoo)
 
-// Series that no rule may read, discovery or signals: broken bars, or a last bar without trading.
-const unusable = (bars, date) => ['anomaly', 'suspended'].includes(exclusionOf(bars, date))
+// Series that no rule may read, discovery or signals: broken bars, a missing session, or a last bar without trading.
+const holed = bars => bars.some((bar, i) => i > 0 && missingBetween(bars[i - 1].date, bar.date))
+const broken = (bars, date) => exclusionOf(bars, date) === 'anomaly' || holed(bars)
+const unusable = (bars, date) => broken(bars, date) || exclusionOf(bars, date) === 'suspended'
 
 function barsThrough(rows, date, limit) {
   const byDay = new Map()
@@ -139,7 +141,7 @@ export function createTossUsDiscovery({ toss, master, memberUs, files = {}, cloc
           else if (!transientErrors.has(error?.code) || ++source.failures >= limits.transientFailures) source.stop(error)
         }
       }
-      if (bars.at(-1)?.date !== date || exclusionOf(bars, date) === 'anomaly') {
+      if (bars.at(-1)?.date !== date || broken(bars, date)) {
         const fallback = await yahooBars(item.symbol, date)
         if (fallback.length && (!bars.length || fallback.at(-1).date === date && !unusable(fallback, date))) { bars = fallback; yahoo.push(item.symbol) }
       }
@@ -148,8 +150,10 @@ export function createTossUsDiscovery({ toss, master, memberUs, files = {}, cloc
       if (!bars.length) { counts.failed++; collector.add(info, bars, date) }
       else if (bars.at(-1).date !== date) { counts.delayed++; collector.add(info, bars, date) }
       else if (unusable(bars, date)) {
-        counts[exclusionOf(bars, date) === 'suspended' ? 'suspended' : 'failed']++
-        collector.add(info, bars, date)
+        const suspended = !broken(bars, date)
+        counts[suspended ? 'suspended' : 'failed']++
+        // The store checks bars, not the calendar: a series with a missing session is handed over as unreadable.
+        collector.add(info, holed(bars) ? [] : bars, date)
       } else {
         if (bars.length < thresholds.emaMinBars) counts.insufficient++
         if (bars.length < 2) collector.add(info, bars, date)

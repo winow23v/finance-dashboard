@@ -101,6 +101,19 @@ test('broken bars and a last bar without trading produce no signals, as they pro
   assert.deepEqual((await job.discovery()).markets.US.rows.map(row => row.s), ['GOOD'])
 })
 
+test('a history with a missing session is replaced by the whole yfinance series, or excluded without one', async () => {
+  const holed = series(0.5).filter(bar => bar.tradingDate !== '2026-12-14')
+  const symbols = ['GOOD', 'HOLE', 'SWAP']
+  const toss = tossOf(symbols, symbol => ({ bars: symbol === 'GOOD' ? series(0.5) : holed }))
+  const job = runner({ toss, master: masterOf(...symbols.map(symbol => listing(symbol))), memberUs: yahooOf(['SWAP']) })
+  await job.discovery(); await job.settled()
+  const seen = new Map()
+  for (const state of Object.keys(stateNames)) for (const row of (await job.list({ state })).items) seen.set(row.s, row.src)
+  assert.deepEqual(Object.fromEntries(seen), { GOOD: 'toss', SWAP: 'yahoo' })
+  assert.deepEqual((await job.discovery()).markets.US.rows.map(row => row.s).sort(), ['GOOD', 'SWAP'])
+  assert.equal((await job.overview({})).markets.US.failed, 1)
+})
+
 test('the judged day is fixed: later bars are dropped, and the universe is capped', async () => {
   const later = [...series(0.5), { tradingDate: '2026-12-16', open: 1, high: 1, low: 1, close: 1, volume: 1 }]
   const symbols = ['AAAA', 'BBBB', 'CCCC']

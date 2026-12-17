@@ -141,7 +141,7 @@ export function lastTradingDayOnOrBefore(day) {
 }
 
 // A known trading session with no bar between two bars is a hole. Outside the kept calendar years only a long gap is detectable.
-function missingBetween(before, after) {
+export function missingBetween(before, after) {
   if ((Date.parse(after) - Date.parse(before)) / dayMs > 10) return true
   for (let time = Date.parse(before + 'T12:00:00Z') + dayMs; ; time += dayMs) {
     const day = new Date(time).toISOString().slice(0, 10)
