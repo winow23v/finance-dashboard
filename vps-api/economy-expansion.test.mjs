@@ -124,6 +124,23 @@ test('yields: January reads last year too; a failed refresh keeps the last publi
   assert.equal(kept.rows[1].value, 4.8)
 })
 
+test('yields: last year\'s file never stands in for a failed read of this year\'s', async () => {
+  let now = Date.parse('2026-12-17T12:00:00Z'), down = false
+  const read = createTreasuryYieldProvider({ clock: () => now, fetchImpl: async url => {
+    if (!String(url).includes('/2026/')) return new Response('Date,"2 Yr","10 Yr","30 Yr"\n12/31/2025,3.5,4.1,4.8')
+    if (down) throw new Error('offline')
+    return new Response(csv)
+  } })
+  assert.equal((await read()).rows[1].date, '2026-12-16')
+  now += 2 * 3_600_000
+  down = true
+  await read()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  const kept = await read()
+  assert.equal(kept.rows[1].date, '2026-12-16')
+  assert.equal(kept.refreshFailed, true)
+})
+
 test('FRED groups: dollar scale comes from the published units and an unknown one is refused', () => {
   const walcl = fredGroups.liquidity[0]
   const meta = units => ({ seriess: [{ id: 'WALCL', frequency_short: 'W', units }] })

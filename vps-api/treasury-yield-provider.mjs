@@ -50,10 +50,10 @@ export function createTreasuryYieldProvider({ fetchImpl = fetch, clock = Date.no
   }
   async function load() {
     const year = new Date(clock()).getUTCFullYear()
-    let days = await read(year).catch(error => error)
-    const current = Array.isArray(days) ? days : []
-    // In the first days of January the previous business day is in last year's file.
-    if (current.length < 2) days = [...current, ...await read(year - 1)]
+    // A failed read of this year's file is a failed refresh. Last year's file only completes one that was read: in the
+    // first days of January the previous business day is in it.
+    let days = await read(year)
+    if (days.length < 2) days = [...days, ...await read(year - 1)]
     const rows = summarizeYields(days)
     if (rows.every(row => row.value === null)) throw invalid()
     return { rows, collectedAt: new Date(clock()).toISOString() }
