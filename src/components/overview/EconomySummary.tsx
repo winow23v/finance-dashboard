@@ -2,17 +2,30 @@ import { ArrowUpRight, ArrowLeftRight } from 'lucide-react'
 import { latestRate, useFxLatest, type Currency } from '../../services/fxRates'
 import { financialRate } from '../../services/financialNumbers'
 import { href } from '../../services/routes'
+import { DataSourceInfo } from '../InfoTip'
+import { YieldTable } from '../economy/YieldTable'
+import { useSchedule, useYields } from '../../services/economicData'
+import { dDay, kstParts, upcomingMajor } from '../../services/economicSchedule'
+import { kstStamp } from '../../services/tossMarket'
 
 const pairs: readonly [Currency, string, number][] = [['USD', '달러 USD', 1], ['JPY', '엔 100 JPY', 100], ['EUR', '유로 EUR', 1]]
 
-/** Three reference rates from the response the header already loads; schedules and series stay on the economy page. */
+/** Reference rates, US Treasury yields and the next major releases; series and the full calendar stay on the economy page. */
 export function EconomySummary({ revision, live }: { revision: number; live: boolean }) {
   const latest = useFxLatest(revision, live)
+  const yields = useYields(live, revision)
+  const schedule = useSchedule(live, revision)
   const rows = pairs.map(([base, label, unit]) => ({ base, label, unit, value: latestRate(latest?.data, base, 'KRW') }))
   const date = rows.find(row => row.value?.observationDate)?.value?.observationDate
+  const delayed = latest?.refreshFailed || latest?.data?.refreshError
+  const today = kstParts(Date.now()).date
+  const upcoming = schedule?.data ? upcomingMajor(schedule.data.events, Date.now(), 3) : []
   return <section className="panel economy-summary" aria-labelledby="economy-summary-title">
     <header className="side-card-head">
-      <h2 id="economy-summary-title"><ArrowLeftRight size={16} strokeWidth={1.75} aria-hidden="true" />경제·환율</h2>
+      <h2 id="economy-summary-title"><ArrowLeftRight size={16} strokeWidth={1.75} aria-hidden="true" />경제·환율{live && (date || yields?.data) && <DataSourceInfo label="경제·환율 데이터 기준">
+        {date && <p><strong>환율</strong> ECB 기준환율 · 기준일 {date}</p>}
+        {yields?.data && <p><strong>미국채 금리</strong> {yields.data.source.name} 일일 고시 · {yields.data.rows.map(row => `${row.id.replace('Y', '년')} ${row.date ?? '미확인'}`).join(', ')} · 서버 조회 {kstStamp(yields.data.collectedAt)} · 변동은 전 영업일 대비 bp(0.01%p)</p>}
+      </DataSourceInfo>}</h2>
       <a className="text-link" href={href('economy')}>더 보기<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a>
     </header>
     {!live ? <p className="side-empty">실제 환율이 연결된 환경에서 제공합니다.</p>
@@ -21,7 +34,17 @@ export function EconomySummary({ revision, live }: { revision: number; live: boo
           : <>
             <dl className="economy-rates">{rows.map(row => <div key={row.base}><dt>{row.label}</dt>
               <dd className="num">{row.value?.rate == null ? '—' : financialRate(row.value.rate * row.unit, 'KRW') + '원'}</dd></div>)}</dl>
-            <p className="heatmap-meta">{date} ECB 기준환율{latest.refreshFailed || latest.data?.refreshError ? ' · 갱신 지연' : ''}</p>
+            {delayed && <p className="heatmap-meta" role="status">환율 갱신 지연 · {date} 값</p>}
           </>}
+    {live && <YieldTable result={yields} />}
+    {upcoming.length > 0 && <div className="economy-upcoming">
+      <h3>다가오는 주요 일정</h3>
+      <ul>{upcoming.map(entry => <li key={entry.date + entry.title}>
+        <time dateTime={entry.date} className="num">{entry.date.slice(5)}</time>
+        <span className="num muted">{entry.time.endsWith('KST') ? entry.time : '시각 미확정'}</span>
+        <a href={href('economy')}>{entry.title}</a>
+        <b className="num">{dDay(entry.date, today)}</b>
+      </li>)}</ul>
+    </div>}
   </section>
 }

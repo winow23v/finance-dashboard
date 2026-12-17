@@ -498,7 +498,10 @@ main { gap: 16px; padding-block: 20px 40px; }
 @media (prefers-reduced-transparency: reduce) { .gate-card { backdrop-filter: none; background: var(--bg-surface); } }
 /* Overview watch rows: identity | sparkline | price+change | star */
 .stock-list .watch-row:has(> .sparkline) { grid-template-columns: minmax(0, 1fr) 72px minmax(0, max-content) 44px; }
-.sparkline { display: block; width: 72px; height: 24px; }
+.sparkline { display: block; width: 72px; height: 24px; color: var(--muted); }
+.sparkline[data-tone="up"] { color: var(--up); }
+.sparkline[data-tone="down"] { color: var(--down); }
+.sparkline-empty { text-align: center; line-height: 24px; font-size: .75rem; }
 .sparkline polyline { stroke: var(--muted); }
 .sparkline[data-tone="up"] polyline { stroke: var(--up); }
 .sparkline[data-tone="down"] polyline { stroke: var(--down); }
@@ -1310,3 +1313,44 @@ button.trade-calendar-day:hover { border-color: var(--line); }
 .sheet.sheet-confirm .sheet-body { padding: 6px 16px 16px; }
 .sheet.sheet-confirm .confirm-message { margin: 0 0 14px; font-size: 14px; }
 @media (max-width: 767.98px) { .sheet.sheet-confirm { width: 100%; } .sheet.sheet-confirm .sheet-body { padding-bottom: calc(14px + env(safe-area-inset-bottom)); } }
+
+/* v3.23.5: published calendar, Treasury yields, indicator categories. */
+.market-calendar-select { display: none; }
+.market-calendar-dots i[data-kind="price"] { background: var(--warning, #d08b00); }
+.market-calendar-dots i[data-kind="jobs"], .market-calendar-dots i[data-kind="growth"] { background: #2f9e6b; }
+.market-calendar-dots i[data-kind="policy"] { background: var(--accent); }
+.market-calendar-dots i[data-kind="treasury"] { background: var(--muted); }
+.market-calendar-what [data-status="변경"] { color: var(--text); font-weight: 650; }
+@media (max-width: 767.98px) {
+  .market-calendar-categories { display: none !important; }
+  .market-calendar-select { display: block; min-height: 44px; min-width: 0; padding: 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); color: var(--text); font-size: 16px; }
+}
+.yield-table { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: .8125rem; }
+.yield-table th, .yield-table td { padding: 7px 0; border-top: 1px solid var(--border); text-align: right; }
+.yield-table thead th { border-top: 0; padding-block: 2px; color: var(--muted); font-size: .6875rem; font-weight: 600; }
+.yield-table th:first-child { text-align: left; font-weight: 600; }
+.yield-table td.up { color: var(--up); } .yield-table td.down { color: var(--down); }
+.economy-upcoming { margin-top: 14px; }
+.economy-upcoming h3 { margin: 0 0 4px; font-size: .75rem; color: var(--muted); font-weight: 650; }
+.economy-upcoming ul { margin: 0; padding: 0; list-style: none; }
+.economy-upcoming li { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--border); font-size: .8125rem; }
+.economy-upcoming li a { color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.economy-upcoming li b { font-weight: 650; }
+@media (max-width: 480px) {
+  .economy-upcoming li { grid-template-columns: auto minmax(0, 1fr) auto; row-gap: 0; }
+  .economy-upcoming li a { grid-column: 1 / -1; grid-row: 2; }
+}
+.indicator-groups > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; font-weight: 650; }
+.indicator-groups-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
+.indicator-groups-head .periods { min-width: 0; flex-wrap: wrap; }
+.indicator-group-rows { margin: 8px 0 0; padding: 0; list-style: none; }
+.indicator-group-rows li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.indicator-group-rows li > span { display: grid; gap: 2px; min-width: 0; }
+.indicator-group-rows li > span:last-child { text-align: right; flex-shrink: 0; }
+.indicator-group-rows strong { font-size: .8125rem; font-weight: 600; }
+.indicator-group-rows small { color: var(--muted); font-size: .6875rem; }
+.market-environment dd { display: grid; gap: 6px; text-align: right; }
+.market-environment dd span { display: grid; gap: 1px; font-size: .75rem; font-weight: 500; }
+.market-environment dd small { color: var(--muted); font-size: .6875rem; }
+/* The question opens with its safe button focused: the ring stays for keyboard users, drawn close to the button. */
+.sheet.sheet-confirm .confirm-actions .button:focus-visible { outline-width: 1px; outline-offset: 0; }

@@ -378,7 +378,7 @@ function TradeList({ trades }: { trades: ChallengeData['trades'] }) {
       {ownerName(tx) ?? tx.name ?? tx.symbol} <span className="num">{quantityText(tx.quantity)}주 @ {formatMoney(tx.price, tx.currency)}</span>
       <small className="num">체결 금액 {won(tx.amountKrw)}{charges(tx) > 0 && ` · 수수료·세금 ${formatMoney(charges(tx), tx.currency)}`}</small>
       <small className="num trade-basis"><span>시세 관측 {kstText(tx.priceObservedAt)}</span>
-        {tx.fxRate && <span>적용 환율 {financialRate(tx.fxRate, 'KRW')}{tx.fxDate && ` · ${tx.fxDate}`}</span>}
+        {tx.fxRate && <span>USD/KRW {financialRate(tx.fxRate, 'KRW')}</span>}
         <DataSourceInfo label="체결 데이터 출처">
           <p><strong>가격 출처</strong> {tx.priceSource}</p>
           <p><strong>시세 관측</strong> {kstText(tx.priceObservedAt)}</p>

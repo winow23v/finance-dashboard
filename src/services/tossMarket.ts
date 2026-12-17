@@ -85,6 +85,17 @@ export function tossIndexNote(reading: { tradingDate: string; observedAt: string
   return `토스 최근 시세 · ${part.month}-${part.day} ${part.hour}:${part.minute}`
 }
 
+/** The state of a Toss index reading in the few characters a phone ticker tile has. Provider and full time stay behind ⓘ. */
+export function tossIndexShort(reading: { tradingDate: string; observedAt: string | null }, session: KrSession | null | undefined,
+  today: string, now = Date.now()) {
+  const day = reading.tradingDate.slice(5)
+  const note = tossIndexNote(reading, session, { today }, now)
+  if (note.endsWith('마감 참고')) return day + ' 마감'
+  if (note.startsWith('토스 장중')) return '장중'
+  const value = note.replace('토스 최근 ', '')
+  return value.includes(':') ? value : day + ' 최근'
+}
+
 const kst = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 export const kstStamp = (value: string | null) => value ? kst.format(new Date(value)) + ' KST' : '시각 미제공'
 

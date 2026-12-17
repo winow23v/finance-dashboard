@@ -93,7 +93,7 @@ export function ChallengeTradeForm({ challenge, reserved, sessions, now, initial
       ? <SellPicker candidates={candidates} value={stock} onPick={next => { setStock(next); setQuantity(''); setMessage('') }} />
       : <StockPicker value={stock} onPick={next => { setStock(next); setQuantity(''); setMessage('') }} live={live} />}
     <div className="trade-grid">
-      <label>수량(주)<input type="number" min="1" step="1" inputMode="numeric" placeholder="0" value={quantity}
+      <label>수량 (주)<input type="number" min="1" step="1" inputMode="numeric" placeholder="0" value={quantity}
         onChange={event => { setQuantity(event.target.value); setMessage('') }} /></label>
     </div>
     {quickMax > 0 && <div className="quick-quantity" role="group" aria-label={side === 'buy' ? '매수 수량 빠른 입력 (참고 가격 기준)' : '매도 수량 빠른 입력'}>

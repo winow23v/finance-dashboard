@@ -5,6 +5,7 @@ import { SectorBars } from './SectorBars'
 import { useEffect, useState } from 'react'
 import { Clock } from 'lucide-react'
 import { LazySection } from './LazySection'
+import { DataSourceInfo } from './InfoTip'
 import { track } from '../services/analytics'
 import { getJson, isNumber, isRecord } from '../services/apiFinanceService'
 import { createRequestCache } from '../services/requestCache'
@@ -86,7 +87,14 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
   const vix = useVix(vixEnabled)
   const vixClose = vix && vix !== 'error' ? usDailyCloseLabel(vix.tradingDate, now) : null
   const toss = useTossMovers(owner)
-  const basisNote = data && <p className="heatmap-meta">{data.live ? <>{({ premarket: '프리마켓', regular: '정규장', afterhours: '애프터마켓' } as const)[data.live.session]} 준실시간 · {etFormat.format(new Date(data.live.observedAt))} ET 기준 · </> : '일 종가 기준 · '}출처 {data.source.replace('(cached daily collection)', '(일 종가 · 저장 수집분)')}</p>
+  // Which basis the figures have stays on screen once; provider names and how they are computed are behind the one ⓘ.
+  const basisNote = data && <p className="heatmap-meta">{data.live ? <>{({ premarket: '프리마켓', regular: '정규장', afterhours: '애프터마켓' } as const)[data.live.session]} 준실시간 · {etFormat.format(new Date(data.live.observedAt))} ET</> : '일 종가 기준'}</p>
+  const sourceInfo = data && <DataSourceInfo label="미국 시장 데이터 출처">
+    {toss.data && <p><strong>주요 종목</strong> 토스증권 Open API · 1일 거래대금 순위{toss.data.rankedAt && ` · ${etFormat.format(new Date(toss.data.rankedAt))} ET 기준`}</p>}
+    <p><strong>{toss.data ? '히트맵·업종' : '주요 종목·히트맵·업종'}</strong> {data.source.replace('(cached daily collection)', '(일 종가 · 저장 수집분)')}</p>
+    <p><strong>히트맵</strong> 면적은 일 거래대금 추정(종가×거래량, yfinance 일봉)이며 거래량이 없으면 동일 크기입니다. 시가총액은 제공되지 않습니다.</p>
+    <p><strong>업종</strong> 섹터 ETF의 가격 등락률이며 업종 순매수 금액이 아닙니다. 날짜는 ETF별 최신 확정 거래일입니다.</p>
+  </DataSourceInfo>
   const sessions = <section className="panel" aria-label="미국 거래 세션">
     <div className="panel-heading"><div><h2><Clock size={17} aria-hidden="true" /> 미국 시장 세션</h2>
       <p>{session.nyTime} · {session.kstTime}{session.dst ? ' · 서머타임 적용(EDT)' : ' · 표준시(EST)'}</p></div></div>
@@ -105,7 +113,7 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
     const tiles = layoutHeatmap(data.movers, row => weights.get(row.symbol) ?? 0)
     return tiles.length ? <section className="panel" aria-label="미국 주요 종목 히트맵">
       <div className="panel-heading"><h2>주요 {data.movers.length}종목 히트맵</h2></div>
-      <p className="heatmap-meta">미국 시장 전체가 아닌 주요 {data.movers.length}종목입니다 · 면적 {basis === 'turnover-estimate' ? '일 거래대금 추정(종가×거래량, yfinance 일봉)' : '동일 크기(거래량 미확보)'}{floored && ' · 비중이 작은 종목은 읽을 수 있는 최소 크기로 표시'} · 시가총액 미제공</p>
+      <p className="heatmap-meta">미국 시장 전체가 아닌 주요 {data.movers.length}종목 · 면적 {basis === 'turnover-estimate' ? '거래대금 추정' : '동일 크기(거래량 미확보)'}{floored && ' · 작은 종목은 최소 크기로 표시'}</p>
       <div className="heatmap-map us-movers-map">{tiles.map(({ row, rect }) => {
         const background = heatmapColor('US', row.changePercent)
         return <a key={row.symbol} className="heatmap-tile" href={stockHref({ market: 'US', exchange: 'XNAS', symbol: row.symbol })}
@@ -113,11 +121,10 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
           style={{ left: rect.x + '%', top: rect.y + '%', width: rect.width + '%', height: rect.height + '%', background, color: heatmapTextColor(background) }}>
           <span className="heatmap-ticker">{row.symbol}</span><span className="heatmap-rate">{financialPercent(row.changePercent, true)}</span></a>
       })}</div>
-      {basisNote}
     </section> : <p className="panel state" role="status">히트맵에 표시할 종목 시세가 없습니다.</p>
   })()
   const movers = data && (toss.data ? <section className="panel" aria-label="미국 주요 종목">
-    <div className="panel-heading"><h2>주요 종목 <small>거래대금 상위</small></h2></div>
+    <div className="panel-heading"><h2 className="with-info">주요 종목 <small>거래대금 상위</small>{sourceInfo}</h2></div>
     <div className="table-scroll" role="region" aria-label="미국 주요 종목" tabIndex={0}><table className="data-grid us-movers">
       <thead><tr><th scope="col">종목</th><th scope="col" className="num-col">가격(USD)</th><th scope="col" className="num-col">등락률</th></tr></thead>
       <tbody>{toss.data.rows.map(row => <tr key={row.symbol}>
@@ -127,9 +134,9 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
         <td className="num-col">{row.changePercent === null ? <span className="muted">—</span>
           : <span className="change-text" data-tone={row.changePercent > 0 ? 'up' : row.changePercent < 0 ? 'down' : 'flat'}>{financialPercent(row.changePercent, true)}</span>}</td>
       </tr>)}</tbody></table></div>
-    <p className="heatmap-meta">출처 토스증권 Open API · 1일 거래대금 순위{toss.data.rankedAt && ` · ${etFormat.format(new Date(toss.data.rankedAt))} ET 기준`}{toss.failed && ' · 갱신에 실패해 이전 값을 표시합니다'}</p>
+    {toss.failed && <p className="heatmap-meta" role="status">갱신에 실패해 이전 값을 표시합니다</p>}
   </section> : <section className="panel" aria-label="미국 주요 종목">
-    <div className="panel-heading"><h2>주요 종목</h2></div>
+    <div className="panel-heading"><h2 className="with-info">주요 종목{sourceInfo}</h2></div>
     {owner && toss.failed && <p className="heatmap-meta" role="status">토스 순위를 불러오지 못해 Yahoo 수집 목록을 표시합니다.</p>}
     {data.movers.length ? <div className="table-scroll" role="region" aria-label="미국 주요 종목" tabIndex={0}><table className="data-grid us-movers">
       <thead><tr><th scope="col">종목</th><th scope="col" className="num-col">가격(USD)</th><th scope="col" className="num-col">등락률</th></tr></thead>
@@ -154,8 +161,7 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
           <strong>{sector.name}</strong><small>{sector.etf}</small><b>{financialPercent(sector.changePercent, true)}</b><small>{sectorBasis(sector)}</small></div>
       })}</div>
         : <SectorBars label="미국 업종 ETF 등락률" rows={data.sectors.map(sector => ({ id: sector.id, name: sector.name, note: sector.etf + ' · ' + sectorBasis(sector), changePercent: sector.changePercent }))} />}
-    {data.sectors.length > 0 && <p className="heatmap-meta">섹터 ETF 11종 중 {data.sectors.length}종 · 업종 ETF의 가격 등락률이며 업종 순매수 금액이 아닙니다. 날짜는 ETF별 최신 확정 거래일입니다(장중 값은 '장중').</p>}
-    {basisNote}
+    {data.sectors.length > 0 && data.sectors.length < 11 && <p className="heatmap-meta">섹터 ETF 11종 중 {data.sectors.length}종 확보</p>}
   </section>
   return <div className="us-market-panel">
     {!result ? <LoadingSkeleton message="미국 시장 지표를 불러오는 중입니다." shape="rows" />

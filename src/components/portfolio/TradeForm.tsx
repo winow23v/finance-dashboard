@@ -182,7 +182,7 @@ export function TradeForm({ initial, live, transactions, usdKrw, deposits, reser
         if (form.price === '' || original && form.price === String(original.price)) setEdited(false)
         set({ date: event.target.value })
       }} /></label>
-      <label>수량<input type="number" min="0" step="any" inputMode="decimal" placeholder="0" {...field('quantity')} /></label>
+      <label>수량 (주)<input type="number" min="0" step="any" inputMode="decimal" placeholder="0" {...field('quantity')} /></label>
       <label>단가{stock && ` (${stock.currency})`}<input type="number" min="0" step="any" inputMode="decimal" placeholder="0" value={priceText}
         onChange={event => { setEdited(true); set({ price: event.target.value }) }} /></label>
       <label>수수료{stock && ` (${stock.currency})`}<input type="number" min="0" step="any" inputMode="decimal" placeholder="0" {...field('fee')} /></label>

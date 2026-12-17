@@ -33,7 +33,8 @@ const visible = 3
 const tone = (value: number) => value > 0 ? 'up' : value < 0 ? 'down' : 'flat'
 
 /** Short fixed list built from data the home screen already holds. Index and FX figures stay in the top strip. */
-export function MarketBriefing({ krx, movers, notes, sectors, clock, indices }: {
+export function MarketBriefing({ krx, movers, notes, sectors, clock, indices, revision }: {
+  revision: number
   clock: MarketClock
   indices: IndexFigure[]
   /** undefined while loading, null when nothing usable arrived, absent entirely without a data connection. */
@@ -83,7 +84,7 @@ export function MarketBriefing({ krx, movers, notes, sectors, clock, indices }: 
       {sectors && opened && <SectorLines />}
     </details>}
     {/* Only with a data connection (krx is absent without one). */}
-    {krx !== undefined && <MarketJudgement />}
+    {krx !== undefined && <MarketJudgement revision={revision} />}
   </section>
 }
 

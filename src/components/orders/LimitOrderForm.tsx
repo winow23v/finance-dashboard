@@ -134,7 +134,7 @@ export function LimitOrderForm({ userId, kind, account, orders, initial, live, u
     <div className="trade-grid">
       <label>지정 가격{stock && ` (${stock.currency})`}<input type="number" min="0" step="any" inputMode="decimal" placeholder="0" value={price}
         onChange={event => { setPrice(event.target.value); setMessage('') }} /></label>
-      <label>수량(주)<input type="number" min="1" step="1" inputMode="numeric" placeholder="0" value={quantity}
+      <label>수량 (주)<input type="number" min="1" step="1" inputMode="numeric" placeholder="0" value={quantity}
         onChange={event => { setQuantity(event.target.value); setMessage('') }} /></label>
     </div>
     {quickMax > 0 && <div className="quick-quantity" role="group" aria-label={side === 'buy' ? '매수 수량 빠른 입력' : '매도 수량 빠른 입력'}>

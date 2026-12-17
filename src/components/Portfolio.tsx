@@ -243,7 +243,7 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
             : open.length ? '환율을 확인하지 못해 원화 환산을 표시할 수 없습니다. 통화별 보기를 이용하세요.' : '보유 종목이 없습니다.'}</p>}
         {(!split || paper) && <div className="asset-areas">
           {!split && <section aria-labelledby={account + '-stock'}>
-            <h3 id={account + '-stock'}>주식{usdHeld && <InfoTip label="원화 환산 기준"><p>달러 종목의 평가금액·매입금액·평가손익은 현재 환율로 환산합니다. 따라서 평가손익과 주식 평가수익률에는 환율 변동 손익이 들어가지 않습니다.</p></InfoTip>}</h3>
+            <h3 id={account + '-stock'}>주식</h3>
             <dl className="asset-figures">
               {paper && <div><dt>주식 평가금액</dt><dd className="num">{!open.length ? formatMoney(0, 'KRW') : combined && !unpriced ? formatMoney(combined.marketValue, 'KRW') : '—'}</dd></div>}
               <div><dt>주식 매입금액</dt><dd className="num">{!open.length ? formatMoney(0, 'KRW') : combined && unpriced < open.length ? formatMoney(combined.costBasis, 'KRW') : '—'}</dd></div>
@@ -264,7 +264,12 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
               {deposits.length > 0 && <button type="button" className="button" onClick={() => setDialog({ kind: 'deposits' })}>충전 내역 {deposits.length}건</button>}</div>
           </section>}
         </div>}
-        {usdHeld && combined?.rate && <small className="num">USD/KRW {financialRate(combined.rate, 'KRW')} 기준 환산{fxBasis?.observationDate && <> · <FxBasis basis={fxBasis} /> · 현재 평가용</>}</small>}
+        {usdHeld && combined?.rate && <small className="num fx-applied">USD/KRW {financialRate(combined.rate, 'KRW')}{fxBasis?.delayed && <b className="fx-delayed"> · 갱신 지연(이전 정상값)</b>}
+          <InfoTip label="원화 환산 기준">
+            {fxBasis?.observationDate && <p><strong>환율</strong> ECB 기준환율 (Frankfurter) · <FxBasis basis={fxBasis} /></p>}
+            <p><strong>현재 평가</strong> 달러 종목의 평가금액·매입금액·평가손익은 이 현재 환율로 환산합니다. 따라서 평가손익과 주식 평가수익률에는 환율 변동 손익이 들어가지 않습니다.</p>
+            {paper && <p><strong>거래일 환율</strong> 모의 계좌 현금에는 각 거래에 기록된 거래일 ECB 기준환율을 반영하므로 현재 평가 환율과 다를 수 있습니다.</p>}
+          </InfoTip></small>}
         {live && open.length > 0 && <p className="heatmap-meta" role="status">
           {liveTimes.length ? `${liveLabel(liveTimes.at(-1)!)} 기준 ${liveTimes.length}종목${priceDates.length ? ' · ' : ''}` : ''}{priceDates.length ? `시세 기준 ${priceDates[0]}${priceDates.length > 1 ? ` ~ ${priceDates.at(-1)}` : ''} 종가` : liveTimes.length ? '' : '시세 확인 전'}
           {unpriced > 0 && ` · 평가 불완전: ${unpriced}종목 시세 미확인(합계에서 제외)`}</p>}
@@ -364,7 +369,7 @@ function PositionCalculator({ holding }: { holding: Valued }) {
     </dl>
     <fieldset><legend>추가 매수 시 평균단가</legend>
       <div className="trade-grid">
-        <label>추가 수량<input type="number" inputMode="decimal" min="0" step="any" value={add.quantity} onChange={event => setAdd({ ...add, quantity: event.target.value })} /></label>
+        <label>추가 수량 (주)<input type="number" inputMode="decimal" min="0" step="any" value={add.quantity} onChange={event => setAdd({ ...add, quantity: event.target.value })} /></label>
         <label>매수 단가<input type="number" inputMode="decimal" min="0" step="any" value={add.price} onChange={event => setAdd({ ...add, price: event.target.value })} /></label>
       </div>
       <p className="calc-result" aria-live="polite">{average === null ? '추가 수량과 단가를 입력하세요.'
