@@ -17,6 +17,7 @@ test('owner-only names stay in memory and are gone after an account switch', asy
   const listing = { market: 'US', symbol: 'PLTR' }
   rememberOwnerNames([[listing, '팔란티어']])
   assert.equal(cachedName(listing), '팔란티어')
+  assert.equal((await import('./symbolNames.ts')).publicName(listing), undefined)
   rememberNames([[{ market: 'KR', symbol: '005930' }, '삼성전자']])
   await new Promise(resolve => setTimeout(resolve, 650))
   assert.equal(saved.length, 1)

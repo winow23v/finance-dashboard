@@ -2,7 +2,7 @@ import { TossTechnical } from './TossTechnical'
 import { ArrowLeft, Plus, RefreshCw, Star } from 'lucide-react'
 import { queueTrade } from '../storage/usePortfolio'
 import { registeredObservation } from '../services/watchlistMetadata'
-import { cachedName, ownerName, useSymbolNames } from '../services/symbolNames'
+import { cachedName, ownerName, publicName, useSymbolNames } from '../services/symbolNames'
 import { useOwnerUsNames } from '../services/usOwnerData'
 import type { MarketSymbol } from '../types/marketSymbol'
 import { UsAnalysis } from './UsAnalysis'
@@ -32,7 +32,7 @@ export function StockDetail({ listing, saved, onToggle, liveQuote, usQuote, favo
       <Star size={16} aria-hidden="true" fill={saved ? 'currentColor' : 'none'} /> {saved ? '관심 해제' : '관심 추가'}
     </button>
     <a className="button button-primary" href={href('portfolio')} onClick={() => queueTrade({ market: listing.market, exchange: listing.exchange, symbol: listing.symbol,
-      name: label, currency: listing.market === 'KR' ? 'KRW' : 'USD' })}><Plus size={16} aria-hidden="true" /> 거래 기록</a>
+      name: name ?? publicName(listing) ?? listing.symbol, currency: listing.market === 'KR' ? 'KRW' : 'USD' })}><Plus size={16} aria-hidden="true" /> 거래 기록</a>
     {(liveQuote || usQuote) && <button type="button" className="button" onClick={onRefresh} disabled={refreshDisabled} aria-label={refreshLabel} title={refreshLabel}>
       <RefreshCw className={refreshing ? "refresh-spin" : undefined} size={16} aria-hidden="true" /> 새로고침
     </button>}

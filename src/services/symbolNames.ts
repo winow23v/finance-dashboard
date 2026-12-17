@@ -94,6 +94,12 @@ export function cachedName(listing: Listing) {
   return ownerNames.get(key) ?? store().get(key) ?? defaultNames[key]
 }
 
+/** A name that may be handed on or stored in the browser: never one learned from the owner-only provider. */
+export function publicName(listing: Listing) {
+  const key = keyOf(listing)
+  return store().get(key) ?? defaultNames[key]
+}
+
 /** Label for a listing whose name is still unknown: the code is never shown on its own. */
 export function pendingNameLabel(symbol: string) {
   return symbol

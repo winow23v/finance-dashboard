@@ -167,7 +167,7 @@ function Join({ view, userId, now, onJoined }: { view: ChallengeView; userId: st
 
 // ---- Running ----
 type Sheet = { stock: PickedStock | null; side: Side }
-const picked = (row: Valued): PickedStock => ({ market: row.market, exchange: row.exchange, symbol: row.symbol, name: ownerName(row) ?? row.name ?? row.symbol, currency: row.currency })
+const picked = (row: Valued): PickedStock => ({ market: row.market, exchange: row.exchange, symbol: row.symbol, name: row.name ?? row.symbol, currency: row.currency })
 
 /** When a session opens or closes (or the challenge ends) after the last read, read the server again so the screen never keeps offering a stale state. */
 function useSessionResync(userId: string | undefined, view: ChallengeView | undefined, now: number) {

@@ -127,3 +127,11 @@ test('a sale that pays for a later buy cannot be shrunk, and an old shortfall do
     assert.equal(sameListing(held, { market: 'US', exchange: 'US', symbol: 'MSFT' }), undefined)
   })
 }
+
+test('a sell selection whose position ran out, or that could mean two positions, resolves to nothing', async () => {
+  const { sameListing } = await import('./tradeEntry.ts')
+  const nasdaq = { market: 'US', exchange: 'XNAS', symbol: 'AAPL' }, other = { market: 'US', exchange: 'US', symbol: 'AAPL' }
+  assert.equal(sameListing([other], nasdaq, [nasdaq, other]), undefined)
+  assert.equal(sameListing([nasdaq, other], { ...nasdaq, exchange: 'XNYS' }), undefined)
+  assert.equal(sameListing([nasdaq], other, [nasdaq]).exchange, 'XNAS')
+})

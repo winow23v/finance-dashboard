@@ -54,7 +54,7 @@ export function TradeForm({ initial, live, transactions, usdKrw, deposits, reser
   const [picked, setStock] = useState<PickedStock | null>(initial.stock)
   // A sell names one of the account's own positions on that day; a stock picked for a buy does not carry over.
   const candidates = form.side === 'sell' ? recordSellCandidates(transactions, form.date, reserved?.shares ?? (() => 0), original) : []
-  const listed = picked ? sameListing<{ market: string; exchange: string; symbol: string }>((form.side === 'sell' ? candidates.map(item => item.stock) : buildHoldings(transactions).holdings.filter(item => item.quantity > 0)), picked) : undefined
+  const listed = picked ? sameListing<{ market: string; exchange: string; symbol: string }>((form.side === 'sell' ? candidates.map(item => item.stock) : buildHoldings(transactions).holdings.filter(item => item.quantity > 0)), picked, form.side === 'sell' ? transactions : []) : undefined
   // The same ticker under another exchange code is the position already held, not a second one.
   const exchange = listed?.exchange ?? picked?.exchange
   const stock = useMemo(() => !picked || form.side === 'sell' && !listed ? null : exchange === picked.exchange ? picked : { ...picked, exchange: exchange! },

@@ -153,10 +153,18 @@ export function recordSellCandidates(transactions: readonly Transaction[], date:
   })
 }
 
-/** The stock of a list that a selection means. A stock page or a search can name the same ticker under another exchange code. */
-export function sameListing<T extends { market: string; exchange: string; symbol: string }>(list: readonly T[], stock: { market: string; exchange: string; symbol: string }): T | undefined {
-  return list.find(item => item.market === stock.market && item.symbol === stock.symbol && item.exchange === stock.exchange)
-    ?? (stock.market === 'US' ? list.find(item => item.market === 'US' && item.symbol === stock.symbol) : undefined)
+/**
+ * The stock of a list that a selection means. A stock page or a search can name a held US ticker under another exchange
+ * code; that resolves only to the one position of the ticker, and never for a code the account has itself recorded
+ * (`known`, closed positions included): a position that ran out is not replaced by another one.
+ */
+export function sameListing<T extends { market: string; exchange: string; symbol: string }>(list: readonly T[], stock: { market: string; exchange: string; symbol: string },
+  known: readonly { market: string; exchange: string; symbol: string }[] = []): T | undefined {
+  const exact = (item: { market: string; exchange: string; symbol: string }) => item.market === stock.market && item.symbol === stock.symbol && item.exchange === stock.exchange
+  const found = list.find(exact)
+  if (found || stock.market !== 'US' || known.some(exact)) return found
+  const same = list.filter(item => item.market === 'US' && item.symbol === stock.symbol)
+  return same.length === 1 ? same[0] : undefined
 }
 
 /** Records the new trade would turn invalid, including a later sale it leaves without enough shares. */
