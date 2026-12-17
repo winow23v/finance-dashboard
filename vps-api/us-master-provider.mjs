@@ -130,7 +130,7 @@ export function lastFinalUsDay(now) {
   const today = newYorkDay(now)
   return now >= instantAt(today, '20:05', 'America/New_York') ? today : new Date(Date.parse(today + 'T12:00:00Z') - dayMs).toISOString().slice(0, 10)
 }
-function lastTradingDayOnOrBefore(day) {
+export function lastTradingDayOnOrBefore(day) {
   let current = day
   for (let guard = 0; guard < 15; guard++) {
     if (!usKnown(current)) return null

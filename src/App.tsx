@@ -696,7 +696,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           {dow && <p className="heatmap-meta us-dow"><a className="text-link" href={href('index/dow')}>Dow Jones</a>{dow.status === 'unavailable' ? ' 값 미확인'
             : <> <b className="num">{financialNumber(dow.price)}</b>{dow.changePercent !== null && <span className="num"> {financialPercent(dow.changePercent, true)}</span>} · {dow.tradingDate} 종가 · {dow.source}{dow.status === 'stale' ? ' · 이전 값' : ''}</>}</p>}
         </>}
-        {tab === 'compare' && <Screener live={isApi} signedIn={!!member || sampleMode} />}
+        {tab === 'compare' && <Screener live={isApi} signedIn={!!member || sampleMode} owner={isApi && !sampleMode && !!member?.admin} />}
         {tab === 'compare/ab' && <Compare live={isApi} access={member?.admin ? 'admin' : member ? 'member' : 'guest'} />}
         {tab === 'portfolio' && <Portfolio kospi={kospiClose} live={isApi} userId={screenUser} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} usdKrwDate={isApi ? usdKrw?.observationDate ?? undefined : undefined} fxBasis={usdKrwBasis} />}
         {tab === 'journal' && (screenUser ? <Journal userId={screenUser} live={isApi} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} /> : <section className="portfolio" aria-label="투자 일지"><p className="state" role="status">투자 일지는 로그인한 회원이 사용할 수 있습니다.</p></section>)}

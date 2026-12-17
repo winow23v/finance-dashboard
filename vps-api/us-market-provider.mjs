@@ -147,6 +147,7 @@ export function createUsMarketProvider({ root, queue, clock = Date.now }) {
       const index = await read('^GSPC', true)
       return { stocks, failed, index: index.raw ? asBars(index.raw.slice(-sessions)) : [] }
     },
+    screenerSymbols: () => cachedSymbols('stocks'),
     async screenerVersion() {
       // Per file: a file rewritten in place does not change its folder's time.
       const files = (await Promise.all(['stocks', 'indices'].map(async folder => (await cachedSymbols(folder)).map(symbol => join(root, folder, symbol + '.json'))))).flat()

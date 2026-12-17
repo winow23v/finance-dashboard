@@ -87,7 +87,7 @@ function Rows({ rows, strategy, date }: { rows: DiscoveryRow[]; strategy: Strate
 
 const analyzedAt = (iso: string) => new Date(iso).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
 
-function Result({ market, data }: { market: Market; data: DiscoveryMarket }) {
+export function Result({ market, data, scope: scopeText = scope[market] }: { market: Market; data: DiscoveryMarket; scope?: string }) {
   const phone = useSyncExternalStore(subscribe, () => matchMedia(phoneQuery).matches, () => false)
   const [strategy, setStrategy] = useState<StrategyFilter>('all')
   const [state, setState] = useState<DiscoveryState | 'current'>('current')
@@ -106,7 +106,7 @@ function Result({ market, data }: { market: Market; data: DiscoveryMarket }) {
         <div><dt>발굴</dt><dd className="num">{data.found?.toLocaleString('ko-KR')}종목</dd></div>
       </dl>
       <InfoTip label="자동발굴 기준">
-        <p>대상: {scope[market]}. 수집된 {data.universe?.toLocaleString('ko-KR')}종목 중 {data.analyzed?.toLocaleString('ko-KR')}종목을 판정했습니다.</p>
+        <p>대상: {scopeText}. 수집된 {data.universe?.toLocaleString('ko-KR')}종목 중 {data.analyzed?.toLocaleString('ko-KR')}종목을 판정했습니다.</p>
         {excluded && <p>제외: {excluded}</p>}
         <p>ETF·ETN은 분석하지 않습니다.</p>
         <p>신규는 기준일 종가에서 처음 조건을 충족, 유지는 직전 거래일에 이어 충족, 해제는 직전 거래일까지 충족했다가 벗어난 상태입니다. 최초 발굴일은 저장된 일봉에서 연속 충족이 시작된 날입니다.</p>

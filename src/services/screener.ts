@@ -92,11 +92,12 @@ export const savePrefs = (prefs: ScreenPrefs) => { guestPreferences.save(prefsKe
 
 const etfExchange = /^(XL[A-Z]{1,2}|VOO|SCHD)$/
 /** The listing a row links to and stars: the member's own watchlist entry first, then the known catalog. */
-export function listingOf(row: Pick<ScreenRow, 'm' | 's'>, watchlist: readonly MarketSymbol[]): MarketSymbol {
+export function listingOf(row: Pick<ScreenRow, 'm' | 's'> & { src?: string }, watchlist: readonly MarketSymbol[]): MarketSymbol {
   if (row.m === 'KR') return { market: 'KR', exchange: 'XKRX', symbol: row.s }
   return watchlist.find(item => item.market === 'US' && item.symbol === row.s)
     ?? marketListings.find(entry => entry.listing.market === 'US' && entry.listing.symbol === row.s)?.listing
-    ?? { market: 'US', exchange: etfExchange.test(row.s) ? 'ARCX' : 'XNAS', symbol: row.s }
+    // Rows from the owner's Toss analysis (`src`) can be any listed stock: no exchange is assumed for them.
+    ?? { market: 'US', exchange: row.src ? 'US' : etfExchange.test(row.s) ? 'ARCX' : 'XNAS', symbol: row.s }
 }
 export const rowName = (row: Pick<ScreenRow, 'm' | 's' | 'n'>) => row.n !== row.s ? row.n
   : findMarketListing(listingOf(row, []))?.name ?? row.n
