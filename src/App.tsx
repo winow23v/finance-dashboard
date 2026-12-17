@@ -668,7 +668,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {error && (!isApi || !economyPage) && <div className="panel state"><p role="alert">{isApi ? 'API 데이터를 불러오지 못했습니다.' : '데이터 갱신에 실패했습니다.'}</p><button className="button" onClick={refresh} disabled={!!refreshUntil}>다시 시도</button></div>}
         <Suspense fallback={<LoadingSkeleton message="차트를 준비하는 중입니다." shape="chart" />}>
         {overview && <div className="home-flow">
-          <MarketBriefing krx={isApi ? krxOverview?.display : null} movers={movers} notes={briefingNotes} sectors={tossBoard} clock={clock} indices={indexFigures} />
+          <MarketBriefing revision={request} krx={isApi ? krxOverview?.display : null} movers={movers} notes={briefingNotes} sectors={tossBoard} clock={clock} indices={indexFigures} />
           <LazySection title="투자 신호"><SignalWidget live={isApi} signedIn={!!member || sampleMode} first={focusMarket(clock.focus)}
             trading={clock.focus === 'kr-regular' || clock.focus === 'kr-after' || clock.focus === 'us-regular'} /></LazySection>
           <PortfolioSnapshot userId={member?.userId} live={isApi} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />
@@ -714,7 +714,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {(economyPage || visitedEconomy) && (isApi || snapshot) &&
           <div className="economy-stack" hidden={!economyPage}>
           {isApi && economyPage && <MacroThermometer usdKrw={usdKrwBasis && { rate: usdKrw?.rate ?? null, ...usdKrwBasis }} tenYear={usRows?.find(row => row.seriesId === 'DGS10')} admin={!sampleMode && !!member?.admin} />}
-          {isApi && economyPage && <IndicatorGroups />}
+          {isApi && economyPage && <IndicatorGroups revision={economyRevision} />}
           {isApi && <EconomyCompare koreaRows={koreaRows} usRows={usRows} usState={usState} />}
           {isApi && <KoreaEconomy revision={economyRevision} visible={economyPage} onRefreshReady={setEcosReady} onRefreshResult={onRefreshResult} onData={setKoreaRows} />}
           <Economics api={isApi && economyPage} demo={snapshot?.indicators} detailed={economyPage} revision={economyRevision} onRefreshReady={setFredReady} onRefreshResult={onRefreshResult} onData={setUsRows} onState={setUsState} />

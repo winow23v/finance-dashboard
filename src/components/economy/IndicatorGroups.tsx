@@ -12,10 +12,10 @@ export function groupValue(row: GroupRow, value: number, signed = false) {
 }
 
 /** US series beyond the default cards, by category. Only the category being looked at is requested. */
-export function IndicatorGroups() {
+export function IndicatorGroups({ revision }: { revision: number }) {
   const [opened, setOpened] = useState(false)
   const [group, setGroup] = useState<GroupId>('rates')
-  const result = useIndicatorGroup(opened ? group : undefined)
+  const result = useIndicatorGroup(opened ? group : undefined, revision)
   const data = result?.data
   return <details className="panel indicator-groups" onToggle={event => { if (event.currentTarget.open) setOpened(true) }}>
     <summary><Layers size={17} aria-hidden="true" /> 미국 경제지표 더 보기</summary>

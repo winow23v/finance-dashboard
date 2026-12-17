@@ -39,4 +39,4 @@ function parseGroup(value: unknown): GroupResponse {
   return value as unknown as GroupResponse
 }
 const groupCache = createRequestCache<GroupResponse>(8, 5 * 60_000)
-export const useIndicatorGroup = (group: GroupId | undefined) => usePublicData(group && '/api/v1/economy/indicators/' + group, 0, parseGroup, 15_000, false, groupCache)
+export const useIndicatorGroup = (group: GroupId | undefined, revision: number) => usePublicData(group && '/api/v1/economy/indicators/' + group, revision, parseGroup, 15_000, false, groupCache)

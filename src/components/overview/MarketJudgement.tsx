@@ -50,8 +50,8 @@ const environment: readonly [GroupId, string, readonly string[]][] = [
 ]
 
 /** The latest published readings by theme, each with its own date and change. No direction is inferred from them. */
-function Environment() {
-  const groups = { rates: useIndicatorGroup('rates'), growth: useIndicatorGroup('growth'), prices: useIndicatorGroup('prices'), liquidity: useIndicatorGroup('liquidity') }
+function Environment({ revision }: { revision: number }) {
+  const groups = { rates: useIndicatorGroup('rates', revision), growth: useIndicatorGroup('growth', revision), prices: useIndicatorGroup('prices', revision), liquidity: useIndicatorGroup('liquidity', revision) }
   const results = Object.values(groups)
   if (results.some(result => !result)) return <p className="side-empty" role="status">경제 지표를 불러오는 중입니다.</p>
   if (results.every(result => !result?.data)) return <p className="side-empty" role="status">경제 지표 상태를 확인하지 못했습니다.</p>
@@ -68,12 +68,12 @@ function Environment() {
 }
 
 /** Loaded only after the reader opens it: the two index histories are not requested by the home screen itself. */
-export function MarketJudgement() {
+export function MarketJudgement({ revision }: { revision: number }) {
   const [opened, setOpened] = useState(false)
   return <details className="briefing-more market-judgement" onToggle={event => { if (event.currentTarget.open) setOpened(true) }}>
     <summary>시장 판단 요약</summary>
     {opened && <>
-      <Market market="KR" /><Market market="US" /><Environment />
+      <Market market="KR" /><Market market="US" /><Environment revision={revision} />
       <p className="heatmap-meta">지수 추세만 요약합니다 <InfoTip label="판단 기준">
         <p>종가 &gt; 단기 평균 &gt; 장기 평균이면 상승 우위, 반대면 하락 우위, 그 외는 혼조, 이력이 부족하면 판단 유보입니다. 점수나 확률은 계산하지 않습니다.</p>
         <p>금리·경기·물가·유동성·금융환경은 방향 판정 규칙을 검증하지 않아 최근 공표값과 변화만 표시합니다. 지표마다 발표 시차가 달라 기준일이 다릅니다. 출처: FRED.</p>
