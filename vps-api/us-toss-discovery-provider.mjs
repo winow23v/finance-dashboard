@@ -81,7 +81,7 @@ export function createTossUsDiscovery({ toss, master, memberUs, files = {}, cloc
     for (const duration of ['1d', '1w']) {
       if (!source.usable) break
       try {
-        const result = await toss.rankings({ market: 'US', duration, type: 'MARKET_TRADING_AMOUNT', count: 100 })
+        const result = await toss.rankings({ market: 'US', duration, type: 'MARKET_TRADING_AMOUNT', count: 100, background: true })
         for (const row of result.rankings) { const symbol = appSymbol(row.symbol); if (symbol) ranked.push(symbol) }
       } catch (error) {
         if (!symbolErrors.has(error?.code)) source.stop(error)

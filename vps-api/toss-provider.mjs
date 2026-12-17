@@ -398,8 +398,9 @@ export function createTossProvider({
         tradingAmount: number(row.tradingAmount), marketCapitalization: number(row.marketCapitalization) }))
         .sort((a, b) => (b.tradingAmount ?? -1) - (a.tradingAmount ?? -1)).slice(0, limit)
     },
-    async rankings({ market = 'KR', duration = 'realtime', type = 'MARKET_TRADING_AMOUNT', count = 20 } = {}) {
-      const result = await cached(`rk:${market}:${duration}:${type}:${count}`, 15_000, () => request('/api/v1/rankings', { type, marketCountry: market, duration, count: Math.min(count, 100) }))
+    async rankings({ market = 'KR', duration = 'realtime', type = 'MARKET_TRADING_AMOUNT', count = 20, background = false } = {}) {
+      const load = () => request('/api/v1/rankings', { type, marketCountry: market, duration, count: Math.min(count, 100) }, 0, false, background)
+      const result = await (background ? load() : cached(`rk:${market}:${duration}:${type}:${count}`, 15_000, load))
       return { rankedAt: iso(result.rankedAt), rankings: (result.rankings ?? []).map(row => ({ rank: row.rank, symbol: row.symbol, currency: row.currency ?? null,
         price: number(row.price?.lastPrice ?? row.price?.price), changePercent: percent(row.price?.changeRate), tradingVolume: number(row.tradingVolume), tradingAmount: number(row.tradingAmount) })) }
     },
@@ -407,12 +408,12 @@ export function createTossProvider({
     // exchange list would evict quotes and candles from it. The caller (us-master-provider) keeps its own store.
     async listedStocks(market) {
       if (!['NASDAQ', 'NYSE', 'AMEX', 'US_ETC'].includes(market)) fail(400, 'TOSS_INVALID_MARKET')
-      return request('/api/v1/stocks/all', { market })
+      return request('/api/v1/stocks/all', { market }, 0, false, true)
     },
     async stockInfos(symbols) {
       const list = [...new Set(symbols.map(checkSymbol))]
       if (!list.length || list.length > 200) fail(400, 'TOSS_INVALID_SYMBOL')
-      return request('/api/v1/stocks', { symbols: list.join(',') })
+      return request('/api/v1/stocks', { symbols: list.join(',') }, 0, false, true)
     },
     // Names for symbols the KRX listing cache does not know (new listings, ETN/ETF, warrants). GET /api/v1/stocks
     // (StockInfo: name = Korean name, market, securityType). Cached per symbol for 6 h; a failure returns what is known.

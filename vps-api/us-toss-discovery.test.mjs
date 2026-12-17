@@ -123,6 +123,19 @@ test('through the real client: batch failures never open the circuit that order 
   assert.deepEqual(await h.toss.quotes(['AAPL']), [])
 })
 
+test('through the real client: a failing master refresh or ranking read leaves order quotes working', async () => {
+  const h = realToss(path => path === '/api/v1/prices' ? Response.json({ result: [] })
+    : path === '/api/v1/stocks/all' ? Response.json({ result: [] }) : new Response('', { status: 500 }))
+  for (let i = 0; i < 8; i++) await assert.rejects(h.toss.stockInfos(['AAAA']), { code: 'TOSS_UNAVAILABLE' })
+  for (let i = 0; i < 8; i++) await assert.rejects(h.toss.rankings({ market: 'US', background: true }), { code: 'TOSS_UNAVAILABLE' })
+  assert.equal(h.toss.status().circuitOpen, false)
+  assert.deepEqual(await h.toss.quotes(['AAPL']), [])
+  assert.ok(h.calls.includes('/api/v1/prices'))
+  const listing = realToss(() => new Response('', { status: 500 }))
+  for (let i = 0; i < 8; i++) await assert.rejects(listing.toss.listedStocks('NASDAQ'), { code: 'TOSS_UNAVAILABLE' })
+  assert.equal(listing.toss.status().circuitOpen, false)
+})
+
 test('through the real client: a batch 429 is not retried', async () => {
   const h = realToss(() => new Response('', { status: 429 }))
   await assert.rejects(h.toss.candles('AAAA', { background: true }), { code: 'TOSS_RATE_LIMITED' })
