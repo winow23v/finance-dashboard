@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'react'
+import { lazy, Suspense, useContext, useEffect, useState } from 'react'
 import { BookOpen } from 'lucide-react'
 import { categories, interleave, loadPrefs, marketFilters, marketName, savePrefs, selectedMarkets, signals, stateNames, useScreenList, useScreenOverview,
   signalAge, type MarketMeta, type ScreenMarket, type ScreenOverview, type ScreenPrefs, type ScreenRow, type SignalState } from '../../services/screener'
@@ -7,9 +7,11 @@ import { WatchContext } from '../watch/WatchStar'
 import { ScreenerRow } from './ScreenerRow'
 import { SignalGuide } from './SignalGuide'
 import { Discovery } from './Discovery'
+const TossUs = lazy(() => import('./TossUs').then(module => ({ default: module.TossUs })))
 import { followEntry, readEntry, rememberEntry } from '../../services/routes'
 
 const screenTabs = ['signals', 'discovery'] as const
+const sharedBase = '/api/v1/screener'
 
 const preview = 5
 // What a category chip counts as meeting its rule; approaching and lost rows are left to the state view.
@@ -48,7 +50,7 @@ function FullList({ path, markets, showAll, states, expected }: { path: string; 
   </>
 }
 
-function Category({ id, name, data, markets }: { id: string; name: string; data: ScreenOverview; markets: ScreenMarket[] }) {
+export function Category({ id, name, data, markets, base = sharedBase }: { id: string; name: string; data: ScreenOverview; markets: ScreenMarket[]; base?: string }) {
   const list = signals.filter(signal => signal.category === id)
   const count = (signal: string) => markets.reduce((sum, market) => sum + (data.counts[signal]?.[market] ? data.counts[signal][market].confirmed + data.counts[signal][market].held : 0), 0)
   const [picked, setPicked] = useState<string>()
@@ -67,7 +69,7 @@ function Category({ id, name, data, markets }: { id: string; name: string; data:
       {list.map(signal => <button key={signal.id} type="button" className="chip" aria-pressed={active === signal.id}
         onClick={() => { setPicked(signal.id); setAll(false) }}>{signal.name} <b>{analyzed && unjudged(signal.id) >= analyzed ? '—' : count(signal.id)}</b></button>)}
     </div>
-    {all ? <FullList key={active} path={'/api/v1/screener/signals/' + active} markets={markets} showAll states={metStates} expected={count(active)} />
+    {all ? <FullList key={active} path={base + '/signals/' + active} markets={markets} showAll states={metStates} expected={count(active)} />
         : !count(active) ? <p className="state" role="status">{nothing ? '판정에 필요한 데이터가 없어 판정하지 못했습니다(조건 충족 0건이 아닙니다).'
           : '조건을 충족한 종목이 없습니다.' + (unjudged(active) ? ` 데이터가 부족한 ${unjudged(active).toLocaleString('ko-KR')}종목은 미판정입니다.` : '')}</p>
           : <ul className="screen-list">{rows.slice(0, preview).map(row => <ScreenerRow key={row.m + row.s} row={row} />)}</ul>}
@@ -75,32 +77,36 @@ function Category({ id, name, data, markets }: { id: string; name: string; data:
   </section>
 }
 
-function States({ data, markets }: { data: ScreenOverview; markets: ScreenMarket[] }) {
+export function States({ data, markets, base = sharedBase }: { data: ScreenOverview; markets: ScreenMarket[]; base?: string }) {
   const [state, setState] = useState<SignalState>('confirmed')
   const count = (key: SignalState) => signals.reduce((sum, signal) => sum + markets.reduce((part, market) => part + (data.counts[signal.id]?.[market]?.[key] ?? 0), 0), 0)
   return <section className="panel screen-category" aria-label="상태별 신호">
     <div className="screen-chips" role="group" aria-label="신호 상태">
       {(Object.keys(stateNames) as SignalState[]).map(key => <button key={key} type="button" className="chip" aria-pressed={state === key} onClick={() => setState(key)}>{stateNames[key]} <b>{count(key)}</b></button>)}
     </div>
-    <FullList key={state} path={'/api/v1/screener/states/' + state} markets={markets} showAll />
+    <FullList key={state} path={base + '/states/' + state} markets={markets} showAll />
   </section>
 }
 
-export function Screener({ live, signedIn }: { live: boolean; signedIn: boolean }) {
+export function Screener({ live, signedIn, owner = false }: { live: boolean; signedIn: boolean; owner?: boolean }) {
   const watch = useContext(WatchContext)
+  // Not remembered in the address or in saved preferences: only the owner has this tab.
+  const [toss, setToss] = useState(false)
   // A tab named in the address wins over the remembered one, before the first render can request the other tab's data.
   const [prefs, setPrefs] = useState<ScreenPrefs>(() => { const saved = loadPrefs(); return { ...saved, tab: readEntry('view', screenTabs) ?? saved.tab } })
   useEffect(() => followEntry('view', screenTabs, tab => setPrefs(previous => previous.tab === tab ? previous : { ...previous, tab })), [])
   const [guide, setGuide] = useState(false)
   useEffect(() => { savePrefs(prefs) }, [prefs])
   useEffect(() => { rememberEntry('view', prefs.tab) }, [prefs.tab])
-  const result = useScreenOverview(live && signedIn && prefs.tab === 'signals', watch?.selected ?? [])
+  const result = useScreenOverview(live && signedIn && prefs.tab === 'signals' && !(owner && toss), watch?.selected ?? [])
   const markets = selectedMarkets(prefs.market)
   const data = result?.data
   const total = data && markets.reduce((sum, market) => ({ symbols: sum.symbols + data.summary[market].symbols, hits: sum.hits + data.summary[market].hits }), { symbols: 0, hits: 0 })
   const tabs = <div className="segmented account-switch" role="group" aria-label="스크리너 종류">
-    {([['signals', '투자 신호'], ['discovery', '자동발굴']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={prefs.tab === id} onClick={() => setPrefs({ ...prefs, tab: id })}>{label}</button>)}
+    {([['signals', '투자 신호'], ['discovery', '자동발굴']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={!(owner && toss) && prefs.tab === id} onClick={() => { setToss(false); setPrefs({ ...prefs, tab: id }) }}>{label}</button>)}
+    {owner && <button type="button" aria-pressed={toss} onClick={() => setToss(true)}>미국 · 토스</button>}
   </div>
+  if (owner && toss) return <div className="screener">{tabs}<Suspense fallback={<LoadingSkeleton message="화면을 불러오는 중입니다." shape="rows" />}><TossUs watchlist={watch?.selected ?? []} /></Suspense></div>
   if (prefs.tab === 'discovery') return <div className="screener">{tabs}<Discovery live={live} signedIn={signedIn} initial={prefs.market === 'US' ? 'US' : 'KR'} /></div>
   return <div className="screener">
     {tabs}

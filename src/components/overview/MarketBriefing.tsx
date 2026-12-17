@@ -6,6 +6,7 @@ import { financialNumber, financialPercent } from '../../services/financialNumbe
 import { formatWon } from '../../services/formatWon'
 import { useKrSectors } from '../MarketExtras'
 import { DataSourceInfo } from '../InfoTip'
+import { MarketJudgement } from './MarketJudgement'
 import { focusMarket, type Focus, type MarketClock } from '../../services/marketSession'
 
 export type Mover = { name: string; href: string; percent: number }
@@ -81,6 +82,8 @@ export function MarketBriefing({ krx, movers, notes, sectors, clock, indices }: 
       {rest.length > 0 && <BriefingList lines={rest} />}
       {sectors && opened && <SectorLines />}
     </details>}
+    {/* Only with a data connection (krx is absent without one). */}
+    {krx !== undefined && <MarketJudgement />}
   </section>
 }
 

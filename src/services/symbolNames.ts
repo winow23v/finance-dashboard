@@ -53,6 +53,24 @@ export function rememberNames(entries: Iterable<[Listing, string | null | undefi
   for (const listener of listeners) listener()
 }
 
+// Names that came from an owner-only provider. Memory only (never written to this browser's shared storage) and dropped
+// as soon as the signed-in account is not the owner.
+const ownerNames = new Map<string, string>()
+export function rememberOwnerNames(entries: Iterable<[Listing, string]>) {
+  let changed = false
+  for (const [listing, raw] of entries) {
+    const key = keyOf(listing), name = raw.trim().slice(0, 80)
+    if (!name || ownerNames.get(key) === name) continue
+    ownerNames.set(key, name)
+    changed = true
+  }
+  if (!changed) return
+  while (ownerNames.size > maxEntries) ownerNames.delete(ownerNames.keys().next().value!)
+  version++
+  for (const listener of listeners) listener()
+}
+export function forgetOwnerNames() { ownerNames.clear() }
+
 // Well-known US listings, so they are named before any provider answer has been seen.
 const defaultNames: Record<string, string> = {
   'US:TSLA': 'Tesla', 'US:NVDA': 'NVIDIA', 'US:AAPL': 'Apple', 'US:MSFT': 'Microsoft', 'US:GOOGL': 'Alphabet Class A',
@@ -66,7 +84,7 @@ export const koreanAliases: Record<string, string> = {
 
 export function cachedName(listing: Listing) {
   const key = keyOf(listing)
-  return store().get(key) ?? defaultNames[key]
+  return ownerNames.get(key) ?? store().get(key) ?? defaultNames[key]
 }
 
 /** Label for a listing whose name is still unknown: the code is never shown on its own. */

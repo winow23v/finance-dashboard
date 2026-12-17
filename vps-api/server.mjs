@@ -40,6 +40,8 @@ import { createAnalysisProvider } from './analysis-provider.mjs'
 import { configureSec } from './edgar-provider.mjs'
 import { aggregateMinutes, configureToss } from './toss-provider.mjs'
 import { configureTossStream } from './toss-stream-provider.mjs'
+import { createTossUsHistory, createUsMaster } from './us-master-provider.mjs'
+import { createTossUsDiscovery } from './us-toss-discovery-provider.mjs'
 import { createUsOverview } from './us-overview-provider.mjs'
 import { configureUsIntraday } from './us-intraday-provider.mjs'
 import { configureTrends, trendKeywordPattern, trendPeriods } from './trends-provider.mjs'
@@ -117,6 +119,8 @@ export async function buildApp({
   // Daily account valuation job (FINANCE_DAILY_VALUATION=1). 0 keeps it off; the read route exists either way.
   valuationEveryMs = 0,
   discoveryFile,
+  usMasterFile,
+  tossDiscoveryFiles,
   consentRateLimit = 20,
   fx = createFxProvider(),
   ecos = createEcosProvider(),
@@ -144,7 +148,7 @@ export async function buildApp({
       typeof provider[method] === 'function'
         ? [[method, (...args) => providerHealth.observe('yfinance', () => provider[method](...args), args[0])]] : []))
     // Cache-only batch reads for the screener: no provider health observation, nothing is collected.
-    for (const method of ['screenerSeries', 'screenerVersion']) if (typeof provider[method] === 'function') memberUs[method] = () => provider[method]()
+    for (const method of ['screenerSeries', 'screenerVersion', 'screenerSymbols']) if (typeof provider[method] === 'function') memberUs[method] = () => provider[method]()
   }
   if (memberFred) {
     const load = memberFred
@@ -554,6 +558,9 @@ export async function buildApp({
     return sendMarket(reply, 'snapshot', policies.snapshot, provider?.snapshot ?? unavailableSnapshot)
   })
 
+  // Owner-only US master and daily history (Toss). Built once; every use below is behind the owner check.
+  const usMaster = toss && createUsMaster({ toss, file: usMasterFile, log: entry => { if (logger) console.info(JSON.stringify(entry)) } })
+  const tossUsHistory = usMaster && createTossUsHistory({ toss, master: usMaster })
   const industries = createIndustries({ profiles: readFinancials && createCompanyProfiles({ readFinancials }), sec })
   if (membership) app.post('/api/v1/market/watchlist/industries', {
     schema: { querystring: noQuery, body: {
@@ -610,7 +617,12 @@ export async function buildApp({
           regular: catalog?.trades, afterHours: catalog?.afterHours, ...(product && { product, details }),
           ...(recent.has(item.symbol) && { recent: recent.get(item.symbol) }) }
       }
-      const [daily, live] = await Promise.all([memberUs?.stock(item.symbol).catch(() => null), usIntraday?.quote(item.symbol).catch(() => null)])
+      let [daily, live] = await Promise.all([memberUs?.stock(item.symbol).catch(() => null), usIntraday?.quote(item.symbol).catch(() => null)])
+      // The owner's own list also shows symbols yfinance has not collected. Other members never reach Toss.
+      if (!daily?.quote && tossUsHistory && toss.enabled && toss.configured && membership.isAdmin(request.memberUser?.id)) {
+        const fallback = await tossUsHistory(item.symbol).catch(() => null)
+        if (fallback?.quote) daily = fallback
+      }
       const quote = daily?.quote
       const bars = daily?.history?.bars?.slice(-20) ?? []
       return { listing: item, ...(bars.length > 1 && { recent: { closes: bars.map(bar => bar.close), from: bars[0].tradingDate, to: bars.at(-1).tradingDate } }),
@@ -766,6 +778,25 @@ export async function buildApp({
         throw new ProviderError(502, 'TOSS_INVALID_RESPONSE')
       }
     }
+    app.get('/api/v1/toss/us/search', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false, required: ['q'],
+      properties: { q: { type: 'string', maxLength: 64 } } } } }, request => usMaster.search(request.query.q))
+    app.get('/api/v1/toss/us/stocks/:symbol/history', { config: owner, schema: { querystring: noQuery,
+      params: { type: 'object', required: ['symbol'], properties: { symbol: usTickerSchema } } } },
+    request => guard(() => tossUsHistory(request.params.symbol)))
+    // Owner-only US auto-discovery and signals. Nothing but these routes reaches the runner, so no other request can start it.
+    const tossDiscovery = createTossUsDiscovery({ toss, master: usMaster, memberUs, files: tossDiscoveryFiles,
+      log: entry => { if (logger) console.info(JSON.stringify(entry)) } })
+    app.addHook('preClose', async () => { tossDiscovery.close() })
+    app.get('/api/v1/toss/us/discovery', { config: owner, schema: { querystring: noQuery } }, () => tossDiscovery.discovery())
+    app.get('/api/v1/toss/us/screener', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false,
+      properties: { watch: { type: 'string', maxLength: 2000, pattern: '^(KR:[0-9A-Z]{6}|US:[A-Z][A-Z0-9-]{0,15})(,(KR:[0-9A-Z]{6}|US:[A-Z][A-Z0-9-]{0,15}))*$' } } } } },
+    request => tossDiscovery.overview({ watch: request.query.watch?.split(',') ?? [] }))
+    app.get('/api/v1/toss/us/screener/signals/:id', { config: owner, schema: { querystring: noQuery, params: { type: 'object', required: ['id'],
+      properties: { id: { enum: signals.map(signal => signal.id) } } } } },
+    request => tossDiscovery.list({ signal: request.params.id }))
+    app.get('/api/v1/toss/us/screener/states/:state', { config: owner, schema: { querystring: noQuery, params: { type: 'object', required: ['state'],
+      properties: { state: { enum: Object.keys(stateNames) } } } } },
+    request => tossDiscovery.list({ state: request.params.state, limit: 200 }))
     app.get('/api/v1/toss/status', { config: owner, schema: { querystring: noQuery } }, () => toss.status())
     app.get('/api/v1/toss/quotes', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false, required: ['symbols'],
       properties: { symbols: { type: 'string', pattern: '^[A-Za-z0-9.-]{1,16}(,[A-Za-z0-9.-]{1,16}){0,49}$' } } } } },
@@ -1000,6 +1031,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       orderEveryMs: 30_000,
       valuationEveryMs: process.env.FINANCE_DAILY_VALUATION === '1' ? 30 * 60_000 : 0,
       discoveryFile: process.env.FINANCE_MEMBER_KRX === '1' ? join(memberKrxCacheDir(), 'discovery-v1.json') : undefined,
+      usMasterFile: process.env.FINANCE_MEMBER_KRX === '1' ? join(memberKrxCacheDir(), 'toss-us-master-v1.json') : undefined,
+      tossDiscoveryFiles: process.env.FINANCE_MEMBER_KRX === '1'
+        ? { discovery: join(memberKrxCacheDir(), 'toss-us-discovery-v1.json'), signals: join(memberKrxCacheDir(), 'toss-us-signals-v1.json') } : undefined,
       // Opt-in (US_INTRADAY_QUOTES=1 or FINNHUB_API_KEY); without either the US screens keep the daily close.
       usIntraday: memberUs ? configureUsIntraday() : undefined,
       // Opt-in (CBOE_VIX_DAILY=1, off by default pending Cboe consent): admin-only VIX daily close, memory cache only.

@@ -2,6 +2,7 @@ import { Command } from 'cmdk'
 import { ArrowUpRight, Search, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { krxSearchScopes, type KrxSearchEntry, type KrxSearchScope } from '../services/krxSearch'
+import { searchUsListings, usListingDetail, usSearchNote, type UsSearchResult } from '../services/usOwnerData'
 import { href, navigate, pageOfPath } from '../services/routes'
 import { parseStockPage, stockHref } from '../services/marketListings'
 import { queueTrade } from '../storage/usePortfolio'
@@ -59,15 +60,39 @@ export function CommandPalette({ entries, searchListings }: { entries: PaletteEn
     }, 350)
     return () => { clearTimeout(timer); controller.abort() }
   }, [remoteKey, scope, searchListings, term])
+  // Owner-only US master search; it resolves to null for every other account, without a request.
+  const usKey = term && scope === 'ALL' ? term : ''
+  const [us, setUs] = useState<{ key: string; result: UsSearchResult | null }>()
+  useEffect(() => {
+    if (!usKey) return
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      searchUsListings(usKey, controller.signal).then(
+        result => { if (!controller.signal.aborted) setUs({ key: usKey, result }) },
+        () => { if (!controller.signal.aborted) setUs({ key: usKey, result: { status: 'unavailable', total: 0, items: [] } }) })
+    }, 350)
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [usKey])
+  const usCurrent = usKey && us?.key === usKey ? us.result : null
+  const listedSymbols = new Set(entries.map(entry => parseStockPage(pageOfPath(entry.href) ?? '')).filter(stock => stock?.market === 'US').map(stock => stock!.symbol))
+  const usEntries: PaletteEntry[] = (usCurrent?.items ?? []).filter(item => !listedSymbols.has(item.symbol))
+    .map(item => ({ label: item.name, detail: usListingDetail(item), href: stockHref({ market: 'US', exchange: 'US', symbol: item.symbol }),
+      keywords: [item.symbol, item.englishName, term].filter(Boolean).join(' '), group: '미국 종목' }))
   const known = new Set(entries.map(entry => entry.href))
   const current = remote?.key === remoteKey ? remote : undefined
   // Server results already matched the query; the query is added to their keywords so the local ranking keeps them.
   const listings = (current?.entries ?? []).filter(entry => !known.has(entry.href)).map(entry => ({ ...entry, keywords: entry.keywords + ' ' + term }))
   // A US ticker outside the built-in list can still be opened, starred and traded by typing it.
   const ticker = term.toUpperCase().replace('.', '-')
-  const typed: PaletteEntry[] = /^[A-Z][A-Z-]{0,5}$/.test(ticker) && !entries.some(entry => entry.group === '종목' && (entry.keywords?.split(' ')[0] === ticker || entry.label.toUpperCase() === ticker))
+  const typed: PaletteEntry[] = /^[A-Z][A-Z-]{0,5}$/.test(ticker) && !usCurrent?.items.some(item => item.symbol === ticker) && !entries.some(entry => entry.group === '종목' && (entry.keywords?.split(' ')[0] === ticker || entry.label.toUpperCase() === ticker))
     ? [{ label: ticker, detail: '미국 · 티커로 열기', href: stockHref({ market: 'US', exchange: 'US', symbol: ticker }), keywords: ticker + ' ' + term, group: '미국 티커' }] : []
-  const all = [...entries, ...listings, ...typed]
+  // A built-in US entry that the master matched keeps the query in its keywords, or the local ranking would hide it.
+  const matched = new Set(usCurrent?.items.map(item => item.symbol))
+  const local = entries.map(entry => {
+    const stock = matched.size ? parseStockPage(pageOfPath(entry.href) ?? '') : null
+    return stock?.market === 'US' && matched.has(stock.symbol) ? { ...entry, keywords: (entry.keywords ?? '') + ' ' + term } : entry
+  })
+  const all = [...local, ...listings, ...usEntries, ...typed]
   const unfollow = useRef<() => void>(undefined)
   const groups = [...new Set(all.map(entry => entry.group))]
   const open = () => {
@@ -130,6 +155,7 @@ export function CommandPalette({ entries, searchListings }: { entries: PaletteEn
         </div>}
         <Command.List className="command-list">
           {remoteKey && !current && <Command.Loading>KRX 종목 검색 중…</Command.Loading>}
+          {usSearchNote(usCurrent) && <p className="heatmap-meta command-note" role="status">{usSearchNote(usCurrent)}</p>}
           {current?.failed && <p className="heatmap-meta command-note" role="status">일부 KRX 종목 검색에 실패했습니다.</p>}
           <Command.Empty className="command-empty">{remoteKey && !current ? 'KRX 종목 검색 중…' : '검색 결과가 없습니다.'}</Command.Empty>
           {groups.map(group => <Command.Group key={group} heading={group}>

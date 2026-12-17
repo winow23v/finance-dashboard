@@ -5,6 +5,7 @@ import { loadBenchmark } from '../services/benchmarkHistory'
 import { getJson } from '../services/apiFinanceService'
 import { parseValuationRows, valuationStats, type PeriodResult, type ValuationRow } from '../services/valuationStats'
 import { DataSourceInfo } from './InfoTip'
+import { RealizedPerformance } from './RealizedPerformance'
 import { accountResult, challengeValuationDay, fxSplit, replayLedger, tradeStats, type ClosedTrade, type IndexIssue, type IndexReturn } from '../services/performance'
 import { usePortfolio } from '../storage/usePortfolio'
 import { kstText } from '../services/challenge'
@@ -222,6 +223,8 @@ export function Scorecard({ userId, live, usdKrw }: { userId: string; live: bool
         <div className="wide"><dt>최대 수익 거래</dt><dd>{tradeText(krwStats.best)}</dd></div>
         <div className="wide"><dt>최대 손실 거래</dt><dd>{tradeText(krwStats.worst)}</dd></div>
       </dl>}
+
+      <RealizedPerformance key={pick} transactions={transactions} ledger={ledger} />
 
       <h3>국내·미국</h3>
       <table className="scorecard-table"><thead><tr><th>시장</th><th>매도 거래</th><th>승률</th><th>실현손익(현지 통화)</th></tr></thead>

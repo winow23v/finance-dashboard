@@ -11,7 +11,7 @@ const symbolPattern = /^[A-Za-z0-9.-]{1,16}$/
 
 // Rate Limits Group -> requests per second (official table). We run at ~70% of the limit.
 const groups = {
-  AUTH: 5, STOCK: 5, STOCK_TRADING_TREND: 10, MARKET_INFO: 3, MARKET_DATA: 15, MARKET_DATA_CHART: 20,
+  AUTH: 5, STOCK: 5, STOCK_ALL: 1, STOCK_TRADING_TREND: 10, MARKET_INFO: 3, MARKET_DATA: 15, MARKET_DATA_CHART: 20,
   RANKING: 5, MARKET_INDICATOR_PRICE: 10, MARKET_INDICATOR: 10, MARKET_INDICATOR_CHART: 5, SECTOR: 5, SECTOR_RANKING: 5,
 }
 // The complete read-only allowlist. Anything else is rejected before a request is built.
@@ -19,6 +19,7 @@ const allowlist = [
   [/^\/api\/v1\/prices$/, 'MARKET_DATA'],
   [/^\/api\/v1\/candles$/, 'MARKET_DATA_CHART'],
   [/^\/api\/v1\/stocks$/, 'STOCK'],
+  [/^\/api\/v1\/stocks\/all$/, 'STOCK_ALL'],
   [/^\/api\/v1\/stocks\/[A-Za-z0-9.-]{1,16}\/(?:investor-trading|program-trades|short-selling|credit-trades|securities-lending)$/, 'STOCK_TRADING_TREND'],
   [/^\/api\/v1\/exchange-rate$/, 'MARKET_INFO'],
   [/^\/api\/v1\/market-calendar\/(?:KR|US)$/, 'MARKET_INFO'],
@@ -118,7 +119,9 @@ export function createTossProvider({
     return state.pendingToken
   }
 
-  async function request(path, query = {}, attempt = 0, refreshed = false) {
+  // `background`: a batch read. It never counts toward (or resets) the shared circuit breaker and does not retry a 429,
+  // so its failures cannot take quotes away from order fills.
+  async function request(path, query = {}, attempt = 0, refreshed = false, background = false) {
     ready()
     const group = groupFor(path)
     if (!group) fail(500, 'TOSS_ENDPOINT_NOT_ALLOWED')
@@ -135,24 +138,24 @@ export function createTossProvider({
     try {
       response = await fetchImpl(url, { redirect: 'error', headers: { authorization: 'Bearer ' + accessToken, accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) })
     } catch {
-      return failure('TOSS_CONNECTION_ERROR', 503)
+      return failure('TOSS_CONNECTION_ERROR', 503, !background)
     }
     state.lastResponseMs = clock() - started
     state.rateLimit.set(group, { limit: number(response.headers.get('x-ratelimit-limit')), remaining: number(response.headers.get('x-ratelimit-remaining')), blockedUntil: 0 })
-    if (response.status === 401 && !refreshed) { state.token = null; await token(true); return request(path, query, attempt, true) }
+    if (response.status === 401 && !refreshed) { state.token = null; await token(true); return request(path, query, attempt, true, background) }
     if (response.status === 401) return failure('TOSS_AUTH_FAILED', 503, false)
     if (response.status === 403) return failure('TOSS_FORBIDDEN', 503, false) // typically an unregistered egress IP
     if (response.status === 429) {
       const retry = Math.min(Math.max(number(response.headers.get('retry-after')) ?? 2 ** attempt, 1), 30)
       state.rateLimit.get(group).blockedUntil = clock() + retry * 1000
-      if (attempt < 2) { await sleep(retry * 1000 + Math.floor(Math.random() * 250)); return request(path, query, attempt + 1, refreshed) }
+      if (attempt < 2 && !background) { await sleep(retry * 1000 + Math.floor(Math.random() * 250)); return request(path, query, attempt + 1, refreshed) }
       return failure('TOSS_RATE_LIMITED', 503, false)
     }
-    if (response.status >= 500) return failure('TOSS_UNAVAILABLE', 503)
+    if (response.status >= 500) return failure('TOSS_UNAVAILABLE', 503, !background)
     if (!response.ok) { await response.text().catch(() => ''); return failure('TOSS_BAD_REQUEST', response.status === 404 ? 404 : 400, false) }
     const data = await response.json().catch(() => null)
-    if (!data || typeof data !== 'object' || !('result' in data)) return failure('TOSS_INVALID_RESPONSE', 503)
-    state.failures = 0
+    if (!data || typeof data !== 'object' || !('result' in data)) return failure('TOSS_INVALID_RESPONSE', 503, !background)
+    if (!background) state.failures = 0
     state.lastSuccess = new Date(clock()).toISOString()
     state.lastError = null
     return data.result
@@ -178,6 +181,8 @@ export function createTossProvider({
   const candleMisses = new Map()
   let calendarMiss = null
   const checkSymbol = symbol => { if (!symbolPattern.test(symbol ?? '')) fail(400, 'TOSS_INVALID_SYMBOL'); return symbol.toUpperCase() }
+  // US share classes: the app writes BRK-B, Toss lists BRK.B. Answers keep the spelling the caller asked with.
+  const providerSymbol = symbol => /^[A-Z]{1,6}-[A-Z]{1,2}$/.test(symbol) ? symbol.replace('-', '.') : symbol
 
   const api = {
     get enabled() { return enabled },
@@ -204,12 +209,14 @@ export function createTossProvider({
     async quotes(symbols) {
       const list = [...new Set(symbols.map(checkSymbol))]
       if (!list.length || list.length > 200) fail(400, 'TOSS_INVALID_SYMBOL')
-      const rows = await cached('q:' + list.join(), 3000, () => request('/api/v1/prices', { symbols: list.join(',') }))
-      return rows.map(row => ({ symbol: row.symbol, price: number(row.lastPrice), currency: row.currency ?? null, observedAt: iso(row.timestamp), kind: 'last-trade' }))
+      const asked = new Map(list.map(symbol => [providerSymbol(symbol), symbol]))
+      const rows = await cached('q:' + list.join(), 3000, () => request('/api/v1/prices', { symbols: [...asked.keys()].join(',') }))
+      return rows.map(row => ({ symbol: asked.get(row.symbol) ?? row.symbol, price: number(row.lastPrice), currency: row.currency ?? null, observedAt: iso(row.timestamp), kind: 'last-trade' }))
     },
 
     // Candles newest-first from the API, paginated by nextBefore; returned oldest-first, de-duplicated.
-    async candles(symbol, { interval = '1d', adjusted = false, count = 200, before: from } = {}) {
+    // `background` pages also bypass the short TTL cache: a batch would evict the quotes and candles other callers use.
+    async candles(symbol, { interval = '1d', adjusted = false, count = 200, before: from, background = false } = {}) {
       const code = checkSymbol(symbol)
       if (!['1m', '1d'].includes(interval)) fail(400, 'TOSS_UNSUPPORTED_INTERVAL')
       const want = Math.min(Math.max(Math.trunc(count) || 200, 1), 1000)
@@ -218,8 +225,8 @@ export function createTossProvider({
       if (from !== undefined && !(typeof from === 'string' && Number.isFinite(Date.parse(from)))) fail(400, 'TOSS_INVALID_SYMBOL')
       let before = from
       for (let page = 0; page < 6 && seen.size < want; page++) {
-        const result = await cached(`c:${code}:${interval}:${adjusted}:${before ?? ''}`, interval === '1d' ? 60_000 : 5000,
-          () => request('/api/v1/candles', { symbol: code, interval, adjusted, count: Math.min(200, want - seen.size + (seen.size ? 1 : 0)), before }))
+        const load = () => request('/api/v1/candles', { symbol: providerSymbol(code), interval, adjusted, count: Math.min(200, want - seen.size + (seen.size ? 1 : 0)), before }, 0, false, background)
+        const result = await (background ? load() : cached(`c:${code}:${interval}:${adjusted}:${before ?? ''}`, interval === '1d' ? 60_000 : 5000, load))
         for (const bar of result.candles ?? []) {
           // 1m timestamps are the bar END (window [t-1m, t)); expose the bar START. 1d timestamps are the exchange-local trading date at midnight.
           const stamp = iso(bar.timestamp); const close = number(bar.closePrice)
@@ -391,10 +398,22 @@ export function createTossProvider({
         tradingAmount: number(row.tradingAmount), marketCapitalization: number(row.marketCapitalization) }))
         .sort((a, b) => (b.tradingAmount ?? -1) - (a.tradingAmount ?? -1)).slice(0, limit)
     },
-    async rankings({ market = 'KR', duration = 'realtime', type = 'MARKET_TRADING_AMOUNT', count = 20 } = {}) {
-      const result = await cached(`rk:${market}:${duration}:${type}:${count}`, 15_000, () => request('/api/v1/rankings', { type, marketCountry: market, duration, count: Math.min(count, 100) }))
+    async rankings({ market = 'KR', duration = 'realtime', type = 'MARKET_TRADING_AMOUNT', count = 20, background = false } = {}) {
+      const load = () => request('/api/v1/rankings', { type, marketCountry: market, duration, count: Math.min(count, 100) }, 0, false, background)
+      const result = await (background ? load() : cached(`rk:${market}:${duration}:${type}:${count}`, 15_000, load))
       return { rankedAt: iso(result.rankedAt), rankings: (result.rankings ?? []).map(row => ({ rank: row.rank, symbol: row.symbol, currency: row.currency ?? null,
         price: number(row.price?.lastPrice ?? row.price?.price), changePercent: percent(row.price?.changeRate), tradingVolume: number(row.tradingVolume), tradingAmount: number(row.tradingAmount) })) }
+    },
+    // Listed symbols of one exchange and the stock info of up to 200 symbols. Both bypass the short TTL cache: a whole
+    // exchange list would evict quotes and candles from it. The caller (us-master-provider) keeps its own store.
+    async listedStocks(market) {
+      if (!['NASDAQ', 'NYSE', 'AMEX', 'US_ETC'].includes(market)) fail(400, 'TOSS_INVALID_MARKET')
+      return request('/api/v1/stocks/all', { market }, 0, false, true)
+    },
+    async stockInfos(symbols) {
+      const list = [...new Set(symbols.map(checkSymbol))]
+      if (!list.length || list.length > 200) fail(400, 'TOSS_INVALID_SYMBOL')
+      return request('/api/v1/stocks', { symbols: list.join(',') }, 0, false, true)
     },
     // Names for symbols the KRX listing cache does not know (new listings, ETN/ETF, warrants). GET /api/v1/stocks
     // (StockInfo: name = Korean name, market, securityType). Cached per symbol for 6 h; a failure returns what is known.

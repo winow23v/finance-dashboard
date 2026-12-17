@@ -1225,3 +1225,65 @@ h2 .info-tip svg { color: inherit; }
   .hero-card .account-return .num { font-size: 1.0625rem; font-weight: 700; }
   .hero-card .asset-figures dd.num:is(.up, .down) { font-weight: 700; }
 }
+
+/* ---- v3.23.3 stock briefing ---- */
+.stock-briefing { display: grid; gap: 8px; min-width: 0; margin-block: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
+.stock-briefing header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.stock-briefing header small, .stock-briefing footer small { color: var(--muted); }
+.stock-briefing h3 { margin: 0; font-size: 1rem; }
+.stock-briefing[data-tone="up"] h3 { color: var(--up); }
+.stock-briefing[data-tone="down"] h3 { color: var(--down); }
+.stock-briefing p { margin: 0; line-height: 1.55; }
+.stock-briefing dl { display: grid; gap: 6px; margin: 0; }
+.stock-briefing dl > div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 8px; }
+.stock-briefing dt { color: var(--muted); }
+.stock-briefing dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.stock-briefing footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.stock-briefing footer .button { min-height: 44px; }
+
+/* ---- v3.23.3 realized performance, month calendars, market judgement ---- */
+.realized-performance { min-width: 0; margin-block: 16px; }
+.realized-performance > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.realized-performance h4 { margin-block: 16px 8px; }
+.trade-calendar-head { display: flex; align-items: center; gap: 8px; margin-block: 8px; }
+.trade-calendar-head strong { min-width: 7.5rem; text-align: center; font-variant-numeric: tabular-nums; }
+.trade-calendar-head .icon-button, .trade-calendar-head .button { min-width: 44px; min-height: 44px; }
+.trade-calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; max-width: 34rem; }
+.trade-calendar-weekday { text-align: center; font-size: 12px; color: var(--muted); }
+.trade-calendar-day { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; min-height: 44px; padding: 2px 0; border: 1px solid transparent; border-radius: 8px; background: transparent; color: inherit; font: inherit; font-variant-numeric: tabular-nums; }
+span.trade-calendar-day { color: var(--muted); }
+button.trade-calendar-day { cursor: pointer; }
+button.trade-calendar-day:hover { border-color: var(--line); }
+.trade-calendar-day[data-today] { border-color: var(--line); }
+.trade-calendar-day[aria-pressed="true"] { border-color: var(--accent); }
+.trade-calendar-day small { font-size: 10px; line-height: 1; }
+.trade-calendar-day[data-tone="up"], .trade-calendar-legend [data-tone="up"] i { background: color-mix(in srgb, var(--up) 18%, transparent); }
+.trade-calendar-day[data-tone="down"], .trade-calendar-legend [data-tone="down"] i { background: color-mix(in srgb, var(--down) 18%, transparent); }
+.trade-calendar-day[data-tone="trade"], .trade-calendar-day[data-tone="flat"], .trade-calendar-legend [data-tone="trade"] i { background: color-mix(in srgb, var(--muted) 14%, transparent); }
+.trade-calendar-day[data-tone="unknown"], .trade-calendar-legend [data-tone="unknown"] i { border: 1px dashed var(--muted); }
+.trade-calendar-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 8px 0; padding: 0; list-style: none; font-size: 12px; color: var(--muted); }
+.trade-calendar-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.trade-calendar-legend i { width: 14px; height: 14px; border-radius: 4px; }
+.trade-calendar-detail ul { margin: 6px 0 0; padding-left: 1.1rem; display: grid; gap: 4px; }
+.trade-calendar-detail p { margin: 0; }
+.market-calendar { min-width: 0; }
+.market-calendar-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.market-calendar-filters .periods { flex-wrap: wrap; }
+.market-calendar-dots { display: flex; gap: 3px; min-height: 6px; }
+.market-calendar-dots i, .market-calendar-list li::before { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+.market-calendar-dots i[data-kind="closure"], .market-calendar-list li[data-kind="closure"]::before { background: var(--down); }
+.market-calendar-dots i[data-kind="expiry"], .market-calendar-list li[data-kind="expiry"]::before { background: var(--accent); }
+.market-calendar-list { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.market-calendar-list li { display: grid; grid-template-columns: 6px 6.5rem minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.market-calendar-list li::before { content: ""; align-self: center; }
+.market-calendar-when, .market-calendar-what { display: grid; gap: 2px; min-width: 0; }
+.market-calendar-when small, .market-calendar-what small { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.market-judgement-market h3 { margin: 12px 0 6px; font-size: .9rem; }
+.market-judgement-market h3 small { font-weight: 400; color: var(--muted); }
+.market-judgement-market dl { display: grid; gap: 6px; margin: 0; }
+.market-judgement-market dl > div { display: flex; justify-content: space-between; gap: 8px; }
+.market-judgement-market dt { color: var(--muted); }
+.market-judgement-market dd { margin: 0; font-weight: 600; }
+.market-judgement-market dd[data-tone="up"] { color: var(--up); }
+.market-judgement-market dd[data-tone="down"] { color: var(--down); }
+.market-judgement-market dd[data-tone="flat"], .market-judgement-market dd[data-tone="none"] { color: var(--muted); }
