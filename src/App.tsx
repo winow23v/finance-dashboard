@@ -708,7 +708,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {snapshot && tab === 'trends' && <HistoryChart simulated items={snapshot.trendTopics.map(name => ({ id: name, name }))} revision={revision} />}
         {economyPage && isApi && <FxDashboard revision={economyRevision} requestedPair={fxPair} onRefreshReady={setFxReady} onRefreshResult={onRefreshResult} />}
         {economyPage && isApi && <FxConverter revision={economyRevision} />}
-        {economyPage && !fxPair && <Suspense fallback={<LoadingSkeleton message="일정을 불러오는 중입니다." shape="rows" />}><MarketCalendar live={isApi} /></Suspense>}
+        {economyPage && !fxPair && <Suspense fallback={<LoadingSkeleton message="일정을 불러오는 중입니다." shape="rows" />}><MarketCalendar live={isApi} revision={economyRevision} /></Suspense>}
         </Suspense>
         </>}
         {(economyPage || visitedEconomy) && (isApi || snapshot) &&

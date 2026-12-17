@@ -22,14 +22,14 @@ function EntryList({ entries, today, empty }: { entries: CalendarEntry[]; today:
 }
 
 /** Published release and meeting dates (through the API) together with the exchange dates the app already keeps. */
-export function MarketCalendar({ live }: { live: boolean }) {
+export function MarketCalendar({ live, revision }: { live: boolean; revision: number }) {
   const today = kstParts(Date.now()).date
   const [month, setMonth] = useState(today.slice(0, 7))
   const [picked, setPicked] = useState<string | null>(null)
   const [market, setMarket] = useState<MarketFilter>('ALL')
   const [category, setCategory] = useState<CategoryFilter>('all')
   const [view, setView] = useState<View>('calendar')
-  const result = useSchedule(live)
+  const result = useSchedule(live, revision)
   const schedule = result?.data
   const published = useMemo(() => schedule?.events ?? [], [schedule])
   const shown = (entry: { market: string; category: string }) => (market === 'ALL' || entry.market === market) && (category === 'all' || entry.category === category)

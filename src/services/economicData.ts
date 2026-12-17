@@ -16,7 +16,7 @@ function parseSchedule(value: unknown): ScheduleResponse {
 }
 // The server refreshes these every six hours; a screen change inside half an hour asks nobody.
 const scheduleCache = createRequestCache<ScheduleResponse>(2, 30 * 60_000)
-export const useSchedule = (live: boolean) => usePublicData(live ? '/api/v1/economy/calendar' : undefined, 0, parseSchedule, 15_000, true, scheduleCache)
+export const useSchedule = (live: boolean, revision: number) => usePublicData(live ? '/api/v1/economy/calendar' : undefined, revision, parseSchedule, 15_000, true, scheduleCache)
 
 export type YieldRow = { id: '2Y' | '10Y' | '30Y'; value: number | null; date: string | null; previousDate: string | null; changeBp: number | null }
 export type Yields = { source: { name: string }; rows: YieldRow[]; collectedAt: string; refreshFailed?: boolean }
@@ -27,7 +27,7 @@ function parseYields(value: unknown): Yields {
   return value as unknown as Yields
 }
 const yieldsCache = createRequestCache<Yields>(2, 30 * 60_000)
-export const useYields = (live: boolean) => usePublicData(live ? '/api/v1/economy/treasury-yields' : undefined, 0, parseYields, 15_000, true, yieldsCache)
+export const useYields = (live: boolean, revision: number) => usePublicData(live ? '/api/v1/economy/treasury-yields' : undefined, revision, parseYields, 15_000, true, yieldsCache)
 
 export type GroupId = 'rates' | 'prices' | 'growth' | 'liquidity'
 export type GroupRow = { seriesId: string; name: string; unit: string; value: number | null; observationDate: string | null; change: number | null; previousObservationDate: string | null; url: string }

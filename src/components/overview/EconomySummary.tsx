@@ -13,8 +13,8 @@ const pairs: readonly [Currency, string, number][] = [['USD', '달러 USD', 1], 
 /** Reference rates, US Treasury yields and the next major releases; series and the full calendar stay on the economy page. */
 export function EconomySummary({ revision, live }: { revision: number; live: boolean }) {
   const latest = useFxLatest(revision, live)
-  const yields = useYields(live)
-  const schedule = useSchedule(live)
+  const yields = useYields(live, revision)
+  const schedule = useSchedule(live, revision)
   const rows = pairs.map(([base, label, unit]) => ({ base, label, unit, value: latestRate(latest?.data, base, 'KRW') }))
   const date = rows.find(row => row.value?.observationDate)?.value?.observationDate
   const delayed = latest?.refreshFailed || latest?.data?.refreshError
