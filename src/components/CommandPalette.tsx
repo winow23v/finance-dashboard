@@ -86,7 +86,13 @@ export function CommandPalette({ entries, searchListings }: { entries: PaletteEn
   const ticker = term.toUpperCase().replace('.', '-')
   const typed: PaletteEntry[] = /^[A-Z][A-Z-]{0,5}$/.test(ticker) && !usCurrent?.items.some(item => item.symbol === ticker) && !entries.some(entry => entry.group === '종목' && (entry.keywords?.split(' ')[0] === ticker || entry.label.toUpperCase() === ticker))
     ? [{ label: ticker, detail: '미국 · 티커로 열기', href: stockHref({ market: 'US', exchange: 'US', symbol: ticker }), keywords: ticker + ' ' + term, group: '미국 티커' }] : []
-  const all = [...entries, ...listings, ...usEntries, ...typed]
+  // A built-in US entry that the master matched keeps the query in its keywords, or the local ranking would hide it.
+  const matched = new Set(usCurrent?.items.map(item => item.symbol))
+  const local = entries.map(entry => {
+    const stock = matched.size ? parseStockPage(pageOfPath(entry.href) ?? '') : null
+    return stock?.market === 'US' && matched.has(stock.symbol) ? { ...entry, keywords: (entry.keywords ?? '') + ' ' + term } : entry
+  })
+  const all = [...local, ...listings, ...usEntries, ...typed]
   const unfollow = useRef<() => void>(undefined)
   const groups = [...new Set(all.map(entry => entry.group))]
   const open = () => {

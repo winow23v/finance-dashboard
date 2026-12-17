@@ -140,6 +140,16 @@ function lastTradingDayOnOrBefore(day) {
   return null
 }
 
+// A known trading session with no bar between two bars is a hole. Outside the kept calendar years only a long gap is detectable.
+function missingBetween(before, after) {
+  if ((Date.parse(after) - Date.parse(before)) / dayMs > 10) return true
+  for (let time = Date.parse(before + 'T12:00:00Z') + dayMs; ; time += dayMs) {
+    const day = new Date(time).toISOString().slice(0, 10)
+    if (day >= after) return false
+    if (usKnown(day) && usTradingDay(day)) return true
+  }
+}
+
 function cleanBars(bars, lastFinal) {
   const byDay = new Map()
   for (const bar of bars ?? []) {
@@ -168,7 +178,7 @@ export function createTossUsHistory({ toss, master, clock = Date.now, ttlMs = 10
     if (series.length < 2) return { status: 'unavailable', reason: 'not-published' }
     const rawByDay = new Map(original.map(bar => [bar.tradingDate, bar]))
     const datesMatch = original.length === series.length && series.every(bar => rawByDay.has(bar.tradingDate))
-    const gap = series.some((bar, i) => i > 0 && (Date.parse(bar.tradingDate) - Date.parse(series[i - 1].tradingDate)) / dayMs > 10)
+    const gap = series.some((bar, i) => i > 0 && missingBetween(series[i - 1].tradingDate, bar.tradingDate))
     const last = series.at(-1), previous = series.at(-2)
     const expected = lastTradingDayOnOrBefore(lastFinal)
     const stale = expected !== null && last.tradingDate < expected

@@ -103,6 +103,14 @@ test('history: the running day is excluded, adjusted and raw stay separate, one 
   assert.equal(toss.calls.length, 2)
 })
 
+test('history: one missing trading session is not complete; weekends and holidays are not holes', async () => {
+  const clock = () => Date.parse('2026-12-16T18:00:00Z')
+  const read = days => createTossUsHistory({ toss: candleToss(days.map(day => [day, 10])), master, clock })('PLTR')
+  assert.equal((await read(['2026-12-10', '2026-12-11', '2026-12-15'])).history.completeness, 'missing-observations')
+  assert.equal((await read(['2026-12-11', '2026-12-14', '2026-12-15'])).history.completeness, 'complete')
+  assert.equal((await read(['2026-11-25', '2026-11-27', '2026-11-30'])).history.completeness, 'complete')
+})
+
 test('history: a cached answer expires when the next daily bar becomes final', async () => {
   let now = Date.parse('2026-12-17T01:00:00Z') // 20:00 ET
   const toss = candleToss([['2026-12-14', 100], ['2026-12-15', 110], ['2026-12-16', 120]])

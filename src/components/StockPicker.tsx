@@ -44,9 +44,11 @@ export function StockPicker({ value, onPick, live }: { value: PickedStock | null
     const local = marketListings.map(entry => ({ market: entry.listing.market, exchange: entry.listing.exchange, symbol: entry.listing.symbol, name: entry.name, currency: entry.currency }) as PickedStock)
     const all = [...local, ...remote.filter(item => !local.some(entry => entry.symbol === item.symbol && entry.market === item.market))]
     // Master results already matched the query on the server (English names included), so they are not filtered again.
-    const listed = market === 'KR' ? [] : (usResult?.items ?? []).filter(item => !all.some(entry => entry.market === 'US' && entry.symbol === item.symbol))
+    // Deduplicated against what is actually shown: a built-in listing hidden by the text filter must not hide its master match.
+    const shown = all.filter(item => (market === 'ALL' || item.market === market) && (!q || normalize(item.name + item.symbol).includes(q)))
+    const listed = market === 'KR' ? [] : (usResult?.items ?? []).filter(item => !shown.some(entry => entry.market === 'US' && entry.symbol === item.symbol))
       .map(item => ({ market: 'US' as const, exchange: 'US', symbol: item.symbol, name: item.name, currency: 'USD' as const, detail: usListingDetail(item) }))
-    return [...all.filter(item => (market === 'ALL' || item.market === market) && (!q || normalize(item.name + item.symbol).includes(q))), ...listed].slice(0, 30) as (PickedStock & { detail?: string })[]
+    return [...shown, ...listed].slice(0, 30) as (PickedStock & { detail?: string })[]
   }, [q, market, remote, usResult])
   const choose = ({ market, exchange, symbol, name, currency }: PickedStock) => { onPick({ market, exchange, symbol, name, currency }); setQuery(''); setOpen(false) }
   return <div className="stock-picker">
