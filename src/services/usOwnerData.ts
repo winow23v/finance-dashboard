@@ -1,10 +1,13 @@
 import { FinanceApiError, getJson, getTossUsAnalysis, getUsAnalysis } from './apiFinanceService'
-import { rememberNames } from './symbolNames'
+import { forgetOwnerNames, rememberOwnerNames } from './symbolNames'
 
 // Owner-only US data (Toss). The flag only decides which request the browser tries first; the server checks the role
 // on every one of these routes. Other accounts never call them.
 let owner = false
-export function setUsOwner(value: boolean) { owner = value }
+export function setUsOwner(value: boolean) {
+  owner = value
+  if (!value) forgetOwnerNames()
+}
 export const usOwner = () => owner
 
 type Analysis = Awaited<ReturnType<typeof getUsAnalysis>>
@@ -45,7 +48,9 @@ export async function searchUsListings(query: string, signal: AbortSignal): Prom
   const text = query.trim().slice(0, 64)
   if (!owner || !text || import.meta.env?.VITE_DATA_MODE === 'sample') return null
   const result = parseUsSearch(await getJson('/api/v1/toss/us/search?q=' + encodeURIComponent(text), false, signal, 10_000))
-  rememberNames(result.items.map(item => [{ market: 'US', symbol: item.symbol }, item.name] as const))
+  // The account may have changed while the request was out.
+  if (!owner) return null
+  rememberOwnerNames(result.items.map(item => [{ market: 'US', symbol: item.symbol }, item.name] as const))
   return result
 }
 export const usSearchNote = (result: UsSearchResult | null) => result?.status === 'building'

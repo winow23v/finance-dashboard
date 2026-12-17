@@ -6,7 +6,7 @@ import { test } from 'node:test'
 registerHooks({ resolve(specifier, context, next) {
   if (specifier === './apiFinanceService') return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(
     'export class FinanceApiError extends Error { constructor(status) { super(); this.status = status } }\nexport const getJson = () => {}; export const getTossUsAnalysis = () => {}; export const getUsAnalysis = () => {}') }
-  if (specifier === './symbolNames') return { shortCircuit: true, url: 'data:text/javascript,export const rememberNames = () => {}' }
+  if (specifier === './symbolNames') return { shortCircuit: true, url: 'data:text/javascript,export const rememberOwnerNames = () => {}; export const forgetOwnerNames = () => {}' }
   return next(specifier, context)
 } })
 const { loadUsAnalysis, parseUsSearch, searchUsListings, setUsOwner, usListingDetail } = await import('./usOwnerData.ts')
