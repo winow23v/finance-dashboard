@@ -117,6 +117,17 @@ export function createUsMaster({ toss, file, clock = Date.now, ttlMs = dayMs, re
       const item = bySymbol.get(symbol)
       return item ?? null
     },
+    /** Display names of known symbols from the saved list: no provider call and no refresh. Unknown ones are left out. */
+    async names(symbols) {
+      await load()
+      const found = {}
+      for (const symbol of symbols) {
+        const item = bySymbol.get(symbol)
+        const name = item && (item.name !== symbol ? item.name : item.englishName)
+        if (name) found[symbol] = name
+      }
+      return found
+    },
     /** For tests: the refresh started by the last search, if any. */
     settled: () => refreshing ?? Promise.resolve(),
   }

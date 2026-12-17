@@ -16,7 +16,7 @@ export function useConfirm() {
     request?.resolve(ok)
     setRequest(undefined)
   }
-  const element = request ? <Dialog title={request.title} onClose={() => settle(false)}>
+  const element = request ? <Dialog title={request.title} onClose={() => settle(false)} compact>
     <p className="confirm-message">{request.message}</p>
     <div className="confirm-actions">
       <button type="button" className="button" onClick={() => settle(false)}>취소</button>

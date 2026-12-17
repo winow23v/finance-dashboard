@@ -1,5 +1,6 @@
 import { WatchStar } from './watch/WatchStar'
 import { marketListings } from '../services/marketListings'
+import { rememberOwnerNames } from '../services/symbolNames'
 import { SectorBars } from './SectorBars'
 import { useEffect, useState } from 'react'
 import { Clock } from 'lucide-react'
@@ -38,32 +39,42 @@ const sessionNames = { premarket: '프리마켓 04:00–09:30', regular: '정규
 const sessionKst = { daylight: { premarket: '17:00–22:30', regular: '22:30–05:00', afterhours: '05:00–09:00' },
   standard: { premarket: '18:00–23:30', regular: '23:30–06:00', afterhours: '06:00–10:00' } } as const
 
-type TossLast = { price: number; observedAt: string | null }
-/** Owner only: Toss last trades for the leaders during the ET extended day (owner-only route, never the shared overview cache). */
-function useTossLast(symbols: string[], enabled: boolean) {
-  const [quotes, setQuotes] = useState<Map<string, TossLast>>(new Map())
-  const key = symbols.join(',')
+type TossMovers = { rankedAt: string | null; rows: { symbol: string; name: string; price: number; changePercent: number | null }[] }
+/**
+ * Owner only: the leaders list from the Toss trading-value ranking (owner-only route, never the shared overview cache).
+ * Null until it has answered once or while it has nothing: the shared yfinance list is shown instead, never mixed in.
+ */
+function useTossMovers(enabled: boolean) {
+  const [state, setState] = useState<{ data: TossMovers | null; failed: boolean }>({ data: null, failed: false })
   useEffect(() => {
-    if (!enabled || !key) { setQuotes(new Map()); return }
+    if (!enabled) { setState({ data: null, failed: false }); return }
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
+    let loaded = false
     const tick = async () => {
-      if (document.visibilityState === 'visible') try {
-        const body = await getJson('/api/v1/toss/quotes?symbols=' + encodeURIComponent(key), false, controller.signal, 8_000)
-        const rows = isRecord(body) && Array.isArray(body.quotes) ? body.quotes : []
-        setQuotes(new Map(rows.flatMap(row => isRecord(row) && typeof row.symbol === 'string' && isNumber(row.price)
-          ? [[row.symbol, { price: row.price, observedAt: typeof row.observedAt === 'string' ? row.observedAt : null }] as const] : [])))
-      } catch { /* keep the previous values; the daily close stays visible */ }
+      if (!loaded || document.visibilityState === 'visible') try {
+        const body = await getJson('/api/v1/toss/rankings?market=US&duration=1d&type=MARKET_TRADING_AMOUNT&count=20', false, controller.signal, 8_000)
+        const rows = (isRecord(body) && Array.isArray(body.rankings) ? body.rankings : []).flatMap(row => {
+          if (!isRecord(row) || typeof row.symbol !== 'string' || !isNumber(row.price)) return []
+          const symbol = row.symbol.toUpperCase().replace(/\./g, '-')
+          return [{ symbol, name: typeof row.name === 'string' && row.name ? row.name : symbol, price: row.price, changePercent: isNumber(row.changePercent) ? row.changePercent : null }]
+        })
+        if (controller.signal.aborted) return
+        rememberOwnerNames(rows.filter(row => row.name !== row.symbol).map(row => [{ market: 'US' as const, symbol: row.symbol }, row.name] as const))
+        loaded = rows.length > 0
+        setState({ data: rows.length && isRecord(body) ? { rankedAt: typeof body.rankedAt === 'string' ? body.rankedAt : null, rows } : null, failed: !rows.length })
+      } catch {
+        if (!controller.signal.aborted) setState(previous => ({ ...previous, failed: true }))
+      }
       if (!controller.signal.aborted) timer = setTimeout(tick, 60_000)
     }
     void tick()
     return () => { controller.abort(); clearTimeout(timer) }
-  }, [key, enabled])
-  return quotes
+  }, [enabled])
+  return state
 }
 const listingOf = (symbol: string) => marketListings.find(item => item.listing.market === 'US' && item.listing.symbol === symbol)?.listing
   ?? { market: 'US' as const, exchange: 'US', symbol }
-const sessionWord = { premarket: '프리마켓', regular: '정규장', afterhours: '애프터마켓', closed: '' } as const
 
 export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: boolean; vixEnabled?: boolean }) {
   const [now, setNow] = useState(() => new Date())
@@ -74,9 +85,7 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
   const data = result?.data
   const vix = useVix(vixEnabled)
   const vixClose = vix && vix !== 'error' ? usDailyCloseLabel(vix.tradingDate, now) : null
-  // Toss symbols use plain tickers; class shares such as BRK-B are left on the daily close.
-  const extended = session.id === 'premarket' || session.id === 'regular' || session.id === 'afterhours'
-  const toss = useTossLast(data?.movers.map(row => row.symbol).filter(symbol => /^[A-Z]{1,6}$/.test(symbol)) ?? [], owner && extended && !!data && !data.live)
+  const toss = useTossMovers(owner)
   const basisNote = data && <p className="heatmap-meta">{data.live ? <>{({ premarket: '프리마켓', regular: '정규장', afterhours: '애프터마켓' } as const)[data.live.session]} 준실시간 · {etFormat.format(new Date(data.live.observedAt))} ET 기준 · </> : '일 종가 기준 · '}출처 {data.source.replace('(cached daily collection)', '(일 종가 · 저장 수집분)')}</p>
   const sessions = <section className="panel" aria-label="미국 거래 세션">
     <div className="panel-heading"><div><h2><Clock size={17} aria-hidden="true" /> 미국 시장 세션</h2>
@@ -87,7 +96,7 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
       return <li key={id} data-active={session.id === id}>
         <strong>{sessionNames[id]} <span className="session-kst">ET · 한국 {sessionKst[session.dst ? 'daylight' : 'standard'][id]}</span></strong>
         <small>{!result ? '확인 중' : !data ? '세션별 시세 미연동' : status?.status === 'available' ? '시세 제공' + (status.reason ? ' · ' + status.reason : '')
-          : session.id === id && toss.size > 0 ? '세션별 확정 시세 미제공 · 토스 최근 체결가만 참고용 표시 (주요 종목 탭)' : '시세 미제공' + (status?.reason ? ' · ' + status.reason : '')}</small></li>
+          : '시세 미제공' + (status?.reason ? ' · ' + status.reason : '')}</small></li>
     })}</ul>
   </section>
   const heatmap = data && (() => {
@@ -107,28 +116,31 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
       {basisNote}
     </section> : <p className="panel state" role="status">히트맵에 표시할 종목 시세가 없습니다.</p>
   })()
-  const movers = data && <section className="panel" aria-label="미국 주요 종목">
+  const movers = data && (toss.data ? <section className="panel" aria-label="미국 주요 종목">
+    <div className="panel-heading"><h2>주요 종목 <small>거래대금 상위</small></h2></div>
+    <div className="table-scroll" role="region" aria-label="미국 주요 종목" tabIndex={0}><table className="data-grid us-movers">
+      <thead><tr><th scope="col">종목</th><th scope="col" className="num-col">가격(USD)</th><th scope="col" className="num-col">등락률</th></tr></thead>
+      <tbody>{toss.data.rows.map(row => <tr key={row.symbol}>
+        <th scope="row"><span className="table-name"><WatchStar item={listingOf(row.symbol)} name={row.name} />
+          <a className="table-stock" href={stockHref(listingOf(row.symbol))}><b>{row.name}</b><small>{row.symbol}</small></a></span></th>
+        <td className="num-col">{financialNumber(row.price, 2)}</td>
+        <td className="num-col">{row.changePercent === null ? <span className="muted">—</span>
+          : <span className="change-text" data-tone={row.changePercent > 0 ? 'up' : row.changePercent < 0 ? 'down' : 'flat'}>{financialPercent(row.changePercent, true)}</span>}</td>
+      </tr>)}</tbody></table></div>
+    <p className="heatmap-meta">출처 토스증권 Open API · 1일 거래대금 순위{toss.data.rankedAt && ` · ${etFormat.format(new Date(toss.data.rankedAt))} ET 기준`}{toss.failed && ' · 갱신에 실패해 이전 값을 표시합니다'}</p>
+  </section> : <section className="panel" aria-label="미국 주요 종목">
     <div className="panel-heading"><h2>주요 종목</h2></div>
+    {owner && toss.failed && <p className="heatmap-meta" role="status">토스 순위를 불러오지 못해 Yahoo 수집 목록을 표시합니다.</p>}
     {data.movers.length ? <div className="table-scroll" role="region" aria-label="미국 주요 종목" tabIndex={0}><table className="data-grid us-movers">
-      <thead><tr><th scope="col">종목</th><th scope="col" className="num-col">가격(USD)</th><th scope="col" className="num-col">등락률</th>
-        {toss.size > 0 && <th scope="col" className="num-col">토스 최근 체결가 <small>(참고)</small></th>}</tr></thead>
+      <thead><tr><th scope="col">종목</th><th scope="col" className="num-col">가격(USD)</th><th scope="col" className="num-col">등락률</th></tr></thead>
       <tbody>{data.movers.map(row => <tr key={row.symbol}>
         <th scope="row"><span className="table-name"><WatchStar item={listingOf(row.symbol)} name={row.name} />
           <a className="table-stock" href={stockHref(listingOf(row.symbol))}><b>{row.name}</b><small>{row.symbol}</small></a></span></th>
         <td className="num-col">{financialNumber(row.price, 2)}{data.live && !row.live && <small className="muted"> 일 종가</small>}{row.delayed && <small className="muted"> {row.tradingDate} · 공급 지연</small>}</td>
         <td className="num-col"><span className="change-text" data-tone={row.changePercent > 0 ? 'up' : row.changePercent < 0 ? 'down' : 'flat'}>{financialPercent(row.changePercent, true)}</span></td>
-        {toss.size > 0 && <td className="num-col">{(() => {
-          const last = toss.get(row.symbol)
-          if (!last) return <span className="muted">—</span>
-          const move = (last.price / row.price - 1) * 100
-          return <>{financialNumber(last.price, 2)} <small className="change-text" data-tone={move > 0 ? 'up' : move < 0 ? 'down' : 'flat'}>{financialPercent(move, true)}</small>
-            {last.observedAt && <small className="muted toss-observed"> {etFormat.format(new Date(last.observedAt))} ET</small>}</>
-        })()}</td>}
       </tr>)}</tbody></table></div> : <p className="state" role="status">수집된 종목 시세가 없습니다.</p>}
     {basisNote}
-    {toss.size > 0 && <p className="heatmap-meta">토스 최근 체결가: 토스증권 Open API 현재가 · 1분마다 갱신 · 등락은 {data.tradingDate ?? '최근'} 일 종가 대비.
-      토스 시세에는 세션 구분이 없어 {sessionWord[session.id] || '해당 세션'} 확정 시세가 아니며, 시각은 마지막 체결 시각(ET)입니다.</p>}
-  </section>
+  </section>)
   const sectors = data && <section className="panel" aria-label="미국 업종 동향">
     <div className="panel-heading compact"><h2>업종 동향 <small>업종 ETF 등락률</small></h2>
       {data.sectors.length > 0 && <div className="periods" role="group" aria-label="업종 동향 보기">

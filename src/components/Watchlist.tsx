@@ -23,7 +23,7 @@ import { summarizeWatchlistHistory, storeWatchlistAnalysis, type AnalysisSummary
 import { type WatchlistTrend } from '../services/watchlistView'
 import { technicalQualityMessage } from '../services/technicalIndicators'
 import { WatchlistWorkspace } from './WatchlistWorkspace'
-import { cachedName, pendingNameLabel, useSymbolNames } from '../services/symbolNames'
+import { cachedName, ownerName, pendingNameLabel, useSymbolNames } from '../services/symbolNames'
 import { href } from '../services/routes'
 
 const analysisCache = createRequestCache<AnalysisSummary | null>(64, 5 * 60_000)
@@ -65,7 +65,7 @@ function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteSt
     {rows.map(({ listing, observation }) => {
       const merged = { ...registeredObservation(listing), ...observation }
       const { segment, currency, quote, regular, afterHours, live } = merged
-      const name = merged.name ?? cachedName(listing)
+      const name = ownerName(listing) ?? merged.name ?? cachedName(listing)
       const active = saved.has(favoriteKey(listing))
       const venue = segment ?? (listing.exchange === 'US' ? '거래소 미확인' : listing.exchange)
       const status = regular?.usingPreviousClose ? '이전 정상 종가 사용' : regular?.reason && !['before-collection', 'weekend'].includes(regular.reason) ? regularQuoteStatus(regular.reason)

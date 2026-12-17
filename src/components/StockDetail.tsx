@@ -2,7 +2,8 @@ import { TossTechnical } from './TossTechnical'
 import { ArrowLeft, Plus, RefreshCw, Star } from 'lucide-react'
 import { queueTrade } from '../storage/usePortfolio'
 import { registeredObservation } from '../services/watchlistMetadata'
-import { cachedName } from '../services/symbolNames'
+import { cachedName, ownerName, useSymbolNames } from '../services/symbolNames'
+import { useOwnerUsNames } from '../services/usOwnerData'
 import type { MarketSymbol } from '../types/marketSymbol'
 import { UsAnalysis } from './UsAnalysis'
 import { KrxAnalysis } from './KrxAnalysis'
@@ -19,7 +20,9 @@ export function StockDetail({ listing, saved, onToggle, liveQuote, usQuote, favo
   const { name, segment, currency } = registeredObservation(listing)
   const market = listing.market === 'KR' ? '국내시장' : '해외시장'
   // Registered list first, then the shared KRX/DART name cache (ETF/ETN included); the code only as a last resort.
-  const label = name ?? cachedName(listing) ?? listing.symbol
+  useSymbolNames()
+  useOwnerUsNames([listing])
+  const label = ownerName(listing) ?? name ?? cachedName(listing) ?? listing.symbol
   const meta = [listing.symbol === label ? null : listing.symbol, listing.market === 'US' ? '미국시장' : '국내시장',
     segment ?? (listing.exchange === 'US' ? '개별 거래소 미확인' : listing.exchange), currency ?? (usQuote ? 'USD' : null)]
     .filter(Boolean).join(' · ')

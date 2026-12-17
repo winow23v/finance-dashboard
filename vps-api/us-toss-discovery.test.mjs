@@ -220,7 +220,7 @@ test('owner routes only: members are refused without a Toss call, and owner resu
   t.after(() => app.close())
   const get = (url, token) => app.inject({ url, headers: token ? { authorization: 'Bearer ' + token } : {}, remoteAddress: `10.0.${++address}.1` })
   let address = 0
-  const owned = ['/api/v1/toss/us/discovery', '/api/v1/toss/us/screener', '/api/v1/toss/us/screener?watch=US:ZZZZ',
+  const owned = ['/api/v1/toss/us/names?symbols=AAPL', '/api/v1/toss/us/discovery', '/api/v1/toss/us/screener', '/api/v1/toss/us/screener?watch=US:ZZZZ',
     ...signals.map(signal => '/api/v1/toss/us/screener/signals/' + signal.id), ...Object.keys(stateNames).map(state => '/api/v1/toss/us/screener/states/' + state)]
   for (const url of owned) {
     assert.equal((await get(url)).statusCode, 401, url)

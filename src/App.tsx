@@ -63,9 +63,9 @@ import { usSession } from './services/usSession'
 import { focusMarket } from './services/marketSession'
 import { useMarketClock } from './services/useMarketClock'
 import type { Observation } from './services/watchlistMetadata'
-import { cachedName, defaultUsNames, koreanAliases, pendingNameLabel, useSymbolNames } from './services/symbolNames'
+import { cachedName, defaultUsNames, koreanAliases, ownerName, pendingNameLabel, useSymbolNames } from './services/symbolNames'
 import { searchKrxListings } from './services/krxSearch'
-import { setUsOwner } from './services/usOwnerData'
+import { setUsOwner, useOwnerUsNames } from './services/usOwnerData'
 import { tossIndexFor, useTossIndices } from './services/tossIndicesShared'
 import type { MarketSymbol } from './types/marketSymbol'
 import { goBack, href, pageOfPath, parentOf } from './services/routes'
@@ -489,16 +489,17 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const RailIcon = collapsed ? PanelLeftOpen : PanelLeftClose
   const tone = feedTone(indices.entry?.lastCheck.status, indices.loading)
   useSymbolNames()
+  useOwnerUsNames([...marketListings.map(entry => entry.listing), ...watchlist])
   const paletteEntries: PaletteEntry[] = [
     ...[...mainMenu, ...(!isApi || tab === 'trends' ? [trends] : []), ...(member?.admin ? adminPages.slice(1) : [])]
       .map(item => ({ label: item.label, href: href(item.id), detail: '메뉴', group: '메뉴' })),
     ...marketTabs.map(({ id, label }) => ({ label: label + ' 시장', href: href(id), detail: '시장', group: '메뉴' })),
     ...marketIndices.map(item => ({ label: item.name, href: href('index/' + item.id), detail: marketNames[item.market] + ' 지수', keywords: item.id + item.short, group: '지수·환율' })),
     ...['USD/KRW', 'JPY/KRW', 'EUR/KRW', 'USD/JPY'].map(pair => ({ label: pair, href: href('economy/fx/' + pair), detail: '환율', keywords: pair.replace('/', ''), group: '지수·환율' })),
-    ...marketListings.map(({ listing, name }) => ({ label: name, href: stockHref(listing), detail: listing.symbol + ' · ' + marketNames[listing.market],
-      keywords: [listing.symbol, listing.market === 'US' && koreanAliases[listing.symbol]].filter(Boolean).join(' '), group: '종목' })),
+    ...marketListings.map(({ listing, name }) => ({ label: ownerName(listing) ?? name, href: stockHref(listing), detail: listing.symbol + ' · ' + marketNames[listing.market],
+      keywords: [listing.symbol, name, listing.market === 'US' && koreanAliases[listing.symbol]].filter(Boolean).join(' '), group: '종목' })),
     ...defaultUsNames.filter(({ symbol }) => ![...marketListings.map(entry => entry.listing), ...watchlist].some(item => item.market === 'US' && item.symbol === symbol))
-      .map(({ symbol, name }) => ({ label: name, href: stockHref({ market: 'US', exchange: 'XNAS', symbol }), detail: symbol + ' · ' + marketNames.US,
+      .map(({ symbol, name }) => ({ label: ownerName({ market: 'US', symbol }) ?? name, href: stockHref({ market: 'US', exchange: 'XNAS', symbol }), detail: symbol + ' · ' + marketNames.US,
         keywords: symbol + ' ' + koreanAliases[symbol], group: '종목' })),
     ...watchlist.filter(listing => !marketListings.some(entry => favoriteKey(entry.listing) === favoriteKey(listing)))
       .map(listing => {

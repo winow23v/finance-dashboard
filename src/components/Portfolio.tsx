@@ -24,15 +24,19 @@ import { LimitOrderForm, OrderTypeToggle, type OrderType } from './orders/LimitO
 import { OrdersPanel } from './orders/OrdersPanel'
 import { useOrders } from './orders/useOrders'
 import { reservedShares } from '../services/orders'
+import { firstAccount, rememberAccount, rememberedAccount } from '../services/portfolioAccount'
+import { ownerName, useSymbolNames } from '../services/symbolNames'
+import { useOwnerUsNames } from '../services/usOwnerData'
+import { closeSource } from '../services/priceBasis'
 
 const accounts = ['real', 'paper'] as const
 const tone = (value: number | null | undefined) => !value ? 'flat' : value > 0 ? 'up' : 'down'
 const quantityText = (value: number) => financialNumber(value, value % 1 ? 4 : 0)
 /** Where a row's price comes from, for the label line of the narrow card (the wide table keeps it under the price). */
-const priceSource = (quote: { date?: string | null; live?: string; delayed?: boolean } | undefined, price: number | null) =>
-  price === null || !quote?.date ? undefined : quote.live ? liveLabel(quote.live) : `${quote.date} 종가${quote.delayed ? ' · 지연' : ''}`
+const priceSource = (quote: { date?: string | null; live?: string; delayed?: boolean; source?: string } | undefined, price: number | null) =>
+  price === null || !quote?.date ? undefined : quote.live ? liveLabel(quote.live) : `${quote.date} 종가${closeSource(quote.source)}${quote.delayed ? ' · 지연' : ''}`
 
-// Read-only sample for '샘플 포트폴리오로 둘러보기': fictional trades, priced with the current quotes, never saved.
+// Read-only ledger of the internal sample build (VITE_DATA_MODE=sample), shown where there is no member: fictional trades, priced with the current quotes, never saved.
 const sampleTrades: Transaction[] = [
   { id: 'sample-1', market: 'KR', exchange: 'XKRX', symbol: '005930', name: '삼성전자', side: 'buy', date: '2026-03-03', quantity: 20, price: 58_000, fee: 0, currency: 'KRW', memo: '샘플 거래' },
   { id: 'sample-2', market: 'KR', exchange: 'XKRX', symbol: '000660', name: 'SK하이닉스', side: 'buy', date: '2026-04-01', quantity: 5, price: 190_000, fee: 0, currency: 'KRW', memo: '샘플 거래' },
@@ -40,21 +44,25 @@ const sampleTrades: Transaction[] = [
 ]
 
 export function Portfolio({ live, userId, usdKrw, usdKrwDate, fxBasis, kospi }: { fxBasis?: FxBasisInfo; live: boolean; userId?: string; usdKrw: number | null; usdKrwDate?: string; kospi?: { date: string; close: number } }) {
-  const [account, setAccount] = useState<PortfolioAccount>(() => readEntry('account', accounts) ?? 'real')
-  const [preview, setPreview] = useState(false)
+  // What this visit asked for: a menu link, the history entry, a tab press or a queued trade. Without one the member's
+  // last used tab applies, and before that the first account worth showing.
+  const [asked, setAccount] = useState<PortfolioAccount | undefined>(() => readEntry('account', accounts))
   // Declared before the queued trade below, which names its own account and wins.
-  useEffect(() => followEntry('account', accounts, next => { setPreview(false); setAccount(next) }), [])
-  const [startAdd, setStartAdd] = useState(0)
+  useEffect(() => followEntry('account', accounts, next => { setAccount(next) }), [])
   const view = useMemberPortfolio(userId)
-  // Without a signed-in member there is only the read-only sample.
-  const sample = preview || !userId
+  const stored = userId ? rememberedAccount(userId) : undefined
+  const realTrades = view.data?.real.transactions.length
+  const [first, setFirst] = useState<{ userId: string; account: PortfolioAccount }>()
+  // Decided once per member, when the ledgers have arrived: a trade recorded later does not move the screen.
+  if (userId && realTrades !== undefined && first?.userId !== userId) setFirst({ userId, account: firstAccount(realTrades) })
+  const account = asked ?? stored ?? (first?.userId === userId ? first?.account : undefined)
+  useEffect(() => { if (userId && asked) rememberAccount(userId, asked) }, [userId, asked])
   // A trade sheet asked for from a stock page or the search: the screen switches to the account it was meant for.
   const [queued, setQueued] = useState<QueuedTrade>()
   useEffect(() => {
     const take = () => {
       const next = takeQueuedTrade()
       if (!next) return
-      setPreview(false)
       setAccount(next.account ?? 'real')
       setQueued(next)
     }
@@ -63,30 +71,20 @@ export function Portfolio({ live, userId, usdKrw, usdKrwDate, fxBasis, kospi }: 
     return () => window.removeEventListener(tradeQueuedEvent, take)
   }, [])
   const clearQueued = useCallback(() => setQueued(undefined), [])
-  useEffect(() => { rememberEntry('account', account) }, [account])
-  useEffect(() => { track('portfolio_view', { account_type: account }) }, [account])
+  useEffect(() => { if (asked) rememberEntry('account', asked) }, [asked])
+  useEffect(() => { if (account) track('portfolio_view', { account_type: account }) }, [account])
   const ledger = { live, userId, usdKrw, usdKrwDate, fxBasis, kospi }
   const retry = <button type="button" className="button button-sm" onClick={() => { if (userId) void loadPortfolio(userId, true) }}>다시 불러오기</button>
   return <section className="portfolio" aria-label="포트폴리오">
-    <div className="segmented account-switch" role="group" aria-label="계좌">
-      <button type="button" aria-pressed={!sample && account === 'real'} disabled={!userId} onClick={() => { setPreview(false); setAccount('real') }}>실전 계좌</button>
-      <button type="button" aria-pressed={!sample && account === 'paper'} disabled={!userId} onClick={() => { setPreview(false); setAccount('paper') }}>내 모의 계좌</button>
-      <button type="button" aria-pressed={sample} onClick={() => setPreview(true)}>샘플 포트폴리오</button>
-    </div>
-    {sample ? <>
-      <div className="data-message portfolio-preview" data-state="info" role="status">
-        <p><strong>샘플 포트폴리오 미리보기</strong> · 가상 데이터(거래 3건)를 현재 시세로 평가한 읽기 전용 화면입니다. {userId ? '저장되지 않으며 내 계좌·성과 기록과 무관합니다.' : '내 계좌 기록은 로그인한 뒤 사용할 수 있습니다.'}</p>
-        {userId && <div className="member-actions">
-          <button type="button" className="button button-primary" onClick={() => { setPreview(false); setStartAdd(value => value + 1) }}><Plus size={16} aria-hidden="true" /> 첫 거래 추가하기</button>
-          <button type="button" className="button" onClick={() => setPreview(false)}>샘플 종료</button>
-        </div>}
-      </div>
-      {/* The sample is its own view: no account's card or records belong to it. `account` stays selected for the way back. */}
-      <Ledger key="sample" {...ledger} preview={sampleTrades} onPreview={() => setPreview(true)} />
-    </> : view.data ? <>
+    {userId && <div className="segmented account-switch" role="group" aria-label="계좌">
+      <button type="button" aria-pressed={account === 'real'} onClick={() => setAccount('real')}>실전 계좌</button>
+      <button type="button" aria-pressed={account === 'paper'} onClick={() => setAccount('paper')}>내 모의 계좌</button>
+    </div>}
+    {!userId ? import.meta.env.VITE_DATA_MODE === 'sample' ? <Ledger key="sample" {...ledger} preview={sampleTrades} />
+      : <section className="panel portfolio-empty"><h2>로그인이 필요합니다</h2><p>내 계좌 기록은 로그인한 뒤 사용할 수 있습니다.</p></section>
+    : view.data && account ? <>
       {view.failed && <p className="data-message" data-state="error" role="alert">최신 내용을 확인하지 못해 마지막으로 불러온 계좌를 표시합니다. {retry}</p>}
-      <Ledger key={view.data[account].id} {...ledger} state={view.data[account]} loading={view.loading} queued={queued} onQueued={clearQueued}
-        startAdd={startAdd} onStarted={() => setStartAdd(0)} onPreview={() => setPreview(true)} />
+      <Ledger key={view.data[account].id} {...ledger} state={view.data[account]} loading={view.loading} queued={queued} onQueued={clearQueued} />
     </> : view.failed ? <section className="panel portfolio-empty">
       <h2>계좌를 불러오지 못했습니다</h2>
       <p>저장된 기록이 없는 것이 아니라 확인하지 못한 상태입니다.</p>
@@ -97,9 +95,9 @@ export function Portfolio({ live, userId, usdKrw, usdKrwDate, fxBasis, kospi }: 
 
 type Sheet = { stock: PickedStock | null; side: Side; trade?: Transaction }
 
-function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, startAdd, onStarted, onPreview, kospi, queued, onQueued }: {
+function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi, queued, onQueued }: {
   fxBasis?: FxBasisInfo; kospi?: { date: string; close: number }; state?: AccountState; loading?: boolean; live: boolean; userId?: string; usdKrw: number | null; usdKrwDate?: string
-  preview?: Transaction[]; startAdd?: number; onStarted?: () => void; onPreview: () => void; queued?: QueuedTrade; onQueued?: () => void
+  preview?: Transaction[]; queued?: QueuedTrade; onQueued?: () => void
 }) {
   const account: PortfolioAccount = state?.kind ?? 'real'
   const paper = account === 'paper'
@@ -120,8 +118,6 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, startA
     setSheet({ stock: queued, side: queued.side ?? 'buy' })
     onQueued?.()
   }, [queued, account, preview, onQueued])
-  // One request from the preview banner opens the sheet once; switching accounts later must not reopen it.
-  useEffect(() => { if (startAdd && !preview) { setSheet({ stock: null, side: 'buy' }); onStarted?.() } }, [startAdd, preview, onStarted])
   const [calculator, setCalculator] = useState<Valued | null>(null)
   const [dialog, setDialog] = useState<{ kind: 'topup' } | { kind: 'deposits' } | { kind: 'reset' } | { kind: 'delete'; trade: Transaction } | null>(null)
   const [view, setView] = useState<'krw' | 'split'>('krw')
@@ -141,7 +137,9 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, startA
   const practice = paperSummary(transactions, principal, valued, rates, usdKrw)
   const today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10)
   const buyingPower = paper ? availableCash(transactions, deposits, rates, today) : null
-  const weights = useMemo(() => allocation(valued, usdKrw), [valued, usdKrw])
+  const nameVersion = useSymbolNames()
+  useOwnerUsNames(transactions)
+  const weights = useMemo(() => allocation(valued.map(row => ({ ...row, name: ownerName(row) ?? row.name })), usdKrw), [valued, usdKrw, nameVersion])
   const shares = practice.total === null ? null : assetShares(practice.holdingsValue ?? 0, practice.cash ?? 0)
   const shown = shares && displayShares(shares)
   const weightPercents = displayWeights(weights.slices.map(slice => slice.value))
@@ -208,7 +206,6 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, startA
       <p>{paper ? '가상 자금을 충전한 뒤 매수·매도를 연습할 수 있습니다. 실제 결제는 발생하지 않습니다.' : '매수·매도 기록을 추가하면 보유 종목, 평가손익, 보유 주식 내 비중을 자동으로 계산합니다.'}</p>
       <div className="member-actions">
         {paper ? topupButton : <button type="button" className="button button-primary" onClick={() => setSheet({ stock: null, side: 'buy' })}><Plus size={16} aria-hidden="true" /> 첫 거래 추가하기</button>}
-        <button type="button" className="button" onClick={onPreview}>샘플 포트폴리오로 둘러보기</button>
       </div>
     </section>
   </> : <>
@@ -293,7 +290,7 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, startA
       <div className="panel-heading">
         <div><h2 id={account + '-holdings'}>보유 종목{open.length > 0 && <DataSourceInfo label="보유 종목 시세 기준">
           <p><strong>현재가</strong> 종목별로 확정 일봉 종가 또는 더 최근 거래일의 체결가를 쓰며, 어느 값인지와 기준일·시각은 각 종목의 현재가 아래에 표시합니다.</p>
-          <p><strong>공급자</strong> 국내 확정 종가: KRX OPEN API · 미국 확정 종가: Yahoo Finance via yfinance · 최근 체결가: 토스증권 Open API (관리자 계정 전용)</p>
+          <p><strong>공급자</strong> 국내 확정 종가: KRX OPEN API · 미국 확정 종가: Yahoo Finance via yfinance (관리자 계정은 토스증권 Open API 우선, 실패 시 Yahoo) · 최근 체결가: 토스증권 Open API (관리자 계정 전용)</p>
           <p><strong>계산 기준</strong> 평가금액 = 현재가 × 수량. 시세를 확인하지 못한 종목은 평가하지 않습니다.</p>
         </DataSourceInfo>}</h2>
           {paper && <p>모의 계좌는 실전 자산에 합산하지 않습니다.</p>}</div>
@@ -303,12 +300,12 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, startA
         : <table className="data-table holdings-table">
           <thead><tr><th scope="col">종목</th><th scope="col">수량</th><th scope="col">평균단가</th><th scope="col">현재가</th><th scope="col">매입금액</th><th scope="col">평가금액</th><th scope="col">평가손익</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
           <tbody>{open.map(row => <tr key={row.key}>
-            <th scope="row"><a href={stockHref(row)}>{row.name ?? row.symbol}</a><small>{row.market === 'KR' ? '국내' : '미국'} · {row.symbol} · {row.currency}</small></th>
+            <th scope="row"><a href={stockHref(row)}>{ownerName(row) ?? row.name ?? row.symbol}</a><small>{row.market === 'KR' ? '국내' : '미국'} · {row.symbol} · {row.currency}</small></th>
             <td data-label="수량">{quantityText(row.quantity)}주</td>
             <td data-label="평균단가">{formatMoney(row.averageCost, row.currency)}</td>
             <td data-label="현재가" data-source={priceSource(quoted[row.key], row.price)}>{row.price === null ? (live && !(row.key in prices) ? '조회 중' : '—') : formatMoney(row.price, row.currency)}
               {row.price !== null && quoted[row.key]?.date && (quoted[row.key].live ? <small><time dateTime={quoted[row.key].live}>{liveLabel(quoted[row.key].live!)}</time></small>
-                : <small><time dateTime={quoted[row.key].date!}>{quoted[row.key].date}</time> 확정 종가{quoted[row.key].delayed && ' · 공급 지연'}</small>)}</td>
+                : <small><time dateTime={quoted[row.key].date!}>{quoted[row.key].date}</time> 확정 종가{closeSource(quoted[row.key].source)}{quoted[row.key].delayed && ' · 공급 지연'}</small>)}</td>
             <td data-label="매입금액">{formatMoney(row.costBasis, row.currency)}</td>
             <td data-label="평가금액">{row.marketValue === null ? '—' : formatMoney(row.marketValue, row.currency)}</td>
             <td data-label="평가손익" className={tone(row.unrealizedPnl)}>{row.unrealizedPnl === null ? '—' : <>{formatMoney(row.unrealizedPnl, row.currency, true)}
@@ -329,7 +326,7 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, startA
       <ul className="transaction-list">{[...transactions].sort((a, b) => b.date.localeCompare(a.date)).map(tx => <li key={tx.id}>
         <div>
           <span className="num">{tx.date}</span> <b className={tx.side === 'buy' ? 'up' : 'down'}>{tx.side === 'buy' ? '매수' : '매도'}</b>{' '}
-          {tx.name ?? tx.symbol} <span className="num">{quantityText(tx.quantity)}주 @ {formatMoney(tx.price, tx.currency)}</span>
+          {ownerName(tx) ?? tx.name ?? tx.symbol} <span className="num">{quantityText(tx.quantity)}주 @ {formatMoney(tx.price, tx.currency)}</span>
           {charges(tx) > 0 && <small className="num">수수료·세금 {formatMoney(charges(tx), tx.currency)}</small>}
           {tx.fxRate && <small className="num">적용 환율 {financialRate(tx.fxRate, 'KRW')} ({tx.fxDate})</small>}
           {orderTrades.has(tx.id) && <small>지정가 모의 체결</small>}

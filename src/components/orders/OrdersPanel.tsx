@@ -1,3 +1,4 @@
+import { ownerName } from '../../services/symbolNames'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { kstText } from '../../services/challenge'
@@ -47,10 +48,10 @@ export function OrdersPanel({ userId, kind, account, state }: { userId: string; 
         return <li key={order.id}>
           <div className="order-head">
             <b className={order.side === 'buy' ? 'up' : 'down'}>{order.side === 'buy' ? '매수' : '매도'}</b>
-            <strong>{order.name ?? order.symbol}</strong>
+            <strong>{ownerName(order) ?? order.name ?? order.symbol}</strong>
             <span className="order-status" data-status={order.status}>{statusLabels[order.status]}</span>
             {isActive(order) && <button type="button" className="button button-sm" disabled={cancelling !== undefined}
-              aria-label={`${order.name ?? order.symbol} ${order.side === 'buy' ? '매수' : '매도'} 주문 취소`} onClick={() => cancel(order)}>{cancelling === order.id ? '취소 중…' : '주문 취소'}</button>}
+              aria-label={`${ownerName(order) ?? order.name ?? order.symbol} ${order.side === 'buy' ? '매수' : '매도'} 주문 취소`} onClick={() => cancel(order)}>{cancelling === order.id ? '취소 중…' : '주문 취소'}</button>}
           </div>
           <dl className="order-facts">
             <div><dt>지정가</dt><dd className="num">{formatMoney(order.limitPrice, order.currency)}</dd></div>

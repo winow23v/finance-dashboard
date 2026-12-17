@@ -87,3 +87,43 @@ test('a sale that pays for a later buy cannot be shrunk, and an old shortfall do
   assert.equal(editRefusal(short, { ...short[0], memo: '메모', tags: ['기록'] }), null)
   assert.equal(editRefusal(short, { ...short[0], quantity: 2 }), 'oversell')
 })
+
+{
+  const { orderSellCandidates, recordSellCandidates, sameListing } = await import('./tradeEntry.ts')
+  const trade = (id, symbol, side, date, quantity) => ({ id, market: 'KR', exchange: 'XKRX', symbol, name: symbol, side, date, quantity, price: 100, fee: 0, currency: 'KRW' })
+  const none = () => 0
+
+  test('orders may sell only open positions, less what open sell orders hold', () => {
+    const holdings = [{ market: 'KR', exchange: 'XKRX', symbol: 'A', currency: 'KRW', quantity: 10 },
+      { market: 'KR', exchange: 'XKRX', symbol: 'B', currency: 'KRW', quantity: 5 },
+      { market: 'KR', exchange: 'XKRX', symbol: 'C', currency: 'KRW', quantity: 0 }]
+    const list = orderSellCandidates(holdings, stock => stock.symbol === 'A' ? 4 : 5)
+    assert.deepEqual(list.map(item => [item.stock.symbol, item.held, item.reserved, item.sellable]), [['A', 10, 4, 6], ['B', 5, 5, 0]])
+    assert.equal(list[0].reason, null)
+    assert.match(list[1].reason, /예약/)
+    assert.deepEqual(orderSellCandidates([], none), [])
+  })
+
+  test('a recorded sell lists what was held on its date', () => {
+    const ledger = [trade('1', 'A', 'buy', '2026-03-02', 10), trade('2', 'A', 'sell', '2026-06-01', 10), trade('3', 'B', 'buy', '2026-09-01', 3)]
+    const march = recordSellCandidates(ledger, '2026-03-10', none)
+    assert.deepEqual(march.map(item => [item.stock.symbol, item.held, item.sellable]), [['A', 10, 0]])
+    assert.match(march[0].reason, /이후 날짜/)
+    assert.deepEqual(recordSellCandidates(ledger, '2026-10-01', none).map(item => [item.stock.symbol, item.sellable]), [['B', 3]])
+    assert.deepEqual(recordSellCandidates(ledger, '2026-02-01', none), [])
+    assert.equal(recordSellCandidates(ledger, '2026-10-01', () => 2)[0].sellable, 1)
+  })
+
+  test('a sell being changed keeps its stock and does not count against itself', () => {
+    const ledger = [trade('1', 'A', 'buy', '2026-03-02', 10), trade('2', 'A', 'sell', '2026-06-01', 10)]
+    assert.deepEqual(recordSellCandidates(ledger, '2026-06-01', () => 99, ledger[1]).map(item => [item.stock.symbol, item.sellable]), [['A', 10]])
+    assert.deepEqual(recordSellCandidates(ledger, '2026-02-01', none, ledger[1]).map(item => [item.stock.symbol, item.held, item.sellable]), [['A', 0, 0]])
+  })
+
+  test('a US ticker matches the held position whichever exchange code names it; a KR code does not', () => {
+    const held = [{ market: 'US', exchange: 'XNAS', symbol: 'AAPL' }, { market: 'KR', exchange: 'XKRX', symbol: '005930' }]
+    assert.equal(sameListing(held, { market: 'US', exchange: 'US', symbol: 'AAPL' }).exchange, 'XNAS')
+    assert.equal(sameListing(held, { market: 'KR', exchange: 'OTHER', symbol: '005930' }), undefined)
+    assert.equal(sameListing(held, { market: 'US', exchange: 'US', symbol: 'MSFT' }), undefined)
+  })
+}

@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useState } from 'react'
 import { getKrxStocks } from '../services/apiFinanceService'
 import { marketListings } from '../services/marketListings'
-import { searchUsListings, usListingDetail, usSearchNote, type UsSearchResult } from '../services/usOwnerData'
+import { ownerName, useSymbolNames } from '../services/symbolNames'
+import { searchUsListings, useOwnerUsNames, usListingDetail, usSearchNote, type UsSearchResult } from '../services/usOwnerData'
 
 export type PickedStock = { market: 'KR' | 'US'; exchange: string; symbol: string; name: string; currency: 'KRW' | 'USD' }
 const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
@@ -16,6 +17,8 @@ export function StockPicker({ value, onPick, live }: { value: PickedStock | null
   const [remote, setRemote] = useState<PickedStock[]>([])
   const [active, setActive] = useState(0)
   const q = normalize(query)
+  const nameVersion = useSymbolNames()
+  useOwnerUsNames(open ? marketListings.map(entry => entry.listing) : [])
   useEffect(() => {
     setRemote([])
     if (!live || q.length < 2 || market === 'US') return
@@ -41,15 +44,15 @@ export function StockPicker({ value, onPick, live }: { value: PickedStock | null
   }, [q, query, market, live])
   const usResult = us?.query === query ? us.result : null
   const options = useMemo(() => {
-    const local = marketListings.map(entry => ({ market: entry.listing.market, exchange: entry.listing.exchange, symbol: entry.listing.symbol, name: entry.name, currency: entry.currency }) as PickedStock)
+    const local = marketListings.map(entry => ({ market: entry.listing.market, exchange: entry.listing.exchange, symbol: entry.listing.symbol, name: ownerName(entry.listing) ?? entry.name, currency: entry.currency }) as PickedStock)
     const all = [...local, ...remote.filter(item => !local.some(entry => entry.symbol === item.symbol && entry.market === item.market))]
     // Master results already matched the query on the server (English names included), so they are not filtered again.
     // Deduplicated against what is actually shown: a built-in listing hidden by the text filter must not hide its master match.
-    const shown = all.filter(item => (market === 'ALL' || item.market === market) && (!q || normalize(item.name + item.symbol).includes(q)))
+    const shown = all.filter(item => (market === 'ALL' || item.market === market) && (!q || normalize(item.name + item.symbol + (marketListings.find(entry => entry.listing.symbol === item.symbol)?.name ?? '')).includes(q)))
     const listed = market === 'KR' ? [] : (usResult?.items ?? []).filter(item => !shown.some(entry => entry.market === 'US' && entry.symbol === item.symbol))
       .map(item => ({ market: 'US' as const, exchange: 'US', symbol: item.symbol, name: item.name, currency: 'USD' as const, detail: usListingDetail(item) }))
     return [...shown, ...listed].slice(0, 30) as (PickedStock & { detail?: string })[]
-  }, [q, market, remote, usResult])
+  }, [q, market, remote, usResult, nameVersion])
   const choose = ({ market, exchange, symbol, name, currency }: PickedStock) => { onPick({ market, exchange, symbol, name, currency }); setQuery(''); setOpen(false) }
   return <div className="stock-picker">
     <div className="periods" role="group" aria-label="시장 필터">

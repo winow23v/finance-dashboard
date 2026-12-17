@@ -60,7 +60,7 @@ export function usePortfolio({ transactions, live, preview, asOf, ordered }: { t
       const load = (): Promise<Quote> => holding.market === 'KR'
         ? readKrxStockHistory(holding.symbol).then(data => ({ price: data.quote?.price ?? null, change: data.quote?.change ?? null, date: data.quote?.tradingDate ?? null }))
         : readUsStockHistory(holding.symbol).then(data => data.status === 'unavailable' ? noQuote
-          : { price: data.quote.close, change: data.quote.change, date: data.quote.tradingDate, delayed: data.status === 'stale' })
+          : { price: data.quote.close, change: data.quote.change, date: data.quote.tradingDate, delayed: data.status === 'stale', source: data.source })
       // A failed re-read keeps the older price and its date on screen.
       const keep = () => { if (current()) setQuotes(previous => ({ ...previous, [holding.key]: previous[holding.key]?.date ? previous[holding.key] : noQuote })) }
       const read = (tries: number) => void load().then(

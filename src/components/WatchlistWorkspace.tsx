@@ -11,7 +11,7 @@ import { registeredObservation, type Observation } from '../services/watchlistMe
 import { loadCompanyProfiles, type CompanyProfile } from '../services/companyProfiles'
 import { loadCompanyComments, type CompanyComment } from '../services/companyComments'
 import { ksicDivision } from '../services/ksic'
-import { cachedName, pendingNameLabel, useSymbolNames } from '../services/symbolNames'
+import { cachedName, ownerName, pendingNameLabel, useSymbolNames } from '../services/symbolNames'
 import { categorize, categoryNames, PENDING } from '../services/autoCategory'
 import { loadIndustries, type Industry } from '../services/industries'
 import { defaultView, groupByNames, viewAvailable, watchViews, type WatchView } from '../services/watchlistViews'
@@ -111,7 +111,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
   const nameOf = (key: string) => {
     const item = listingOf.get(key)
     if (!item) return key.split(':')[1]
-    return observations.get(marketSymbolKey(item))?.name ?? registeredObservation(item).name ?? profiles.get(item.symbol)?.companyName
+    return ownerName(item) ?? observations.get(marketSymbolKey(item))?.name ?? registeredObservation(item).name ?? profiles.get(item.symbol)?.companyName
       ?? cachedName(item) ?? pendingNameLabel(item.symbol)
   }
   const words = filter.trim().toLocaleLowerCase('ko-KR').split(/\s+/).filter(Boolean)
