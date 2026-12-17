@@ -4,13 +4,13 @@ export type UsSessionId = 'premarket' | 'regular' | 'afterhours' | 'closed'
 export type UsSession = { id: UsSessionId; label: string; reason?: string; nextChange: string; nyTime: string; kstTime: string; dst: boolean; earlyClose: boolean }
 
 // Full-day NYSE closures. Verify each year against the exchange calendar before extending.
-const holidays: Record<string, string> = {
+export const holidays: Record<string, string> = {
   '2026-01-01': '신정', '2026-01-19': '마틴 루터 킹 주니어 데이', '2026-02-16': '대통령의 날', '2026-04-03': '성금요일', '2026-05-25': '메모리얼 데이',
   '2026-06-19': '준틴스', '2026-07-03': '독립기념일(대체)', '2026-09-07': '노동절', '2026-11-26': '추수감사절', '2026-12-25': '크리스마스',
   '2027-01-01': '신정', '2027-01-18': '마틴 루터 킹 주니어 데이', '2027-02-15': '대통령의 날', '2027-03-26': '성금요일', '2027-05-31': '메모리얼 데이',
   '2027-06-18': '준틴스(대체)', '2027-07-05': '독립기념일(대체)', '2027-09-06': '노동절', '2027-11-25': '추수감사절', '2027-12-24': '크리스마스(대체)',
 }
-const earlyCloses = new Set(['2026-11-27', '2026-12-24', '2027-11-26'])
+export const earlyCloses = new Set(['2026-11-27', '2026-12-24', '2027-11-26'])
 
 const parts = (date: Date, timeZone: string) => Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
   timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', timeZoneName: 'short',

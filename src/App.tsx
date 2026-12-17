@@ -19,6 +19,7 @@ import { Dialog } from './components/Dialog'
 import { KoreaEconomy } from './components/KoreaEconomy'
 import { DataStatus } from './components/DataStatus'
 import { Economics } from './components/Economics'
+const MarketCalendar = lazy(() => import('./components/economy/MarketCalendar').then(module => ({ default: module.MarketCalendar })))
 import { AnalyticsConsent } from './components/AnalyticsConsent'
 import { informationPages, SiteInformation, type InformationPage } from './components/SiteInformation'
 import { UsAnalysis } from './components/UsAnalysis'
@@ -705,6 +706,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {snapshot && tab === 'trends' && <HistoryChart simulated items={snapshot.trendTopics.map(name => ({ id: name, name }))} revision={revision} />}
         {economyPage && isApi && <FxDashboard revision={economyRevision} requestedPair={fxPair} onRefreshReady={setFxReady} onRefreshResult={onRefreshResult} />}
         {economyPage && isApi && <FxConverter revision={economyRevision} />}
+        {economyPage && !fxPair && <Suspense fallback={<LoadingSkeleton message="일정을 불러오는 중입니다." shape="rows" />}><MarketCalendar /></Suspense>}
         </Suspense>
         </>}
         {(economyPage || visitedEconomy) && (isApi || snapshot) &&

@@ -23,7 +23,7 @@ export function StockBriefing({ analysis, company, display, tradingDate, close, 
   const briefing = useMemo(() => buildBriefing(analysis, display), [analysis, display.unit, display.tick])
   // The stored batch result, shared with the discovery screen and cached; opening a stock never runs an analysis.
   const discovery = useDiscovery(apiBacked)
-  const market = discovery.data?.markets[company.market]
+  const market = discovery?.data?.markets[company.market]
   const row = market?.rows?.find(item => item.s === company.symbol && item.st !== 'released')
   const found = row ? row.strategies.filter(item => item.st !== 'released').map(item => strategyById(item.id)?.name ?? item.id).join(' · ') : null
   const showCharts = () => {
