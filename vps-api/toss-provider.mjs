@@ -11,7 +11,7 @@ const symbolPattern = /^[A-Za-z0-9.-]{1,16}$/
 
 // Rate Limits Group -> requests per second (official table). We run at ~70% of the limit.
 const groups = {
-  AUTH: 5, STOCK: 5, STOCK_TRADING_TREND: 10, MARKET_INFO: 3, MARKET_DATA: 15, MARKET_DATA_CHART: 20,
+  AUTH: 5, STOCK: 5, STOCK_ALL: 1, STOCK_TRADING_TREND: 10, MARKET_INFO: 3, MARKET_DATA: 15, MARKET_DATA_CHART: 20,
   RANKING: 5, MARKET_INDICATOR_PRICE: 10, MARKET_INDICATOR: 10, MARKET_INDICATOR_CHART: 5, SECTOR: 5, SECTOR_RANKING: 5,
 }
 // The complete read-only allowlist. Anything else is rejected before a request is built.
@@ -19,6 +19,7 @@ const allowlist = [
   [/^\/api\/v1\/prices$/, 'MARKET_DATA'],
   [/^\/api\/v1\/candles$/, 'MARKET_DATA_CHART'],
   [/^\/api\/v1\/stocks$/, 'STOCK'],
+  [/^\/api\/v1\/stocks\/all$/, 'STOCK_ALL'],
   [/^\/api\/v1\/stocks\/[A-Za-z0-9.-]{1,16}\/(?:investor-trading|program-trades|short-selling|credit-trades|securities-lending)$/, 'STOCK_TRADING_TREND'],
   [/^\/api\/v1\/exchange-rate$/, 'MARKET_INFO'],
   [/^\/api\/v1\/market-calendar\/(?:KR|US)$/, 'MARKET_INFO'],
@@ -395,6 +396,17 @@ export function createTossProvider({
       const result = await cached(`rk:${market}:${duration}:${type}:${count}`, 15_000, () => request('/api/v1/rankings', { type, marketCountry: market, duration, count: Math.min(count, 100) }))
       return { rankedAt: iso(result.rankedAt), rankings: (result.rankings ?? []).map(row => ({ rank: row.rank, symbol: row.symbol, currency: row.currency ?? null,
         price: number(row.price?.lastPrice ?? row.price?.price), changePercent: percent(row.price?.changeRate), tradingVolume: number(row.tradingVolume), tradingAmount: number(row.tradingAmount) })) }
+    },
+    // Listed symbols of one exchange and the stock info of up to 200 symbols. Both bypass the short TTL cache: a whole
+    // exchange list would evict quotes and candles from it. The caller (us-master-provider) keeps its own store.
+    async listedStocks(market) {
+      if (!['NASDAQ', 'NYSE', 'AMEX', 'US_ETC'].includes(market)) fail(400, 'TOSS_INVALID_MARKET')
+      return request('/api/v1/stocks/all', { market })
+    },
+    async stockInfos(symbols) {
+      const list = [...new Set(symbols.map(checkSymbol))]
+      if (!list.length || list.length > 200) fail(400, 'TOSS_INVALID_SYMBOL')
+      return request('/api/v1/stocks', { symbols: list.join(',') })
     },
     // Names for symbols the KRX listing cache does not know (new listings, ETN/ETF, warrants). GET /api/v1/stocks
     // (StockInfo: name = Korean name, market, securityType). Cached per symbol for 6 h; a failure returns what is known.

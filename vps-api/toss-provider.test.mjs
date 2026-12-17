@@ -72,10 +72,10 @@ test('401, 403, 429 and 5xx are distinguished; 429 honours Retry-After; secrets 
 })
 
 test('only read-only market-data paths are allowed; account, order and conditional-order paths are not', () => {
-  for (const path of ['/api/v1/prices', '/api/v1/candles', '/api/v1/stocks/005930/investor-trading', '/api/v1/sectors/rankings', '/api/v1/market-indicators/KOSPI/candles'])
+  for (const path of ['/api/v1/prices', '/api/v1/candles', '/api/v1/stocks/005930/investor-trading', '/api/v1/sectors/rankings', '/api/v1/market-indicators/KOSPI/candles', '/api/v1/stocks/all'])
     assert.equal(tossEndpointAllowed(path), true, path)
   for (const path of ['/api/v1/orders', '/api/v1/orders/1/cancel', '/api/v1/accounts', '/api/v1/holdings', '/api/v1/transactions', '/api/v1/conditional-orders',
-    '/api/v1/buying-power', '/api/v1/sellable-quantity', '/api/v1/commissions', '/api/v1/stocks/all', '/api/v1/stocks/../orders/investor-trading'])
+    '/api/v1/buying-power', '/api/v1/sellable-quantity', '/api/v1/commissions', '/api/v1/stocks/all/orders', '/api/v1/stocks/../orders/investor-trading'])
     assert.equal(tossEndpointAllowed(path), false, path)
 })
 
