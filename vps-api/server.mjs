@@ -21,6 +21,9 @@ import { createMarketCache, MarketError } from './market-cache.mjs'
 
 import { createFxProvider, fxCurrencies, fxPeriods } from './fx-provider.mjs'
 import { createEcosProvider } from './ecos-provider.mjs'
+import { createEconomicCalendarProvider } from './economic-calendar-provider.mjs'
+import { createTreasuryYieldProvider } from './treasury-yield-provider.mjs'
+import { configureMemberFredGroups, fredGroups } from './fred-groups-provider.mjs'
 import { createDartProvider, dartPeriods } from './dart-provider.mjs'
 import { verifyDartFinancialCache } from './dart-financials-provider.mjs'
 import { createMembership, memberStatuses, uuidPattern } from './membership-provider.mjs'
@@ -124,6 +127,9 @@ export async function buildApp({
   consentRateLimit = 20,
   fx = createFxProvider(),
   ecos = createEcosProvider(),
+  economicCalendar = createEconomicCalendarProvider(),
+  treasuryYields = createTreasuryYieldProvider(),
+  memberFredGroups,
   issuerCoverage,
   // Personal mode: every member route answers only the owner (admin) account. Default off; the session route still
   // answers so the browser can show why access is refused.
@@ -423,6 +429,18 @@ export async function buildApp({
   })
 
   app.get('/api/v1/economy/korea', { schema: { querystring: noQuery } }, () => providerHealth.observe('ecos', ecos))
+
+  app.get('/api/v1/economy/calendar', { schema: { querystring: noQuery } }, () => economicCalendar())
+  app.get('/api/v1/economy/treasury-yields', { schema: { querystring: noQuery } }, () => treasuryYields())
+  app.get('/api/v1/economy/indicators/:group', {
+    schema: { querystring: noQuery, params: {
+      type: 'object', additionalProperties: false, required: ['group'],
+      properties: { group: { type: 'string', enum: Object.keys(fredGroups) } },
+    } },
+  }, async (request, reply) => {
+    if (membership && memberFred && memberFredGroups) return memberFredGroups(request.params.group)
+    return reply.code(503).send({ code: 'FRED_DISABLED', error: 'FRED integration is disabled' })
+  })
 
   const searchTerm = { type: 'string', minLength: 1, maxLength: 64, pattern: '^[^\\s].*$' }
   app.get('/api/v1/disclosures/kr', {
@@ -998,6 +1016,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const memberUs = privateFred ? undefined : configureMemberUsMarket()
     const sec = privateFred ? undefined : configureSec()
     const memberFred = privateFred ? undefined : configureMemberFred()
+    const memberFredGroups = memberFred && configureMemberFredGroups()
     const providerHealth = createProviderHealth({ configured: {
       krx: process.env.FINANCE_MEMBER_KRX === '1' || Boolean(krx), yfinance: Boolean(memberUs),
       ecos: Boolean(process.env.ECOS_API_KEY?.trim()), dart: Boolean(process.env.DART_API_KEY?.trim()), 'kr-intraday': false,
@@ -1028,7 +1047,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           ? Number(process.env.OCI_MONITOR_STATUS_OWNER_UID) : undefined,
       },
       providerHealth,
-      memberFred,
+      memberFred, memberFredGroups,
       warmProviders: true,
       ...((process.env.DART_FINANCIAL_SAMPLE === '1' || process.env.FINANCE_STORAGE_SYNC === '1') && memberKrx && {
         dart: createDartProvider({ issueFor: (symbol, date) => memberKrx.cachedIssue(symbol, date), listIssues: () => memberKrx.listIssues(),
