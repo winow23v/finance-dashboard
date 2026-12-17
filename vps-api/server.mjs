@@ -617,14 +617,13 @@ export async function buildApp({
       }
       let [daily, live] = await Promise.all([memberUs?.stock(item.symbol).catch(() => null), usIntraday?.quote(item.symbol).catch(() => null)])
       // The owner's own list also shows symbols yfinance has not collected. Other members never reach Toss.
-      let listed = null
       if (!daily?.quote && tossUsHistory && toss.enabled && toss.configured && membership.isAdmin(request.memberUser?.id)) {
         const fallback = await tossUsHistory(item.symbol).catch(() => null)
-        if (fallback?.quote) { daily = fallback; listed = fallback.listing ?? null }
+        if (fallback?.quote) daily = fallback
       }
       const quote = daily?.quote
       const bars = daily?.history?.bars?.slice(-20) ?? []
-      return { listing: item, ...(listed && { name: listed.name }), ...(bars.length > 1 && { recent: { closes: bars.map(bar => bar.close), from: bars[0].tradingDate, to: bars.at(-1).tradingDate } }),
+      return { listing: item, ...(bars.length > 1 && { recent: { closes: bars.map(bar => bar.close), from: bars[0].tradingDate, to: bars.at(-1).tradingDate } }),
         ...(quote && {
         currency: 'USD',
         // 'stale': the collector failed or is late for this symbol, so the close must not read as the latest one.

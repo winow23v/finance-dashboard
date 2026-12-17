@@ -111,6 +111,30 @@ test('history: one missing trading session is not complete; weekends and holiday
   assert.equal((await read(['2026-11-25', '2026-11-27', '2026-11-30'])).history.completeness, 'complete')
 })
 
+test('history through the real provider: 550 bars are paged in three requests per series', async () => {
+  const days = []
+  for (let time = Date.parse('2026-12-15T05:00:00Z'); days.length < 700; time -= 86_400_000) {
+    if (![0, 6].includes(new Date(time).getUTCDay())) days.push(new Date(time).toISOString())
+  }
+  const calls = []
+  let now = Date.parse('2026-12-16T18:00:00Z')
+  const fetchImpl = async url => {
+    const { pathname, searchParams } = new URL(url)
+    if (pathname === '/oauth2/token') return Response.json({ access_token: 't', token_type: 'Bearer', expires_in: 3600 })
+    const count = Number(searchParams.get('count')), before = searchParams.get('before')
+    assert.ok(count <= 200)
+    calls.push(searchParams.get('adjusted'))
+    const from = before ? days.indexOf(before) : 0, page = days.slice(from, from + count)
+    return Response.json({ result: { nextBefore: days[from + count] ?? null, candles: page.map(timestamp => (
+      { timestamp, openPrice: '10', highPrice: '11', lowPrice: '9', closePrice: '10', volume: '5', currency: 'USD' })) } })
+  }
+  const toss = createTossProvider({ enabled: true, clientId: 'c', clientSecret: 's', fetchImpl, clock: () => now, sleep: async ms => { now += ms } })
+  const result = await createTossUsHistory({ toss, master: { find: async () => null }, clock: () => now })('PLTR')
+  assert.equal(result.history.bars.length, 550)
+  assert.equal(result.analysisStatus, 'available')
+  assert.deepEqual(calls, ['true', 'true', 'true', 'false', 'false', 'false'])
+})
+
 test('history: a cached answer expires when the next daily bar becomes final', async () => {
   let now = Date.parse('2026-12-17T01:00:00Z') // 20:00 ET
   const toss = candleToss([['2026-12-14', 100], ['2026-12-15', 110], ['2026-12-16', 120]])
