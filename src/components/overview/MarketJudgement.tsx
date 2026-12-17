@@ -19,7 +19,9 @@ function useJudgement(market: 'KR' | 'US') {
       }
       const data = await getUsAnalysis('', AbortSignal.timeout(15_000), false, 'spx')
       if (data.status === 'unavailable') return { status: 'withheld', reason: 'S&P 500 확정 일봉을 확인하지 못했습니다.' }
-      return { status: 'ready', ...judgeIndex(data.history.bars.map(bar => ({ at: bar.tradingDate, value: bar.close }))) }
+      // Today's New York bar may still be running: only earlier days are judged.
+      const newYorkToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date())
+      return { status: 'ready', ...judgeIndex(data.history.bars.filter(bar => bar.tradingDate < newYorkToday).map(bar => ({ at: bar.tradingDate, value: bar.close }))) }
     }
     load().then(value => { if (active) setState(value) }, () => { if (active) setState({ status: 'withheld', reason: '지수 이력 조회에 실패했습니다.' }) })
     return () => { active = false }

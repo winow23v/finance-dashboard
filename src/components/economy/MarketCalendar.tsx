@@ -36,6 +36,7 @@ export function MarketCalendar() {
         <p>만기일은 거래소의 일반 규칙으로 계산한 예상 일정입니다. 중요도는 휴장과 분기 동시 만기를 높음, 나머지를 보통으로 둡니다.</p>
         <p>경제지표 발표일, 기업 실적, IPO, 정책 일정은 연결된 제공처가 없어 표시하지 않습니다. 시각은 KST 기준입니다.</p>
       </InfoTip></h2></div>
+    <p className="price-note">휴장·조기 마감과 옵션·선물 만기만 표시합니다. 경제지표 발표일·실적·IPO는 포함하지 않습니다.</p>
     <div className="trade-calendar-head">
       <button type="button" className="icon-button" aria-label="이전 달" onClick={() => setMonth(shiftMonth(month, -1))}><ChevronLeft size={18} aria-hidden="true" /></button>
       <strong aria-live="polite">{month.replace('-', '년 ')}월</strong>

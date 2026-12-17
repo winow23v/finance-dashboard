@@ -137,6 +137,28 @@ test('the US search and history routes answer the owner only and never call Toss
   await app.close()
 })
 
+test('watchlist observations: Toss data served to the owner never appears for a member asking next', async () => {
+  let touched = 0
+  const bars = Array.from({ length: 40 }, (_, i) => { const at = new Date(Date.now() - (45 - i) * 86_400_000).toISOString()
+    return { time: at, timestamp: at, tradingDate: at.slice(0, 10), open: 10, high: 12, low: 9, close: 11, volume: 100 } })
+  const toss = { enabled: true, configured: true, status: () => ({}),
+    listedStocks: async market => lists[market] ?? [], stockInfos: async () => [], candles: async () => { touched++; return { bars } } }
+  const membership = { verify: token => ({ 'a.a.a': { id: 'owner' }, 'b.b.b': { id: 'u1' } })[token] ?? null,
+    read: () => ({ status: 'approved' }), isAdmin: id => id === 'owner' }
+  const app = await buildApp({ toss, membership, logger: false })
+  const ask = token => app.inject({ method: 'POST', url: '/api/v1/market/watchlist/observations', headers: { authorization: 'Bearer ' + token },
+    payload: { items: [{ market: 'US', exchange: 'US', symbol: 'ZZZZ' }] } })
+  const owner = await ask('a.a.a')
+  assert.equal(owner.statusCode, 200, owner.body)
+  assert.ok(touched > 0)
+  const before = touched
+  const member = await ask('b.b.b')
+  assert.equal(member.statusCode, 200, member.body)
+  assert.equal(touched, before)
+  assert.doesNotMatch(member.body, /Toss|"close"|"recent"|"price"/)
+  await app.close()
+})
+
 test('share classes are asked for in the provider spelling and answered in the app spelling', async () => {
   const seen = []
   const toss = createTossProvider({ clientId: 'c', clientSecret: 's', sleep: async () => {}, fetchImpl: async url => {
