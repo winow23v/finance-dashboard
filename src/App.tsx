@@ -699,7 +699,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         </>}
         {tab === 'compare' && <Screener live={isApi} signedIn={!!member || sampleMode} owner={isApi && !sampleMode && !!member?.admin} />}
         {tab === 'compare/ab' && <Compare live={isApi} access={member?.admin ? 'admin' : member ? 'member' : 'guest'} />}
-        {tab === 'portfolio' && <Portfolio kospi={kospiClose} live={isApi} userId={screenUser} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} usdKrwDate={isApi ? usdKrw?.observationDate ?? undefined : undefined} fxBasis={usdKrwBasis} />}
+        {tab === 'portfolio' && <Portfolio key={screenUser ?? ''} kospi={kospiClose} live={isApi} userId={screenUser} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} usdKrwDate={isApi ? usdKrw?.observationDate ?? undefined : undefined} fxBasis={usdKrwBasis} />}
         {tab === 'journal' && (screenUser ? <Journal userId={screenUser} live={isApi} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} /> : <section className="portfolio" aria-label="투자 일지"><p className="state" role="status">투자 일지는 로그인한 회원이 사용할 수 있습니다.</p></section>)}
         {tab === 'challenge' && <Challenge live={isApi} userId={screenUser} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />}
         {tab === 'watchlist' && <Watchlist {...watchlistProps} standalone storage={member ? 'account' : 'browser'} owner={!!member?.admin} userId={member?.userId} />}
