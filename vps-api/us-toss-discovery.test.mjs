@@ -86,6 +86,21 @@ test('a run in which many symbols have no bar for the day yet is not finished an
   assert.equal(markets.US.analyzed, 2)
 })
 
+test('broken bars and a last bar without trading produce no signals, as they produce no discovery rows', async () => {
+  const last = change => [...series(0.5).slice(0, -1), { ...series(0.5).at(-1), ...change }]
+  const answers = { GOOD: series(0.5), NULL: last({ open: null, high: null }), HALT: last({ volume: 0 }) }
+  const symbols = Object.keys(answers)
+  const toss = tossOf(symbols, symbol => ({ bars: answers[symbol] }))
+  const job = runner({ toss, master: masterOf(...symbols.map(symbol => listing(symbol))) })
+  await job.discovery(); await job.settled()
+  const seen = new Set()
+  for (const state of Object.keys(stateNames)) for (const row of (await job.list({ state })).items) seen.add(row.s)
+  assert.deepEqual([...seen], ['GOOD'])
+  const meta = (await job.overview({})).markets.US
+  assert.deepEqual([meta.analyzed, meta.suspended, meta.failed], [1, 1, 1])
+  assert.deepEqual((await job.discovery()).markets.US.rows.map(row => row.s), ['GOOD'])
+})
+
 test('the judged day is fixed: later bars are dropped, and the universe is capped', async () => {
   const later = [...series(0.5), { tradingDate: '2026-12-16', open: 1, high: 1, low: 1, close: 1, volume: 1 }]
   const symbols = ['AAAA', 'BBBB', 'CCCC']

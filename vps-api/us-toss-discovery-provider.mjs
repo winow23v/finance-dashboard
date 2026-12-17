@@ -7,7 +7,7 @@
 import { constants } from 'node:fs'
 import { open, rename, rm } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
-import { discoveryConfig, usFunds } from './discovery-signals-provider.mjs'
+import { discoveryConfig, exclusionOf, usFunds } from './discovery-signals-provider.mjs'
 import { createDiscovery } from './discovery-store-provider.mjs'
 import { listView, overviewView, screenSymbol, thresholds } from './signals-provider.mjs'
 import { usNames } from './us-overview-provider.mjs'
@@ -29,6 +29,9 @@ const transientErrors = new Set(['TOSS_UNAVAILABLE', 'TOSS_CONNECTION_ERROR', 'T
 
 const validSnapshot = value => value?.version === 1 && typeof value.date === 'string' && value.meta && typeof value.meta === 'object'
   && Array.isArray(value.hits) && Array.isArray(value.yahoo)
+
+// Series that no rule may read, discovery or signals: broken bars, or a last bar without trading.
+const unusable = (bars, date) => ['anomaly', 'suspended'].includes(exclusionOf(bars, date))
 
 function barsThrough(rows, date, limit) {
   const byDay = new Map()
@@ -121,7 +124,7 @@ export function createTossUsDiscovery({ toss, master, memberUs, files = {}, cloc
     const indexBars = barsThrough(indexData?.history?.bars, date, limits.bars)
     if (indexBars.length) index = new Map(indexBars.map(bar => [bar.date, bar.close]))
     const hits = [], undetermined = {}, yahoo = []
-    const counts = { analyzed: 0, insufficient: 0, delayed: 0, failed: 0, estimated: 0 }
+    const counts = { analyzed: 0, insufficient: 0, suspended: 0, delayed: 0, failed: 0, estimated: 0 }
     for (const item of list) {
       signal.throwIfAborted()
       let bars = [], asked = false
@@ -136,15 +139,18 @@ export function createTossUsDiscovery({ toss, master, memberUs, files = {}, cloc
           else if (!transientErrors.has(error?.code) || ++source.failures >= limits.transientFailures) source.stop(error)
         }
       }
-      if (bars.at(-1)?.date !== date) {
+      if (bars.at(-1)?.date !== date || exclusionOf(bars, date) === 'anomaly') {
         const fallback = await yahooBars(item.symbol, date)
-        if (fallback.length && (!bars.length || fallback.at(-1).date === date)) { bars = fallback; yahoo.push(item.symbol) }
+        if (fallback.length && (!bars.length || fallback.at(-1).date === date && !unusable(fallback, date))) { bars = fallback; yahoo.push(item.symbol) }
       }
       // `bars` lives for this iteration only: what is kept is the discovery row and the signal hits.
       const info = { m: 'US', x: 'US', s: item.symbol, n: item.name }
       if (!bars.length) { counts.failed++; collector.add(info, bars, date) }
       else if (bars.at(-1).date !== date) { counts.delayed++; collector.add(info, bars, date) }
-      else {
+      else if (unusable(bars, date)) {
+        counts[exclusionOf(bars, date) === 'suspended' ? 'suspended' : 'failed']++
+        collector.add(info, bars, date)
+      } else {
         if (bars.length < thresholds.emaMinBars) counts.insufficient++
         if (bars.length < 2) collector.add(info, bars, date)
         else {
@@ -164,7 +170,7 @@ export function createTossUsDiscovery({ toss, master, memberUs, files = {}, cloc
     if (published) {
       const view = (await discovery.view({ supported: { US: true } })).markets.US
       snapshot = { version: 1, date, config: discoveryConfig.version, complete, computedAt: new Date(clock()).toISOString(), computeMs: clock() - started,
-        meta: { tradingDate: date, universe: list.length, suspended: 0, basisBreak: 0, ...counts, undetermined, index: index ? 'S&P 500' : null, flows: false },
+        meta: { tradingDate: date, universe: list.length, basisBreak: 0, ...counts, undetermined, index: index ? 'S&P 500' : null, flows: false },
         yahoo, candidates: (view.rows ?? []).map(row => row.s), hits }
       await save()
     }
