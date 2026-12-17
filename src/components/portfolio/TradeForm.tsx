@@ -1,10 +1,11 @@
+import { useListedStock } from '../orders/useListedStock'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useCloseGuard } from '../Dialog'
 import { StockPicker, type PickedStock } from '../StockPicker'
 import { SellPicker } from '../orders/SellPicker'
 import { portfolioMessage, principalOf, type CashEntry, type TradeInput } from '../../services/portfolioApi'
 import { buildHoldings, charges, paperSummary, parseTags, rateOn, holdingKey, type Side, type Transaction } from '../../services/portfolio'
-import { autoPrice, availableCash, maxBuyQuantity, newLedgerErrors, quickQuantity, recordSellCandidates, sameListing, type PricePoint, practiceBuyRefusal, editRefusal } from '../../services/tradeEntry'
+import { autoPrice, availableCash, maxBuyQuantity, newLedgerErrors, quickQuantity, recordSellCandidates, type PricePoint, practiceBuyRefusal, editRefusal } from '../../services/tradeEntry'
 import { readKrxStockHistory, readUsStockHistory } from '../../services/stockHistoryCache'
 import { liveLabel, useLiveTrades } from '../../services/liveQuotes'
 import { selectQuote } from '../../services/priceBasis'
@@ -54,7 +55,7 @@ export function TradeForm({ initial, live, transactions, usdKrw, deposits, reser
   const [picked, setStock] = useState<PickedStock | null>(initial.stock)
   // A sell names one of the account's own positions on that day; a stock picked for a buy does not carry over.
   const candidates = form.side === 'sell' ? recordSellCandidates(transactions, form.date, reserved?.shares ?? (() => 0), original) : []
-  const listed = picked ? sameListing<{ market: string; exchange: string; symbol: string }>((form.side === 'sell' ? candidates.map(item => item.stock) : buildHoldings(transactions).holdings.filter(item => item.quantity > 0)), picked, form.side === 'sell' ? transactions : []) : undefined
+  const listed = useListedStock(form.side === 'sell' ? candidates.map(item => item.stock) : buildHoldings(transactions).holdings.filter(item => item.quantity > 0), picked, form.side === 'sell' ? transactions : [])
   // The same ticker under another exchange code is the position already held, not a second one.
   const exchange = listed?.exchange ?? picked?.exchange
   const stock = useMemo(() => !picked || form.side === 'sell' && !listed ? null : exchange === picked.exchange ? picked : { ...picked, exchange: exchange! },

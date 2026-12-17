@@ -7,6 +7,7 @@ import { retryDelayMs } from '../services/quoteRetry'
 import { memberDataEpoch, rateLimitWaitMs } from '../services/memberTransport'
 import { onMemberDataReset } from '../services/requestCache'
 import { useLiveTrades } from '../services/liveQuotes'
+import { ownerName, publicName } from '../services/symbolNames'
 import { holdingQuote, type HoldingQuote, type HoldingQuoteStatus } from '../services/priceBasis'
 
 /** 'real' is the actual ledger; 'paper' is a separate practice account that is never added to real totals. */
@@ -120,7 +121,9 @@ export type QueuedTrade = { market: 'KR' | 'US'; exchange: string; symbol: strin
   account?: PortfolioAccount; side?: 'buy' | 'sell' }
 export const tradeQueuedEvent = 'finance:trade-queued'
 export function queueTrade(stock: QueuedTrade) {
-  try { sessionStorage.setItem(prefillKey, JSON.stringify(stock)) } catch { /* the sheet simply opens empty */ }
+  // A name learned from the owner-only provider is for display and is not written to this browser.
+  const name = ownerName(stock) === undefined ? stock.name : publicName(stock) ?? stock.symbol
+  try { sessionStorage.setItem(prefillKey, JSON.stringify({ ...stock, name })) } catch { /* the sheet simply opens empty */ }
   // A portfolio screen that is already open does not mount again, so it is told.
   window.dispatchEvent(new Event(tradeQueuedEvent))
 }

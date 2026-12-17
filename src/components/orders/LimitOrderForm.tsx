@@ -1,3 +1,4 @@
+import { useListedStock } from './useListedStock'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { useCloseGuard, useDiscardGuard } from '../Dialog'
@@ -10,7 +11,7 @@ import { readKrxStockHistory, readUsStockHistory } from '../../services/stockHis
 import { liveLabel, useLiveTrades } from '../../services/liveQuotes'
 import { selectQuote } from '../../services/priceBasis'
 import { financialNumber } from '../../services/financialNumbers'
-import { orderSellCandidates, quickQuantity, sameListing } from '../../services/tradeEntry'
+import { orderSellCandidates, quickQuantity } from '../../services/tradeEntry'
 import { formatMoney } from '../../services/money'
 
 export type OrderType = 'market' | 'limit'
@@ -52,7 +53,7 @@ export function LimitOrderForm({ userId, kind, account, orders, initial, live, u
   const [side, setSide] = useState<Side>(initial.side)
   const [picked, setStock] = useState<PickedStock | null>(initial.stock)
   const candidates = orderSellCandidates(holdings, stock => view ? reservedShares(view.orders, stock) : 0)
-  const listed = picked ? sameListing<{ market: string; exchange: string; symbol: string }>(side === 'sell' ? candidates.map(item => item.stock) : holdings.filter(item => item.quantity > 0), picked, side === 'sell' ? holdings : []) : undefined
+  const listed = useListedStock(side === 'sell' ? candidates.map(item => item.stock) : holdings.filter(item => item.quantity > 0), picked, side === 'sell' ? holdings : [])
   const exchange = listed?.exchange ?? picked?.exchange
   const stock = useMemo(() => !picked || side === 'sell' && !listed ? null : exchange === picked.exchange ? picked : { ...picked, exchange: exchange! },
     [picked, side, !listed, exchange])

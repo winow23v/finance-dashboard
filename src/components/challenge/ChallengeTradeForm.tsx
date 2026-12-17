@@ -1,3 +1,4 @@
+import { useListedStock } from '../orders/useListedStock'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useCloseGuard } from '../Dialog'
 import { StockPicker, type PickedStock } from '../StockPicker'
@@ -6,7 +7,7 @@ import { challengeMessage, sessionLine, tradeGate, type Challenge, type Challeng
 import { holdingKey, buildHoldings, type Side } from '../../services/portfolio'
 import { readKrxStockHistory, readUsStockHistory } from '../../services/stockHistoryCache'
 import { financialNumber } from '../../services/financialNumbers'
-import { orderSellCandidates, quickQuantity, sameListing } from '../../services/tradeEntry'
+import { orderSellCandidates, quickQuantity } from '../../services/tradeEntry'
 import { formatMoney } from '../../services/money'
 
 type Reference = { key: string; price?: number; date?: string }
@@ -35,7 +36,7 @@ export function ChallengeTradeForm({ challenge, reserved, sessions, now, initial
   const [picked, setStock] = useState<PickedStock | null>(initial.stock)
   const { holdings } = useMemo(() => buildHoldings(challenge.trades), [challenge.trades])
   const candidates = orderSellCandidates(holdings, reserved.shares)
-  const listed = picked ? sameListing<{ market: string; exchange: string; symbol: string }>(side === 'sell' ? candidates.map(item => item.stock) : holdings.filter(item => item.quantity > 0), picked, side === 'sell' ? holdings : []) : undefined
+  const listed = useListedStock(side === 'sell' ? candidates.map(item => item.stock) : holdings.filter(item => item.quantity > 0), picked, side === 'sell' ? holdings : [])
   const exchange = listed?.exchange ?? picked?.exchange
   const stock = useMemo(() => !picked || side === 'sell' && !listed ? null : exchange === picked.exchange ? picked : { ...picked, exchange: exchange! },
     [picked, side, !listed, exchange])
