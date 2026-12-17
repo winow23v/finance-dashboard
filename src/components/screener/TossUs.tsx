@@ -3,7 +3,7 @@ import { parseDiscovery, type DiscoveryResult } from '../../services/discovery'
 import { parseOverview, watchQuery, type ScreenOverview } from '../../services/screener'
 import { createRequestCache } from '../../services/requestCache'
 import { usePublicData } from '../../services/usePublicData'
-import { tossRunText, type TossRun } from '../../services/tossDiscovery'
+import { tossIncompleteText, tossRunText, type TossRun } from '../../services/tossDiscovery'
 import { categories } from '../../services/screener'
 import { LoadingSkeleton } from '../LoadingSkeleton'
 import { Result } from './Discovery'
@@ -60,6 +60,7 @@ function TossSignals({ watchlist }: { watchlist: readonly MarketSymbol[] }) {
   const meta = data.markets.US
   return <>
     <Meta run={data.run} date={meta.tradingDate} universe={meta.universe} analyzed={meta.analyzed} />
+    {meta.tradingDate && !data.run.running && tossIncompleteText(meta) && <p className="data-message" data-state="info" role="status">{tossIncompleteText(meta)}</p>}
     {!meta.tradingDate ? <p className="panel state" role="status">{data.run.running ? '첫 분석을 진행하고 있습니다. 끝나면 이 화면에 표시됩니다.' : '표시할 토스 신호 결과가 없습니다. 조건 충족 0건이 아닙니다.'}</p> : <>
       <div className="screen-toolbar"><div className="segmented segmented-sm" role="group" aria-label="보기 방식">
         {([['signal', '신호별'], ['state', '상태별']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}
