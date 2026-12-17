@@ -17,6 +17,8 @@ export const tossDiscoveryLimits = Object.freeze({
   symbols: 400, bars: 260, pauseMs: 800,
   // Consecutive provider failures after which the rest of the run uses yfinance only.
   transientFailures: 3,
+  // Share of the universe that may still lack the judged day's bar in a run that counts as finished (the discovery store's limit).
+  missingShare: 0.2,
   retryMs: 60 * 60_000, attemptsPerDay: 3,
 })
 const analysedTypes = new Set(['STOCK', 'ADR'])
@@ -156,7 +158,8 @@ export function createTossUsDiscovery({ toss, master, memberUs, files = {}, cloc
       progress = { done: progress.done + 1, total: list.length }
       if (asked) await sleep(limits.pauseMs, signal)
     }
-    const complete = !source.error
+    // Toss answering is not enough: while many symbols have no bar for the day yet, the day stays open for a retry.
+    const complete = !source.error && counts.delayed + counts.failed <= list.length * limits.missingShare
     const published = await collector.finish({ date, complete })
     if (published) {
       const view = (await discovery.view({ supported: { US: true } })).markets.US

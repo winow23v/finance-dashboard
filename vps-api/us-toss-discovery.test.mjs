@@ -68,6 +68,24 @@ for (const [code, calls] of [['TOSS_CIRCUIT_OPEN', 1], ['TOSS_RATE_LIMITED', 1],
   })
 }
 
+test('a run in which many symbols have no bar for the day yet is not finished and is tried again later', async () => {
+  let time = now, published = false
+  const toss = tossOf(['AAAA', 'LATE'], symbol => ({ bars: symbol === 'LATE' && !published ? series(0.5).slice(0, -1) : series(0.5) }))
+  const job = runner({ toss, clock: () => time, master: masterOf(listing('AAAA'), listing('LATE')) })
+  await job.discovery(); await job.settled()
+  assert.equal(toss.calls.length, 2)
+  assert.equal((await job.overview({})).markets.US.status, 'stale')
+  await job.settled()
+  assert.equal(toss.calls.length, 2, 'not before the retry interval')
+  published = true
+  time += tossDiscoveryLimits.retryMs + 1
+  await job.discovery(); await job.settled()
+  assert.equal(toss.calls.length, 4)
+  const { markets } = await job.discovery()
+  assert.equal(markets.US.status, 'available')
+  assert.equal(markets.US.analyzed, 2)
+})
+
 test('the judged day is fixed: later bars are dropped, and the universe is capped', async () => {
   const later = [...series(0.5), { tradingDate: '2026-12-16', open: 1, high: 1, low: 1, close: 1, volume: 1 }]
   const symbols = ['AAAA', 'BBBB', 'CCCC']
