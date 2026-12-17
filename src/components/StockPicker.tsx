@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useState } from 'react'
 import { getKrxStocks } from '../services/apiFinanceService'
 import { marketListings } from '../services/marketListings'
+import { searchUsListings, usListingDetail, usSearchNote, type UsSearchResult } from '../services/usOwnerData'
 
 export type PickedStock = { market: 'KR' | 'US'; exchange: string; symbol: string; name: string; currency: 'KRW' | 'USD' }
 const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
@@ -28,12 +29,26 @@ export function StockPicker({ value, onPick, live }: { value: PickedStock | null
     }, 250)
     return () => { clearTimeout(timer); controller.abort() }
   }, [q, query, market, live])
+  const [us, setUs] = useState<{ query: string; result: UsSearchResult | null }>()
+  useEffect(() => {
+    if (!live || !q || market === 'KR') return
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      void searchUsListings(query, controller.signal).catch((): UsSearchResult => ({ status: 'unavailable', total: 0, items: [] }))
+        .then(result => { if (!controller.signal.aborted) setUs({ query, result }) })
+    }, 250)
+    return () => { clearTimeout(timer); controller.abort() }
+  }, [q, query, market, live])
+  const usResult = us?.query === query ? us.result : null
   const options = useMemo(() => {
     const local = marketListings.map(entry => ({ market: entry.listing.market, exchange: entry.listing.exchange, symbol: entry.listing.symbol, name: entry.name, currency: entry.currency }) as PickedStock)
     const all = [...local, ...remote.filter(item => !local.some(entry => entry.symbol === item.symbol && entry.market === item.market))]
-    return all.filter(item => (market === 'ALL' || item.market === market) && (!q || normalize(item.name + item.symbol).includes(q))).slice(0, 30)
-  }, [q, market, remote])
-  const choose = (stock: PickedStock) => { onPick(stock); setQuery(''); setOpen(false) }
+    // Master results already matched the query on the server (English names included), so they are not filtered again.
+    const listed = market === 'KR' ? [] : (usResult?.items ?? []).filter(item => !all.some(entry => entry.market === 'US' && entry.symbol === item.symbol))
+      .map(item => ({ market: 'US' as const, exchange: 'US', symbol: item.symbol, name: item.name, currency: 'USD' as const, detail: usListingDetail(item) }))
+    return [...all.filter(item => (market === 'ALL' || item.market === market) && (!q || normalize(item.name + item.symbol).includes(q))), ...listed].slice(0, 30) as (PickedStock & { detail?: string })[]
+  }, [q, market, remote, usResult])
+  const choose = ({ market, exchange, symbol, name, currency }: PickedStock) => { onPick({ market, exchange, symbol, name, currency }); setQuery(''); setOpen(false) }
   return <div className="stock-picker">
     <div className="periods" role="group" aria-label="시장 필터">
       {([['ALL', '전체'], ['KR', '국내'], ['US', '미국']] as const).map(([key, label]) => <button key={key} type="button" aria-pressed={market === key} onClick={() => setMarket(key)}>{label}</button>)}
@@ -53,7 +68,8 @@ export function StockPicker({ value, onPick, live }: { value: PickedStock | null
       {options.length === 0 ? <li role="presentation" className="stock-picker-empty">{q ? '검색 결과가 없습니다.' : '검색어를 입력하세요.'}</li>
         : options.map((item, index) => <li key={item.market + item.symbol} id={id + '-' + index} role="option" aria-selected={index === active}
           onMouseDown={event => { event.preventDefault(); choose(item) }}>
-          <span>{item.name}</span><small>{item.market === 'KR' ? '국내' : '미국'} · {item.symbol} · {item.currency}</small></li>)}
+          <span>{item.name}</span><small>{item.market === 'KR' ? '국내' : '미국'} · {item.detail ?? item.symbol + ' · ' + item.currency}</small></li>)}
+      {usSearchNote(usResult) && <li role="presentation" className="stock-picker-empty">{usSearchNote(usResult)}</li>}
     </ul>}
   </div>
 }

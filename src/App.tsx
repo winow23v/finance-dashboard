@@ -64,6 +64,7 @@ import { useMarketClock } from './services/useMarketClock'
 import type { Observation } from './services/watchlistMetadata'
 import { cachedName, defaultUsNames, koreanAliases, pendingNameLabel, useSymbolNames } from './services/symbolNames'
 import { searchKrxListings } from './services/krxSearch'
+import { setUsOwner } from './services/usOwnerData'
 import { tossIndexFor, useTossIndices } from './services/tossIndicesShared'
 import type { MarketSymbol } from './types/marketSymbol'
 import { goBack, href, pageOfPath, parentOf } from './services/routes'
@@ -211,6 +212,8 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const [tab, setTab] = useState<Page>(() => routePage(settings.market) ?? settings.market)
   const [information, setInformation] = useState(informationHash)
   // Sample preview only (the literal flag is dropped from production builds): a fixed fixture member so the member screens can be tried.
+  // Set while rendering: child effects, which start the US reads, run before this component's own effects.
+  setUsOwner(isApi && !sampleMode && !!member?.admin)
   const screenUser = member?.userId ?? (sampleMode ? 'sample-member' : undefined)
   useEffect(() => { if (sampleMode && !member) setMemberSession('sample', 'sample-member') }, [member])
   const analytics = useAnalytics(tab, member?.userId)

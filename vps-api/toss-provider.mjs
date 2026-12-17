@@ -179,6 +179,8 @@ export function createTossProvider({
   const candleMisses = new Map()
   let calendarMiss = null
   const checkSymbol = symbol => { if (!symbolPattern.test(symbol ?? '')) fail(400, 'TOSS_INVALID_SYMBOL'); return symbol.toUpperCase() }
+  // US share classes: the app writes BRK-B, Toss lists BRK.B. Answers keep the spelling the caller asked with.
+  const providerSymbol = symbol => /^[A-Z]{1,6}-[A-Z]{1,2}$/.test(symbol) ? symbol.replace('-', '.') : symbol
 
   const api = {
     get enabled() { return enabled },
@@ -205,8 +207,9 @@ export function createTossProvider({
     async quotes(symbols) {
       const list = [...new Set(symbols.map(checkSymbol))]
       if (!list.length || list.length > 200) fail(400, 'TOSS_INVALID_SYMBOL')
-      const rows = await cached('q:' + list.join(), 3000, () => request('/api/v1/prices', { symbols: list.join(',') }))
-      return rows.map(row => ({ symbol: row.symbol, price: number(row.lastPrice), currency: row.currency ?? null, observedAt: iso(row.timestamp), kind: 'last-trade' }))
+      const asked = new Map(list.map(symbol => [providerSymbol(symbol), symbol]))
+      const rows = await cached('q:' + list.join(), 3000, () => request('/api/v1/prices', { symbols: [...asked.keys()].join(',') }))
+      return rows.map(row => ({ symbol: asked.get(row.symbol) ?? row.symbol, price: number(row.lastPrice), currency: row.currency ?? null, observedAt: iso(row.timestamp), kind: 'last-trade' }))
     },
 
     // Candles newest-first from the API, paginated by nextBefore; returned oldest-first, de-duplicated.
@@ -220,7 +223,7 @@ export function createTossProvider({
       let before = from
       for (let page = 0; page < 6 && seen.size < want; page++) {
         const result = await cached(`c:${code}:${interval}:${adjusted}:${before ?? ''}`, interval === '1d' ? 60_000 : 5000,
-          () => request('/api/v1/candles', { symbol: code, interval, adjusted, count: Math.min(200, want - seen.size + (seen.size ? 1 : 0)), before }))
+          () => request('/api/v1/candles', { symbol: providerSymbol(code), interval, adjusted, count: Math.min(200, want - seen.size + (seen.size ? 1 : 0)), before }))
         for (const bar of result.candles ?? []) {
           // 1m timestamps are the bar END (window [t-1m, t)); expose the bar START. 1d timestamps are the exchange-local trading date at midnight.
           const stamp = iso(bar.timestamp); const close = number(bar.closePrice)

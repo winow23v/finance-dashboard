@@ -9,6 +9,7 @@ import { SegmentTabs } from "./SegmentTabs"
 import { InfoTip } from './InfoTip'
 import { lazy, Suspense, useEffect, useRef, useMemo, useState, type ReactNode } from 'react'
 import { getUsAnalysis, marketRequestMessage } from '../services/apiFinanceService'
+import { loadUsAnalysis } from '../services/usOwnerData'
 import { calculatePriceReturns, emaWindows, smaWindows } from '../services/technicalIndicators'
 import { Change } from './QuoteDisplay'
 import { analyzeDailyHistory, hasAnalysisVolume } from '../services/technicalAnalysis'
@@ -44,7 +45,8 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
       && (refresh !== previousLoad.current.refresh || revision !== previousLoad.current.revision)
     previousLoad.current = { refresh, revision }
     if (!indexId && (force || requested)) invalidateStockHistory('US', symbol)
-    const load = force || requested || indexId ? getUsAnalysis(symbol, controller.signal, requested, indexId) : readUsStockHistory(symbol)
+    const load = requested || indexId ? getUsAnalysis(symbol, controller.signal, requested, indexId)
+      : force ? loadUsAnalysis(symbol, controller.signal) : readUsStockHistory(symbol)
     void load.then(data => {
       if (controller.signal.aborted) return
       setState({ data })
@@ -61,6 +63,16 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
   const quote = data && data.status !== 'unavailable' ? data.quote : null
   const history = data && data.status !== 'unavailable' ? data.history : null
   const unit = indexId ? 'pt' : 'USD'
+  const basis = indexId ? '지수 종가' : history?.adjustment === 'split-adjusted' ? '분할 조정' : '배당·분할 조정'
+  const sourceLine = data && data.status !== 'unavailable' ? <p className="heatmap-meta analysis-source">
+    일봉 {data.source} · 기준일 <time dateTime={data.tradingDate}>{data.tradingDate}</time>
+    <InfoTip label="일봉 데이터 기준">
+      <p>{history?.adjustment === 'split-adjusted'
+        ? '토스증권 수정주가(분할 조정, 공급자 표기) 일봉입니다. 배당 조정 여부는 공급자 문서로 확인되지 않았습니다.'
+        : indexId ? '지수의 미수정 일봉입니다.' : 'yfinance로 수집한 배당·분할 조정 일봉입니다.'}</p>
+      <p>기술적 지표는 이 일봉만으로 계산하며 다른 제공처의 일봉과 섞지 않습니다. 진행 중인 거래일과 현재가는 포함하지 않습니다.</p>
+    </InfoTip>
+  </p> : null
   const price = useStockQuote(owner && !indexId ? symbol : null, 'US', quote ? { price: quote.close, change: quote.change, changePercent: quote.changePercent, tradingDate: quote.tradingDate } : undefined)
   const liveLine = owner && !indexId ? <LiveTossQuote state={price} header={!!quote} /> : undefined
   const aligned = !!quote && history?.bars.at(-1)?.tradingDate === quote.tradingDate
@@ -78,7 +90,7 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
     <summary>최근 20거래일 시세 표</summary>
           <div className="us-history-scroll chart-data-scroll" tabIndex={0} role="region" aria-label="최근 20거래일 시세 표">
             <table className="us-history-table">
-              <caption className="sr-only">최근 20거래일 OHLCV · {indexId ? '지수 종가' : '배당·분할 조정 가격'}</caption>
+              <caption className="sr-only">최근 20거래일 OHLCV · {indexId ? '지수 종가' : basis + ' 가격'}</caption>
               <thead><tr>{['거래일', '시가', '고가', '저가', '종가', '거래량'].map(label =>
                 <th key={label} scope="col">{label}</th>)}</tr></thead>
               <tbody>{data.history.bars.slice(-20).reverse().map(bar => <tr key={bar.tradingDate}>
@@ -93,7 +105,7 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
             <h3>기술적 지표 상세</h3>
             <SegmentTabs label="기술적 지표" items={[
               { label: '추세 분석', content: <>
-<p>{indexId ? '지수 종가 기준' : '배당·분할 조정 종가 기준'}</p>
+<p>{indexId ? '지수 종가 기준' : basis + ' 종가 기준'}</p>
               <dl className="stock-detail-fields">
                 {(['sma', 'ema'] as const).flatMap(kind => (kind === 'sma' ? smaWindows : emaWindows)
                   .filter(period => period !== 365 || indicators.sma[365] !== null).map(period =>
@@ -120,7 +132,7 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
   // The same layout for a stock and for an index page.
   const chartTab = history ? <TechnicalSummary analysis={analysis!} history={history} index={!!indexId} chart={priceChart} live={liveLine}
     company={stock && !indexId ? { symbol, market: 'US', fund: usFunds.test(symbol) } : undefined}
-    more={<>{technicalTabs}{recentTable}</>} /> : <>{recentTable}{liveLine}</>
+    more={<>{technicalTabs}{recentTable}{sourceLine}</>} /> : <>{recentTable}{liveLine}</>
   return <section className={stock ? "panel stock-detail krx-analysis terminal-detail" : "panel stock-detail krx-analysis"}
     aria-label={stock ? "종목 상세" : "기술적 분석"}>
     {stock && !quote && <header className="stock-identity"><h1>{stock.name}</h1><small>{stock.meta}</small>{stock.actions}</header>}

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { buildApp } from './server.mjs'
-import { tossEndpointAllowed } from './toss-provider.mjs'
+import { createTossProvider, tossEndpointAllowed } from './toss-provider.mjs'
 import { appSymbol, createTossUsHistory, createUsMaster, lastFinalUsDay } from './us-master-provider.mjs'
 
 const lists = {
@@ -135,4 +135,17 @@ test('the US search and history routes answer the owner only and never call Toss
   }
   assert.equal(touched, 0)
   await app.close()
+})
+
+test('share classes are asked for in the provider spelling and answered in the app spelling', async () => {
+  const seen = []
+  const toss = createTossProvider({ clientId: 'c', clientSecret: 's', sleep: async () => {}, fetchImpl: async url => {
+    const u = new URL(url)
+    if (u.pathname === '/oauth2/token') return Response.json({ access_token: 't', expires_in: 3600 })
+    seen.push(u.searchParams.get('symbol') ?? u.searchParams.get('symbols'))
+    return Response.json({ result: u.pathname.endsWith('prices') ? [{ symbol: 'BRK.B', lastPrice: '500', currency: 'USD' }] : { candles: [], nextBefore: null } })
+  } })
+  assert.equal((await toss.quotes(['BRK-B']))[0].symbol, 'BRK-B')
+  await toss.candles('BRK-B', { count: 2 })
+  assert.deepEqual(seen, ['BRK.B', 'BRK.B'])
 })

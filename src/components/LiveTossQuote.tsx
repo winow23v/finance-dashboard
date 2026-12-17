@@ -57,8 +57,10 @@ export function StockPrice({ state, closeLabel }: { state: StockQuote; closeLabe
     {change}
   </div>
   const close = quote.confirmed
+  // The provider does not tag a price with its session; the label is derived from the price's own timestamp.
+  const session = state.market === 'US' ? usSession(new Date(quote.live.observedAt)) : null
   return <div className="analysis-price" data-live={state.connected}>
-    <small>현재가</small>
+    <small>현재가{session && ' · ' + (session.id === 'closed' ? '정규·연장 세션 외' : session.label)}</small>
     <strong className={state.market === 'US' ? 'us-quote-price' : undefined} title={String(quote.price)}>{formatAnalysisPrice(quote.price, unit(state.market))}</strong>
     {change}
     <small className="analysis-price-basis">{state.fromStream ? '최근 체결' : '시세 기준'} <time dateTime={quote.live.observedAt}>{kst(quote.live.observedAt)} KST</time>

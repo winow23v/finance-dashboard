@@ -1,4 +1,5 @@
-import { getKrxAnalysis, getUsAnalysis } from './apiFinanceService'
+import { getKrxAnalysis, type getUsAnalysis } from './apiFinanceService'
+import { loadUsAnalysis, usOwner } from './usOwnerData'
 import { memberDataEpoch } from './memberTransport'
 import { createRequestCache } from './requestCache'
 
@@ -15,13 +16,15 @@ export function readKrxStockHistory(symbol: string) {
 }
 
 export function readUsStockHistory(symbol: string) {
-  return us.load(JSON.stringify([memberDataEpoch(), symbol]),
-    () => getUsAnalysis(symbol, AbortSignal.timeout(15_000)),
+  return us.load(usKey(symbol),
+    () => loadUsAnalysis(symbol, AbortSignal.timeout(30_000)),
     data => data.status === 'available' && !data.reason
       && data.history.bars.at(-1)?.tradingDate === data.quote.tradingDate)
 }
 
+const usKey = (symbol: string) => JSON.stringify([memberDataEpoch(), symbol, usOwner()])
+
 export function invalidateStockHistory(market: 'KR' | 'US', symbol: string) {
   const cache = market === 'KR' ? krx : us
-  cache.invalidate(JSON.stringify([memberDataEpoch(), symbol]))
+  cache.invalidate(market === 'US' ? usKey(symbol) : JSON.stringify([memberDataEpoch(), symbol]))
 }

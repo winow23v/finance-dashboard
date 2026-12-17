@@ -325,7 +325,15 @@ function hasHistoryEvidence(history: Record<string, unknown>) {
 export async function getUsAnalysis(symbol: string, signal: AbortSignal, request = false, indexId?: string): Promise<UsAnalysis> {
   const path = indexId ? '/api/v1/market/us/indices/' + encodeURIComponent(indexId) + '/history'
     : '/api/v1/market/us/stocks/' + encodeURIComponent(symbol) + (request ? '/requests' : '/history')
-  const value = await getJson(path, false, signal, 15_000, request ? 'POST' : 'GET')
+  return parseUsAnalysis(await getJson(path, false, signal, 15_000, request ? 'POST' : 'GET'), indexId ? 'unadjusted' : 'total-return-adjusted')
+}
+
+/** Owner-only daily history on Toss's split-adjusted basis. */
+export async function getTossUsAnalysis(symbol: string, signal: AbortSignal): Promise<UsAnalysis> {
+  return parseUsAnalysis(await getJson('/api/v1/toss/us/stocks/' + encodeURIComponent(symbol) + '/history', false, signal, 25_000), 'split-adjusted')
+}
+
+function parseUsAnalysis(value: unknown, adjustment: MarketDailyHistory['adjustment']): UsAnalysis {
   if (!isRecord(value)) throw new Error('Invalid US market response')
   const reason = usReasons.find(reason => reason === value.reason)
   if (value.status === 'unavailable' && reason) return { status: 'unavailable', reason }
@@ -334,13 +342,13 @@ export async function getUsAnalysis(symbol: string, signal: AbortSignal, request
     || !isDate(tradingDate) || (analysisStatus !== 'available' && analysisStatus !== 'insufficient-history')
     || !isRecord(quote) || !isNullableNumber(quote.change) || !isNullableNumber(quote.changePercent) || !isUsBar(quote)
     || !isRecord(history) || history.currency !== 'USD' || history.timeZone !== 'America/New_York'
-    || history.adjustment !== (indexId ? 'unadjusted' : 'total-return-adjusted') || history.completeness !== 'complete'
+    || history.adjustment !== adjustment || !(history.completeness === 'complete' || adjustment === 'split-adjusted' && history.completeness === 'missing-observations')
     || !hasHistoryEvidence(history)
     || !Array.isArray(history.bars) || history.bars.length > 550 || !history.bars.every(isUsBar)) throw new Error('Invalid US stock history')
   return { status, reason: reason ?? null, source, collectedAt, tradingDate, analysisStatus,
     quote: { ...quote, change: quote.change as number | null, changePercent: quote.changePercent as number | null },
-    history: { currency: history.currency, timeZone: history.timeZone, adjustment: indexId ? 'unadjusted' : 'total-return-adjusted',
-      completeness: history.completeness, bars: history.bars,
+    history: { currency: history.currency, timeZone: history.timeZone, adjustment,
+      completeness: history.completeness as MarketDailyHistory['completeness'], bars: history.bars,
       ...(Array.isArray(history.rawCloses) && history.rawCloses.every(row => Array.isArray(row) && isDate(row[0]) && isNumber(row[1]))
         ? { rawCloses: history.rawCloses as [string, number][] } : {}),
       ...(history.corporateActions ? { corporateActions: history.corporateActions as MarketDailyHistory['corporateActions'] } : {}),

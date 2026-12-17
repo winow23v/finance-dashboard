@@ -7,6 +7,7 @@ import { Sparkline } from './watch/Sparkline'
 import type { KrxListingMarket, KrxStock } from '../types/finance'
 import { marketSymbolKey, type EquityMarket, type MarketSymbol } from '../types/marketSymbol'
 import { marketListings, stockHref } from '../services/marketListings'
+import { searchUsListings, usSearchNote, type UsSearchResult } from '../services/usOwnerData'
 import { favoriteKey, isWatchlistSymbol } from '../services/watchlist'
 import { regularQuoteStatus } from './KrxAfterHoursStatus'
 import { liveLabel, useLiveTrades } from '../services/liveQuotes'
@@ -273,12 +274,30 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
   }, [domesticSearch, term, searchAttempt])
 
   const words = term.toLocaleLowerCase('ko-KR').split(/\s+/).filter(Boolean)
+  // Owner-only US master search (Korean name, English name, ticker); null without a request for other accounts.
+  const usTerm = live && market !== 'KR' && !composingInput ? term : ''
+  const [usSearch, setUsSearch] = useState<{ query: string; result: UsSearchResult | null }>()
+  useEffect(() => {
+    if (!usTerm) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      void searchUsListings(usTerm, controller.signal).catch((): UsSearchResult => ({ status: 'unavailable', total: 0, items: [] }))
+        .then(result => { if (!controller.signal.aborted) setUsSearch({ query: usTerm, result }) })
+    }, 350)
+    return () => { window.clearTimeout(timer); controller.abort() }
+  }, [usTerm])
+  const usResult = usTerm && usSearch?.query === usTerm ? usSearch.result : null
   const matches = marketListings.filter(({ listing, name, currency }) => {
     const fields = [name, listing.symbol, listing.exchange, currency].join(' ').toLocaleLowerCase('ko-KR')
     return inMarket(listing) && words.every(word => fields.includes(word))
   })
   const results = new Map<string, Row>(matches.map(({ listing }) => [favoriteKey(listing), { listing }]))
   for (const row of searchResult?.rows ?? []) results.set(favoriteKey(row.listing), row)
+  for (const item of usResult?.items ?? []) {
+    if ([...results.values()].some(row => row.listing.market === 'US' && row.listing.symbol === item.symbol)) continue
+    const listing: MarketSymbol = { market: 'US', exchange: 'US', symbol: item.symbol }
+    if (isWatchlistSymbol(listing)) results.set(favoriteKey(listing), { listing })
+  }
   const ticker = term.toUpperCase().replace('.', '-')
   const candidate: MarketSymbol = { market: 'US', exchange: 'US', symbol: ticker }
   if (market !== 'KR' && isWatchlistSymbol(candidate) && !results.has(favoriteKey(candidate))
@@ -359,6 +378,7 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
       </form>
       {searching && !searchResult?.rows.length && <LoadingSkeleton message="KRX 종목 검색 중입니다." shape="rows" />}
       {!searching && searchResult?.message && <p className="state data-message" data-state="error" role="status">{searchResult.message} 다시 검색할 수 있습니다.</p>}
+      {usSearchNote(usResult) && <p className="state" role="status">{usSearchNote(usResult)}</p>}
       {results.size > 0 ? <StockList rows={[...results.values()]} saved={saved} onToggle={onToggle} label="종목 검색 결과" blocked={blocked} pending={pending} />
         : (!domesticSearch || !searching && !searchResult?.message) && <p className="state" role="status">검색 결과가 없습니다.</p>}
     </dialog>
