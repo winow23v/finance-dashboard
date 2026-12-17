@@ -135,3 +135,9 @@ test('a sell selection whose position ran out, or that could mean two positions,
   assert.equal(sameListing([nasdaq, other], { ...nasdaq, exchange: 'XNYS' }), undefined)
   assert.equal(sameListing([nasdaq], other, [nasdaq]).exchange, 'XNAS')
 })
+
+test('a recorded buy whose position is closed keeps its own exchange code', async () => {
+  const { sameListing } = await import('./tradeEntry.ts')
+  const closed = { market: 'US', exchange: 'XNAS', symbol: 'AAPL' }, open = { market: 'US', exchange: 'US', symbol: 'AAPL' }
+  assert.equal(sameListing([open], closed, [closed, open]), undefined)
+})
