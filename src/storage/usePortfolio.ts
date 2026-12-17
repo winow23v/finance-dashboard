@@ -7,7 +7,8 @@ import { retryDelayMs } from '../services/quoteRetry'
 import { memberDataEpoch, rateLimitWaitMs } from '../services/memberTransport'
 import { onMemberDataReset } from '../services/requestCache'
 import { useLiveTrades } from '../services/liveQuotes'
-import { ownerName, publicName } from '../services/symbolNames'
+import { publicName } from '../services/symbolNames'
+import { usOwner } from '../services/usOwnerData'
 import { holdingQuote, type HoldingQuote, type HoldingQuoteStatus } from '../services/priceBasis'
 
 /** 'real' is the actual ledger; 'paper' is a separate practice account that is never added to real totals. */
@@ -122,7 +123,8 @@ export type QueuedTrade = { market: 'KR' | 'US'; exchange: string; symbol: strin
 export const tradeQueuedEvent = 'finance:trade-queued'
 export function queueTrade(stock: QueuedTrade) {
   // A name learned from the owner-only provider is for display and is not written to this browser.
-  const name = ownerName(stock) === undefined ? stock.name : publicName(stock) ?? stock.symbol
+  // Decided by the role, not by what the name cache still holds: in an owner session any US name may have come from it.
+  const name = stock.market === 'US' && usOwner() ? publicName(stock) ?? stock.symbol : stock.name
   try { sessionStorage.setItem(prefillKey, JSON.stringify({ ...stock, name })) } catch { /* the sheet simply opens empty */ }
   // A portfolio screen that is already open does not mount again, so it is told.
   window.dispatchEvent(new Event(tradeQueuedEvent))
