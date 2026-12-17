@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useListedStock } from '../orders/useListedStock'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useCloseGuard } from '../Dialog'
 import { StockPicker, type PickedStock } from '../StockPicker'
+import { SellPicker } from '../orders/SellPicker'
 import { challengeMessage, sessionLine, tradeGate, type Challenge, type ChallengeSessions, type ChallengeView } from '../../services/challenge'
 import { holdingKey, buildHoldings, type Side } from '../../services/portfolio'
 import { readKrxStockHistory, readUsStockHistory } from '../../services/stockHistoryCache'
 import { financialNumber } from '../../services/financialNumbers'
-import { quickQuantity } from '../../services/tradeEntry'
+import { orderSellCandidates, quickQuantity } from '../../services/tradeEntry'
 import { formatMoney } from '../../services/money'
 
 type Reference = { key: string; price?: number; date?: string }
@@ -31,13 +33,19 @@ type Props = {
 /** A market order. There is no price field: the server fills at the quote it observes when the order arrives. */
 export function ChallengeTradeForm({ challenge, reserved, sessions, now, initial, live, usdKrw, trading, onSave, onCancel }: Props) {
   const [side, setSide] = useState<Side>(initial.side)
-  const [stock, setStock] = useState<PickedStock | null>(initial.stock)
+  const [picked, setStock] = useState<PickedStock | null>(initial.stock)
+  const { holdings } = useMemo(() => buildHoldings(challenge.trades), [challenge.trades])
+  const candidates = orderSellCandidates(holdings, reserved.shares)
+  const listed = useListedStock(side === 'sell' ? candidates.map(item => item.stock) : holdings.filter(item => item.quantity > 0), picked, side === 'sell' ? holdings : [])
+  const exchange = listed?.exchange ?? picked?.exchange
+  const stock = useMemo(() => !picked || side === 'sell' && !listed ? null : exchange === picked.exchange ? picked : { ...picked, exchange: exchange! },
+    [picked, side, !listed, exchange])
   const [quantity, setQuantity] = useState('')
   const [memo, setMemo] = useState('')
   const [message, setMessage] = useState('')
   const [saving, setSaving] = useState(false)
   const submitted = useRef(false)
-  const dirty = side !== initial.side || !!quantity || !!memo || (stock ? holdingKey(stock) : '') !== (initial.stock ? holdingKey(initial.stock) : '')
+  const dirty = !!quantity || !!memo || (picked ? holdingKey(picked) : '') !== (initial.stock ? holdingKey(initial.stock) : '')
   const cancel = useCloseGuard(dirty, saving, onCancel)
   const request = useRef<{ signature: string; id: string }>(undefined)
 
@@ -52,7 +60,7 @@ export function ChallengeTradeForm({ challenge, reserved, sessions, now, initial
   }, [stock, live])
   const shown = reference?.key === key ? reference : undefined
 
-  const owned = stock ? buildHoldings(challenge.trades).holdings.find(item => item.key === key)?.quantity ?? 0 : 0
+  const owned = stock ? holdings.find(item => item.key === key)?.quantity ?? 0 : 0
   const held = side === 'sell' && stock ? Math.max(0, owned - reserved.shares(stock)) : owned
   const count = Number(quantity)
   const valid = Number.isInteger(count) && count > 0
@@ -81,7 +89,9 @@ export function ChallengeTradeForm({ challenge, reserved, sessions, now, initial
       <button type="button" data-side="buy" aria-pressed={side === 'buy'} onClick={() => { setSide('buy'); setMessage('') }}>매수</button>
       <button type="button" data-side="sell" aria-pressed={side === 'sell'} onClick={() => { setSide('sell'); setMessage('') }}>매도</button>
     </div>
-    <StockPicker value={stock} onPick={next => { setStock(next); setQuantity(''); setMessage('') }} live={live} />
+    {side === 'sell'
+      ? <SellPicker candidates={candidates} value={stock} onPick={next => { setStock(next); setQuantity(''); setMessage('') }} />
+      : <StockPicker value={stock} onPick={next => { setStock(next); setQuantity(''); setMessage('') }} live={live} />}
     <div className="trade-grid">
       <label>수량(주)<input type="number" min="1" step="1" inputMode="numeric" placeholder="0" value={quantity}
         onChange={event => { setQuantity(event.target.value); setMessage('') }} /></label>

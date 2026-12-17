@@ -780,6 +780,9 @@ export async function buildApp({
     }
     app.get('/api/v1/toss/us/search', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false, required: ['q'],
       properties: { q: { type: 'string', maxLength: 64 } } } } }, request => usMaster.search(request.query.q))
+    app.get('/api/v1/toss/us/names', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false, required: ['symbols'],
+      properties: { symbols: { type: 'string', maxLength: 2000, pattern: '^[A-Z][A-Z0-9-]{0,15}(,[A-Z][A-Z0-9-]{0,15}){0,99}$' } } } } },
+    async request => ({ names: await usMaster.names(request.query.symbols.split(',')) }))
     app.get('/api/v1/toss/us/stocks/:symbol/history', { config: owner, schema: { querystring: noQuery,
       params: { type: 'object', required: ['symbol'], properties: { symbol: usTickerSchema } } } },
     request => guard(() => tossUsHistory(request.params.symbol)))
@@ -861,7 +864,14 @@ export async function buildApp({
       count: { type: 'integer', minimum: 1, maximum: 100, default: 20 } } } } },
     request => guard(async () => {
       const result = await toss.rankings(request.query)
-      // Toss rankings carry symbols only. Names come from the cached KRX listings; an unknown symbol stays unnamed.
+      // Toss rankings carry symbols only. US names come from the saved Toss listing master.
+      if (request.query.market === 'US') {
+        const code = symbol => typeof symbol === 'string' ? symbol.toUpperCase().replace(/\./g, '-') : ''
+        const names = await usMaster.names(result.rankings.map(row => code(row.symbol)))
+        return { source: 'Toss Securities Open API', ...result,
+          rankings: result.rankings.map(row => ({ ...row, name: names[code(row.symbol)] ?? null, listedMarket: null })) }
+      }
+      // KR names come from the cached KRX listings; an unknown symbol stays unnamed.
       const issues = request.query.market === 'KR' ? await Promise.resolve(krxFor(request)?.listIssues?.()).catch(() => null) : null
       const known = new Map((issues ?? []).map(issue => [issue.symbol, issue]))
       // ETF/ETN codes are in the saved KRX ETP snapshots, not the stock listings.

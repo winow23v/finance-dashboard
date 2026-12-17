@@ -7,6 +7,8 @@ import { retryDelayMs } from '../services/quoteRetry'
 import { memberDataEpoch, rateLimitWaitMs } from '../services/memberTransport'
 import { onMemberDataReset } from '../services/requestCache'
 import { useLiveTrades } from '../services/liveQuotes'
+import { publicName } from '../services/symbolNames'
+import { usOwner } from '../services/usOwnerData'
 import { holdingQuote, type HoldingQuote, type HoldingQuoteStatus } from '../services/priceBasis'
 
 /** 'real' is the actual ledger; 'paper' is a separate practice account that is never added to real totals. */
@@ -60,7 +62,7 @@ export function usePortfolio({ transactions, live, preview, asOf, ordered }: { t
       const load = (): Promise<Quote> => holding.market === 'KR'
         ? readKrxStockHistory(holding.symbol).then(data => ({ price: data.quote?.price ?? null, change: data.quote?.change ?? null, date: data.quote?.tradingDate ?? null }))
         : readUsStockHistory(holding.symbol).then(data => data.status === 'unavailable' ? noQuote
-          : { price: data.quote.close, change: data.quote.change, date: data.quote.tradingDate, delayed: data.status === 'stale' })
+          : { price: data.quote.close, change: data.quote.change, date: data.quote.tradingDate, delayed: data.status === 'stale', source: data.source })
       // A failed re-read keeps the older price and its date on screen.
       const keep = () => { if (current()) setQuotes(previous => ({ ...previous, [holding.key]: previous[holding.key]?.date ? previous[holding.key] : noQuote })) }
       const read = (tries: number) => void load().then(
@@ -120,7 +122,10 @@ export type QueuedTrade = { market: 'KR' | 'US'; exchange: string; symbol: strin
   account?: PortfolioAccount; side?: 'buy' | 'sell' }
 export const tradeQueuedEvent = 'finance:trade-queued'
 export function queueTrade(stock: QueuedTrade) {
-  try { sessionStorage.setItem(prefillKey, JSON.stringify(stock)) } catch { /* the sheet simply opens empty */ }
+  // A name learned from the owner-only provider is for display and is not written to this browser.
+  // Decided by the role, not by what the name cache still holds: in an owner session any US name may have come from it.
+  const name = stock.market === 'US' && usOwner() ? publicName(stock) ?? stock.symbol : stock.name
+  try { sessionStorage.setItem(prefillKey, JSON.stringify({ ...stock, name })) } catch { /* the sheet simply opens empty */ }
   // A portfolio screen that is already open does not mount again, so it is told.
   window.dispatchEvent(new Event(tradeQueuedEvent))
 }

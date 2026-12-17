@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useListedStock } from './useListedStock'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { useCloseGuard, useDiscardGuard } from '../Dialog'
 import { StockPicker, type PickedStock } from '../StockPicker'
+import { SellPicker } from './SellPicker'
 import { holdingKey, type Holding, type Side } from '../../services/portfolio'
 import { limitGate, maxReservableQuantity, orderMessage, phaseText, reserveEstimate, reservedShares, validityText, OrderError, type OrderKind } from '../../services/orders'
 import { placeOrder, type OrdersState } from '../../services/ordersApi'
@@ -9,7 +11,7 @@ import { readKrxStockHistory, readUsStockHistory } from '../../services/stockHis
 import { liveLabel, useLiveTrades } from '../../services/liveQuotes'
 import { selectQuote } from '../../services/priceBasis'
 import { financialNumber } from '../../services/financialNumbers'
-import { quickQuantity } from '../../services/tradeEntry'
+import { orderSellCandidates, quickQuantity } from '../../services/tradeEntry'
 import { formatMoney } from '../../services/money'
 
 export type OrderType = 'market' | 'limit'
@@ -49,14 +51,19 @@ type Props = {
 export function LimitOrderForm({ userId, kind, account, orders, initial, live, usdKrw, holdings, cash, markets, endsAt, onDone, onCancel }: Props) {
   const view = orders.data
   const [side, setSide] = useState<Side>(initial.side)
-  const [stock, setStock] = useState<PickedStock | null>(initial.stock)
+  const [picked, setStock] = useState<PickedStock | null>(initial.stock)
+  const candidates = orderSellCandidates(holdings, stock => view ? reservedShares(view.orders, stock) : 0)
+  const listed = useListedStock(side === 'sell' ? candidates.map(item => item.stock) : holdings.filter(item => item.quantity > 0), picked, side === 'sell' ? holdings : [])
+  const exchange = listed?.exchange ?? picked?.exchange
+  const stock = useMemo(() => !picked || side === 'sell' && !listed ? null : exchange === picked.exchange ? picked : { ...picked, exchange: exchange! },
+    [picked, side, !listed, exchange])
   const [quantity, setQuantity] = useState('')
   const [price, setPrice] = useState('')
   const [memo, setMemo] = useState('')
   const [message, setMessage] = useState('')
   const [saving, setSaving] = useState(false)
   const submitted = useRef(false)
-  const dirty = side !== initial.side || !!quantity || !!price || !!memo || (stock ? holdingKey(stock) : '') !== (initial.stock ? holdingKey(initial.stock) : '')
+  const dirty = !!quantity || !!price || !!memo || (picked ? holdingKey(picked) : '') !== (initial.stock ? holdingKey(initial.stock) : '')
   const cancel = useCloseGuard(dirty, saving, onCancel)
   const request = useRef<{ signature: string; id: string }>(undefined)
   // The server's clock, carried forward, so a session that closes while the sheet is open is not offered.
@@ -92,8 +99,6 @@ export function LimitOrderForm({ userId, kind, account, orders, initial, live, u
   const session = stock ? view?.sessions[stock.market] : undefined
   const validity = validityText(session, endsAt)
   const gate = limitGate({ view, now, stock, side, quantity, price, sellable, availableKrw: available, rate, markets, endsAt, saving })
-  const heldStocks: PickedStock[] = holdings.filter(item => item.quantity > 0)
-    .map(item => ({ market: item.market, exchange: item.exchange, symbol: item.symbol, name: item.name ?? item.symbol, currency: item.currency }))
   const pick = (next: PickedStock | null) => { setStock(next); setQuantity(''); setPrice(''); setMessage('') }
 
   const submit = (event: FormEvent) => {
@@ -125,10 +130,7 @@ export function LimitOrderForm({ userId, kind, account, orders, initial, live, u
       <button type="button" data-side="buy" aria-pressed={side === 'buy'} onClick={() => { setSide('buy'); setMessage('') }}>매수</button>
       <button type="button" data-side="sell" aria-pressed={side === 'sell'} onClick={() => { setSide('sell'); setMessage('') }}>매도</button>
     </div>
-    {side === 'sell' && heldStocks.length > 0 && <div className="held-chips" role="group" aria-label="보유 종목 빠른 선택">
-      {heldStocks.map(item => <button type="button" key={holdingKey(item)} className="chip" aria-pressed={key === holdingKey(item)} onClick={() => pick(item)}>{item.name}</button>)}
-    </div>}
-    <StockPicker value={stock} onPick={pick} live={live} />
+    {side === 'sell' ? <SellPicker candidates={candidates} value={stock} onPick={pick} /> : <StockPicker value={stock} onPick={pick} live={live} />}
     <div className="trade-grid">
       <label>지정 가격{stock && ` (${stock.currency})`}<input type="number" min="0" step="any" inputMode="decimal" placeholder="0" value={price}
         onChange={event => { setPrice(event.target.value); setMessage('') }} /></label>

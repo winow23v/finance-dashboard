@@ -69,7 +69,14 @@ export function rememberOwnerNames(entries: Iterable<[Listing, string]>) {
   version++
   for (const listener of listeners) listener()
 }
-export function forgetOwnerNames() { ownerNames.clear() }
+export function forgetOwnerNames() {
+  if (!ownerNames.size) return
+  ownerNames.clear()
+  version++
+  for (const listener of listeners) listener()
+}
+/** The owner-only provider's name of a listing, when this session has learned it. Always undefined for other accounts. */
+export function ownerName(listing: Listing) { return ownerNames.get(keyOf(listing)) }
 
 // Well-known US listings, so they are named before any provider answer has been seen.
 const defaultNames: Record<string, string> = {
@@ -85,6 +92,12 @@ export const koreanAliases: Record<string, string> = {
 export function cachedName(listing: Listing) {
   const key = keyOf(listing)
   return ownerNames.get(key) ?? store().get(key) ?? defaultNames[key]
+}
+
+/** A name that may be handed on or stored in the browser: never one learned from the owner-only provider. */
+export function publicName(listing: Listing) {
+  const key = keyOf(listing)
+  return store().get(key) ?? defaultNames[key]
 }
 
 /** Label for a listing whose name is still unknown: the code is never shown on its own. */

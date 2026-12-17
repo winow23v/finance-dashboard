@@ -40,12 +40,14 @@ type Props = {
   ownHistory?: boolean
   /** Closed only by its own buttons: Escape and back call `onClose` without the native close request. */
   manualClose?: boolean
+  /** A short question with two buttons. */
+  compact?: boolean
 }
 
 // Shared dialog: centered modal on desktop, bottom sheet on phones (see .sheet in styles/motion.css).
 // variant 'document' = reading layer (blurred dashboard behind, body scrolls inside 80vh).
 // On phones the sheet has a grab handle: dragging the header down past a threshold closes it.
-export function Dialog({ title, onClose, children, variant, ownHistory, manualClose }: Props) {
+export function Dialog({ title, onClose, children, variant, ownHistory, manualClose, compact }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const backdropPress = useRef(false)
   const drag = useRef<{ y: number; id: number } | null>(null)
@@ -117,7 +119,7 @@ export function Dialog({ title, onClose, children, variant, ownHistory, manualCl
   const closedby = guarded || manualClose ? { closedby: 'none' as const } : {}
   return <DialogControl.Provider value={control}>
     <dialog ref={ref} {...closedby} data-own-history={ownHistory || undefined}
-      className={'sheet' + (variant ? ' sheet-' + variant : '')} aria-labelledby={id} onClose={event => {
+      className={'sheet' + (variant ? ' sheet-' + variant : '') + (compact ? ' sheet-confirm' : '')} aria-labelledby={id} onClose={event => {
         // StrictMode reopens the dialog before its synthetic cleanup's queued close event arrives.
         if (event.target === event.currentTarget && !event.currentTarget.open) onClose()
       }}
@@ -155,19 +157,19 @@ export function Dialog({ title, onClose, children, variant, ownHistory, manualCl
       </header>
       <div className="sheet-body">{children}</div>
     </dialog>
-    {asking && <Dialog title={guard.busy ? '처리 중입니다' : '작성 중인 내용이 있습니다'} onClose={keep} manualClose>
+    {asking && <Dialog title={guard.busy ? '처리 중입니다' : '입력을 취소할까요?'} onClose={keep} manualClose compact>
       <p className="confirm-message">{guard.busy
         ? '결과를 받을 때까지 기다려 주세요. 이미 보낸 요청은 창을 닫아도 취소되지 않습니다.'
-        : '저장하지 않고 닫으면 입력한 내용이 사라집니다.'}</p>
+        : '입력한 내용은 저장되지 않습니다.'}</p>
       <div className="confirm-actions">
-        {!guard.busy && <button type="button" className="button" onClick={() => {
+        <button type="button" className={'button' + (guard.busy ? ' button-primary' : '')} onClick={keep} autoFocus>{guard.busy ? '기다리기' : '취소'}</button>
+        {!guard.busy && <button type="button" className="button button-primary" onClick={() => {
           const { then } = asking
           setAsking(null)
           setGuard({ dirty: false, busy: false })
           state.current = { dirty: false, busy: false }
           then()
-        }}>저장하지 않고 닫기</button>}
-        <button type="button" className="button button-primary" onClick={keep} autoFocus>{guard.busy ? '기다리기' : '계속 작성'}</button>
+        }}>확인</button>}
       </div>
     </Dialog>}
   </DialogControl.Provider>

@@ -1287,3 +1287,26 @@ button.trade-calendar-day:hover { border-color: var(--line); }
 .market-judgement-market dd[data-tone="up"] { color: var(--up); }
 .market-judgement-market dd[data-tone="down"] { color: var(--down); }
 .market-judgement-market dd[data-tone="flat"], .market-judgement-market dd[data-tone="none"] { color: var(--muted); }
+
+/* Sell side: the account's holdings, one row each. */
+.sell-picker { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 280px; overflow-y: auto; }
+.sell-picker button { width: 100%; min-height: 48px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; padding: 8px 12px; text-align: left; color: inherit; background: transparent; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
+.sell-picker button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.sell-picker button:disabled { cursor: not-allowed; }
+.sell-picker button:disabled > span { opacity: .55; }
+.sell-picker-name, .sell-picker-figures { display: grid; min-width: 0; }
+.sell-picker-name b { overflow-wrap: anywhere; font-weight: 600; }
+.sell-picker-name small, .sell-picker-figures > span { font-size: 12px; opacity: .75; }
+.sell-picker-figures { justify-items: end; text-align: right; }
+.sell-picker-figures b { font-size: 13px; font-weight: 600; }
+.sell-picker-reason { grid-column: 1 / -1; font-size: 12px; }
+.sell-picker-empty { margin: 0; padding: 20px 12px; text-align: center; font-size: 13px; opacity: .75; }
+
+/* A two-button question: smaller than a form sheet on both sizes. */
+.sheet.sheet-confirm { width: min(340px, calc(100vw - 32px)); }
+.sheet.sheet-confirm .sheet-header { padding: 14px 16px 4px; border-bottom: 0; }
+.sheet.sheet-confirm .sheet-header h2 { font-size: 16px; }
+.sheet.sheet-confirm .sheet-close { display: none; }
+.sheet.sheet-confirm .sheet-body { padding: 6px 16px 16px; }
+.sheet.sheet-confirm .confirm-message { margin: 0 0 14px; font-size: 14px; }
+@media (max-width: 767.98px) { .sheet.sheet-confirm { width: 100%; } .sheet.sheet-confirm .sheet-body { padding-bottom: calc(14px + env(safe-area-inset-bottom)); } }

@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useListedStock } from '../orders/useListedStock'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useCloseGuard } from '../Dialog'
 import { StockPicker, type PickedStock } from '../StockPicker'
+import { SellPicker } from '../orders/SellPicker'
 import { portfolioMessage, principalOf, type CashEntry, type TradeInput } from '../../services/portfolioApi'
 import { buildHoldings, charges, paperSummary, parseTags, rateOn, holdingKey, type Side, type Transaction } from '../../services/portfolio'
-import { autoPrice, availableCash, maxBuyQuantity, newLedgerErrors, quickQuantity, sellableQuantity, type PricePoint, practiceBuyRefusal, editRefusal } from '../../services/tradeEntry'
+import { autoPrice, availableCash, maxBuyQuantity, newLedgerErrors, quickQuantity, recordSellCandidates, type PricePoint, practiceBuyRefusal, editRefusal } from '../../services/tradeEntry'
 import { readKrxStockHistory, readUsStockHistory } from '../../services/stockHistoryCache'
 import { liveLabel, useLiveTrades } from '../../services/liveQuotes'
 import { selectQuote } from '../../services/priceBasis'
@@ -50,13 +52,21 @@ export function TradeForm({ initial, live, transactions, usdKrw, deposits, reser
     price: original ? String(original.price) : '', fee: original?.fee ? String(original.fee) : '', tax: original?.tax ? String(original.tax) : '',
     memo: original?.memo ?? '', tags: original?.tags?.join(' ') ?? '' }))
   const [form, setForm] = useState(first)
-  const [stock, setStock] = useState<PickedStock | null>(initial.stock)
+  const [picked, setStock] = useState<PickedStock | null>(initial.stock)
+  // A sell names one of the account's own positions on that day; a stock picked for a buy does not carry over.
+  const candidates = form.side === 'sell' ? recordSellCandidates(transactions, form.date, reserved?.shares ?? (() => 0), original) : []
+  const listed = useListedStock(form.side === 'sell' ? candidates.map(item => item.stock) : buildHoldings(transactions).holdings.filter(item => item.quantity > 0), picked, form.side === 'sell' || original ? transactions : [])
+  // The same ticker under another exchange code is the position already held, not a second one.
+  const exchange = listed?.exchange ?? picked?.exchange
+  const stock = useMemo(() => !picked || form.side === 'sell' && !listed ? null : exchange === picked.exchange ? picked : { ...picked, exchange: exchange! },
+    [picked, form.side, !listed, exchange])
   // A price the reader typed stays until they change the stock or the date, or ask for the automatic one.
   const [edited, setEdited] = useState(!!original)
   const [message, setMessage] = useState('')
   const [saving, setSaving] = useState(false)
   // A price filled in automatically is not the reader's input; `form.price` changes only when they type one.
-  const dirty = JSON.stringify(form) !== JSON.stringify(first) || (stock ? holdingKey(stock) : '') !== (initial.stock ? holdingKey(initial.stock) : '')
+  // Choosing 매수 or 매도 alone is not input to lose; in a record being changed it is.
+  const dirty = JSON.stringify(original ? form : { ...form, side: first.side }) !== JSON.stringify(first) || (picked ? holdingKey(picked) : '') !== (initial.stock ? holdingKey(initial.stock) : '')
   const cancel = useCloseGuard(dirty, saving, onCancel)
   const submitted = useRef(false)
   const request = useRef<{ signature: string; id: string }>(undefined)
@@ -97,8 +107,7 @@ export function TradeForm({ initial, live, transactions, usdKrw, deposits, reser
   // An edited trade is judged by the server as a whole; a new one may not touch what open orders reserve.
   const cash = dated === null || balance === null || original || !reserved?.cash ? dated : Math.max(0, Math.min(dated, balance - reserved.cash))
   const ledger = buildHoldings(transactions)
-  const owned = stock ? ledger.holdings.find(item => item.key === key)?.quantity ?? 0 : 0
-  const sellable = !stock ? 0 : Math.max(0, Math.min(sellableQuantity(others, stock, form.date), owned - (original ? 0 : reserved?.shares(stock) ?? 0) + (original?.side === 'sell' ? original.quantity : 0)))
+  const sellable = !stock ? 0 : candidates.find(item => holdingKey(item.stock) === key)?.sellable ?? 0
   // Only this account's own open positions: the ledger given is the account's, never another's.
   const heldStocks: PickedStock[] = ledger.holdings.filter(item => item.quantity > 0)
     .map(item => ({ market: item.market, exchange: item.exchange, symbol: item.symbol, name: item.name ?? item.symbol, currency: item.currency }))
@@ -159,11 +168,14 @@ export function TradeForm({ initial, live, transactions, usdKrw, deposits, reser
       <button type="button" data-side="buy" aria-pressed={form.side === 'buy'} onClick={() => set({ side: 'buy' })}>매수</button>
       <button type="button" data-side="sell" aria-pressed={form.side === 'sell'} onClick={() => set({ side: 'sell' })}>매도</button>
     </div>
-    {!original && heldStocks.length > 0 && <div className="held-chips" role="group" aria-label="보유 종목 빠른 선택">
+    {!original && form.side === 'buy' && heldStocks.length > 0 && <div className="held-chips" role="group" aria-label="보유 종목 빠른 선택">
       {heldStocks.map(item => <button type="button" key={holdingKey(item)} className="chip" aria-pressed={key === holdingKey(item)}
         onClick={() => { setStock(item); setEdited(false); set({ price: '', quantity: '' }) }}>{item.name}</button>)}
     </div>}
-    <StockPicker value={stock} onPick={next => { setStock(next); setEdited(false); set({ price: '', quantity: '' }) }} live={live} />
+    {form.side === 'sell'
+      ? <SellPicker candidates={candidates} value={stock} empty={transactions.length ? '이 날짜에 보유한 종목이 없습니다.' : '보유 종목이 없습니다.'}
+        onPick={next => { setStock(next); setEdited(false); set({ price: '', quantity: '' }) }} />
+      : <StockPicker value={stock} onPick={next => { setStock(next); setEdited(false); set({ price: '', quantity: '' }) }} live={live} />}
     <div className="trade-grid">
       <label>거래일<input type="date" required max={today} value={form.date} onChange={event => {
         // A price the reader typed is theirs until they ask for the automatic one.

@@ -17,7 +17,7 @@ export function PortfolioSnapshot({ userId, live, usdKrw }: Props) {
       <h2 id="portfolio-snapshot-title"><Briefcase size={16} strokeWidth={1.75} aria-hidden="true" />내 포트폴리오</h2>
       <a className="text-link" href={href('portfolio')}>더 보기<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a>
     </header>
-    {!userId ? <p className="side-empty">로그인하면 내 계좌를 볼 수 있습니다. <a href={href('portfolio')}>샘플 보기</a></p>
+    {!userId ? <p className="side-empty">로그인하면 내 계좌를 볼 수 있습니다.</p>
       : view.data ? <>
         {view.failed && <p className="side-empty" role="status">최신 내용을 확인하지 못해 마지막으로 불러온 값을 표시합니다.</p>}
         <div className="account-summaries">

@@ -109,6 +109,64 @@ export function sellableQuantity(transactions: readonly Transaction[], stock: Pi
   return Math.max(0, Math.round((lowest ?? held) * 1e8) / 1e8)
 }
 
+type Stock = { market: 'KR' | 'US'; exchange: string; symbol: string; name: string; currency: 'KRW' | 'USD' }
+/** One row of the sell list: what the account holds of a stock and how much of it a sell may use. */
+export type SellCandidate = { stock: Stock; held: number; reserved: number; sellable: number; reason: string | null }
+
+const shares = (value: number) => Math.round(value * 1e8) / 1e8
+function candidate(stock: Stock, held: number, reserved: number, sellable: number): SellCandidate {
+  return { stock, held, reserved, sellable, reason: sellable > 0 ? null
+    : reserved > 0 ? '미체결 매도 주문에 예약되어 있습니다.'
+      : held >= 1 ? '이후 날짜의 매도 기록에 사용된 수량입니다.'
+        : held > 0 ? '1주 미만은 주문할 수 없습니다.' : '이 날짜에 보유한 수량이 없습니다.' }
+}
+
+/** The stocks an order (시장가 챌린지, 지정가) may sell now: whole shares of open positions, less what open sell orders hold. */
+export function orderSellCandidates(holdings: readonly (Omit<Stock, 'name'> & { name?: string; quantity: number })[],
+  reservedOf: (stock: Stock) => number): SellCandidate[] {
+  return holdings.filter(item => item.quantity > 0).map(item => {
+    const stock: Stock = { market: item.market, exchange: item.exchange, symbol: item.symbol, name: item.name ?? item.symbol, currency: item.currency }
+    const reserved = reservedOf(stock)
+    return candidate(stock, item.quantity, reserved, Math.max(0, Math.floor(item.quantity - reserved + 1e-9)))
+  })
+}
+
+/**
+ * The stocks a recorded sell dated `date` may name: held at the end of that day, whatever is held today. `editing` is the
+ * record being changed: it does not count against itself and its stock stays listed. Open orders reserve shares of new
+ * records only; a changed one is judged on the whole ledger.
+ */
+export function recordSellCandidates(transactions: readonly Transaction[], date: string,
+  reservedOf: (stock: Stock) => number, editing?: Transaction): SellCandidate[] {
+  const others = editing ? transactions.filter(tx => tx.id !== editing.id) : transactions
+  const owned = new Map(buildHoldings(transactions).holdings.map(item => [item.key, item.quantity]))
+  const dated = buildHoldings(others.filter(tx => tx.date <= date)).holdings
+  const listed = new Map<string, { stock: Stock; held: number }>()
+  for (const item of dated) if (item.quantity > 0)
+    listed.set(item.key, { stock: { market: item.market, exchange: item.exchange, symbol: item.symbol, name: item.name ?? item.symbol, currency: item.currency }, held: item.quantity })
+  if (editing?.side === 'sell' && !listed.has(holdingKey(editing)))
+    listed.set(holdingKey(editing), { stock: { market: editing.market, exchange: editing.exchange, symbol: editing.symbol, name: editing.name ?? editing.symbol, currency: editing.currency }, held: 0 })
+  return [...listed].map(([key, { stock, held }]) => {
+    const reserved = editing ? 0 : reservedOf(stock)
+    const free = (owned.get(key) ?? 0) - reserved + (editing?.side === 'sell' && holdingKey(editing) === key ? editing.quantity : 0)
+    return candidate(stock, held, reserved, Math.max(0, shares(Math.min(sellableQuantity(others, stock, date), free))))
+  })
+}
+
+/**
+ * The stock of a list that a selection means. A stock page or a search can name a held US ticker under another exchange
+ * code; that resolves only to the one position of the ticker, and never for a code the account has itself recorded
+ * (`known`, closed positions included): a position that ran out is not replaced by another one.
+ */
+export function sameListing<T extends { market: string; exchange: string; symbol: string }>(list: readonly T[], stock: { market: string; exchange: string; symbol: string },
+  known: readonly { market: string; exchange: string; symbol: string }[] = []): T | undefined {
+  const exact = (item: { market: string; exchange: string; symbol: string }) => item.market === stock.market && item.symbol === stock.symbol && item.exchange === stock.exchange
+  const found = list.find(exact)
+  if (found || stock.market !== 'US' || known.some(exact)) return found
+  const same = list.filter(item => item.market === 'US' && item.symbol === stock.symbol)
+  return same.length === 1 ? same[0] : undefined
+}
+
 /** Records the new trade would turn invalid, including a later sale it leaves without enough shares. */
 export function newLedgerErrors(transactions: readonly Transaction[], tx: Transaction) {
   const known = new Set(buildHoldings(transactions).errors.map(error => error.id))

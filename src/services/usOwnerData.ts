@@ -1,4 +1,5 @@
 import { FinanceApiError, getJson, getTossUsAnalysis, getUsAnalysis } from './apiFinanceService'
+import { useEffect } from 'react'
 import { forgetOwnerNames, rememberOwnerNames } from './symbolNames'
 
 // Owner-only US data (Toss). The flag only decides which request the browser tries first; the server checks the role
@@ -6,9 +7,37 @@ import { forgetOwnerNames, rememberOwnerNames } from './symbolNames'
 let owner = false
 export function setUsOwner(value: boolean) {
   owner = value
-  if (!value) forgetOwnerNames()
+  if (!value) { forgetOwnerNames(); askedNames.clear() }
 }
 export const usOwner = () => owner
+
+// Symbols whose Toss name was already asked for in this owner session, answered or not.
+const askedNames = new Set<string>()
+const usTicker = /^[A-Z][A-Z0-9-]{0,15}$/
+export async function loadOwnerUsNames(symbols: readonly string[],
+  read = (query: string) => getJson('/api/v1/toss/us/names?symbols=' + encodeURIComponent(query), false, undefined, 10_000)) {
+  if (!owner || import.meta.env?.VITE_DATA_MODE === 'sample') return
+  const wanted = [...new Set(symbols)].filter(symbol => usTicker.test(symbol) && !askedNames.has(symbol))
+  for (let start = 0; start < wanted.length; start += 100) {
+    const batch = wanted.slice(start, start + 100)
+    batch.forEach(symbol => askedNames.add(symbol))
+    let body
+    try { body = await read(batch.join(',')) as { names?: Record<string, unknown> } } catch {
+      // Not answered: the next screen that shows these asks again.
+      batch.forEach(symbol => askedNames.delete(symbol))
+      return
+    }
+    if (!owner) return
+    rememberOwnerNames(Object.entries(body.names ?? {}).flatMap(([symbol, name]) => typeof name === 'string' ? [[{ market: 'US' as const, symbol }, name] as const] : []))
+  }
+}
+
+/** Has the owner's session learn the Toss names of the US listings a screen shows. Does nothing for other accounts. */
+export function useOwnerUsNames(listings: readonly { market: string; symbol: string }[]) {
+  const key = [...new Set(listings.filter(item => item.market === 'US').map(item => item.symbol))].sort().join(',')
+  const active = owner
+  useEffect(() => { if (active && key) void loadOwnerUsNames(key.split(',')) }, [active, key])
+}
 
 type Analysis = Awaited<ReturnType<typeof getUsAnalysis>>
 /**

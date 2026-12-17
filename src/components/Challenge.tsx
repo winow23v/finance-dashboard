@@ -17,6 +17,8 @@ import { DataSourceInfo, InfoTip } from './InfoTip'
 import { financialNumber, financialPercent, financialRate } from '../services/financialNumbers'
 import { formatMoney } from '../services/money'
 import { stockHref } from '../services/marketListings'
+import { ownerName, useSymbolNames } from '../services/symbolNames'
+import { useOwnerUsNames } from '../services/usOwnerData'
 import { usEndNote } from '../services/usSession'
 import { LimitOrderForm, OrderTypeToggle, type OrderType } from './orders/LimitOrderForm'
 import { OrdersPanel } from './orders/OrdersPanel'
@@ -185,6 +187,8 @@ function useSessionResync(userId: string | undefined, view: ChallengeView | unde
 }
 
 function Running({ challenge, view, loading, userId, live, usdKrw, now }: { challenge: ChallengeData; view: ChallengeView; loading: boolean; userId: string; live: boolean; usdKrw: number | null; now: number }) {
+  useSymbolNames()
+  useOwnerUsNames(challenge.trades)
   const { holdings, valued, totals, prices, quoted, status, retry } = usePortfolio({ transactions: challenge.trades, live, preview: false, ordered: true })
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [orderType, setOrderType] = useState<OrderType>('market')
@@ -249,7 +253,7 @@ function Running({ challenge, view, loading, userId, live, usdKrw, now }: { chal
                   <InfoTip label="계좌 수익률 계산 기준"><p>총손익 ÷ 최초 확정 투자금입니다. 주식 평가금액은 현재 시세, 달러 종목은 현재 환율로 환산한 값이라 종료 시 확정되는 최종 평가금액과 다를 수 있습니다.</p></InfoTip></p>
               </> : <div className="challenge-valuation-gap" role="status">
                 <p className="side-empty">{loadingPrices ? '시세를 조회하는 중입니다.'
-                  : unpriced ? `일부 종목 시세 미확인(${open.filter(row => row.marketValue === null).map(row => row.name ?? row.symbol).join(', ')}) · 총자산을 계산할 수 없습니다.` : '환율 조회 실패 · 총자산을 계산할 수 없습니다.'}</p>
+                  : unpriced ? `일부 종목 시세 미확인(${open.filter(row => row.marketValue === null).map(row => ownerName(row) ?? row.name ?? row.symbol).join(', ')}) · 총자산을 계산할 수 없습니다.` : '환율 조회 실패 · 총자산을 계산할 수 없습니다.'}</p>
                 {known.length > 0 && known.length < open.length && <p className="num">확인된 {known.length}종목 평가금액 {(['KRW', 'USD'] as const).filter(currency => known.some(row => row.currency === currency))
                   .map(currency => formatMoney(known.reduce((sum, row) => sum + (row.currency === currency ? row.marketValue! : 0), 0), currency)).join(' · ')} <small>(부분 합계)</small></p>}
                 {!loadingPrices && unpriced > 0 && <button type="button" className="button button-sm" onClick={retry}>다시 시도</button>}
@@ -315,7 +319,7 @@ function Running({ challenge, view, loading, userId, live, usdKrw, now }: { chal
         : <table className="data-table holdings-table">
           <thead><tr><th scope="col">종목</th><th scope="col">수량</th><th scope="col">평균단가</th><th scope="col">현재가</th><th scope="col">매입금액</th><th scope="col">평가금액</th><th scope="col">평가손익</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
           <tbody>{open.map(row => <tr key={row.key}>
-            <th scope="row"><a href={stockHref(row)}>{row.name ?? row.symbol}</a><small>{row.market === 'KR' ? '국내' : '미국'} · {row.symbol} · {row.currency}</small></th>
+            <th scope="row"><a href={stockHref(row)}>{ownerName(row) ?? row.name ?? row.symbol}</a><small>{row.market === 'KR' ? '국내' : '미국'} · {row.symbol} · {row.currency}</small></th>
             <td data-label="수량">{quantityText(row.quantity)}주</td>
             <td data-label="평균단가">{formatMoney(row.averageCost, row.currency)}</td>
             <td data-label="현재가">{row.price === null ? (live && !(row.key in prices) ? '조회 중' : '—') : formatMoney(row.price, row.currency)}
@@ -371,7 +375,7 @@ function TradeList({ trades }: { trades: ChallengeData['trades'] }) {
     <div className="panel-heading"><h2 id="challenge-history-list">거래 내역</h2><p>{trades.length}건</p></div>
     <ul className="transaction-list">{[...trades].reverse().map(tx => <li key={tx.id}><div>
       <span className="num">{kstText(tx.executedAt)}</span> <b className={tx.side === 'buy' ? 'up' : 'down'}>{tx.side === 'buy' ? '매수' : '매도'}</b>{' '}
-      {tx.name ?? tx.symbol} <span className="num">{quantityText(tx.quantity)}주 @ {formatMoney(tx.price, tx.currency)}</span>
+      {ownerName(tx) ?? tx.name ?? tx.symbol} <span className="num">{quantityText(tx.quantity)}주 @ {formatMoney(tx.price, tx.currency)}</span>
       <small className="num">체결 금액 {won(tx.amountKrw)}{charges(tx) > 0 && ` · 수수료·세금 ${formatMoney(charges(tx), tx.currency)}`}</small>
       <small className="num trade-basis"><span>시세 관측 {kstText(tx.priceObservedAt)}</span>
         {tx.fxRate && <span>적용 환율 {financialRate(tx.fxRate, 'KRW')}{tx.fxDate && ` · ${tx.fxDate}`}</span>}

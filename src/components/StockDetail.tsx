@@ -2,7 +2,8 @@ import { TossTechnical } from './TossTechnical'
 import { ArrowLeft, Plus, RefreshCw, Star } from 'lucide-react'
 import { queueTrade } from '../storage/usePortfolio'
 import { registeredObservation } from '../services/watchlistMetadata'
-import { cachedName } from '../services/symbolNames'
+import { cachedName, ownerName, publicName, useSymbolNames } from '../services/symbolNames'
+import { useOwnerUsNames } from '../services/usOwnerData'
 import type { MarketSymbol } from '../types/marketSymbol'
 import { UsAnalysis } from './UsAnalysis'
 import { KrxAnalysis } from './KrxAnalysis'
@@ -19,7 +20,9 @@ export function StockDetail({ listing, saved, onToggle, liveQuote, usQuote, favo
   const { name, segment, currency } = registeredObservation(listing)
   const market = listing.market === 'KR' ? '국내시장' : '해외시장'
   // Registered list first, then the shared KRX/DART name cache (ETF/ETN included); the code only as a last resort.
-  const label = name ?? cachedName(listing) ?? listing.symbol
+  useSymbolNames()
+  useOwnerUsNames([listing])
+  const label = ownerName(listing) ?? name ?? cachedName(listing) ?? listing.symbol
   const meta = [listing.symbol === label ? null : listing.symbol, listing.market === 'US' ? '미국시장' : '국내시장',
     segment ?? (listing.exchange === 'US' ? '개별 거래소 미확인' : listing.exchange), currency ?? (usQuote ? 'USD' : null)]
     .filter(Boolean).join(' · ')
@@ -29,7 +32,7 @@ export function StockDetail({ listing, saved, onToggle, liveQuote, usQuote, favo
       <Star size={16} aria-hidden="true" fill={saved ? 'currentColor' : 'none'} /> {saved ? '관심 해제' : '관심 추가'}
     </button>
     <a className="button button-primary" href={href('portfolio')} onClick={() => queueTrade({ market: listing.market, exchange: listing.exchange, symbol: listing.symbol,
-      name: label, currency: listing.market === 'KR' ? 'KRW' : 'USD' })}><Plus size={16} aria-hidden="true" /> 거래 기록</a>
+      name: name ?? publicName(listing) ?? listing.symbol, currency: listing.market === 'KR' ? 'KRW' : 'USD' })}><Plus size={16} aria-hidden="true" /> 거래 기록</a>
     {(liveQuote || usQuote) && <button type="button" className="button" onClick={onRefresh} disabled={refreshDisabled} aria-label={refreshLabel} title={refreshLabel}>
       <RefreshCw className={refreshing ? "refresh-spin" : undefined} size={16} aria-hidden="true" /> 새로고침
     </button>}

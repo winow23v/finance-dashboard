@@ -110,13 +110,16 @@ export function displayedBasis(liveDates: readonly (string | null)[], closeDate:
 }
 
 // ---- One holding's valuation price, while its requests are in any state ----
-export type HoldingQuote = { price: number | null; change: number | null; date: string | null; delayed?: boolean; live?: string }
+export type HoldingQuote = { price: number | null; change: number | null; date: string | null; delayed?: boolean; live?: string; source?: string }
 /** loading: still waiting · ok: live trade or a fresh confirmed close · stale: an earlier good price · failed: nothing usable. */
 export type HoldingQuoteStatus = 'loading' | 'ok' | 'stale' | 'failed'
 /**
  * Order: a valid live trade, the confirmed close, the last good close held in memory, then unknown. A live trade does not
  * wait for the confirmed request. `undefined` = still loading with nothing to show. Cost is never used as a price.
  */
+/** Which provider a US close came from, for the line under the price. */
+export const closeSource = (source: string | undefined) => !source ? '' : /toss|토스/i.test(source) ? ' · 토스' : /yahoo|yfinance/i.test(source) ? ' · Yahoo' : ''
+
 export function holdingQuote(market: 'KR' | 'US', input: {
   confirmed: HoldingQuote | undefined; cached: HoldingQuote | undefined; trade: LastTrade | null | undefined
   krPrevious?: KrPreviousDay; waited: boolean
