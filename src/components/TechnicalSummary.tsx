@@ -8,6 +8,7 @@ import type { MarketDailyHistory } from '../types/marketDataProvider'
 import { TechnicalScenarios, scenarioEntryLabel } from './TechnicalScenarios'
 import { calculateRewardRisk } from '../services/technicalScenarios'
 import { KeyFigures, type Company } from './KeyFigures'
+import { StockBriefing, useNarrow } from './StockBriefing'
 import { PriceGauges } from './PriceGauges'
 import { indicatorCoverage } from '../services/indicatorCoverage'
 import { technicalRisk } from '../services/technicalRisk'
@@ -94,6 +95,7 @@ export function TechnicalSummary({ analysis, history, index, tick, chart, live, 
   const markMap = useMemo(() => zoneMarks(zones ? (['support', 'resistance', 'testing'] as const)
     .map(group => ({ group, label: zoneLabel[group], zones: zones[group] })) : []), [zones])
   const [selection, setSelection] = useState(noSelection)
+  const narrow = useNarrow()
   useEffect(() => setSelection(current => pruneSelection(markMap, current)), [markMap])
   const marks = useMemo(() => shownMarks(markMap, selection), [markMap, selection])
   const pin = useCallback((key: string) => setSelection(current => togglePin(current, key)), [])
@@ -105,7 +107,10 @@ export function TechnicalSummary({ analysis, history, index, tick, chart, live, 
   const { assessment, indicators, plan, quality, source, divergence } = analysis
   const { stale, collectedAt } = source
   const risk = technicalRisk(assessment, indicators, stale, source.volumeAvailable)
+  const briefing = company && <StockBriefing analysis={analysis} company={company} stale={stale}
+    display={{ unit: history.currency, tick }} tradingDate={analysis.basis?.tradingDate ?? null} close={analysis.basis?.close ?? null} />
   if (!assessment || !zones || !indicators || !plan) return <LevelsContext.Provider value={levels}>
+    {briefing}
     {company && <KeyFigures {...company} trend="산출 불가" rewardRisk={null} />}
     {chart}
     <PriceGauges bars={history.bars} rsi={indicators?.rsi14 ?? null} display={{ unit: index ? 'pt' : history.currency, tick }} stale={stale} />
@@ -140,9 +145,12 @@ export function TechnicalSummary({ analysis, history, index, tick, chart, live, 
   const rewardRisk = shownPrices && calculateRewardRisk(shownPrices)
   const warning = quality.discontinuities.length ? '가격 연속성 확인 필요' : quality.signalStatus !== 'normal' ? technicalQualityMessage(quality).split('.')[0] : null
   return <LevelsContext.Provider value={levels}>
+    {/* Mobile reads the briefing before the figures and the chart; on a wide screen it sits with the technical summary. */}
+    {narrow && briefing}
     {company && <KeyFigures {...company} trend={trendLabel[trend]} rewardRisk={rewardRisk ? rewardRisk.ratio : null} />}
     {chart}
     <PriceGauges bars={history.bars} rsi={rsi14} rsiNote={rsiNote} display={display} stale={stale} />
+    {!narrow && briefing}
     <section className="technical-summary" aria-label="종합 기술적 판단">
       <div className="analysis-heading">
         <h2>기술적 분석 요약 <InfoTip label="분석 기준">

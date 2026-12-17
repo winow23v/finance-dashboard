@@ -1225,3 +1225,18 @@ h2 .info-tip svg { color: inherit; }
   .hero-card .account-return .num { font-size: 1.0625rem; font-weight: 700; }
   .hero-card .asset-figures dd.num:is(.up, .down) { font-weight: 700; }
 }
+
+/* ---- v3.23.3 stock briefing ---- */
+.stock-briefing { display: grid; gap: 8px; min-width: 0; margin-block: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
+.stock-briefing header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.stock-briefing header small, .stock-briefing footer small { color: var(--muted); }
+.stock-briefing h3 { margin: 0; font-size: 1rem; }
+.stock-briefing[data-tone="up"] h3 { color: var(--up); }
+.stock-briefing[data-tone="down"] h3 { color: var(--down); }
+.stock-briefing p { margin: 0; line-height: 1.55; }
+.stock-briefing dl { display: grid; gap: 6px; margin: 0; }
+.stock-briefing dl > div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 8px; }
+.stock-briefing dt { color: var(--muted); }
+.stock-briefing dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.stock-briefing footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.stock-briefing footer .button { min-height: 44px; }
