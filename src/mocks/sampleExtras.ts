@@ -43,6 +43,30 @@ export function sampleExtras(route: string, q: URLSearchParams, _method: string,
     collectedAt: now(), source: { name: 'FRED', agency: 'Federal Reserve / BLS / CBOE (SAMPLE)', url: `https://fred.stlouisfed.org/series/${seriesId}` },
     stale: false, change, previousObservationDate: sessionDates(3)[0], comparisonPeriod: sessionDates(3)[0], missingReason: null })) })
 
+  if (route === '/api/v1/economy/treasury-yields') {
+    const [date, previousDate] = [sessionDates(3)[2], sessionDates(3)[1]]
+    return json({ source: { name: 'U.S. Department of the Treasury (SAMPLE)' }, collectedAt: now(),
+      rows: ([['2Y', 4.71, 4], ['10Y', 4.9, 6], ['30Y', 5.3, -2]] as const).map(([id, value, changeBp]) => ({ id, value, changeBp, date, previousDate })) })
+  }
+  if (route === '/api/v1/economy/calendar') {
+    const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
+    const rows = ([[3, 'bea', 'US', 'price', '미국 PCE·근원 PCE (개인소득·소비)', true, true], [6, 'census', 'US', 'growth', '미국 소매판매', true, true],
+      [9, 'treasury', 'US', 'treasury', '미국채 입찰 · 2년 중기채', false, false], [14, 'bok', 'KR', 'policy', '금통위 기준금리 결정', true, false], [20, 'fed', 'US', 'policy', 'FOMC 금리 결정', true, true]] as const)
+      .map(([offset, source, market, category, title, major, timed]) => ({ source, market, category, title, major, localDate: day(offset), at: timed ? day(offset) + 'T13:30:00.000Z' : null }))
+    return json({ events: rows, sources: [{ id: 'bea', name: 'U.S. Bureau of Economic Analysis (SAMPLE)', url: '', updatedAt: now(), status: 'ok' }] })
+  }
+  if (route.startsWith('/api/v1/economy/indicators/')) {
+    const rows: Record<string, [string, string, string, number, number][]> = {
+      rates: [['DGS30', '미국 30년물 국채금리', '%', 5.3, 0.06], ['T10Y2Y', '장단기 금리차 (10년−2년)', '%p', 0.19, 0.02]],
+      prices: [['CPILFESL', '근원 CPI (전년 동월 대비)', '%', 3.1, -0.1], ['PCEPILFE', '근원 PCE 물가 (전년 동월 대비)', '%', 2.9, 0.1]],
+      growth: [['A191RL1Q225SBEA', '실질 GDP 성장률 (전기 대비 연율)', '%', 2.4, -0.6], ['PAYEMS', '비농업 고용 증감', '천 명', 142, -18]],
+      liquidity: [['WALCL', '연준 총자산', '십억 달러', 6602, -10], ['RRPONTSYD', '역레포 (RRP)', '십억 달러', 38, 4], ['NFCI', '금융환경지수 (시카고 연은, 0보다 높으면 긴축적)', '', -0.51, 0.02]],
+    }
+    const group = route.split('/').at(-1)!
+    return json({ group, missing: 0, indicators: (rows[group] ?? []).map(([seriesId, name, unit, value, change]) => ({ seriesId, name, unit, value, change,
+      observationDate: sessionDates(3)[2], previousObservationDate: sessionDates(3)[1], url: `https://fred.stlouisfed.org/series/${seriesId}` })) })
+  }
+
   if (route === '/api/v1/economy/korea') {
     const daily = makeBars('ecosrate', 3.0, 90, 0.0005, 1, false).map(bar => ({ period: bar.tradingDate, value: 3.0 }))
     const stamp = { status: 'published', collectedAt: now(), releaseDate: null }

@@ -10,7 +10,7 @@ import {
 import { apiBacked } from './services/financeService'
 import { getKrxOverview, getMarketIndices } from './services/apiFinanceService'
 import { DataSourceInfo } from './components/InfoTip'
-import { kstStamp, krxIndexNote, tossIndexGap, tossIndexNote, type KrSession } from './services/tossMarket'
+import { kstStamp, krxIndexNote, tossIndexGap, tossIndexNote, tossIndexShort, type KrSession } from './services/tossMarket'
 import { awaitingKrIndexClose, lastClosedKrDay } from './services/marketSession'
 import { kstDate } from './services/priceBasis'
 import { mockFinanceService } from './mocks/mockFinance'
@@ -58,6 +58,7 @@ import { setMemberSession } from './services/memberTransport'
 import { bottomMenu, mainMenu, mobileMenuGroups, type NavItem } from './services/navigation'
 import { PortfolioSnapshot } from './components/overview/PortfolioSnapshot'
 import { EconomySummary } from './components/overview/EconomySummary'
+import { IndicatorGroups } from './components/economy/IndicatorGroups'
 import { MarketBriefing, type Mover } from './components/overview/MarketBriefing'
 import { usSession } from './services/usSession'
 import { focusMarket } from './services/marketSession'
@@ -110,7 +111,7 @@ const marketIndices: readonly { id: IndexId; name: string; short: string; market
 const tickerIndices = ['kospi', 'kosdaq', 'spx', 'nasdaq'] as const
 function tossNote(toss: { tradingDate: string; observedAt: string | null }, session: KrSession | null | undefined, failed: boolean) {
   return { note: tossIndexNote(toss, session) + (failed ? ' · 갱신 지연' : ''),
-    short: failed ? `토스 ${toss.tradingDate.slice(5)} 지연` : tossIndexNote(toss, session, { today: kstDate(Date.now()) }),
+    short: failed ? `${toss.tradingDate.slice(5)} 지연` : tossIndexShort(toss, session, kstDate(Date.now())),
     basis: `토스증권 Open API · 거래일 ${toss.tradingDate} · 관측 ${kstStamp(toss.observedAt)} · 등락률은 토스 전일 종가 대비 · 확정 종가 아님` }
 }
 /** The index days stay on the line; provider names, observation and collection times are behind one ⓘ. */
@@ -541,8 +542,8 @@ export function App({ member, signOut, accountBusy, accountError }: {
       : close.tradingDate.slice(5) + ' 종가' + (close.status === 'stale' ? ' 이전 값' : ''))
     return { id, label: item.short, href: href('index/' + id), quote,
       ...(toss ? { live: toss, ...tossNote(toss, tossIndices?.data?.session, !!tossIndices?.failed) }
-        : close ? { note: note!, basis: `${close.tradingDate} 종가 · ${korean ? 'KRX 일별 확정 자료' : close.source} · 수집 ${kstStamp(close.collectedAt)} · 전일 종가 대비${gap ? ` · ${gap} · 실시간 지수 대신 최근 확정 종가를 표시` : ''}`,
-          ...(gap && { short: `${close.tradingDate.slice(5)} ${gap.includes('실패') ? '조회 실패' : '이전 종가'}` }) } : {}) }
+        : close ? { note: note!, short: close.tradingDate.slice(5) + (close.status === 'stale' || korean && close.tradingDate < (tradingKrDay ?? closedKrDay) ? ' 이전' : ' 종가'), basis: `${close.tradingDate} 종가 · ${korean ? 'KRX 일별 확정 자료' : close.source} · 수집 ${kstStamp(close.collectedAt)} · 전일 종가 대비${gap ? ` · ${gap} · 실시간 지수 대신 최근 확정 종가를 표시` : ''}`,
+          ...(gap && { short: `${close.tradingDate.slice(5)} ${gap.includes('실패') ? '실패' : '이전'}` }) } : {}) }
   })
   // The same readings as the top strip, for the briefing to order by session.
   const indexFigures = tickerItems.flatMap(item => {
@@ -707,12 +708,13 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {snapshot && tab === 'trends' && <HistoryChart simulated items={snapshot.trendTopics.map(name => ({ id: name, name }))} revision={revision} />}
         {economyPage && isApi && <FxDashboard revision={economyRevision} requestedPair={fxPair} onRefreshReady={setFxReady} onRefreshResult={onRefreshResult} />}
         {economyPage && isApi && <FxConverter revision={economyRevision} />}
-        {economyPage && !fxPair && <Suspense fallback={<LoadingSkeleton message="일정을 불러오는 중입니다." shape="rows" />}><MarketCalendar /></Suspense>}
+        {economyPage && !fxPair && <Suspense fallback={<LoadingSkeleton message="일정을 불러오는 중입니다." shape="rows" />}><MarketCalendar live={isApi} /></Suspense>}
         </Suspense>
         </>}
         {(economyPage || visitedEconomy) && (isApi || snapshot) &&
           <div className="economy-stack" hidden={!economyPage}>
           {isApi && economyPage && <MacroThermometer usdKrw={usdKrwBasis && { rate: usdKrw?.rate ?? null, ...usdKrwBasis }} tenYear={usRows?.find(row => row.seriesId === 'DGS10')} admin={!sampleMode && !!member?.admin} />}
+          {isApi && economyPage && <IndicatorGroups />}
           {isApi && <EconomyCompare koreaRows={koreaRows} usRows={usRows} usState={usState} />}
           {isApi && <KoreaEconomy revision={economyRevision} visible={economyPage} onRefreshReady={setEcosReady} onRefreshResult={onRefreshResult} onData={setKoreaRows} />}
           <Economics api={isApi && economyPage} demo={snapshot?.indicators} detailed={economyPage} revision={economyRevision} onRefreshReady={setFredReady} onRefreshResult={onRefreshResult} onData={setUsRows} onState={setUsState} />

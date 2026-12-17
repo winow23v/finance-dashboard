@@ -77,3 +77,15 @@ test('during a running session the earlier KRX close is the previous close, and 
   assert.equal(tossIndexGap({ data: { indices: [row] }, failed: false }, 'kospi'), '실시간 관측 시각 미제공')
   assert.equal(tossIndexGap({ data: { indices: [row] }, failed: false }, 'kosdaq'), '실시간 지수 미제공')
 })
+
+test('ticker tiles get a state short enough not to be cut off', async () => {
+  const { tossIndexShort } = await import('./tossMarket.ts')
+  const reading = { tradingDate: '2026-12-17', observedAt: '2026-12-17T06:31:00.000Z' }
+  const session = { date: '2026-12-17', phase: 'closed', regularEnd: '2026-12-17T06:30:00.000Z' }
+  const soon = Date.parse('2026-12-17T06:33:00.000Z')
+  assert.equal(tossIndexShort(reading, session, '2026-12-17', soon), '12-17 마감')
+  assert.equal(tossIndexShort(reading, { ...session, phase: 'regular' }, '2026-12-17', soon), '장중')
+  assert.equal(tossIndexShort(reading, null, '2026-12-17', soon), '15:31')
+  assert.equal(tossIndexShort(reading, null, '2026-12-18', soon), '12-17 최근')
+  assert.equal(tossIndexShort({ ...reading, observedAt: null }, null, '2026-12-17', soon), '12-17 최근')
+})
