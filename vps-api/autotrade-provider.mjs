@@ -140,15 +140,19 @@ export function judge(account, bars, position) {
  * session only: a halted day leaves no bar in the history, so "the first bar after the signal" could be a later session.
  */
 export function nextSessionDay(market, signalDate, calendar) {
-  const open = nextTradingOpen(market, Date.parse(signalDate + 'T23:00:00Z'), calendar)
+  const open = nextSessionOpen(market, signalDate, calendar)
   return open === null ? null : (market === 'US' ? newYorkDay : seoulDay)(open)
+}
+/** The instant that session opens (the price an order for the signal day is filled at), or null when the calendar does not say. */
+export function nextSessionOpen(market, signalDate, calendar) {
+  return nextTradingOpen(market, Date.parse(signalDate + 'T23:00:00Z'), calendar)
 }
 
 /**
  * The runner. `load(market, symbol)` returns { name, exchange, board, bars } or { reason }; `candidates(market)` returns
  * { status, tradingDate, partial, rows: [{ s, x, n, strategies: [{ id, st }] }] } or null. Both read what is already collected.
  */
-export function createAutoTrader({ membership, load, candidates, calendar = createKrxCalendar(), nextSession = (market, date) => nextSessionDay(market, date, calendar),
+export function createAutoTrader({ membership, load, candidates, calendar = createKrxCalendar(), nextSession = (market, date) => nextSessionDay(market, date, calendar), nextOpen = (market, date) => nextSessionOpen(market, date, calendar),
   clock = Date.now, log = () => {}, maxCandidates = autoConfig.maxCandidates }) {
   const call = (operation, args) => membership.autotrade(operation, args)
   let running
@@ -261,6 +265,12 @@ export function createAutoTrader({ membership, load, candidates, calendar = crea
       slots--
     }
     run.symbols = cache.size
+    // An order is for the open of the session after its signal day. When that open has already passed (an account started during
+    // the session, a server that was down), filling it would book a trade before the order existed: it is not placed.
+    for (let k = plans.length - 1; k >= 0; k--) {
+      const open = nextOpen(account.market, plans[k].signalDate)
+      if (open === null || open <= clock()) { run.notes.push(open === null ? 'CALENDAR_UNAVAILABLE' : 'OPEN_ALREADY_PASSED'); plans.splice(k, 1) }
+    }
     if (plans.length) {
       const placed = await call('plan', { target: account.id, plans })
       if (placed?.error) run.notes.push(placed.error)

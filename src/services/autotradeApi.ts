@@ -103,7 +103,7 @@ export const holdLabels: Record<string, string> = { HALTED: '거래정지', PRIC
   PAUSED: '일시정지로 취소', EMERGENCY_STOP: '긴급 중지로 취소', ACCOUNT_STOPPED: '종료로 취소' }
 export const noteLabels: Record<string, string> = { DATA_DELAYED: '일봉 수집이 최신이 아니어서 신규 주문을 보류했습니다.', DATA_PARTIAL: '일봉 수집이 아직 일부만 끝나 신규 주문을 보류했습니다.',
   VALUATION_PENDING: '일부 보유 종목의 최신 종가가 없어 평가를 미뤘습니다.', HOLDING_DATA_DELAYED: '일부 보유 종목의 일봉이 최신이 아니어서 매도 판단을 미뤘습니다.',
-  FILL_DATA_UNAVAILABLE: '체결에 필요한 일봉을 읽지 못해 체결을 미뤘습니다.', PRICE_BASIS_CHANGED: '분할 등으로 가격 기준이 바뀐 보유 종목이 있어 해당 종목의 매도 판단을 멈췄습니다. 확인이 필요합니다.', CALENDAR_UNAVAILABLE: '거래일 정보를 확인할 수 없어 매수 체결을 미뤘습니다.', TAX_UNKNOWN: '공식 세율을 확인할 수 없는 매도가 있어 세금 없이 계산했습니다.' }
+  FILL_DATA_UNAVAILABLE: '체결에 필요한 일봉을 읽지 못해 체결을 미뤘습니다.', PRICE_BASIS_CHANGED: '분할 등으로 가격 기준이 바뀐 보유 종목이 있어 해당 종목의 매도 판단을 멈췄습니다. 확인이 필요합니다.', OPEN_ALREADY_PASSED: '체결 기준인 다음 거래일 시가가 이미 지나 해당 신호는 주문하지 않았습니다.', CALENDAR_UNAVAILABLE: '거래일 정보를 확인할 수 없어 매수 체결을 미뤘습니다.', TAX_UNKNOWN: '공식 세율을 확인할 수 없는 매도가 있어 세금 없이 계산했습니다.' }
 
 /** The account's latest value: the last stored valuation, else the cash plus the cost of what is held (said so, never a guess of today's price). */
 export function summaryOf(account: AutoAccount) {

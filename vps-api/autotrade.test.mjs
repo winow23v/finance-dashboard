@@ -10,11 +10,11 @@ import { createMembership } from './membership-provider.mjs'
 import { createKrxCalendar } from './krx-calendar-provider.mjs'
 import { backtestConfig, runBacktest, taxScheduleFor } from './backtest-engine-provider.mjs'
 import { strategyTimeline } from './discovery-signals-provider.mjs'
-import { afterBasisBreak, basisBreakDate, createAutoTrader, fillPrice, judge, nextSessionDay, sameBasis, normalizeAccount, registerAutoTrading, saleTaxPercent } from './autotrade-provider.mjs'
+import { afterBasisBreak, basisBreakDate, createAutoTrader, fillPrice, judge, nextSessionDay, nextSessionOpen, sameBasis, normalizeAccount, registerAutoTrading, saleTaxPercent } from './autotrade-provider.mjs'
 
 // The test series has a bar on every calendar day, so the next session is simply the next day (the real calendar is tested below).
 const nextDay = (_market, date) => new Date(Date.parse(date) + 864e5).toISOString().slice(0, 10)
-const trader = options => createAutoTrader({ nextSession: nextDay, ...options })
+const trader = options => createAutoTrader({ nextSession: nextDay, nextOpen: () => Number.MAX_SAFE_INTEGER, ...options })
 const alice = '00000000-0000-4000-8000-000000000002'
 const bob = '00000000-0000-4000-8000-000000000003'
 let db, membership
@@ -493,4 +493,23 @@ test('the session after a buy signal decides the buy: a halted day that left no 
   const buy = done.orders.find(order => order.side === 'buy' && order.signal_date === bars[signal].date)
   assert.equal(buy.status, 'held')
   assert.equal(buy.hold_reason, 'HALTED')
+})
+
+test('an entry whose execution open has already passed is not placed (an account started mid-session, a server that was down)', async () => {
+  const open = nextSessionOpen('US', '2026-12-17', createKrxCalendar())
+  assert.equal(new Date(open).toISOString(), '2026-12-18T09:00:00.000Z', 'pre-market is the first window; fills use the regular session')
+  await cleanup()
+  const bars = make(wave())
+  const signal = strategyTimeline(bars).findIndex((met, i) => i > 119 && met?.includes('uptrend') && !strategyTimeline(bars)[i - 1].includes('uptrend'))
+  const account = await create()
+  await call('control', { member_id: alice, target: account.id, action: 'start' })
+  const pass = clock => trader({ membership, clock, nextOpen: () => 1_000, candidates: async () => ({ status: 'available', tradingDate: bars[signal].date, partial: false, rows: [] }),
+    load: async () => ({ name: 'AAA', exchange: 'XNAS', board: null, bars: bars.slice(0, signal + 1) }) }).run()
+  await pass(() => 2_000) // the open (t = 1000) is already behind
+  let now = await accountOf(account.id)
+  assert.equal(now.orders.length, 0)
+  assert.ok(now.lastRun.notes.includes('OPEN_ALREADY_PASSED'))
+  await pass(() => 500) // the open is still ahead
+  now = await accountOf(account.id)
+  assert.equal(now.orders.length, 1)
 })
