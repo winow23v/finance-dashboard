@@ -1,4 +1,5 @@
 import { followEntry, readEntry, rememberEntry } from '../services/routes'
+import { CountUp } from './ui/CountUp'
 import { FxBasis, type FxBasisInfo } from './FxBasis'
 import { track } from '../services/analytics'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -226,7 +227,7 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
             <small className="num">실현손익 <span>{formatMoney(total.realizedPnl, total.currency, true)}</span>{total.priced < total.open && ` · 시세 미확인 ${total.open - total.priced}종목 제외`}</small></dd>
         </div>)}</dl>
           : (paper ? practice.total !== null : combined && open.length) ? <>
-            <strong className="hero-price num">{formatMoney((paper ? practice.total : combined?.marketValue) ?? 0, 'KRW')}</strong>
+            <strong className="hero-price num"><CountUp value={(paper ? practice.total : combined?.marketValue) ?? 0} format={amount => formatMoney(amount, 'KRW')} /></strong>
             {paper && <p className="account-return">계좌 전체 수익률{' '}
               <span className={'num ' + tone(practice.pnl)}>{practice.returnPercent === null ? '—' : financialPercent(practice.returnPercent, true)}</span>
               {' · '}총손익 <span className={'num ' + tone(practice.pnl)}>{formatMoney(practice.pnl ?? 0, 'KRW', true)}</span>

@@ -163,3 +163,53 @@ dialog.sheet:not(.sheet-dragging) { transition: translate 180ms var(--ease-out);
 /* Keyboard actions and market updates never wait for a visual transition. */
 .ws-chips button { transition: background-color var(--t-fade), color var(--t-fade); }
 .ws-chips button:not(:disabled):active { transform: scale(.98); }
+
+/* ======== v3.23.8 motion layer: opacity/transform only, 150-250ms, no JS timers ======== */
+@keyframes fd-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes fd-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+@keyframes fd-bar { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+
+/* Page transition: the page's own blocks fade up when a route mounts them (no remount is forced). */
+#main-content > :is(.page-heading, .panel, section, .home-flow, .section-nav, div:not(.sample-banner)) { animation: fd-rise var(--t-slide) var(--ease-out) both; }
+/* Home: blocks appear in turn. */
+.home-flow > * { animation: fd-rise var(--t-slide) var(--ease-out) both; }
+.home-flow > :nth-child(2) { animation-delay: 40ms; }
+.home-flow > :nth-child(3) { animation-delay: 80ms; }
+.home-flow > :nth-child(4) { animation-delay: 120ms; }
+.home-flow > :nth-child(5) { animation-delay: 160ms; }
+
+/* Menu and tabs: the selected state eases in. */
+.side-navigation a, .rail-toggle, .segmented > :is(a, button), .periods :is(a, button) { transition: background-color var(--t-fade) ease, color var(--t-fade) ease, box-shadow var(--t-fade) ease; }
+.side-navigation a .navigation-icon { transition: transform var(--t-fade) var(--ease-out); }
+.side-navigation a:hover .navigation-icon { transform: scale(1.06); }
+
+/* Buttons and tappable rows: hover lift on pointer devices, press feedback everywhere. */
+.button, .icon-button, .segmented > :is(a, button), .periods :is(a, button), .text-link, .chip { transition: background-color var(--t-fade) ease, border-color var(--t-fade) ease, color var(--t-fade) ease, transform 120ms var(--ease-out); }
+.button:active, .icon-button:active, .segmented > :is(a, button):active, .periods :is(a, button):active, .chip:active { transform: scale(.97); }
+a.panel, .ranking-list li, .watch-card, .provider-cards > li { transition: background-color var(--t-fade) ease, border-color var(--t-fade) ease; }
+@media (hover: hover) {
+  .ranking-list li:hover, .watch-card:hover { background-color: var(--control); }
+  .text-link:hover svg { transform: translate(1px, -1px); }
+}
+.text-link svg { transition: transform var(--t-fade) var(--ease-out); }
+
+/* Refresh: a thin progress line under the header while a refresh is running. */
+.topbar:has(.refresh-spin)::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--accent), transparent); animation: fd-bar 1s linear infinite; pointer-events: none; }
+
+/* Weekly mini calendar on the economy summary */
+.week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin: 10px 0 0; padding: 0; list-style: none; }
+.week-strip li { position: relative; display: grid; justify-items: center; gap: 1px; padding: 5px 0 9px; border-radius: 8px; color: var(--muted); font-size: .6875rem; }
+.week-strip li b { color: var(--text); font-size: .875rem; font-weight: 650; }
+.week-strip li[aria-current="date"] { background: var(--control); }
+.week-strip li[aria-current="date"] b { color: var(--accent); }
+.week-strip li i { position: absolute; bottom: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+
+/* Emphasis: key figures read first (price, change, total, return). */
+.briefing-part > b.num { font-size: 1.0625rem; font-weight: 700; }
+.hero-price { font-variant-numeric: tabular-nums; }
+.account-return .num { font-weight: 700; }
+
+@media (prefers-reduced-motion: reduce) {
+  #main-content > *, .home-flow > *, .loading-skeleton i, .skeleton-card i, .chart-skeleton, .topbar:has(.refresh-spin)::after { animation: none !important; }
+  .button:active, .icon-button:active, .chip:active { transform: none; }
+}
