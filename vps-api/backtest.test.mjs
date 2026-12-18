@@ -156,7 +156,7 @@ test('the same input always gives the same result, and the result names the vers
   const second = run(structuredClone(bars), { feePercent: 0.015, slippagePercent: 0.1 })
   assert.deepEqual(first, second)
   assert.equal(first.data.lastDate, bars.at(-1).date)
-  assert.deepEqual(first.version, { backtest: backtestConfig.version, discovery: 2 })
+  assert.deepEqual(first.version, { backtest: backtestConfig.version, discovery: 1 })
 })
 
 test('too little history, a price-basis break and bad input are refused, not shown as zero trades', () => {

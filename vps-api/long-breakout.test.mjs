@@ -1,5 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { atr, discoveryConfig, evaluateLongBreakout, longBreakoutMinBars, longExcluded, longTimeline, scenarioOf, strategies } from './discovery-signals-provider.mjs'
 import { runBacktest } from './backtest-engine-provider.mjs'
 import { createDiscovery } from './discovery-store-provider.mjs'
@@ -41,6 +44,8 @@ test('gap above the average: inside 10% is met, above it is overheated, below th
   // With k days at `after`, SMA = 100 + k(after-100)/480; solve for an exact gap.
   const at = gap => (100 * (1 + gap / 100) * (480 - 3)) / (480 - 3 * (1 + gap / 100))
   assert.equal(judge(series({ after: at(9.999) })).tech, 'met')
+  assert.equal(judge(series({ after: at(10) })).tech, 'met')
+  assert.deepEqual(longTimeline(series({ after: at(10) })).at(-1), ['longbreak'])
   const over = judge(series({ after: at(10.01) }))
   assert.equal(over.tech, 'overheated')
   assert.ok(over.reasons.includes('gap'))
@@ -80,7 +85,7 @@ test('the backtest timeline agrees with the screen on price and volume, and read
 test('the seven strategies are unchanged and the new one is not among them', () => {
   assert.equal(strategies.length, 7)
   assert.ok(!strategies.some(item => item.id === 'longbreak'))
-  assert.equal(discoveryConfig.version, 2)
+  assert.equal(discoveryConfig.version, 1)
 })
 
 test('the store keeps the seven results the same and counts what the breakout could not judge', async () => {
@@ -89,13 +94,14 @@ test('the store keeps the seven results the same and counts what the breakout co
     const pass = await discovery.begin('KR', 'v')
     const bars = series({ ago: 0 })
     pass.add({ x: 'KOSPI', s: '000001', n: '가' }, bars.slice(-260), bars.at(-1).date, [], undefined, extra && { ...extra, older: bars.slice(0, -260).map(bar => bar.close) })
-    pass.add({ x: 'KOSPI', s: '000002', n: '나' }, bars.slice(-100), bars.at(-1).date, [], undefined, extra && { older: [], marketCap: cap })
+    pass.add({ x: 'KOSPI', s: '000002', n: '나' }, bars.slice(-100), bars.at(-1).date, [], undefined, extra && { older: [], marketCap: cap, shareClass: '보통주' })
+    pass.add({ x: 'KOSPI', s: '000003', n: '다' }, bars.slice(-260), bars.at(-1).date, [], undefined, extra && { older: [], marketCap: cap, shareClass: '' })
     await pass.finish({ date: bars.at(-1).date })
     return (await discovery.view({ supported: { KR: true }, stale: {} })).markets.KR
   }
   const without = await run(), withLong = await run({ marketCap: cap, shareClass: '보통주' })
   assert.deepEqual(withLong.rows, without.rows)
-  assert.deepEqual([withLong.long.judged, withLong.long.insufficient, withLong.long.rows.map(row => row.s)], [1, 1, ['000001']])
+  assert.deepEqual([withLong.long.judged, withLong.long.insufficient, withLong.long.unknownClass, withLong.long.rows.map(row => row.s)], [1, 1, 1, ['000001']])
 })
 
 test('scenario levels need a support and a range, and overheated stocks get none', () => {
@@ -117,4 +123,19 @@ test('theme strength needs three members and is measured against the median stoc
   pass.finish(day(29))
   const view = themes.view()
   assert.deepEqual(view.themes.map(item => [item.name, item.members.length, item.strong]), [['로봇', 3, true]])
+})
+
+test('a saved result without the breakout is recalculated once and keeps the first days already recorded', async () => {
+  const file = join(await mkdtemp(join(tmpdir(), 'discovery-')), 'saved.json')
+  const bars = series({ ago: 0 }).slice(-260)
+  const saved = { tradingDate: bars.at(-1).date, version: 'v', config: discoveryConfig.version, analyzedAt: '2026-01-01T00:00:00Z', universe: 1, analyzed: 1, excluded: {},
+    rows: [{ m: 'KR', x: 'KOSPI', s: '000001', n: '가', st: 'kept', first: '2020-01-01', strategies: [{ id: 'volume', st: 'kept', first: '2020-01-01' }], risks: [], values: {} }] }
+  await writeFile(file, JSON.stringify({ KR: saved }))
+  const discovery = createDiscovery({ file })
+  const pass = await discovery.begin('KR', 'v')
+  assert.ok(pass)
+  pass.add({ x: 'KOSPI', s: '000001', n: '가' }, bars, bars.at(-1).date, [], undefined, { older: [], marketCap: cap, shareClass: '보통주' })
+  await pass.finish({ date: bars.at(-1).date })
+  assert.equal((await discovery.view({ supported: { KR: true }, stale: {} })).markets.KR.rows[0].first, '2020-01-01')
+  assert.equal(await createDiscovery({ file }).begin('KR', 'v'), null)
 })

@@ -7,7 +7,7 @@ import { formatMoney } from './money'
 
 export { riskLabels, stateLabels, strategies, strategyById, type DiscoveryRow, type DiscoveryState }
 
-export type DiscoveryLong = { rows: LongRow[]; total: number; judged: number; insufficient: number; excluded: number; minBars: number }
+export type DiscoveryLong = { rows: LongRow[]; total: number; judged: number; insufficient: number; unknownClass: number; excluded: number; minBars: number }
 export type DiscoveryMarket = {
   long?: DiscoveryLong
   status: 'available' | 'stale' | 'preparing' | 'failed' | 'unsupported'

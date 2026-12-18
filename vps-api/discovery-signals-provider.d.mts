@@ -28,6 +28,7 @@ export const longReasonLabels: Readonly<Record<string, string>>
 export function sma(values: number[], window: number): (number | null)[]
 export function atr(bars: Bar[], period?: number): number | null
 export function longExcluded(info: { name?: string; shareClass?: string }): boolean
+export function longClassKnown(info: { shareClass?: string }): boolean
 export function longTimeline(bars: Bar[]): (string[] | null)[]
 export function evaluateLongBreakout(bars: Bar[], extra?: { older?: number[]; marketCap?: number | null }):
   { judged: boolean } & Partial<Omit<LongRow, 'm' | 'x' | 's' | 'n'>>

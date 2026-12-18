@@ -2,7 +2,7 @@
 // read by GET /api/v1/discovery. Reading never calculates anything. Public market data only, one result for all members.
 import { constants } from 'node:fs'
 import { open, rename, rm } from 'node:fs/promises'
-import { discoveryConfig, evaluateLongBreakout, evaluateStock, exclusionOf, longBreakoutMinBars, longExcluded, strategies, usFunds } from './discovery-signals-provider.mjs'
+import { discoveryConfig, evaluateLongBreakout, evaluateStock, exclusionOf, longBreakoutMinBars, longClassKnown, longExcluded, strategies, usFunds } from './discovery-signals-provider.mjs'
 
 const markets = ['KR', 'US']
 // Signals against the KOSPI index come from the owner-only feed; this result is shared by all members.
@@ -20,6 +20,7 @@ export function createDiscovery({ file, clock = Date.now, log = () => {} } = {})
 
   function judgeLong(long, info, bars, date, extra) {
     if (longExcluded({ name: info.n, shareClass: extra.shareClass })) { long.excluded++; return }
+    if (!longClassKnown(extra)) { long.unknownClass++; return }
     // Same data rules as the other strategies, except the history length, which is this strategy's own.
     const reason = exclusionOf(bars, date)
     if (reason && reason !== 'insufficient') { if (reason !== 'suspended') long.insufficient++; return }
@@ -67,12 +68,14 @@ export function createDiscovery({ file, clock = Date.now, log = () => {} } = {})
     await load()
     const previous = results[market]
     if (attempted[market] === version) return null
-    if (previous?.version === version && previous.config === discoveryConfig.version) return null
+    // A result saved before the breakout (or with older breakout rules) is calculated again; the recorded first days are kept.
+    const longCurrent = market !== discoveryConfig.longBreakout.market || previous?.long?.version === discoveryConfig.longBreakout.version
+    if (previous?.version === version && previous.config === discoveryConfig.version && longCurrent) return null
     const started = clock(), rows = [], staleTimes = []
     const excluded = { delayed: 0, insufficient: 0, suspended: 0, anomaly: 0, undated: 0, fund: 0 }
     let universe = 0, analyzed = 0, broken = false, priorDate
     // The long breakout judges its own population: what it could not judge is counted, so no result never reads as none found.
-    const long = market === discoveryConfig.longBreakout.market ? { rows: [], judged: 0, insufficient: 0, excluded: 0, minBars: longBreakoutMinBars } : null
+    const long = market === discoveryConfig.longBreakout.market ? { version: discoveryConfig.longBreakout.version, rows: [], judged: 0, insufficient: 0, unknownClass: 0, excluded: 0, minBars: longBreakoutMinBars } : null
     return {
       /** `hits` are the signal screener's rows for this stock, already calculated in the same pass. */
       add(info, bars, date, hits = [], staleAt, extra) {

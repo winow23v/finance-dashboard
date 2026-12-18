@@ -34,7 +34,7 @@ function sampleBreakouts() {
     const { judged: _judged, ...found } = evaluateLongBreakout(bars.slice(-260), { older: bars.slice(0, -260).map(bar => bar.close), marketCap: cap })
     return { m: 'KR', x: stock.market, s: stock.symbol, n: stock.name, ...found }
   })
-  return { rows, total: rows.length, judged: krStocks.length, insufficient: 0, excluded: 0, minBars: longBreakoutMinBars }
+  return { rows, total: rows.length, judged: krStocks.length, insufficient: 0, unknownClass: 0, excluded: 0, minBars: longBreakoutMinBars }
 }
 
 let discovered: unknown

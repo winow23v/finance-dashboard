@@ -6,7 +6,7 @@ import { ema, rsi } from './signals-provider.mjs'
 // Every threshold, window and minimum history of the feature. These are initial values chosen for v3.22, not values
 // validated against returns: raise `version` when one changes, and stored results are calculated again.
 export const discoveryConfig = Object.freeze({
-  version: 2,
+  version: 1,
   // One more bar than the evaluation needs, so the previous day can be judged too (신규 / 유지 / 해제).
   minBars: 121,
   ema: { short: 20, mid: 50, long: 100 },
@@ -22,7 +22,7 @@ export const discoveryConfig = Object.freeze({
   composite: { min: 2 },
   // The long-average breakout (v3.26). Separate from the seven strategies above: it needs its own, longer history.
   longBreakout: {
-    market: 'KR', window: 480, within: 10, volumeRatio: 5, volumeWindow: 20, gapPercent: [0, 10], marketCap: [50_000_000_000, 500_000_000_000],
+    version: 1, market: 'KR', window: 480, within: 10, volumeRatio: 5, volumeWindow: 20, gapPercent: [0, 10], marketCap: [50_000_000_000, 500_000_000_000],
     atrPeriod: 14, resistanceWindow: 120,
   },
   // Paper scenarios drawn from the breakout: display only, never an order.
@@ -253,6 +253,8 @@ function crossWithin(closes, average, i) {
 
 /** Products the breakout does not judge: preferred and other share classes, and SPACs (told apart by name). */
 export const longExcluded = ({ name = '', shareClass = '' }) => Boolean(shareClass && shareClass !== '보통주') || /스팩|기업인수목적/.test(name)
+/** Whether the share class is known; without it a preferred share cannot be told apart, so the stock is not judged. */
+export const longClassKnown = ({ shareClass = '' }) => shareClass !== ''
 
 /**
  * The price and volume half of the breakout on every bar, for backtests: [] not met, ['longbreak'] met, null cannot be judged.
@@ -263,7 +265,7 @@ export function longTimeline(bars) {
   return bars.map((_, i) => {
     if (i < longBreakoutMinBars - 1) return null
     if (crossWithin(closes, average, i) === null) return []
-    const gap = change(average[i], closes[i]), ratio = volumeRatio(bars, i)
+    const gap = round(change(average[i], closes[i])), ratio = volumeRatio(bars, i)
     return gap >= lb.gapPercent[0] && gap <= lb.gapPercent[1] && ratio >= lb.volumeRatio ? [longStrategy.id] : []
   })
 }
@@ -280,7 +282,7 @@ export function evaluateLongBreakout(bars, { older = [], marketCap = null } = {}
   const last = n - 1, cross = crossWithin(closes, average, last)
   const i = bars.length - 1, at = cross === null ? null : cross - older.length
   if (cross === null) return { judged: true }
-  const gap = change(average[last], closes[last]), ratio = volumeRatio(bars, i), bar = bars[i]
+  const gap = round(change(average[last], closes[last])), ratio = volumeRatio(bars, i), bar = bars[i]
   // Below the average again: the breakout has failed and is not a candidate.
   if (gap < lb.gapPercent[0]) return { judged: true }
   const day = change(bars[i - 1].close, bar.close), run = change(bars[i - c.risk.surge.days].close, bar.close)
@@ -299,7 +301,7 @@ export function evaluateLongBreakout(bars, { older = [], marketCap = null } = {}
     reasons: [...hot, ...missing], capUnknown: marketCap === null,
     open: bar.open, high: bar.high, low: bar.low, close: bar.close, change: round(day),
     money: Math.round(bar.turnover ?? bar.close * bar.volume), marketCap,
-    sma: round(average[last]), gap: round(gap), volumeRatio: ratio === null ? null : round(ratio),
+    sma: round(average[last]), gap, volumeRatio: ratio === null ? null : round(ratio),
     breakout: { date: bars[at].date, close: bars[at].close, sessionsAgo: i - at, volumeRatio: price(volumeRatio(bars, at)) },
     values: { ema20: price(ema(closeList, c.ema.short)[i]), ema50: price(ema(closeList, c.ema.mid)[i]), rsi: price(strength), macd: price(histogram),
       // Only highs made before the breakout are a confirmed resistance.

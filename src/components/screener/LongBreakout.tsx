@@ -1,20 +1,19 @@
 import { useContext, useMemo, useState } from 'react'
 import { longReasonLabels, longStrategy, longTechLabels, scenarioOf, type LongRow, type LongTech } from '../../../vps-api/discovery-signals-provider.mjs'
 import type { DiscoveryLong } from '../../services/discovery'
-import { flowSummary, parseThemes, themesOf, type ThemeRow } from '../../services/themes'
+import { flowSummary, parseFlowRows, parseThemes, themesOf, type ThemeRow } from '../../services/themes'
 import { usePublicData } from '../../services/usePublicData'
 import { createRequestCache } from '../../services/requestCache'
 import { financialNumber, financialPercent, shareVolume } from '../../services/financialNumbers'
 import { listingOf } from '../../services/screener'
 import { stockHref } from '../../services/marketListings'
-import { parseFlows } from '../../services/insights'
 import { DisplayPrice } from '../DisplayCurrency'
 import { InfoTip } from '../InfoTip'
 import { ProgressiveList } from '../ui/ProgressiveList'
 import { WatchContext, WatchStar } from '../watch/WatchStar'
 
 const themeCache = createRequestCache<ReturnType<typeof parseThemes>>(1, 5 * 60_000)
-const flowCache = createRequestCache<ReturnType<typeof parseFlows>>(8, 5 * 60_000)
+const flowCache = createRequestCache<ReturnType<typeof parseFlowRows>>(8, 5 * 60_000)
 const techs: readonly (LongTech | 'all')[] = ['all', 'met', 'near', 'overheated']
 const tone = (value: number) => !value ? 'flat' : value > 0 ? 'up' : 'down'
 const won = (value: number) => financialNumber(value, 0) + '원'
@@ -27,7 +26,7 @@ function Facts({ items }: { items: readonly (readonly [string, string])[] }) {
 
 /** Owner only, read when the detail is opened: one request for the one stock being looked at. */
 function Flows({ symbol }: { symbol: string }) {
-  const result = usePublicData(`/api/v1/market/kr/stocks/${encodeURIComponent(symbol)}/flows`, 0, parseFlows, 15_000, false, flowCache)
+  const result = usePublicData(`/api/v1/market/kr/stocks/${encodeURIComponent(symbol)}/flows`, 0, parseFlowRows, 15_000, false, flowCache)
   if (!result) return <p className="heatmap-meta" role="status">투자자 수급을 불러오는 중입니다.</p>
   const summary = result.data && flowSummary(result.data.rows)
   if (!summary) return <p className="heatmap-meta" role="status">투자자 수급 미확인</p>
@@ -112,7 +111,7 @@ export function LongBreakout({ data, date, owner }: { data: DiscoveryLong | unde
         <p>상한가에 가까운 상승(+25%)·5일 급등·이격도 10% 초과는 과열로 분류합니다.</p>
         {owner && <p>테마는 수동으로 분류한 종목만의 가격·거래대금 비교이며, 자금 유입을 뜻하지 않습니다.</p>}
       </InfoTip></h2></div>
-    <p className="heatmap-meta" role="status">판정 {data.judged.toLocaleString('ko-KR')}종목 · 일봉 부족·지연 {data.insufficient.toLocaleString('ko-KR')}종목 미판정
+    <p className="heatmap-meta" role="status">판정 {data.judged.toLocaleString('ko-KR')}종목 · 일봉 부족·지연 {data.insufficient.toLocaleString('ko-KR')}종목 미판정{data.unknownClass > 0 && ` · 주식 종류 미확인 ${data.unknownClass.toLocaleString('ko-KR')}종목 미판정`}
       {data.judged === 0 && ' (장기 일봉이 아직 모이지 않았습니다. 조건 충족 0종목이 아닙니다)'}</p>
     <div className="segmented segmented-sm" role="group" aria-label="분류">
       {techs.map(id => <button key={id} type="button" aria-pressed={tech === id} onClick={() => setTech(id)}>{id === 'all' ? '전체' : longTechLabels[id]}</button>)}
