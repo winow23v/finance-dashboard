@@ -313,6 +313,11 @@ export async function buildApp({
     registerJournal(app, { membership })
     registerValuations(app, { membership, everyMs: valuationEveryMs, job: valuationEveryMs > 0 ? createValuationJob({ membership,
       krx: memberKrx, memberUs: usValuation, rateHistory: () => fx.history('USD/KRW', '1Y'),
+      // Owner accounts only: symbols the shared collection lacks are closed from the owner's Toss daily history.
+      ownerClose: async (symbol, session) => {
+        const found = tossUsHistory && toss?.enabled && toss.configured ? await tossUsHistory(symbol) : null
+        return found?.history?.rawCloses?.find(([day]) => day === session)?.[1] ?? null
+      },
       log: entry => console.info(JSON.stringify(entry)) }) : null })
     registerChallenge(app, { membership, toss, clock: challengeClock, ...(challengeFills !== undefined && { fillsEnabled: challengeFills }), settleEveryMs: challengeSettleMs,
       rateHistory: () => providerHealth.observe('fx', () => fx.history('USD/KRW', '1Y')),
