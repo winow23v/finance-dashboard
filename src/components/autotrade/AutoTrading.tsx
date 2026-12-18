@@ -19,7 +19,7 @@ export function AutoTrading({ userId }: { userId: string }) {
   const [view, setView] = useState<AutoView>()
   const [failed, setFailed] = useState(false)
   const [message, setMessage] = useState('')
-  const [confirm, setConfirm] = useState<'stop' | 'paper' | null>(null)
+  const [confirm, setConfirm] = useState<{ kind: 'stop' | 'paper'; id: string } | null>(null)
   const busy = useRef(false)
   const load = useCallback(() => loadAutoTrading(userId).then(next => { setView(next); setFailed(false) }, () => setFailed(true)), [userId])
   useEffect(() => {
@@ -28,7 +28,10 @@ export function AutoTrading({ userId }: { userId: string }) {
     window.addEventListener('focus', load)
     return () => { window.clearInterval(timer); window.removeEventListener('focus', load) }
   }, [load])
-  const live = view?.accounts.find(account => account.status !== 'stopped')
+  // Every live account is shown, each with its own controls: the server keeps trading one even when it is not the newest.
+  const lives = view?.accounts.filter(account => account.status !== 'stopped') ?? []
+  const freeMarkets = (['KR', 'US'] as const).filter(market => !lives.some(account => account.market === market))
+  const target = confirm && lives.find(account => account.id === confirm.id)
   const act = (work: () => Promise<unknown>, done?: string) => {
     if (busy.current) return Promise.resolve()
     busy.current = true
@@ -48,23 +51,23 @@ export function AutoTrading({ userId }: { userId: string }) {
     {!view ? (failed ? null : <LoadingSkeleton message="자동매매 계좌를 불러오는 중입니다." shape="rows" />)
       : <>
         {!view.enabled && <p className="data-message" role="status">서버에서 자동매매가 꺼져 있습니다. 계좌는 만들 수 있지만 시작할 수 없습니다.</p>}
-        {live ? <Account account={live} enabled={view.enabled}
+        {lives.map(live => <Account key={live.id} account={live} enabled={view.enabled}
           onStart={() => act(() => controlAutoAccount(userId, live.id, 'start'), '자동매매를 시작했습니다.')}
           onPause={() => act(() => controlAutoAccount(userId, live.id, 'pause'), '일시정지했습니다.')}
           onHalt={() => act(() => controlAutoAccount(userId, live.id, 'halt'), '긴급 중지했습니다. 대기 중이던 주문은 취소되었습니다.')}
-          onMode={mode => mode === 'paper' ? setConfirm('paper') : act(() => setAutoMode(userId, live.id, mode), '검증 모드로 바꿨습니다.')}
-          onStop={() => setConfirm('stop')} />
-          : <CreateForm onCreate={draft => act(() => createAutoAccount(userId, draft), '계좌를 만들었습니다. 검증 모드·일시정지 상태입니다.')} />}
+          onMode={mode => mode === 'paper' ? setConfirm({ kind: 'paper', id: live.id }) : act(() => setAutoMode(userId, live.id, mode), '검증 모드로 바꿨습니다.')}
+          onStop={() => setConfirm({ kind: 'stop', id: live.id })} />)}
+        {freeMarkets.length > 0 && <CreateForm markets={freeMarkets} onCreate={draft => act(() => createAutoAccount(userId, draft), '계좌를 만들었습니다. 검증 모드·일시정지 상태입니다.')} />}
         {view.accounts.filter(account => account.status === 'stopped').length > 0 && <details className="autotrade-ended"><summary>종료된 계좌 {view.accounts.filter(account => account.status === 'stopped').length}개</summary>
           {view.accounts.filter(account => account.status === 'stopped').map(account => <p key={account.id}>{account.name} · {account.market === 'KR' ? '국내' : '미국'} · 최종 {financialPercent(summaryOf(account).returnPercent, true)}</p>)}</details>}
       </>}
-    {confirm === 'stop' && live && <Dialog title="자동매매 종료" onClose={() => setConfirm(null)}>
+    {confirm?.kind === 'stop' && target && <Dialog title="자동매매 종료" onClose={() => setConfirm(null)}>
       <ConfirmForm action="종료" acknowledge="종료하면 다시 시작할 수 없고 대기 중인 주문이 취소됩니다. 기록은 남습니다." messageOf={autoMessage}
-        onCancel={() => setConfirm(null)} onConfirm={async () => { await controlAutoAccount(userId, live.id, 'stop'); setConfirm(null); await load() }}>
+        onCancel={() => setConfirm(null)} onConfirm={async () => { await controlAutoAccount(userId, target.id, 'stop'); setConfirm(null); await load() }}>
         <p>이 계좌의 자동매매를 종료합니다. 보유 종목과 거래 기록은 그대로 보존됩니다.</p></ConfirmForm></Dialog>}
-    {confirm === 'paper' && live && <Dialog title="모의 자동매매로 전환" onClose={() => setConfirm(null)}>
+    {confirm?.kind === 'paper' && target && <Dialog title="모의 자동매매로 전환" onClose={() => setConfirm(null)}>
       <ConfirmForm action="전환" acknowledge="가상 자금으로 모의 주문과 체결이 실제로 기록됩니다. 실제 증권사 주문은 발생하지 않습니다." messageOf={autoMessage}
-        onCancel={() => setConfirm(null)} onConfirm={async () => { await setAutoMode(userId, live.id, 'paper'); setConfirm(null); await load() }}>
+        onCancel={() => setConfirm(null)} onConfirm={async () => { await setAutoMode(userId, target.id, 'paper'); setConfirm(null); await load() }}>
         <p>검증 모드에서 모의 자동매매로 전환합니다. 전환 뒤에도 시작 버튼을 눌러야 실행됩니다.</p></ConfirmForm></Dialog>}
   </section>
 }
@@ -136,8 +139,9 @@ function OrderRow({ order, money }: { order: AutoOrder; money: (value: number, s
   </li>
 }
 
-function CreateForm({ onCreate }: { onCreate: (draft: AutoDraft) => Promise<unknown> }) {
-  const [form, setForm] = useState({ name: '내 자동매매', market: 'KR' as 'KR' | 'US', strategies: ['uptrend'], symbols: '', initialCash: '10000000', maxPerSymbol: '2000000',
+function CreateForm({ markets, onCreate }: { markets: readonly ('KR' | 'US')[]; onCreate: (draft: AutoDraft) => Promise<unknown> }) {
+  const first = markets[0]
+  const [form, setForm] = useState({ name: '내 자동매매', market: first as 'KR' | 'US', strategies: ['uptrend'], symbols: '', initialCash: first === 'KR' ? '10000000' : '10000', maxPerSymbol: first === 'KR' ? '2000000' : '2000',
     maxPositions: '5', stop: '', take: '', hold: '', exitOnRelease: true })
   const [error, setError] = useState('')
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => setForm(current => ({ ...current, [key]: value }))
@@ -160,7 +164,7 @@ function CreateForm({ onCreate }: { onCreate: (draft: AutoDraft) => Promise<unkn
       {field('이름', <input value={form.name} maxLength={60} onChange={event => set('name', event.target.value)} />)}
       {field('시장', <select value={form.market} onChange={event => { const market = event.target.value as 'KR' | 'US'; setForm(current => ({ ...current, market,
         initialCash: market === 'KR' ? '10000000' : '10000', maxPerSymbol: market === 'KR' ? '2000000' : '2000', symbols: '' })) }}>
-        <option value="KR">국내</option><option value="US">미국 (달러 기준)</option></select>)}
+        {markets.includes('KR') && <option value="KR">국내</option>}{markets.includes('US') && <option value="US">미국 (달러 기준)</option>}</select>)}
       {field(`초기 투자금 (${currency})`, <input inputMode="decimal" value={form.initialCash} onChange={event => set('initialCash', event.target.value)} />)}
       {field(`종목당 최대 투자금 (${currency})`, <input inputMode="decimal" value={form.maxPerSymbol} onChange={event => set('maxPerSymbol', event.target.value)} />)}
       {field('최대 보유 종목 수', <input inputMode="numeric" value={form.maxPositions} onChange={event => set('maxPositions', event.target.value)} />)}
