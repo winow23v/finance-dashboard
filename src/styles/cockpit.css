@@ -141,6 +141,10 @@ main { gap: 16px; padding-block: 20px 40px; }
   .home-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; row-gap: 24px; align-items: start; }
   .home-flow > .economy-summary, .home-flow > .panel.economy-summary { grid-column: 1 / -1; }
 }
+/* Rankings and market lists: two columns so the price is not a full row away from the name. */
+@media (min-width: 768px) and (max-width: 1365.98px) {
+  .market-explorer .market-grid .ranking-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
+}
 .market-briefing, .portfolio-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .briefing-list { display: grid; margin: 0; padding: 0; list-style: none; font-size: .875rem; }
 .briefing-list li { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; padding: 8px 0; }
