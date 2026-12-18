@@ -10,6 +10,18 @@ import { dDay, kstParts, upcomingMajor } from '../../services/economicSchedule'
 import { kstStamp } from '../../services/tossMarket'
 import { formatReferencePrice, useReferenceQuotes } from '../../services/referenceQuotes'
 
+const weekdays = ['일', '월', '화', '수', '목', '금', '토']
+/** Seven Korean calendar days from today with a mark on days that have a scheduled release; reads the schedule already loaded above. */
+function weekDays(today: string, events: readonly { localDate: string; at: string | null }[]) {
+  const base = Date.parse(today + 'T00:00:00Z')
+  const dated = new Set(events.map(event => event.at ? kstParts(event.at).date : event.localDate))
+  return Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(base + index * 86_400_000)
+    const date = day.toISOString().slice(0, 10)
+    return { date, label: weekdays[day.getUTCDay()], day: day.getUTCDate(), busy: dated.has(date) }
+  })
+}
+
 const referenceMaxAgeMs = 10 * 60_000
 const pairs: readonly [Currency, string, number][] = [['USD', '달러 USD', 1], ['JPY', '엔 100 JPY', 100], ['EUR', '유로 EUR', 1]]
 
@@ -56,6 +68,10 @@ export function EconomySummary({ revision, live }: { revision: number; live: boo
       <dd className="num">{formatReferencePrice(row)}</dd></div>)}</dl>)}
     {reference.some(group => group.status === 'stale') && <p className="heatmap-meta" role="status">참고 시세 갱신 지연</p>}
     {live && <YieldTable result={yields} />}
+    {schedule?.data && <ol className="week-strip" aria-label="이번 주 경제 일정">{weekDays(today, schedule.data.events).map(item =>
+      <li key={item.date} aria-current={item.date === today ? 'date' : undefined} data-busy={item.busy || undefined}>
+        <span>{item.label}</span><b className="num">{item.day}</b>
+        {item.busy && <i aria-label="일정 있음" />}</li>)}</ol>}
     {upcoming.length > 0 && <div className="economy-upcoming">
       <h3>다가오는 주요 일정</h3>
       <ul>{upcoming.map(entry => <li key={entry.date + entry.title}>
