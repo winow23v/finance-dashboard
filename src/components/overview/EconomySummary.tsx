@@ -6,7 +6,7 @@ import { href } from '../../services/routes'
 import { DataSourceInfo } from '../InfoTip'
 import { YieldTable } from '../economy/YieldTable'
 import { useSchedule, useYields } from '../../services/economicData'
-import { dDay, kstParts, upcomingMajor } from '../../services/economicSchedule'
+import { dDay, fromSchedule, kstParts, upcomingMajor } from '../../services/economicSchedule'
 import { kstStamp } from '../../services/tossMarket'
 import { formatReferencePrice, useReferenceQuotes } from '../../services/referenceQuotes'
 
@@ -46,7 +46,9 @@ export function EconomySummary({ revision, live }: { revision: number; live: boo
   const date = rows.find(row => row.value?.observationDate)?.value?.observationDate
   const delayed = latest?.refreshFailed || latest?.data?.refreshError
   const today = kstParts(Date.now()).date
-  const upcoming = schedule?.data ? upcomingMajor(schedule.data.events, Date.now(), 3) : []
+  const [picked, pick] = useState<string | null>(null)
+  const dayEntries = picked && schedule?.data ? schedule.data.events.map(fromSchedule).filter(entry => entry.date === picked) : null
+  const upcoming = dayEntries ?? (schedule?.data ? upcomingMajor(schedule.data.events, Date.now(), 3) : [])
   return <section className="panel economy-summary" aria-labelledby="economy-summary-title">
     <header className="side-card-head">
       <h2 id="economy-summary-title"><ArrowLeftRight size={16} strokeWidth={1.75} aria-hidden="true" />경제·환율{live && (date || yields?.data || reference.length > 0) && <DataSourceInfo label="경제·환율 데이터 기준">
@@ -69,11 +71,12 @@ export function EconomySummary({ revision, live }: { revision: number; live: boo
     {reference.some(group => group.status === 'stale') && <p className="heatmap-meta" role="status">참고 시세 갱신 지연</p>}
     {live && <YieldTable result={yields} />}
     {schedule?.data && <ol className="week-strip" aria-label="이번 주 경제 일정">{weekDays(today, schedule.data.events).map(item =>
-      <li key={item.date} aria-current={item.date === today ? 'date' : undefined} data-busy={item.busy || undefined}>
-        <span>{item.label}</span><b className="num">{item.day}</b>
-        {item.busy && <i aria-label="일정 있음" />}</li>)}</ol>}
+      <li key={item.date} aria-current={item.date === today ? 'date' : undefined} data-busy={item.busy || undefined} data-picked={item.date === picked || undefined}>
+        <button type="button" aria-pressed={item.date === picked} disabled={!item.busy} onClick={() => pick(item.date === picked ? null : item.date)}
+          aria-label={`${item.date.slice(5)} ${item.busy ? '일정 보기' : '일정 없음'}`}>
+          <span>{item.label}</span><b className="num">{item.day}</b>{item.busy && <i aria-hidden="true" />}</button></li>)}</ol>}
     {upcoming.length > 0 && <div className="economy-upcoming">
-      <h3>다가오는 주요 일정</h3>
+      <h3>{dayEntries ? picked!.slice(5) + ' 일정' : '다가오는 주요 일정'}</h3>
       <ul>{upcoming.map(entry => <li key={entry.date + entry.title}>
         <time dateTime={entry.date} className="num">{entry.date.slice(5)}</time>
         <span className="num muted">{entry.time.endsWith('KST') ? entry.time : '시각 미확정'}</span>

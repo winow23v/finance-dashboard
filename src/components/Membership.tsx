@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { GateBackdrop } from './GateBackdrop'
 import { useEffect, useRef, useState } from 'react'
 import { LogOut } from 'lucide-react'
 import { Dialog } from './Dialog'
@@ -169,6 +170,7 @@ function MemberGate() {
 
   return <main className="member-gate">
     {/* Decorative cockpit silhouette: static shapes only, no market data and no requests before sign-in. */}
+    <GateBackdrop />
     <div className="gate-backdrop" aria-hidden="true">
       <div className="gate-ghost gate-ghost-ticker">{Array.from({ length: 5 }, (_, index) => <i key={index} />)}</div>
       <div className="gate-ghost gate-ghost-chart"><svg viewBox="0 0 400 120" preserveAspectRatio="none"><path d="M0 90 L40 70 L80 78 L120 50 L160 62 L200 35 L240 48 L280 30 L320 42 L360 20 L400 28" /></svg></div>

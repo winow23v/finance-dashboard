@@ -4,6 +4,7 @@ import { useTossIndices } from '../services/tossIndicesShared'
 import { usSession } from '../services/usSession'
 import { formatAnalysisPrice } from '../services/analysisPrices'
 import { Change } from './QuoteDisplay'
+import { FlashValue } from './ui/FlashValue'
 import { InfoTip } from './InfoTip'
 
 // Owner-only integrated trade price from the backend's single Toss WebSocket. A stock page reads it once
@@ -46,7 +47,7 @@ export function useStockQuote(symbol: string | null, market: 'KR' | 'US', confir
 const unit = (market: 'KR' | 'US') => market === 'KR' ? 'KRW' : 'USD'
 
 /** The price block of a stock page header. */
-export function StockPrice({ state, closeLabel }: { state: StockQuote; closeLabel: string }) {
+export function StockPrice({ state, closeLabel, scope }: { state: StockQuote; closeLabel: string; scope?: string }) {
   const quote = state.selected
   if (!quote) return null
   const change = quote.change != null && quote.changePercent != null
@@ -61,7 +62,7 @@ export function StockPrice({ state, closeLabel }: { state: StockQuote; closeLabe
   const session = state.market === 'US' ? usSession(new Date(quote.live.observedAt)) : null
   return <div className="analysis-price" data-live={state.connected}>
     <small>현재가{session && ' · ' + (session.id === 'closed' ? '정규·연장 세션 외' : session.label)}</small>
-    <strong className={state.market === 'US' ? 'us-quote-price' : undefined} title={String(quote.price)}>{formatAnalysisPrice(quote.price, unit(state.market))}</strong>
+    <FlashValue as="strong" value={quote.price} scope={state.market + ':' + (scope ?? '')} className={state.market === 'US' ? 'us-quote-price' : undefined} title={String(quote.price)}>{formatAnalysisPrice(quote.price, unit(state.market))}</FlashValue>
     {change}
     <small className="analysis-price-basis">{state.fromStream ? '최근 체결' : '시세 기준'} <time dateTime={quote.live.observedAt}>{kst(quote.live.observedAt)} KST</time>
       <InfoTip label="현재가 데이터 출처">

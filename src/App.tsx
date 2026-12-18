@@ -68,6 +68,7 @@ import { searchKrxListings } from './services/krxSearch'
 import { setUsOwner, useOwnerUsNames } from './services/usOwnerData'
 import { tossIndexFor, useTossIndices } from './services/tossIndicesShared'
 import type { MarketSymbol } from './types/marketSymbol'
+import { useCardTilt, useNavIndicator } from './services/useInteractions'
 import { goBack, href, pageOfPath, parentOf } from './services/routes'
 import { pageKind, track } from './services/analytics'
 import { useAnalytics } from './services/useAnalytics'
@@ -219,6 +220,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   // Set while rendering: child effects, which start the US reads, run before this component's own effects.
   setUsOwner(isApi && !sampleMode && !!member?.admin)
   const screenUser = member?.userId ?? (sampleMode ? 'sample-member' : undefined)
+  useCardTilt()
   useEffect(() => { if (sampleMode && !member) setMemberSession('sample', 'sample-member') }, [member])
   const analytics = useAnalytics(tab, member?.userId)
   const { selected: watchlist, toggle, localError, blocked, pending: pendingFavorites, sync } = useWatchlist(screenUser)
@@ -238,6 +240,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const chooseRail = (next: boolean) => { setRailOverride(next); guestPreferences.save(railKey, next) }
   const [menuOpen, setMenuOpen] = useState(false)
   const collapsed = railOverride ?? compactRail
+  useNavIndicator(tab + (collapsed ? ':c' : ''))
   const [refreshUntil, setRefreshUntil] = useState(0)
   const [refreshingPage, setRefreshingPage] = useState<Page>()
   const refreshLock = useRef(0)

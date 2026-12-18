@@ -152,7 +152,7 @@ export function UsAnalysis({ symbol, indexId, stock, refresh = 0, onRefreshResul
         <header className="analysis-quote us-analysis-quote">
           {stock ? <div className="stock-identity"><h1>{stock.name}</h1><small>{stock.meta}</small></div>
             : !indexId && <h3>{symbol} 일별 종가</h3>}
-          {price.selected?.live ? <StockPrice state={price} closeLabel="최근 확인 종가" /> : <div className="analysis-price"><small>최근 확인 종가</small>
+          {price.selected?.live ? <StockPrice state={price} closeLabel="최근 확인 종가" scope={symbol} /> : <div className="analysis-price"><small>최근 확인 종가</small>
           <strong className="us-quote-price" title={String(quote.close)}>{formatAnalysisPrice(quote.close, unit)}</strong>
           {quote.change !== null && quote.changePercent !== null && <Change market="US" quote={{ change: quote.change, percent: quote.changePercent }} detailed />}
           </div>}{stock?.actions}

@@ -75,7 +75,7 @@ export function KoreaEconomy({ revision, visible, onRefreshReady, onRefreshResul
       {indicators.map(({ id, name }) => {
         const row = data?.find(item => item.id === id)
         const hasHistory = (row?.history?.length ?? 0) >= 2
-        return <article className={hasHistory ? 'panel quote-card indicator-has-chart' : 'panel quote-card'} key={id}>
+        return <article className={hasHistory ? 'panel quote-card indicator-has-chart' : 'panel quote-card'} key={id} data-tilt>
           <div className="quote-label"><h3>{name}</h3></div>
           <strong className="economic-value" data-state={row?.value !== undefined ? undefined : data === undefined ? 'loading'
             : (rateLimited || row?.code === 'PROVIDER_RATE_LIMITED') ? 'rate-limited' : data === null || row?.code ? 'error' : 'unpublished'}>{row?.value !== undefined
