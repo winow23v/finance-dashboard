@@ -20,6 +20,7 @@ import { configureCboeVix } from './cboe-vix-provider.mjs'
 import { createMarketCache, MarketError } from './market-cache.mjs'
 
 import { createFxProvider, fxCurrencies, fxPeriods } from './fx-provider.mjs'
+import { createReferenceQuotes, registerReferenceQuotes } from './reference-quotes-provider.mjs'
 import { createEcosProvider } from './ecos-provider.mjs'
 import { createEconomicCalendarProvider } from './economic-calendar-provider.mjs'
 import { createTreasuryYieldProvider } from './treasury-yield-provider.mjs'
@@ -126,6 +127,8 @@ export async function buildApp({
   tossDiscoveryFiles,
   consentRateLimit = 20,
   fx = createFxProvider(),
+  // Spot metals, crypto and off-hours reference prices: each group is off until its FINANCE_REFERENCE_* flag is set.
+  referenceQuotes = createReferenceQuotes({ log: entry => { if (logger) console.info(JSON.stringify(entry)) } }),
   ecos = createEcosProvider(),
   economicCalendar = createEconomicCalendarProvider(),
   treasuryYields = createTreasuryYieldProvider(),
@@ -410,6 +413,8 @@ export async function buildApp({
     }
     return getEconomyIndicators()
   })
+
+  if (membership) registerReferenceQuotes(app, { membership, quotes: referenceQuotes })
 
   app.get('/api/v1/fx/latest', { schema: { querystring: noQuery } }, () => providerHealth.observe('fx', () => fx.latest()))
 
