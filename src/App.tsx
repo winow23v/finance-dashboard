@@ -24,7 +24,6 @@ import { AnalyticsConsent } from './components/AnalyticsConsent'
 import { informationPages, SiteInformation, type InformationPage } from './components/SiteInformation'
 import { UsAnalysis } from './components/UsAnalysis'
 import { marketListings, parseStockPage, stockHref } from './services/marketListings'
-import { KrxTable } from './components/market/KrxTable'
 import { KrxHeatmap, KrxMovers, krxOverviewReason } from './components/KrxMarketOverview'
 import { MarketHeatmap } from './components/MarketHeatmap'
 import { TossMarketStatus, TossRankings } from './components/TossMarketBoard'
@@ -73,6 +72,8 @@ import { goBack, href, pageOfPath, parentOf } from './services/routes'
 import { pageKind, track } from './services/analytics'
 import { useAnalytics } from './services/useAnalytics'
 
+// Its table library is only needed when the KR market table is on screen, so it stays out of the first load.
+const KrxTable = lazy(() => import('./components/market/KrxTable').then(module => ({ default: module.KrxTable })))
 const FxDashboard = lazy(() => import('./components/FxDashboard'))
 const FxSettings = lazy(() => import('./components/FxDashboard').then(module => ({ default: module.FxSettings })))
 // Screens reached by navigation load on first use, so the overview does not ship them. Access is still checked by role.
@@ -689,7 +690,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
             {isApi ? <KrxHeatmap data={krxOverview?.display} message={krxOverview?.lastCheck.message} sectorBubbles={tossBoard} />
               : <MarketHeatmap market="KR" favorites={watchlist} />}
           </LazySection>
-          {isApi && <LazySection title="시총 테이블"><KrxTable data={krxOverview?.display} /></LazySection>}
+          {isApi && <LazySection title="시총 테이블"><Suspense fallback={<LoadingSkeleton message="시총 테이블을 불러오는 중입니다." shape="chart" />}><KrxTable data={krxOverview?.display} /></Suspense></LazySection>}
           {tossBoard && <LazySection title="장 상태 · 국고채 금리"><TossMarketStatus revision={request} /></LazySection>}
         </>}
         {market === 'US' && <>

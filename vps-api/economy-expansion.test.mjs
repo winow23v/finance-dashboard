@@ -33,10 +33,16 @@ test('schedule parsers keep only listed dates, and a time only where one is publ
     ['growth', '2026-12-23', '2026-12-23T13:30:00.000Z'], ['price', '2027-06-25', '2027-06-25T12:30:00.000Z'],
   ])
   const census = parseCensus(censusRow('Advance Monthly Sales for Retail and Food Services', '202701150830', '8:30 AM', 'December 2026')
-    + censusRow('New Residential Construction (Housing Starts)', '202701200000', '', 'December 2026') + censusRow('Business Formation Statistics', '202701131000', '10:00 AM', 'December 2026'))
+    + censusRow('New Residential Construction (Housing Starts)', '202701200000', '', 'December 2026') + censusRow('Business Formation Statistics', '202701131000', '10:00 AM', 'December 2026')
+    + censusRow('New Residential Sales', '202701271000', '10:00 AM', 'December 2026') + censusRow("Full Report - Manufacturers' Shipments, Inventories and\n Orders", '202701050000', '', 'November 2026')
+    + censusRow('Construction Spending (Construction Put in\n Place)', '202701040000', '', 'November 2026'))
   assert.deepEqual(census.map(row => [row.title, row.localDate, row.at]), [
     ['미국 소매판매', '2027-01-15', '2027-01-15T13:30:00.000Z'], ['미국 주택착공·건축허가', '2027-01-20', null],
+    ['미국 신규주택판매', '2027-01-27', '2027-01-27T15:00:00.000Z'], ['미국 공장주문 (확정)', '2027-01-05', null], ['미국 건설지출', '2027-01-04', null],
   ])
+  const withTrade = JSON.parse(bea)
+  withTrade['U.S. International Trade in Goods and Services'] = { release_dates: ['2027-01-06T13:30:00Z'] }
+  assert.deepEqual(parseBea(JSON.stringify(withTrade)).filter(row => row.title === '미국 무역수지').map(row => [row.localDate, row.at]), [['2027-01-06', '2027-01-06T13:30:00.000Z']])
   assert.deepEqual(parseFomcCalendar(fomc).map(row => [row.localDate, row.at]), [['2027-01-27', null], ['2027-05-01', null]])
   assert.deepEqual(parseFedFeed(feed).map(row => [row.title, row.at]), [
     ['FOMC 금리 결정', '2026-12-09T19:00:00.000Z'], ['FOMC 의사록 공개', '2026-12-30T19:00:00.000Z'],
