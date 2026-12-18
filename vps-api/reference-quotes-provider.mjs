@@ -24,7 +24,7 @@ async function loadGold(fetchImpl, timeoutMs) {
   const rows = await Promise.all(goldMetals.map(async metal => {
     const body = await readJson(fetchImpl, 'https://api.gold-api.com/price/' + metal.symbol, undefined, timeoutMs)
     const observed = Date.parse(body?.updatedAt ?? '')
-    if (body?.symbol !== metal.symbol || body.currency !== 'USD' || !positive(body.price) || !Number.isFinite(observed)) throw new ProviderError(502, 'REFERENCE_INVALID_RESPONSE')
+    if (body?.symbol !== metal.symbol || (body.currency !== undefined && body.currency !== 'USD') || !positive(body.price) || !Number.isFinite(observed)) throw new ProviderError(502, 'REFERENCE_INVALID_RESPONSE')
     return { symbol: metal.symbol, name: metal.name, price: body.price, currency: 'USD', unit: 'troy-oz', observedAt: new Date(observed).toISOString() }
   }))
   return rows
@@ -94,7 +94,7 @@ export function createReferenceQuotes({ fetchImpl = fetch, clock = Date.now, env
     const fresh = entry.good && now - entry.good.at < definition.ttlMs
     if (!fresh && now >= entry.retryAt) await refresh(id)
     const good = entry.good && clock() - entry.good.at < staleMs ? entry.good : null
-    return { id, label: definition.label, source: definition.source, status: !good ? 'unavailable' : clock() - good.at < definition.ttlMs * 2 ? 'live' : 'stale',
+    return { id, label: definition.label, source: definition.source, status: !good ? 'unavailable' : clock() - good.at < definition.ttlMs ? 'live' : 'stale',
       collectedAt: good ? new Date(good.at).toISOString() : null, rows: good?.rows ?? [] }
   }
 

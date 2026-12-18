@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { createReferenceQuotes } from './reference-quotes-provider.mjs'
 
 const json = body => ({ ok: true, status: 200, text: async () => JSON.stringify(body) })
-const gold = { XAU: { symbol: 'XAU', currency: 'USD', price: 3691.9, updatedAt: '2026-12-18T00:13:38Z' }, XAG: { symbol: 'XAG', currency: 'USD', price: 43.3, updatedAt: '2026-12-18T00:13:37Z' } }
+const gold = { XAU: { symbol: 'XAU', price: 3691.9, updatedAt: '2026-12-18T00:13:38Z' }, XAG: { symbol: 'XAG', currency: 'USD', price: 43.3, updatedAt: '2026-12-18T00:13:37Z' } }
 const upbit = [{ market: 'KRW-BTC', trade_price: 130_000_000, signed_change_rate: 0.0123, trade_timestamp: 1_797_000_000_000 }, { market: 'KRW-ETH', trade_price: 0, signed_change_rate: 0, trade_timestamp: 1 }]
 const hyper = [{ universe: [{ name: 'xyz:NVDA' }, { name: 'xyz:TSLA', isDelisted: true }], }, [{ markPx: '180.5', prevDayPx: '177' }, { markPx: '400', prevDayPx: '390' }]]
 let calls, now, failing
@@ -52,4 +52,16 @@ test('requests share one upstream call per ttl, and a failure serves the last go
   assert.equal(calls.length, 2, 'backing off after a failure')
   now += 11 * 60_000
   assert.deepEqual((await quotes.read({ owner: true })).groups.map(group => [group.status, group.rows.length]), [['unavailable', 0]])
+})
+
+test('a value older than its ttl is stale as soon as the refresh fails, and a non-USD metal is refused', async () => {
+  reset()
+  const quotes = make({ FINANCE_REFERENCE_CRYPTO: '1' })
+  assert.equal((await quotes.read({ owner: true })).groups[0].status, 'live')
+  failing = true
+  now += 31_000
+  assert.equal((await quotes.read({ owner: true })).groups[0].status, 'stale')
+  gold.XAU.currency = 'EUR'
+  assert.deepEqual((await make({ FINANCE_REFERENCE_METALS: '1' }).read({ owner: false })).groups.map(group => [group.status, group.rows.length]), [['unavailable', 0]])
+  delete gold.XAU.currency
 })
