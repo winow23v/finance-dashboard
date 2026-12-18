@@ -169,7 +169,12 @@ export function createAutoTrader({ membership, load, candidates, calendar = crea
       if (!cache.has(key)) {
         const data = await Promise.resolve(load(account.market, symbol)).catch(() => ({ reason: 'failed' }))
         // Korean closes are unadjusted: the series stops at its last price-basis break, as in the backtest.
-        cache.set(key, account.market === 'KR' && !data.reason && sound(data.bars) ? { ...data, breakDate: basisBreakDate(data.bars), bars: afterBasisBreak(data.bars) } : data)
+        if (account.market === 'KR' && !data.reason && sound(data.bars)) {
+          // The later of the last price-basis break and the first bar after a halted gap (what happened across it is unknown).
+          const jump = basisBreakDate(data.bars)
+          const breakDate = [jump, typeof data.gapBefore === 'string' ? data.gapBefore : null].filter(Boolean).sort().at(-1) ?? null
+          cache.set(key, { ...data, breakDate, bars: afterBasisBreak(data.bars) })
+        } else cache.set(key, data)
       }
       return cache.get(key)
     }

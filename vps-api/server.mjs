@@ -770,7 +770,10 @@ export async function buildApp({
         if (market === 'KR') {
           const data = await memberKrx?.stockHistory(symbol)
           if (!data || data.reason || data.history?.completeness !== 'complete') return { reason: 'unavailable' }
-          return { name: data.name, exchange: 'XKRX', board: data.market, bars: toBars(data.history.bars) }
+          // A series that stops at a missing or halted session hides what happened across the gap (a split, for one): the runner treats
+          // the first bar after it as a price-basis break for any position entered earlier.
+          const halted = data.stoppedReason === 'missing-observation' || data.coverage?.shortfallReason === 'no-trade'
+          return { name: data.name, exchange: 'XKRX', board: data.market, bars: toBars(data.history.bars), gapBefore: halted && data.stoppedAt ? data.history.bars[0]?.tradingDate ?? null : null }
         }
         const data = await memberUs?.stock(symbol)
         if (!data || data.status === 'unavailable' || data.reason || data.history?.completeness !== 'complete') return { reason: 'unavailable' }

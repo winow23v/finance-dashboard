@@ -465,6 +465,28 @@ test('a Korean holding entered before a basis break is not valued or sold on the
   assert.equal(after.orders.length, 0)
 })
 
+test('a Korean holding entered before a halted gap is not valued or sold: the split across the gap cannot be seen', async () => {
+  // The provider returns only the bars after the halt, so no price jump is visible; gapBefore names where the series resumes.
+  const bars = make(Array.from({ length: 60 }, () => 100))
+  const resume = bars[30].date
+  await cleanup()
+  const account = await create(alice, { market: 'KR', symbols: ['005930'], initialCash: 10_000_000, maxPerSymbol: 10_000_000 })
+  await call('control', { member_id: alice, target: account.id, action: 'start' })
+  await db.exec(`insert into public.finance_auto_positions (account_id, symbol, exchange, name, quantity, avg_price, cost, entry_date)
+    values ('${account.id}', '005930', 'XKRX', 'x', 10, 100, 1000, '${bars[10].date}')`)
+  const run = gapBefore => trader({ membership, candidates: async () => ({ status: 'available', tradingDate: bars.at(-1).date, partial: false, rows: [] }),
+    load: async () => ({ name: 'x', exchange: 'XKRX', board: 'KOSPI', bars: bars.slice(30), gapBefore }) }).run()
+  await run(resume)
+  const after = await accountOf(account.id)
+  assert.equal(after.valuations.length, 0, 'no valuation across an unverified gap')
+  assert.ok(after.lastRun.notes.includes('PRICE_BASIS_CHANGED'))
+  assert.equal(after.orders.length, 0)
+  // A holding entered after the series resumed is unaffected.
+  await db.exec(`update public.finance_auto_positions set entry_date = '${bars[40].date}' where account_id = '${account.id}'`)
+  await run(resume)
+  assert.equal((await accountOf(account.id)).valuations.length, 1)
+})
+
 test('a US holding whose basis changed is not valued either', async () => {
   await cleanup()
   const bars = make(wave())
