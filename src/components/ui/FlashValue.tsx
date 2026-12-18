@@ -15,5 +15,5 @@ export function FlashValue({ value, scope, as: Tag = 'span', children, ...rest }
     const timer = window.setTimeout(() => setFlash(null), 800)
     return () => window.clearTimeout(timer)
   }, [value, scope])
-  return <Tag {...rest} data-flash={flash?.direction}>{children}</Tag>
+  return <Tag {...rest} data-flash={flash ? flash.direction + (flash.id % 2) : undefined}>{children}</Tag>
 }

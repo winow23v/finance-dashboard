@@ -1418,9 +1418,13 @@ button.trade-calendar-day:hover { border-color: var(--line); }
 
 /* Price change: only the background of the price blinks; the digits are never animated. */
 @keyframes fd-flash-up { from { background-color: color-mix(in srgb, var(--up, #d6303a) 28%, transparent); } to { background-color: transparent; } }
+@keyframes fd-flash-up-b { from { background-color: color-mix(in srgb, var(--up, #d6303a) 28%, transparent); } to { background-color: transparent; } }
 @keyframes fd-flash-down { from { background-color: color-mix(in srgb, var(--down, #2f6fe0) 28%, transparent); } to { background-color: transparent; } }
-[data-flash="up"] { animation: fd-flash-up 800ms ease-out; border-radius: 4px; }
-[data-flash="down"] { animation: fd-flash-down 800ms ease-out; border-radius: 4px; }
+@keyframes fd-flash-down-b { from { background-color: color-mix(in srgb, var(--down, #2f6fe0) 28%, transparent); } to { background-color: transparent; } }
+/* Two names per direction: a second change in a row swaps the name, so the highlight restarts. */
+[data-flash] { border-radius: 4px; animation-duration: 800ms; animation-timing-function: ease-out; }
+[data-flash="up0"] { animation-name: fd-flash-up; } [data-flash="up1"] { animation-name: fd-flash-up-b; }
+[data-flash="down0"] { animation-name: fd-flash-down; } [data-flash="down1"] { animation-name: fd-flash-down-b; }
 
 /* Scroll entrance for sections below the fold (browsers with scroll-driven animation; others show them at once). */
 @keyframes fd-reveal { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
