@@ -62,3 +62,17 @@ export async function loadBenchmark(id: string, start: string, end: string, revi
     return indexFailure(error)
   }
 }
+
+export type BenchmarkSeries = { label: string; points: Points } | { reason: 'owner-only' | 'unavailable' }
+/** Daily index closes for a backtest comparison: KOSPI (owner only, like the scorecard) or the S&P 500. */
+export async function benchmarkSeries(market: 'KR' | 'US', revision = 0): Promise<BenchmarkSeries> {
+  try {
+    if (market === 'KR') {
+      if (import.meta.env.VITE_DATA_MODE !== 'sample' && !isMemberOwner()) return { reason: 'owner-only' }
+      const points = await krxIndexPoints('kospi', revision)
+      return points.length ? { label: 'KOSPI', points } : { reason: 'unavailable' }
+    }
+    const points = await usPoints('spx', revision)
+    return points.length ? { label: 'S&P 500', points } : { reason: 'unavailable' }
+  } catch { return { reason: 'unavailable' } }
+}

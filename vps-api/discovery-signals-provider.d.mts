@@ -13,3 +13,4 @@ export const riskLabels: Readonly<Record<string, { name: string; rule: string }>
 import type { Bar } from './signals-provider.mjs'
 export function exclusionOf(bars: Bar[], date: string): string | null
 export function evaluateStock(bars: Bar[], market: 'KR' | 'US'): Omit<DiscoveryRow, 'm' | 'x' | 's' | 'n' | 'signals'> | null
+export function strategyTimeline(bars: Bar[]): (string[] | null)[]

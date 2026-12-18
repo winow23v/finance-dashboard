@@ -135,6 +135,15 @@ function metAt(data, i) {
   return met
 }
 
+/**
+ * Strategy ids met on every bar, judged with the same tests the screen runs on its latest bar (backtests read this, so the
+ * conditions are not copied). null before the history is long enough to judge; bar i is judged from bars 0..i only.
+ */
+export function strategyTimeline(bars) {
+  const data = indicators(bars)
+  return bars.map((_, i) => i < c.minBars - 2 ? null : metAt(data, i))
+}
+
 const validBar = bar => [bar.open, bar.high, bar.low, bar.close].every(value => Number.isFinite(value) && value > 0)
   && bar.high >= bar.low && Number.isFinite(bar.volume) && bar.volume >= 0
 
