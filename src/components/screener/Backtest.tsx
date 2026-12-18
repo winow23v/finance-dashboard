@@ -278,7 +278,7 @@ export function Backtest({ live, signedIn }: { live: boolean; signedIn: boolean 
         <div className="bt-symbol"><StockPicker live={live} onlyMarket={form.market} allowTicker
           value={form.symbol ? { market: form.market, exchange: form.market === 'KR' ? 'XKRX' : 'US', symbol: form.symbol, currency: currency(form.market),
             name: cachedName({ market: form.market, symbol: form.symbol }) ?? form.symbol } : null}
-          onPick={stock => set('symbol', stock.symbol)} /></div>
+          onPick={stock => set('symbol', stock.symbol)} onType={() => set('symbol', '')} /></div>
         <Field label="전략"><select value={form.strategy} onChange={event => set('strategy', event.target.value)}>
           {strategies.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
         <div className="segmented segmented-sm" role="group" aria-label="분석 기간">

@@ -9,11 +9,13 @@ const normalize = (value: string) => value.normalize('NFKC').toLowerCase().repla
 
 // Searchable combobox (name / code / ticker) with a market filter. Local listings answer instantly; with a live API,
 // Korean names and codes are also searched through the KRX listing catalogue. No hard-coded dropdown, no order features.
-export function StockPicker({ value, onPick, live, onlyMarket, allowTicker }: { value: PickedStock | null; onPick: (stock: PickedStock) => void; live: boolean
+export function StockPicker({ value, onPick, live, onlyMarket, allowTicker, onType }: { value: PickedStock | null; onPick: (stock: PickedStock) => void; live: boolean
   /** The screen already chose the market, so the filter is not shown. */
   onlyMarket?: 'KR' | 'US'
   /** A complete code or ticker that no list holds can still be chosen as typed. */
-  allowTicker?: boolean }) {
+  allowTicker?: boolean
+  /** The text changed and nothing is chosen for it yet. */
+  onType?: () => void }) {
   const id = useId()
   const [query, setQuery] = useState('')
   const [filter, setMarket] = useState<'ALL' | 'KR' | 'US'>('ALL')
@@ -73,7 +75,7 @@ export function StockPicker({ value, onPick, live, onlyMarket, allowTicker }: { 
     <label className="stock-picker-field"><span>종목 검색 (이름·코드·티커)</span>
       <input role="combobox" aria-expanded={open} aria-controls={id + '-list'} aria-autocomplete="list" aria-activedescendant={open && options[active] ? id + '-' + active : undefined}
         value={query} placeholder={value ? `${ownerName(value) ?? value.name} (${value.symbol})` : '예: 삼성전자, 005930, AAPL'} autoComplete="off"
-        onChange={event => { setQuery(event.target.value); setOpen(true); setActive(0) }} onFocus={() => setOpen(true)}
+        onChange={event => { setQuery(event.target.value); setOpen(true); setActive(0); onType?.() }} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
         onKeyDown={event => {
           if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(true); setActive(index => Math.min(options.length - 1, index + 1)) }
           else if (event.key === 'ArrowUp') { event.preventDefault(); setActive(index => Math.max(0, index - 1)) }

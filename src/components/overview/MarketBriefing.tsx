@@ -71,7 +71,7 @@ export function MarketBriefing({ krx, movers, notes, sectors, clock, indices, re
     <p className="heatmap-meta briefing-session">국내 {clock.kr.label} · 미국 {clock.us.label}
       {clock.kr.venues && ' · ' + clock.kr.venues}{unprovided[clock.focus] && ' · ' + unprovided[clock.focus]}</p>
     {shown.length ? <BriefingList lines={shown} />
-      : <p className="side-empty" role="status">{krx === undefined ? '시장 데이터를 불러오는 중입니다.' : '요약할 시장 자료가 없습니다.'}</p>}
+      : <p className="side-empty" role="status">{krx === undefined ? '시장 데이터를 불러오는 중입니다.' : '상단 지수 외에 요약할 시장 자료가 없습니다.'}</p>}
     {(rest.length > 0 || sectors) && <details className="briefing-more" onToggle={event => { if (event.currentTarget.open) setOpened(true) }}>
       <summary>{sectors ? '업종 강약 펼치기' : '지표 더 펼치기'}</summary>
       {rest.length > 0 && <BriefingList lines={rest} />}
