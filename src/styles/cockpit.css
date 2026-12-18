@@ -1504,3 +1504,11 @@ button.trade-calendar-day:hover { border-color: var(--line); }
 .bt-trades { min-width: 760px; }
 .bt-trades td { white-space: nowrap; }
 .bt-trades td.discovery-reason { white-space: normal; min-width: 260px; }
+.bt-assume { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.bt-assume ul { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 0; padding: 0; list-style: none; }
+.bt-assume li { padding: 2px 8px; border: 1px solid var(--border-subtle); border-radius: 999px; color: var(--muted); font-size: .75rem; }
+.bt-assume li[data-applied="true"] { color: var(--text); border-color: var(--border-strong); }
+.bt-assume b { font-weight: 600; }
+.bt-compare th[scope="row"] { white-space: nowrap; }
+.bt-compare tr[aria-current] { background: var(--bg-canvas); }
+.bt-compare tr[aria-current] th { color: var(--accent); }
