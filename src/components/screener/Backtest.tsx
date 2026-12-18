@@ -109,7 +109,7 @@ function Comparison({ outcome, onPick }: { outcome: Ok; onPick: (id: string) => 
       <InfoTip label="전략별 비교 기준"><p>같은 종목·같은 기간·같은 비용으로 자동발굴 7개 전략과 단순 보유를 같은 체결 규칙(다음 거래일 시가)으로 계산했습니다. 초과수익률은 단순 보유 대비입니다.</p>
         <p>전략 신호가 적은 종목은 거래가 0건일 수 있고, 이 경우 수익률 0%는 “신호 없음”이지 성과가 아닙니다.</p></InfoTip></header>
     <div className="discovery-scroll"><table className="discovery-table bt-compare">
-      <thead><tr><th scope="col">전략</th><th scope="col">수익률</th><th scope="col">초과수익률</th><th scope="col">MDD</th><th scope="col">거래</th><th scope="col">승률</th><th scope="col">손익비</th><th scope="col"><span className="sr-only">보기</span></th></tr></thead>
+      <thead><tr><th scope="col">전략</th><th scope="col">수익률</th><th scope="col">초과수익률</th><th scope="col">MDD</th><th scope="col">거래</th><th scope="col">승률</th><th scope="col">손익비</th><th scope="col">샤프</th><th scope="col"><span className="sr-only">보기</span></th></tr></thead>
       <tbody>{comparison.rows.map(row => {
         const metrics = row.metrics, excess = metrics.returnPercent - hold.metrics.returnPercent
         return <tr key={row.id} aria-current={row.id === result.params.strategy || undefined}>
@@ -120,6 +120,7 @@ function Comparison({ outcome, onPick }: { outcome: Ok; onPick: (id: string) => 
           <td className="num">{row.id === 'hold' ? '—' : metrics.trades + (metrics.openTrades ? '+1' : '')}</td>
           <td className="num">{row.id === 'hold' || metrics.winRatePercent === null ? '—' : financialPercent(metrics.winRatePercent)}</td>
           <td className="num">{row.id === 'hold' || metrics.payoff === null ? '—' : financialNumber(metrics.payoff, 2)}</td>
+          <td className="num">{metrics.sharpe === null ? '—' : financialNumber(metrics.sharpe, 2)}</td>
           <td>{row.id !== 'hold' && row.id !== result.params.strategy && <button type="button" className="button button-sm" onClick={() => onPick(row.id)}>자세히</button>}</td>
         </tr>
       })}</tbody>

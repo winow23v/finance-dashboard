@@ -1,6 +1,6 @@
 // Sample screener: the real engine run over the sample bars, so the preview shows real rule results on fake prices.
 import { listView, overviewView, screenSymbol, type Bar, type Snapshot } from '../../vps-api/signals-provider.mjs'
-import { evaluateStock, exclusionOf, strategies } from '../../vps-api/discovery-signals-provider.mjs'
+import { evaluateLongBreakout, evaluateStock, exclusionOf, longBreakoutMinBars, strategies } from '../../vps-api/discovery-signals-provider.mjs'
 import { indices, krStocks, makeBars, usStocks } from './sampleApi'
 
 let snapshot: Snapshot | undefined
@@ -21,6 +21,22 @@ function build(): Snapshot {
   return { computedAt: new Date().toISOString(), computeMs: 1, markets: { KR: meta(krStocks.length, 'KOSPI'), US: meta(usStocks.length, 'S&P 500') }, hits }
 }
 
+/** Sample long breakouts: made-up flat series with one jump, judged by the real rules. Volume and size differ per row. */
+function sampleBreakouts() {
+  const dates = makeBars('krdate', 100, 520, 0.01, 1, false).map(bar => bar.tradingDate)
+  const cases = [{ jump: 1.04, volume: 6, cap: 125e9 }, { jump: 1.03, volume: 3, cap: 90e9 }, { jump: 1.16, volume: 8, cap: 200e9 }]
+  const rows = krStocks.slice(0, cases.length).map((stock, k) => {
+    const { jump, volume, cap } = cases[k]
+    const bars = dates.map((date, i) => {
+      const close = Math.round(stock.price * (i >= dates.length - 3 ? jump : 1))
+      return { date, open: close, high: Math.round(close * 1.01), low: Math.round(close * 0.99), close, volume: i === dates.length - 1 ? 100_000 * volume : 100_000 }
+    })
+    const { judged: _judged, ...found } = evaluateLongBreakout(bars.slice(-260), { older: bars.slice(0, -260).map(bar => bar.close), marketCap: cap })
+    return { m: 'KR', x: stock.market, s: stock.symbol, n: stock.name, ...found }
+  })
+  return { rows, total: rows.length, judged: krStocks.length, insufficient: 0, unknownClass: 0, excluded: 0, minBars: longBreakoutMinBars }
+}
+
 let discovered: unknown
 /** Sample auto-discovery: the real strategies over the sample bars. */
 export function sampleDiscovery(): unknown {
@@ -37,7 +53,7 @@ export function sampleDiscovery(): unknown {
         states: { new: found.filter(row => row.st === 'new').length, kept: found.filter(row => row.st === 'kept').length, released: rows.length - found.length },
         counts: Object.fromEntries(strategies.map(({ id }) => [id, rows.filter(row => row.strategies.some(item => item.id === id && item.st !== 'released')).length])), rows }
     }
-    return { markets: { KR: market('KR', krStocks), US: market('US', usStocks) } }
+    return { markets: { KR: { ...market('KR', krStocks), long: sampleBreakouts() }, US: market('US', usStocks) } }
   })()
   return discovered
 }

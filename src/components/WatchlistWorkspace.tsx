@@ -15,8 +15,7 @@ import { ksicDivision } from '../services/ksic'
 import { cachedName, ownerName, pendingNameLabel, useSymbolNames } from '../services/symbolNames'
 import { categorize, categoryNames, PENDING } from '../services/autoCategory'
 import { loadIndustries, type Industry } from '../services/industries'
-import { defaultView, groupByNames, viewAvailable, watchViews, type WatchView } from '../services/watchlistViews'
-import { guestPreferences } from '../storage/guestStorage'
+import { groupByNames } from '../services/watchlistViews'
 import { useWorkspace } from '../storage/useWorkspace'
 import { liveLabel } from '../services/liveQuotes'
 import { useConfirm } from './ui/ConfirmDialog'
@@ -30,8 +29,6 @@ type Props = {
 }
 const dateTime = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
 const liveSession = { premarket: '프리마켓', regular: '장중', afterhours: '애프터마켓' } as const
-const viewKey = 'finance.watchlist-view'
-const viewNames: Record<WatchView, string> = { all: '전체', theme: '테마별', category: '대표 업종', official: '공식 업종' }
 const etTime = (value: string) => new Intl.DateTimeFormat('ko-KR', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(value))
 const direction = (value: number | null | undefined) => value === null || value === undefined ? undefined : value > 0 ? 'up' : value < 0 ? 'down' : 'flat'
 
@@ -41,7 +38,8 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
   const watchedKeys = useMemo(() => selected.map(favoriteKey), [selected])
   const { workspace, saveFailed } = useWorkspace(userId, watchedKeys, ready)
   const listingOf = useMemo(() => new Map(selected.map(item => [favoriteKey(item), item])), [selected])
-  const [focus, setFocus] = useState<string>('all')
+  // An optional filter such as theme + name; a stock is listed once however many themes it has.
+  const [kind, setKind] = useState('all')
   const [filter, setFilter] = useState('')
   const [region, setRegion] = useState<'all' | 'KR' | 'US'>('all')
   const [move, setMove] = useState<'all' | 'up' | 'down'>('all')
@@ -55,7 +53,6 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
   // Search and filters start folded so the list is the first thing on screen.
   const [panel, setPanel] = useState({ search: false, filters: false })
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
-  const [savedView, setSavedView] = useState<unknown>(() => guestPreferences.load(viewKey))
   const [industries, setIndustries] = useState(new Map<string, Industry>())
   const [industriesFor, setIndustriesFor] = useState<string>()
 
@@ -123,6 +120,10 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
     if (move !== 'all' && !(typeof change === 'number' && (move === 'up' ? change > 0 : change < 0))) return false
     const comment = comments.get(key)
     const text = [nameOf(key), item.symbol, profiles.get(item.symbol)?.summary ?? '', comment?.sector ?? '', comment?.businessSummary ?? '', ...(comment?.themes ?? [])].join(' ').toLocaleLowerCase('ko-KR')
+    if (kind !== 'all') {
+      const [group, name] = kind.split('|')
+      if (!namesFor[group as keyof typeof namesFor](key).includes(name)) return false
+    }
     return words.every(word => text.includes(word))
   }
   const ordered = (keys: string[]) => {
@@ -153,40 +154,28 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
     const official = officialOf(key)
     return official?.system === 'KSIC' ? ksicDivision(official.code) : official ? official.name ?? 'SIC ' + official.code : null
   }
-  const namesFor: Record<Exclude<WatchView, 'all'>, (key: string) => string[]> = {
+  const namesFor: Record<'theme' | 'category' | 'official', (key: string) => string[]> = {
     theme: key => categoryOf(key).themes,
     category: key => { const name = categoryOf(key).primary; return name === PENDING ? [] : [name] },
     official: key => { const name = industryOf(key); return name ? [name] : [] },
   }
-  const counts = { theme: 0, category: 0, official: 0 }
-  for (const key of watchedKeys) for (const name of ['theme', 'category', 'official'] as const) if (namesFor[name](key).length) counts[name]++
-  // Until the classification data has answered (or failed), keep the saved choice instead of jumping between views.
-  const settled = !live || industriesFor !== undefined && (!owner || commentsFor !== undefined)
-  const view = settled ? defaultView(counts, savedView) : watchViews.find(name => name === savedView) ?? 'all'
-  const chooseView = (next: WatchView) => { setSavedView(next); guestPreferences.save(viewKey, next); setFocus('all'); track('filter_change', { feature_name: 'watchlist_group' }) }
-  const grouped = view === 'all' ? { groups: [{ name: '전체 관심종목', keys: watchedKeys }], unclassified: 0 } : groupByNames(watchedKeys, namesFor[view])
-  const rank = (name: string) => view === 'category' ? (categoryNames as readonly string[]).indexOf(name) : 0
-  const sections = [...grouped.groups].sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name, 'ko-KR'))
-    .map(group => ({ id: view + ':' + group.name, name: group.name, keys: group.keys }))
+  const filterGroups = ([['category', '대표 업종'], ['theme', '테마'], ['official', '공식 업종']] as const).map(([id, label]) => ({ id, label,
+    names: groupByNames(watchedKeys, namesFor[id]).groups.map(group => group.name).sort((a, b) =>
+      (id === 'category' ? (categoryNames as readonly string[]).indexOf(a) - (categoryNames as readonly string[]).indexOf(b) : 0) || a.localeCompare(b, 'ko-KR')) }))
+    .filter(group => group.names.length)
+  const section = { id: 'all', name: '전체 관심종목', keys: watchedKeys }
   const unverifiedSummaries = [...comments.values()].some(comment => comment.verification === 'model-knowledge')
-  const focused = sections.some(section => section.id === focus) ? focus : 'all'
   const statsFor = (keys: string[]) => groupStats(keys.flatMap(key => {
     const item = listingOf.get(key), quote = quoteOf(key)
     return item ? [{ key, market: item.market, changePercent: quote?.changePercent ?? null, turnover: quote?.turnover ?? null, tradingDate: quote?.tradingDate ?? null }] : []
   }))
-  const turnoverFor = (keys: string[], stats: GroupStats) => {
-    if (stats.market !== 'KR') return null
-    const values = keys.filter(key => listingOf.get(key)?.market === 'KR').map(quoteOf)
-      .filter(quote => quote?.tradingDate === stats.tradingDate && quote.turnover != null)
-    return values.length ? { amount: values.reduce((sum, quote) => sum + quote!.turnover!, 0), count: values.length } : null
-  }
 
   const toggle = (name: keyof typeof panel) => {
     const next = !panel[name]
     setPanel({ ...panel, [name]: next })
     // Closing a panel also clears what it filtered, so nothing stays hidden without a visible reason.
     if (!next && name === 'search') setFilter('')
-    if (!next && name === 'filters') setMove('all')
+    if (!next && name === 'filters') { setMove('all'); setKind('all') }
   }
   const toolButton = (name: keyof typeof panel, label: string, Icon: typeof Search) => <button type="button" className="icon-button" aria-label={label} title={label}
     aria-expanded={panel[name]} onClick={() => toggle(name)}><Icon size={17} strokeWidth={1.75} aria-hidden="true" /></button>
@@ -199,39 +188,30 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
       {([['all', '전체'], ['KR', '국내'], ['US', '해외']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={region === id}
         onClick={() => { setRegion(id); track('filter_change', { feature_name: 'watchlist_filter' }) }}>{label}</button>)}
     </div>
-    <div className="segmented segmented-sm ws-views" role="group" aria-label="묶어 보기">
-      {watchViews.map(name => <button key={name} type="button" aria-pressed={view === name} disabled={!viewAvailable(name, counts)} onClick={() => chooseView(name)}>{viewNames[name]}</button>)}
-    </div>
-    {view !== 'all' && sections.length > 1 && <nav className="ws-chips" aria-label="분류 선택">
-      <button type="button" aria-pressed={focused === 'all'} onClick={() => setFocus('all')}>모든 그룹 <small>{new Set(sections.flatMap(section => section.keys)).size}</small></button>
-      {sections.map(section => <button type="button" key={section.id} aria-pressed={focused === section.id} onClick={() => setFocus(section.id)}>{section.name} <small>{section.keys.length}</small></button>)}
-    </nav>}
     {(panel.search || panel.filters) && <div className="ws-filters terminal-filters">
       {panel.search && <label className="ws-search">검색 <input type="search" autoFocus value={filter} maxLength={40} placeholder="종목·코드·사업" onChange={event => setFilter(event.target.value)} /></label>}
       {panel.filters && <>
+        {filterGroups.length > 0 && <label>업종·테마 <select value={kind} onChange={event => { setKind(event.target.value); track('filter_change', { feature_name: 'watchlist_group' }) }}>
+          <option value="all">전체</option>
+          {filterGroups.map(group => <optgroup key={group.id} label={group.label}>{group.names.map(name => <option key={name} value={group.id + '|' + name}>{name}</option>)}</optgroup>)}
+        </select></label>}
         <label>등락 <select value={move} onChange={event => { setMove(event.target.value as typeof move); track('filter_change', { feature_name: 'watchlist_filter' }) }}><option value="all">전체</option><option value="up">상승</option><option value="down">하락</option></select></label>
         <label>정렬 <select value={sort} onChange={event => { setSort(event.target.value as Sort); track('filter_change', { feature_name: 'watchlist_sort' }) }}>
           <option value="custom">등록 순</option><option value="change-desc">등락률 높은 순</option><option value="change-asc">등락률 낮은 순</option>
           <option value="turnover">거래대금 순</option><option value="name">종목명</option></select></label>
       </>}
     </div>}
-    <p className="heatmap-meta">{view === 'official' ? '국내는 DART 표준산업분류(KSIC) 중분류, 미국은 SEC SIC 분류입니다.'
-      : view === 'theme' ? '관련 테마별로 묶으며 한 종목이 여러 테마에 나올 수 있습니다.'
-      : view === 'category' ? '공시 업종코드를 먼저 따르는 대표 업종입니다.' : ''}
-      {grouped.unclassified > 0 && <> {view === 'theme' ? '테마 없음' : '미분류'} {grouped.unclassified}개는 표시하지 않습니다. <button type="button" className="text-link" onClick={() => chooseView('all')}>전체에서 보기</button></>}
-      {unverifiedSummaries && ' 핵심 사업 요약 일부는 공시 원문과 대조하지 않은 요약입니다.'}</p>
+    {unverifiedSummaries && <p className="heatmap-meta">핵심 사업 요약 일부는 공시 원문과 대조하지 않은 요약입니다.</p>}
     {saveFailed && <p className="heatmap-meta ws-sync" data-state="error" role="alert"><strong>관심종목 설정을 저장하지 못했습니다.</strong></p>}
   </div>
 
-  const shown = sections.filter(section => focused === 'all' || section.id === focused)
   return <div className="ws">
     {confirmDialog}
     {header}
-    <GroupOverview sections={sections} statsFor={statsFor} turnoverFor={turnoverFor} nameOf={nameOf} onFocus={setFocus} />
-    {shown.map(section => {
+    {[section].map(section => {
       const keys = ordered(section.keys.filter(matches))
       const stats = statsFor(section.keys)
-      const collapsed = closed.has(section.id) && focused === 'all'
+      const collapsed = closed.has(section.id)
       return <section className="ws-group" key={section.id} aria-label={section.name}>
         <header className="ws-group-head">
           <button type="button" className="icon-button" aria-expanded={!collapsed} aria-label={(collapsed ? '펼치기: ' : '접기: ') + section.name}
@@ -304,7 +284,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
             </td></tr>}
           </Fragment>
           })}</tbody>
-        </table> : <div className="state ws-empty"><p>조건에 맞는 종목이 없습니다.</p>{(words.length > 0 || move !== 'all') && <div className="ui-empty-actions"><button className="button" type="button" onClick={() => { setFilter(''); setMove('all') }}>필터 초기화</button></div>}</div>)}
+        </table> : <div className="state ws-empty"><p>조건에 맞는 종목이 없습니다.</p>{(words.length > 0 || move !== 'all' || kind !== 'all') && <div className="ui-empty-actions"><button className="button" type="button" onClick={() => { setFilter(''); setMove('all'); setKind('all') }}>필터 초기화</button></div>}</div>)}
       </section>
     })}
   </div>
@@ -318,34 +298,6 @@ function StatsLine({ stats, nameOf }: { stats: GroupStats[]; nameOf: (key: strin
     {item.excluded > 0 && <small> · 다른 거래일·미확인 {item.excluded}개 제외</small>}
     {item.topTurnover && <small> · 거래대금 1위 {nameOf(item.topTurnover)}</small>}
   </span>)}</p>
-}
-
-// Group-level market flow from confirmed closes. A simple average of the user's own list, never an official sector index.
-function GroupOverview({ sections, statsFor, turnoverFor, nameOf, onFocus }: {
-  sections: { id: string; name: string; keys: string[] }[]; statsFor: (keys: string[]) => GroupStats[]; nameOf: (key: string) => string
-  onFocus: (id: string) => void
-  turnoverFor: (keys: string[], stats: GroupStats) => { amount: number; count: number } | null
-}) {
-  const rows = sections.flatMap(section => statsFor(section.keys).map(stats => ({ section, stats })))
-  if (!rows.length) return null
-  return <details className="ws-overview">
-    <summary><h3>분류별 시장 흐름 <small>전체 분류 비교 · 관심종목 단순 평균 · KRX/미국 확정 종가 · 공식 업종지수 아님</small></h3></summary>
-    <div className="table-scroll"><table className="data-table">
-      <thead><tr><th scope="col">분류</th><th scope="col">기준일</th><th scope="col">상승/하락</th><th scope="col">단순 평균</th>
-        <th scope="col">거래대금 합계</th><th scope="col">상승률 상위</th><th scope="col">하락률 상위</th><th scope="col">거래대금 상위</th></tr></thead>
-      <tbody>{rows.map(({ section, stats }) => <tr key={section.id + stats.market}>
-        <th scope="row"><button type="button" className="text-link" onClick={() => onFocus(section.id)}>{section.name}</button> <small>{stats.market === 'KR' ? '국내' : '미국'}</small></th>
-        <td data-label="기준일">{stats.tradingDate}</td><td data-label="상승 / 하락" className="num">{stats.up} / {stats.down}{stats.excluded > 0 && <small> (제외 {stats.excluded})</small>}</td>
-        <td data-label="단순 평균" className={'num ' + direction(stats.averageChangePercent)} data-market={stats.market}>{stats.averageChangePercent === null ? '—' : financialPercent(stats.averageChangePercent, true)}</td>
-        <td data-label="거래대금 합계" className="num">{(() => {
-          const turnover = turnoverFor(section.keys, stats)
-          return turnover ? <>{financialNumber(turnover.amount / 1e8, 0)}억원<small>동일 기준일 확인 {turnover.count}종목</small></> : <small>미제공</small>
-        })()}</td>
-        <td data-label="상승률 상위">{stats.topGainer && stats.up ? nameOf(stats.topGainer) : '—'}</td><td data-label="하락률 상위">{stats.topLoser && stats.down ? nameOf(stats.topLoser) : '—'}</td>
-        <td data-label="거래대금 상위">{stats.topTurnover ? nameOf(stats.topTurnover) : '—'}</td>
-      </tr>)}</tbody>
-    </table></div>
-  </details>
 }
 
 // One line of business: the disclosure-based summary when there is one, else the stored summary with its checking level.

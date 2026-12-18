@@ -7,6 +7,8 @@ import { href } from '../../services/routes'
 import { LoadingSkeleton } from '../LoadingSkeleton'
 import { InfoTip } from '../InfoTip'
 import { WatchContext, WatchStar } from '../watch/WatchStar'
+import { LongBreakout } from './LongBreakout'
+import { longStrategy } from '../../../vps-api/discovery-signals-provider.mjs'
 
 type Market = 'KR' | 'US'
 const markets: readonly [Market, string][] = [['KR', '국내'], ['US', '미국']]
@@ -92,7 +94,7 @@ function Rows({ rows, strategy, date }: { rows: DiscoveryRow[]; strategy: Strate
 
 const analyzedAt = (iso: string) => new Date(iso).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
 
-export function Result({ market, data, scope: scopeText = scope[market] }: { market: Market; data: DiscoveryMarket; scope?: string }) {
+export function Result({ market, data, scope: scopeText = scope[market], owner = false }: { market: Market; data: DiscoveryMarket; scope?: string; owner?: boolean }) {
   const phone = useSyncExternalStore(subscribe, () => matchMedia(phoneQuery).matches, () => false)
   const [strategy, setStrategy] = useState<StrategyFilter>('all')
   const [state, setState] = useState<DiscoveryState | 'current'>('current')
@@ -126,7 +128,10 @@ export function Result({ market, data, scope: scopeText = scope[market] }: { mar
       <button type="button" className="chip" aria-pressed={strategy === 'all'} onClick={() => { setStrategy('all'); setLimit(6) }}>전체 <b>{data.found}</b></button>
       {strategies.map(item => <button key={item.id} type="button" className="chip" aria-pressed={strategy === item.id}
         onClick={() => { setStrategy(item.id); setLimit(6) }}>{item.name} <b>{data.counts?.[item.id] ?? 0}</b></button>)}
+      {market === 'KR' && <button type="button" className="chip" aria-pressed={strategy === longStrategy.id}
+        onClick={() => setStrategy(longStrategy.id)}>{longStrategy.name} <b>{data.long?.total ?? '—'}</b></button>}
     </div>
+    {strategy === longStrategy.id ? <LongBreakout data={data.long} date={date} owner={owner} /> : <>
     <div className="segmented segmented-sm discovery-states" role="group" aria-label="발굴 상태">
       {states.map(([id, label]) => <button key={id} type="button" aria-pressed={state === id} onClick={() => { setState(id); setLimit(6) }}>{label}</button>)}
     </div>
@@ -134,12 +139,13 @@ export function Result({ market, data, scope: scopeText = scope[market] }: { mar
       {rows.length ? (phone ? <Rows rows={rows.slice(0, limit)} strategy={strategy} date={date} /> : <Table rows={rows.slice(0, limit)} strategy={strategy} date={date} />)
         : <p className="state" role="status">{total > 0 ? '해당 종목이 조회 범위 밖에 있습니다.' : state === 'released' ? '해제된 종목이 없습니다.' : '조건을 충족한 종목이 없습니다.'}</p>}
       {total > rows.length && <p className="heatmap-meta" role="status">전체 {total.toLocaleString('ko-KR')}종목 중 {rows.length.toLocaleString('ko-KR')}종목을 조회할 수 있습니다. 응답 크기 제한으로 상태별 상위 600종목까지만 제공합니다.</p>}
-      {rows.length > limit && <button type="button" className="button button-sm" onClick={() => setLimit(value => value + 100)}>더 보기 ({limit}/{rows.length})</button>}
+      {rows.length > limit && <button type="button" className="button button-sm" onClick={() => setLimit(value => value + 100)}>나머지 {rows.length - limit}개 보기</button>}
     </section>
+    </>}
   </>
 }
 
-export function Discovery({ live, signedIn, initial }: { live: boolean; signedIn: boolean; initial: Market }) {
+export function Discovery({ live, signedIn, initial, owner = false }: { live: boolean; signedIn: boolean; initial: Market; owner?: boolean }) {
   const [market, setMarket] = useState<Market>(initial)
   const result = useDiscovery(live && signedIn)
   return <>
@@ -150,6 +156,6 @@ export function Discovery({ live, signedIn, initial }: { live: boolean; signedIn
       : !signedIn ? <p className="panel state" role="status">자동발굴은 승인된 회원에게 제공합니다. 로그인해 주세요.</p>
         : !result ? <LoadingSkeleton message="발굴 결과를 불러오는 중입니다." shape="rows" />
           : !result.data ? <p className="panel state" role="status">발굴 결과를 불러오지 못했습니다. 서버에 자동발굴이 아직 배포되지 않았거나 일시적인 오류입니다.</p>
-            : <Result key={market} market={market} data={result.data.markets[market]} />}
+            : <Result key={market} market={market} data={result.data.markets[market]} owner={owner} />}
   </>
 }

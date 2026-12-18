@@ -1547,3 +1547,21 @@ button.trade-calendar-day:hover { border-color: var(--line); }
 .bt-fold > summary h2 { margin: 0; }
 .bt-fold > summary::after { content: '펼치기'; color: var(--muted); font-size: .75rem; }
 .bt-fold[open] > summary::after { content: '접기'; }
+
+/* v3.26 long-average breakout results. */
+.lb-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); align-items: start; }
+.lb-card { border: 1px solid var(--line); border-radius: var(--radius-panel); padding: 10px 12px; min-width: 0; }
+.lb-head { display: flex; align-items: center; gap: 8px; }
+.lb-head > a { display: grid; flex: 1; min-width: 0; }
+.lb-head small { color: var(--muted); }
+.lb-price { display: grid; justify-items: end; }
+.lb-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+.lb-chips > span { border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: .75rem; white-space: nowrap; }
+.lb-chips > [data-kind="met"] { border-color: var(--accent); color: var(--accent); }
+.lb-chips > :is([data-kind="risk"], [data-kind="overheated"], [data-kind="final"]) { color: var(--muted); border-style: dashed; }
+.lb-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px 10px; margin: 6px 0; }
+.lb-facts dt { color: var(--muted); font-size: .72rem; }
+.lb-facts dd { margin: 0; overflow-wrap: anywhere; }
+.lb-detail > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.lb-detail h4 { margin: 12px 0 0; }
+.lb-detail h4 small { color: var(--muted); font-weight: 400; }

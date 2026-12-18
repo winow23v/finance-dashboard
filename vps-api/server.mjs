@@ -1,7 +1,8 @@
 import { accessSnapshot } from './data-access-provider.mjs'
 import { createCompanyProfiles } from './company-profile-provider.mjs'
 import { createIndustries } from './industry-provider.mjs'
-import { createCompanyComments } from './company-comments-provider.mjs'
+import { createCompanyComments, companyComments } from './company-comments-provider.mjs'
+import { createThemeAnalysis } from './theme-analysis-provider.mjs'
 import { join } from 'node:path'
 import { buildIssuerCandidates } from './issuer-candidates-provider.mjs'
 import { createIssuerMarketReader, loadIssuerCoverage } from './issuer-market-coverage-provider.mjs'
@@ -751,7 +752,10 @@ export async function buildApp({
   if (membership && (memberKrx?.screenerSeries || memberUs?.screenerSeries)) {
     const log = entry => console.info(JSON.stringify(entry))
     const discovery = createDiscovery({ file: discoveryFile, log })
-    const screener = createScreener({ krx: memberKrx?.screenerSeries ? memberKrx : undefined, memberUs: memberUs?.screenerSeries ? memberUs : undefined, toss, discovery, log })
+    const themes = createThemeAnalysis(new Map(companyComments.filter(item => item.market === 'KR' && item.themes?.length).map(item => [item.symbol, item.themes])))
+    const screener = createScreener({ krx: memberKrx?.screenerSeries ? memberKrx : undefined, memberUs: memberUs?.screenerSeries ? memberUs : undefined, toss, discovery, themes, log })
+    // Admin-only like the classification it is computed from. Reads what the batch run stored.
+    app.get('/api/v1/discovery/themes', { config: { access: 'admin' }, schema: { querystring: noQuery } }, () => themes.view())
     // Auto-discovery only reads what the screener's batch run stored: a request here never calculates.
     app.get('/api/v1/discovery', { schema: { querystring: noQuery } }, () => discovery.view({
       supported: { KR: Boolean(memberKrx?.screenerSeries), US: Boolean(memberUs?.screenerSeries) },

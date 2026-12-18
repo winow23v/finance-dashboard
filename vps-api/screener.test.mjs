@@ -257,6 +257,18 @@ test('KRX series come from saved files and stop at gaps and price-basis breaks',
   assert.equal(series.stocks[0].bars.at(-1).date, latest)
 })
 
+test('the long read keeps older days as closes, under the same gap and price-basis rules', async t => {
+  const { krx } = await fixture(t)
+  const provider = createKrxProvider({ scheduledOnly: true, root: krx, key: 'fixture', clock: () => Date.parse('2026-11-21T03:00:00Z') })
+  const series = await provider.screenerSeries('KOSPI', 5, 30)
+  const shape = Object.fromEntries(series.stocks.map(stock => [stock.symbol, [stock.bars.length, stock.older.length]]))
+  assert.deepEqual(shape, { '000001': [5, 25], '000002': [5, 5], '000003': [4, 0] })
+  assert.equal(series.basisBreak, 0)
+  assert.equal((await provider.screenerSeries('KOSPI')).stocks[0].older, undefined)
+  // The count describes the bars the other signals read: a break only in the far part is not added to it.
+  assert.equal((await provider.screenerSeries('KOSPI', 5)).basisBreak, 0)
+})
+
 test('snapshot is calculated once per data version and keeps a failed market out of the fresh results', async () => {
   let builds = 0, version = 'a', broken = false, now = 0
   const series = bars([...flat(30), 108], i => ({ turnover: i === 30 ? 5000 : 1000 }))

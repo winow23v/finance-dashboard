@@ -20,6 +20,13 @@ export const discoveryConfig = Object.freeze({
   breakout: { window: 60, nearPercent: 2, ratio: 1.2 },
   oversold: { floor: 30, within: 10, recover: 40, bounceDays: 3 },
   composite: { min: 2 },
+  // The long-average breakout (v3.26). Separate from the seven strategies above: it needs its own, longer history.
+  longBreakout: {
+    version: 1, market: 'KR', window: 480, within: 10, volumeRatio: 5, volumeWindow: 20, gapPercent: [0, 10], limitDayPercent: 25, marketCap: [50_000_000_000, 500_000_000_000],
+    atrPeriod: 14, resistanceWindow: 120,
+  },
+  // Paper scenarios drawn from the breakout: display only, never an order.
+  scenario: { stopAtr: 1.5, pullbackAtr: 0.5, firstReward: 2, secondReward: 3, gapOpenPercent: 5 },
   risk: {
     // Average daily traded value over the volume window.
     liquidity: { KR: 500_000_000, US: 5_000_000 },
@@ -199,4 +206,143 @@ export function evaluateStock(bars, market) {
       macd: data.histogram[last] === null ? null : round(data.histogram[last]), volumeRatio: ratio === null ? null : round(ratio),
       high60: priorHigh(bars, last - c.breakout.window, last) },
   }
+}
+
+// ---- 480-day breakout (v3.26) ----
+const lb = c.longBreakout
+/** The earliest day the breakout can be looked for over `within` sessions needs the average of the day before it. */
+export const longBreakoutMinBars = lb.window + lb.within
+export const longStrategy = Object.freeze({ id: 'longbreak', name: '480일선 돌파', rules: [
+  `최근 ${lb.within}거래일 안에 종가가 SMA${lb.window}을 아래에서 위로 돌파 (전일 종가 ≤ SMA, 당일 종가 > SMA)`,
+  `분석 기준일 거래량이 직전 ${lb.volumeWindow}거래일 평균의 ${lb.volumeRatio}배 이상`,
+  `SMA${lb.window} 대비 이격도 ${lb.gapPercent[0]}~+${lb.gapPercent[1]}%`,
+  `시가총액 ${lb.marketCap[0] / 1e8}억~${(lb.marketCap[1] / 1e8).toLocaleString('ko-KR')}억 원, KOSPI·KOSDAQ 보통주(스팩 제외)`,
+] })
+export const longTechLabels = Object.freeze({ met: '조건 충족', near: '근접 후보', overheated: '과열' })
+export const longReasonLabels = Object.freeze({ volume: '거래량 배수 미달', marketCap: '시가총액 범위 밖', surge: '단기 급등', limit: '당일 급등', gap: '과도한 이격도' })
+
+// The range is inclusive: only binary rounding noise is tolerated, so a close a fraction below the average is still below it.
+const noise = 1e-9
+const belowGap = gap => gap < lb.gapPercent[0] - noise
+const aboveGap = gap => gap > lb.gapPercent[1] + noise
+
+/** Simple moving average; null until `window` values exist. */
+export function sma(values, window) {
+  const out = new Array(values.length).fill(null)
+  let sum = 0
+  for (let i = 0; i < values.length; i++) {
+    sum += values[i]
+    if (i >= window) sum -= values[i - window]
+    if (i >= window - 1) out[i] = sum / window
+  }
+  return out
+}
+
+/** Average true range of the last `period` bars; null without one more bar than that. */
+export function atr(bars, period = lb.atrPeriod) {
+  if (bars.length <= period) return null
+  let sum = 0
+  for (let i = bars.length - period; i < bars.length; i++) {
+    const prev = bars[i - 1].close
+    sum += Math.max(bars[i].high - bars[i].low, Math.abs(bars[i].high - prev), Math.abs(bars[i].low - prev))
+  }
+  return sum / period
+}
+
+/** The latest upward cross at or before `i` and within the window, or null. */
+function crossWithin(closes, average, i) {
+  for (let j = i; j > i - lb.within && j > 0; j--)
+    if (average[j - 1] !== null && closes[j - 1] <= average[j - 1] && closes[j] > average[j]) return j
+  return null
+}
+
+/** Products the breakout does not judge: preferred and other share classes, and SPACs (told apart by name). */
+export const longExcluded = ({ name = '', shareClass = '' }) => Boolean(shareClass && shareClass !== '보통주') || /스팩|기업인수목적/.test(name)
+/** Whether the share class is known; without it a preferred share cannot be told apart, so the stock is not judged. */
+export const longClassKnown = ({ shareClass = '' }) => shareClass !== ''
+
+/**
+ * The price and volume half of the breakout at bar `i`, the one test the screen and the backtest share. `gap` is against the
+ * average at that bar; `hot` names why the bar is overheated (never an entry).
+ */
+function breakoutAt(bars, i, gap) {
+  const day = change(bars[i - 1].close, bars[i].close), run = change(bars[i - c.risk.surge.days].close, bars[i].close)
+  const ratio = volumeRatio(bars, i)
+  return { day, ratio, loud: ratio >= lb.volumeRatio,
+    hot: [aboveGap(gap) && 'gap', day >= lb.limitDayPercent && 'limit', run >= c.risk.surge.percent && 'surge'].filter(Boolean) }
+}
+
+/**
+ * The price and volume half of the breakout on every bar, for backtests: [] not met, ['longbreak'] met, null cannot be judged.
+ * Market cap and listing status of past days are not kept, so a backtest cannot apply them and the screen says so.
+ */
+export function longTimeline(bars) {
+  const closes = bars.map(bar => bar.close), average = sma(closes, lb.window)
+  return bars.map((_, i) => {
+    if (i < longBreakoutMinBars - 1) return null
+    if (crossWithin(closes, average, i) === null) return []
+    const gap = change(average[i], closes[i])
+    if (belowGap(gap)) return []
+    const { hot, loud } = breakoutAt(bars, i, gap)
+    return !hot.length && loud ? [longStrategy.id] : []
+  })
+}
+
+/**
+ * Judges the breakout on the latest bar. `bars` are the recent daily bars and `older` the closes before them, oldest first,
+ * so only closes are held for the far past. Returns { judged: false } when the history is too short, { judged: true } alone when
+ * no upward cross lies in the window, and otherwise a row with its technical class and every figure it was judged on.
+ */
+export function evaluateLongBreakout(bars, { older = [], marketCap = null } = {}) {
+  const n = older.length + bars.length
+  if (n < longBreakoutMinBars || bars.length <= Math.max(lb.volumeWindow + lb.within, lb.resistanceWindow)) return { judged: false }
+  const closes = [...older, ...bars.map(bar => bar.close)], average = sma(closes, lb.window)
+  const last = n - 1, cross = crossWithin(closes, average, last)
+  const i = bars.length - 1, at = cross === null ? null : cross - older.length
+  if (cross === null) return { judged: true }
+  const gap = change(average[last], closes[last]), bar = bars[i]
+  // Below the average again: the breakout has failed and is not a candidate.
+  if (belowGap(gap)) return { judged: true }
+  const { day, ratio, loud, hot } = breakoutAt(bars, i, gap)
+  const missing = [!loud && 'volume',
+    marketCap !== null && !(marketCap >= lb.marketCap[0] && marketCap <= lb.marketCap[1]) && 'marketCap'].filter(Boolean)
+  // More than one unmet condition is not "near".
+  if (!hot.length && missing.length > 1) return { judged: true }
+  const closeList = bars.map(item => item.close)
+  const price = value => value === null ? null : round(value)
+  const range = atr(bars), strength = rsi(closeList, c.rsiPeriod)[i], histogram = macdHistogram(closeList)[i]
+  return {
+    judged: true,
+    // Without a market value the size condition is unjudged: never "met".
+    tech: hot.length ? 'overheated' : missing.length || marketCap === null ? 'near' : 'met',
+    reasons: [...hot, ...missing], capUnknown: marketCap === null,
+    open: bar.open, high: bar.high, low: bar.low, close: bar.close, change: round(day),
+    money: Math.round(bar.turnover ?? bar.close * bar.volume), marketCap,
+    sma: round(average[last]), gap: round(gap), volumeRatio: ratio === null ? null : round(ratio),
+    breakout: { date: bars[at].date, close: bars[at].close, sessionsAgo: i - at, volumeRatio: price(volumeRatio(bars, at)) },
+    values: { ema20: price(ema(closeList, c.ema.short)[i]), ema50: price(ema(closeList, c.ema.mid)[i]), rsi: price(strength), macd: price(histogram),
+      // Only highs made before the breakout are a confirmed resistance.
+      atr: price(range), resistance: priorHigh(bars, Math.max(0, at - lb.resistanceWindow), at) },
+  }
+}
+
+/**
+ * Entry, stop and target levels of a paper scenario, or { ok: false, reason } when a level has no basis. Every ratio is a setting.
+ * Nothing here places or suggests a real order.
+ */
+export function scenarioOf(row, settings = c.scenario) {
+  if (row.tech === 'overheated') return { ok: false, reason: '과열 종목은 추격 진입 시뮬레이션에서 제외합니다.' }
+  const range = row.values?.atr
+  if (!(range > 0) || !(row.sma > 0) || !(row.breakout?.close > row.sma)) return { ok: false, reason: '지지선·변동성 근거가 부족해 산출할 수 없습니다.' }
+  const first = [row.sma, row.breakout.close], second = [row.sma, row.sma + settings.pullbackAtr * range]
+  const entry = (first[0] + first[1]) / 2, stop = row.sma - settings.stopAtr * range, risk = entry - stop
+  if (!(stop > 0 && risk > 0)) return { ok: false, reason: '손절 기준을 계산할 수 없습니다.' }
+  const reward = entry + settings.firstReward * risk
+  // A confirmed high between the entry and the ratio target is the first resistance.
+  const resistance = row.values.resistance > entry ? row.values.resistance : null
+  const target1 = resistance !== null && resistance < reward ? resistance : reward
+  const target2 = Math.max(entry + settings.secondReward * risk, target1)
+  return { ok: true, first, second, entry, stop, target1, target2, ratio: (target1 - entry) / risk,
+    target1Basis: target1 === reward ? `손익비 ${settings.firstReward}배` : `돌파 전 ${lb.resistanceWindow}거래일 고가`,
+    gapLimit: row.close * (1 + settings.gapOpenPercent / 100) }
 }
