@@ -221,6 +221,11 @@ export const longStrategy = Object.freeze({ id: 'longbreak', name: '480일선 �
 export const longTechLabels = Object.freeze({ met: '조건 충족', near: '근접 후보', overheated: '과열' })
 export const longReasonLabels = Object.freeze({ volume: '거래량 배수 미달', marketCap: '시가총액 범위 밖', surge: '단기 급등', limit: '당일 급등', gap: '과도한 이격도' })
 
+// The range is inclusive: only binary rounding noise is tolerated, so a close a fraction below the average is still below it.
+const noise = 1e-9
+const belowGap = gap => gap < lb.gapPercent[0] - noise
+const aboveGap = gap => gap > lb.gapPercent[1] + noise
+
 /** Simple moving average; null until `window` values exist. */
 export function sma(values, window) {
   const out = new Array(values.length).fill(null)
@@ -265,8 +270,8 @@ export function longTimeline(bars) {
   return bars.map((_, i) => {
     if (i < longBreakoutMinBars - 1) return null
     if (crossWithin(closes, average, i) === null) return []
-    const gap = round(change(average[i], closes[i])), ratio = volumeRatio(bars, i)
-    return gap >= lb.gapPercent[0] && gap <= lb.gapPercent[1] && ratio >= lb.volumeRatio ? [longStrategy.id] : []
+    const gap = change(average[i], closes[i]), ratio = volumeRatio(bars, i)
+    return !belowGap(gap) && !aboveGap(gap) && ratio >= lb.volumeRatio ? [longStrategy.id] : []
   })
 }
 
@@ -282,11 +287,11 @@ export function evaluateLongBreakout(bars, { older = [], marketCap = null } = {}
   const last = n - 1, cross = crossWithin(closes, average, last)
   const i = bars.length - 1, at = cross === null ? null : cross - older.length
   if (cross === null) return { judged: true }
-  const gap = round(change(average[last], closes[last])), ratio = volumeRatio(bars, i), bar = bars[i]
+  const gap = change(average[last], closes[last]), ratio = volumeRatio(bars, i), bar = bars[i]
   // Below the average again: the breakout has failed and is not a candidate.
-  if (gap < lb.gapPercent[0]) return { judged: true }
+  if (belowGap(gap)) return { judged: true }
   const day = change(bars[i - 1].close, bar.close), run = change(bars[i - c.risk.surge.days].close, bar.close)
-  const hot = [gap > lb.gapPercent[1] && 'gap', day >= 25 && 'limit', run >= c.risk.surge.percent && 'surge'].filter(Boolean)
+  const hot = [aboveGap(gap) && 'gap', day >= 25 && 'limit', run >= c.risk.surge.percent && 'surge'].filter(Boolean)
   const missing = [!(ratio >= lb.volumeRatio) && 'volume',
     marketCap !== null && !(marketCap >= lb.marketCap[0] && marketCap <= lb.marketCap[1]) && 'marketCap'].filter(Boolean)
   // More than one unmet condition is not "near".
@@ -301,7 +306,7 @@ export function evaluateLongBreakout(bars, { older = [], marketCap = null } = {}
     reasons: [...hot, ...missing], capUnknown: marketCap === null,
     open: bar.open, high: bar.high, low: bar.low, close: bar.close, change: round(day),
     money: Math.round(bar.turnover ?? bar.close * bar.volume), marketCap,
-    sma: round(average[last]), gap, volumeRatio: ratio === null ? null : round(ratio),
+    sma: round(average[last]), gap: round(gap), volumeRatio: ratio === null ? null : round(ratio),
     breakout: { date: bars[at].date, close: bars[at].close, sessionsAgo: i - at, volumeRatio: price(volumeRatio(bars, at)) },
     values: { ema20: price(ema(closeList, c.ema.short)[i]), ema50: price(ema(closeList, c.ema.mid)[i]), rsi: price(strength), macd: price(histogram),
       // Only highs made before the breakout are a confirmed resistance.

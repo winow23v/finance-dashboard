@@ -52,6 +52,11 @@ test('gap above the average: inside 10% is met, above it is overheated, below th
   const fallen = series()
   fallen.at(-1).close = fallen.at(-1).low = 99
   assert.deepEqual(judge(fallen), { judged: true })
+  // A hair below the average is below it, whatever the displayed two decimals say.
+  const hair = series({ after: 101, ago: 2 })
+  hair.at(-1).close = 100
+  assert.deepEqual(judge(hair), { judged: true })
+  assert.deepEqual(longTimeline(hair).at(-1), [])
 })
 
 test('market value bounds are inclusive; unknown is never met', () => {
