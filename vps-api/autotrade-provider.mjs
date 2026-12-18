@@ -93,12 +93,19 @@ export function afterBasisBreak(bars) {
   for (let i = 1; i < bars.length; i++) if (Math.abs(bars[i].close / bars[i - 1].close - 1) > backtestConfig.basisJump) from = i
   return from ? bars.slice(from) : bars
 }
+/** The first day of the series after its last price-basis break, or null when there is none. */
+export function basisBreakDate(bars) {
+  const rest = afterBasisBreak(bars)
+  return rest.length < bars.length ? rest[0].date : null
+}
 
 /**
  * Whether the stored entry price still sits on the same price basis as the bars (a split or a large adjustment would move the
  * whole history away from what was paid). The entry day's range, with the slippage and rounding room, must contain the entry price.
  */
-export function sameBasis(bars, position) {
+export function sameBasis(bars, position, breakDate = null) {
+  // A position entered before the series' last basis break was paid for on the old basis, whether or not its entry bar was cut away.
+  if (breakDate && position.entryDate < breakDate) return false
   const bar = bars.find(item => item.date === position.entryDate)
   return !bar || (position.avgPrice >= bar.low * 0.9 && position.avgPrice <= bar.high * 1.1)
 }
@@ -142,7 +149,7 @@ export function createAutoTrader({ membership, load, candidates, clock = Date.no
       if (!cache.has(key)) {
         const data = await Promise.resolve(load(account.market, symbol)).catch(() => ({ reason: 'failed' }))
         // Korean closes are unadjusted: the series stops at its last price-basis break, as in the backtest.
-        cache.set(key, account.market === 'KR' && !data.reason && sound(data.bars) ? { ...data, bars: afterBasisBreak(data.bars) } : data)
+        cache.set(key, account.market === 'KR' && !data.reason && sound(data.bars) ? { ...data, breakDate: basisBreakDate(data.bars), bars: afterBasisBreak(data.bars) } : data)
       }
       return cache.get(key)
     }
@@ -163,7 +170,7 @@ export function createAutoTrader({ membership, load, candidates, clock = Date.no
       // A split or a large adjustment since the entry moves the whole history away from what was paid and leaves the stored share count
       // unchanged: the booking would be wrong in quantity and proceeds, so it is held for the owner to look at.
       const held = account.positions.find(item => item.symbol === order.symbol)
-      if (order.side === 'sell' && held && !sameBasis(data.bars, held)) {
+      if (order.side === 'sell' && held && !sameBasis(data.bars, held, data.breakDate)) {
         await call('hold', { target: order.id, hold_code: 'PRICE_BASIS_CHANGED' }); run.held++; run.notes.push('PRICE_BASIS_CHANGED')
         continue
       }
@@ -195,6 +202,8 @@ export function createAutoTrader({ membership, load, candidates, clock = Date.no
         const data = await get(position.symbol)
         const last = usable(data) ? data.bars.at(-1) : null
         if (!last || last.date !== run.date) { complete = false; break }
+        // Valuations are never rewritten: a holding whose price basis changed (a split) is not valued until it is reconciled.
+        if (!sameBasis(data.bars, position, data.breakDate)) { complete = false; run.notes.push('PRICE_BASIS_CHANGED'); break }
         value += position.quantity * last.close
       }
       if (complete) await call('value', { target: account.id, valuation_day: run.date, holdings_value: round8(value), expected_cash: account.cash })
@@ -209,7 +218,7 @@ export function createAutoTrader({ membership, load, candidates, clock = Date.no
       const data = await get(position.symbol)
       if (!usable(data) || data.bars.at(-1).date !== run.date || data.bars.at(-1).volume === 0) { run.notes.push('HOLDING_DATA_DELAYED'); continue }
       if (taken.has(position.symbol)) continue
-      if (!sameBasis(data.bars, position)) { run.notes.push('PRICE_BASIS_CHANGED'); continue }
+      if (!sameBasis(data.bars, position, data.breakDate)) { run.notes.push('PRICE_BASIS_CHANGED'); continue }
       const decision = judge(account, data.bars, { avgPrice: position.avgPrice, entryDate: position.entryDate })
       if (decision) plans.push({ exchange: position.exchange, symbol: position.symbol, name: position.name, side: 'sell', reason: decision.reason, signalDate: run.date, signalClose: data.bars.at(-1).close })
     }

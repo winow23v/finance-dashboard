@@ -9,7 +9,7 @@ import Fastify from 'fastify'
 import { createMembership } from './membership-provider.mjs'
 import { backtestConfig, runBacktest, taxScheduleFor } from './backtest-engine-provider.mjs'
 import { strategyTimeline } from './discovery-signals-provider.mjs'
-import { afterBasisBreak, createAutoTrader, fillPrice, judge, sameBasis, normalizeAccount, registerAutoTrading, saleTaxPercent } from './autotrade-provider.mjs'
+import { afterBasisBreak, basisBreakDate, createAutoTrader, fillPrice, judge, sameBasis, normalizeAccount, registerAutoTrading, saleTaxPercent } from './autotrade-provider.mjs'
 
 const alice = '00000000-0000-4000-8000-000000000002'
 const bob = '00000000-0000-4000-8000-000000000003'
@@ -439,4 +439,36 @@ test('a planned sale is held, not booked at the old share count, when a split re
   assert.equal(held.hold_reason, 'PRICE_BASIS_CHANGED')
   assert.equal(after.positions[0].quantity, quantity, 'the holding is untouched')
   assert.ok(Math.abs(after.cash - (10_000 - after.positions[0].cost)) < 1e-6, 'no proceeds were booked')
+})
+
+test('a Korean holding entered before a basis break is not valued or sold on the new basis, even with its entry bar cut away', async () => {
+  const bars = make(Array.from({ length: 200 }, (_, i) => i < 150 ? 100 : 50))
+  const breakDate = basisBreakDate(bars)
+  assert.equal(breakDate, bars[150].date)
+  const rest = afterBasisBreak(bars)
+  assert.equal(sameBasis(rest, { avgPrice: 100, entryDate: bars[100].date }, breakDate), false)
+  assert.equal(sameBasis(rest, { avgPrice: 50, entryDate: bars[160].date }, breakDate), true)
+  await cleanup()
+  const account = await create(alice, { market: 'KR', symbols: ['005930'], initialCash: 10_000_000, maxPerSymbol: 10_000_000 })
+  await call('control', { member_id: alice, target: account.id, action: 'start' })
+  await db.exec(`insert into public.finance_auto_positions (account_id, symbol, exchange, name, quantity, avg_price, cost, entry_date)
+    values ('${account.id}', '005930', 'XKRX', 'x', 10, 100, 1000, '${bars[100].date}')`)
+  await createAutoTrader({ membership, candidates: async () => ({ status: 'available', tradingDate: bars.at(-1).date, partial: false, rows: [] }),
+    load: async () => ({ name: 'x', exchange: 'XKRX', board: 'KOSPI', bars }) }).run()
+  const after = await accountOf(account.id)
+  assert.equal(after.valuations.length, 0, 'no valuation on the wrong basis')
+  assert.ok(after.lastRun.notes.includes('PRICE_BASIS_CHANGED'))
+  assert.equal(after.orders.length, 0)
+})
+
+test('a US holding whose basis changed is not valued either', async () => {
+  await cleanup()
+  const bars = make(wave())
+  const account = await create()
+  await call('control', { member_id: alice, target: account.id, action: 'start' })
+  await db.exec(`insert into public.finance_auto_positions (account_id, symbol, exchange, name, quantity, avg_price, cost, entry_date)
+    values ('${account.id}', 'AAA', 'XNAS', 'x', 100, 200, 20000, '${bars[200].date}')`)
+  await createAutoTrader({ membership, candidates: async () => ({ status: 'available', tradingDate: bars.at(-1).date, partial: false, rows: [] }),
+    load: async () => ({ name: 'AAA', exchange: 'XNAS', board: null, bars }) }).run()
+  assert.equal((await accountOf(account.id)).valuations.length, 0)
 })
