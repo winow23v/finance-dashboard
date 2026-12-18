@@ -18,6 +18,8 @@ import { uuidPattern } from './membership-provider.mjs'
 import { backtestConfig, defaultCapital, taxScheduleFor } from './backtest-engine-provider.mjs'
 import { strategies, strategyTimeline } from './discovery-signals-provider.mjs'
 import { entryDecision, exitDecision } from './strategy-rules-provider.mjs'
+import { createKrxCalendar } from './krx-calendar-provider.mjs'
+import { newYorkDay, nextTradingOpen, seoulDay } from './challenge-schedule-provider.mjs'
 
 export const autoConfig = Object.freeze({
   // Judged candidates per pass: the discovery list is sorted by traded value, the rest is not looked at.
@@ -134,10 +136,20 @@ export function judge(account, bars, position) {
 }
 
 /**
+ * The trading day right after a signal day, from the exchange calendar; null when the calendar does not say. A buy is judged on that
+ * session only: a halted day leaves no bar in the history, so "the first bar after the signal" could be a later session.
+ */
+export function nextSessionDay(market, signalDate, calendar) {
+  const open = nextTradingOpen(market, Date.parse(signalDate + 'T23:00:00Z'), calendar)
+  return open === null ? null : (market === 'US' ? newYorkDay : seoulDay)(open)
+}
+
+/**
  * The runner. `load(market, symbol)` returns { name, exchange, board, bars } or { reason }; `candidates(market)` returns
  * { status, tradingDate, partial, rows: [{ s, x, n, strategies: [{ id, st }] }] } or null. Both read what is already collected.
  */
-export function createAutoTrader({ membership, load, candidates, clock = Date.now, log = () => {}, maxCandidates = autoConfig.maxCandidates }) {
+export function createAutoTrader({ membership, load, candidates, calendar = createKrxCalendar(), nextSession = (market, date) => nextSessionDay(market, date, calendar),
+  clock = Date.now, log = () => {}, maxCandidates = autoConfig.maxCandidates }) {
   const call = (operation, args) => membership.autotrade(operation, args)
   let running
 
@@ -162,6 +174,12 @@ export function createAutoTrader({ membership, load, candidates, clock = Date.no
       // A sale waits for the first traded session after its signal day; a buy is judged on the first session.
       const bar = data.bars.find(item => item.date > order.signal_date && (order.side === 'buy' || item.volume > 0))
       if (!bar) continue // that session has not been collected yet
+      if (order.side === 'buy') {
+        const expected = nextSession(account.market, order.signal_date)
+        if (expected === null) { run.notes.push('CALENDAR_UNAVAILABLE'); continue }
+        // The session after the signal left no bar (a halt): the buy is dropped, never filled on a later session.
+        if (bar.date !== expected) { await call('hold', { target: order.id, hold_code: 'HALTED' }); run.held++; continue }
+      }
       if (bar.volume === 0) {
         // A halted session: a buy is dropped, a sale waits for the next traded one (as in the backtest).
         if (order.side === 'buy') { await call('hold', { target: order.id, hold_code: 'HALTED' }); run.held++ }

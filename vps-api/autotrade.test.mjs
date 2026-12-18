@@ -7,10 +7,14 @@ import { after, before, test } from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
 import Fastify from 'fastify'
 import { createMembership } from './membership-provider.mjs'
+import { createKrxCalendar } from './krx-calendar-provider.mjs'
 import { backtestConfig, runBacktest, taxScheduleFor } from './backtest-engine-provider.mjs'
 import { strategyTimeline } from './discovery-signals-provider.mjs'
-import { afterBasisBreak, basisBreakDate, createAutoTrader, fillPrice, judge, sameBasis, normalizeAccount, registerAutoTrading, saleTaxPercent } from './autotrade-provider.mjs'
+import { afterBasisBreak, basisBreakDate, createAutoTrader, fillPrice, judge, nextSessionDay, sameBasis, normalizeAccount, registerAutoTrading, saleTaxPercent } from './autotrade-provider.mjs'
 
+// The test series has a bar on every calendar day, so the next session is simply the next day (the real calendar is tested below).
+const nextDay = (_market, date) => new Date(Date.parse(date) + 864e5).toISOString().slice(0, 10)
+const trader = options => createAutoTrader({ nextSession: nextDay, ...options })
 const alice = '00000000-0000-4000-8000-000000000002'
 const bob = '00000000-0000-4000-8000-000000000003'
 let db, membership
@@ -104,12 +108,12 @@ test('fill price and sale tax are the backtest rules', () => {
 /** Feeds one stock to the runner one confirmed day at a time, as the collection would. */
 async function replay(account, bars, { from = 119, board = 'KOSPI', afterEach } = {}) {
   let upTo = bars.length
-  const trader = createAutoTrader({ membership, clock: () => 0,
+  const runner = trader({ membership, clock: () => 0,
     candidates: async () => ({ status: 'available', tradingDate: bars[upTo - 1].date, partial: false, rows: [] }),
     load: async () => ({ name: 'AAA', exchange: 'XNAS', board, bars: bars.slice(0, upTo) }) })
   for (let i = from; i < bars.length; i++) {
     upTo = i + 1
-    await trader.run()
+    await runner.run()
     await afterEach?.(i)
   }
   return accountOf(account.id)
@@ -167,10 +171,10 @@ test('the same passes run twice place and fill nothing twice (restart safety)', 
   const orders = once.orders.length
   // A restarted process sees the last day again, several times, from two runners at once.
   let upTo = bars.length
-  const trader = () => createAutoTrader({ membership, candidates: async () => ({ status: 'available', tradingDate: bars.at(-1).date, partial: false, rows: [] }),
+  const pass = () => trader({ membership, candidates: async () => ({ status: 'available', tradingDate: bars.at(-1).date, partial: false, rows: [] }),
     load: async () => ({ name: 'AAA', exchange: 'XNAS', board: null, bars: bars.slice(0, upTo) }) })
-  await Promise.all([trader().run(), trader().run(), trader().run()])
-  await trader().run()
+  await Promise.all([pass().run(), pass().run(), pass().run()])
+  await pass().run()
   const again = await accountOf(account.id)
   assert.equal(again.orders.length, orders)
   assert.equal(again.cash, once.cash)
@@ -289,15 +293,15 @@ test('delayed or partial data stops new orders and says why', async () => {
   const account = await create()
   await call('control', { member_id: alice, target: account.id, action: 'start' })
   const state = { status: 'stale', partial: false }
-  const trader = createAutoTrader({ membership, candidates: async () => ({ ...state, tradingDate: bars.at(-1).date, rows: [] }),
+  const runner = trader({ membership, candidates: async () => ({ ...state, tradingDate: bars.at(-1).date, rows: [] }),
     load: async () => ({ name: 'AAA', exchange: 'XNAS', board: null, bars }) })
-  await trader.run()
+  await runner.run()
   let now = await accountOf(account.id)
   assert.equal(now.lastRun.status, 'data-delayed')
   assert.deepEqual(now.lastRun.notes, ['DATA_DELAYED'])
   assert.equal(now.orders.length, 0)
   Object.assign(state, { status: 'available', partial: true })
-  await trader.run()
+  await runner.run()
   now = await accountOf(account.id)
   assert.deepEqual(now.lastRun.notes, ['DATA_PARTIAL'])
   assert.ok(now.lastRun.ms >= 0 && now.lastRun.rssMb > 0, 'duration and memory are recorded')
@@ -424,7 +428,7 @@ test('a planned sale is held, not booked at the old share count, when a split re
   const account = await create(alice, { exitOnRelease: true })
   await call('control', { member_id: alice, target: account.id, action: 'mode', new_mode: 'paper' })
   await call('control', { member_id: alice, target: account.id, action: 'start' })
-  const pass = (series, i) => createAutoTrader({ membership, candidates: async () => ({ status: 'available', tradingDate: series[i].date, partial: false, rows: [] }),
+  const pass = (series, i) => trader({ membership, candidates: async () => ({ status: 'available', tradingDate: series[i].date, partial: false, rows: [] }),
     load: async () => ({ name: 'AAA', exchange: 'XNAS', board: null, bars: series.slice(0, i + 1) }) }).run()
   for (let i = 119; i <= signalIndex; i++) await pass(bars, i)
   const planned = (await accountOf(account.id)).orders.find(order => order.side === 'sell' && order.status === 'planned')
@@ -453,7 +457,7 @@ test('a Korean holding entered before a basis break is not valued or sold on the
   await call('control', { member_id: alice, target: account.id, action: 'start' })
   await db.exec(`insert into public.finance_auto_positions (account_id, symbol, exchange, name, quantity, avg_price, cost, entry_date)
     values ('${account.id}', '005930', 'XKRX', 'x', 10, 100, 1000, '${bars[100].date}')`)
-  await createAutoTrader({ membership, candidates: async () => ({ status: 'available', tradingDate: bars.at(-1).date, partial: false, rows: [] }),
+  await trader({ membership, candidates: async () => ({ status: 'available', tradingDate: bars.at(-1).date, partial: false, rows: [] }),
     load: async () => ({ name: 'x', exchange: 'XKRX', board: 'KOSPI', bars }) }).run()
   const after = await accountOf(account.id)
   assert.equal(after.valuations.length, 0, 'no valuation on the wrong basis')
@@ -468,7 +472,25 @@ test('a US holding whose basis changed is not valued either', async () => {
   await call('control', { member_id: alice, target: account.id, action: 'start' })
   await db.exec(`insert into public.finance_auto_positions (account_id, symbol, exchange, name, quantity, avg_price, cost, entry_date)
     values ('${account.id}', 'AAA', 'XNAS', 'x', 100, 200, 20000, '${bars[200].date}')`)
-  await createAutoTrader({ membership, candidates: async () => ({ status: 'available', tradingDate: bars.at(-1).date, partial: false, rows: [] }),
+  await trader({ membership, candidates: async () => ({ status: 'available', tradingDate: bars.at(-1).date, partial: false, rows: [] }),
     load: async () => ({ name: 'AAA', exchange: 'XNAS', board: null, bars }) }).run()
   assert.equal((await accountOf(account.id)).valuations.length, 0)
+})
+
+test('the session after a buy signal decides the buy: a halted day that left no bar drops it, and the calendar names that session', async () => {
+  assert.equal(nextSessionDay('KR', '2026-12-14', createKrxCalendar()), '2026-12-15')
+  assert.equal(nextSessionDay('KR', '2026-12-18', createKrxCalendar()), '2026-12-21', 'over the weekend')
+  assert.equal(nextSessionDay('US', '2026-12-17', createKrxCalendar()), '2026-12-18')
+  await cleanup()
+  const bars = make(wave())
+  const signal = strategyTimeline(bars).findIndex((met, i) => i > 119 && met?.includes('uptrend') && !strategyTimeline(bars)[i - 1].includes('uptrend'))
+  const account = await create()
+  await call('control', { member_id: alice, target: account.id, action: 'mode', new_mode: 'paper' })
+  await call('control', { member_id: alice, target: account.id, action: 'start' })
+  // The day after the signal has no bar; the history resumes one session later.
+  const gap = bars.filter((_, i) => i !== signal + 1)
+  const done = await replay(account, gap, { from: gap.findIndex(bar => bar.date === bars[signal].date) })
+  const buy = done.orders.find(order => order.side === 'buy' && order.signal_date === bars[signal].date)
+  assert.equal(buy.status, 'held')
+  assert.equal(buy.hold_reason, 'HALTED')
 })
