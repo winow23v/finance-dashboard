@@ -1,5 +1,5 @@
 import { alignBenchmark, backtestConfig, compareStrategies, curveInWon, koreanTaxSchedule, runBacktest, splitBacktest, taxScheduleFor, wonSummary,
-  type BacktestInput, type BacktestOk, type Comparison, type SplitResult, type TaxEntry } from '../../vps-api/backtest-engine.mjs'
+  type BacktestInput, type BacktestOk, type Comparison, type SplitResult, type TaxEntry } from '../../vps-api/backtest-engine-provider.mjs'
 import { discoveryConfig } from '../../vps-api/discovery-signals-provider.mjs'
 import { benchmarkSeries } from './benchmarkHistory'
 import { getJson } from './apiFinanceService'
@@ -9,7 +9,7 @@ import { memberDataEpoch } from './memberTransport'
 import { onMemberDataReset } from './requestCache'
 import { usOwner } from './usOwnerData'
 
-export { backtestConfig, defaultCapital, koreanTaxSchedule, normalizeParams, type BacktestInput, type BacktestOk, type BacktestResult, type BacktestTrade, type Comparison } from '../../vps-api/backtest-engine.mjs'
+export { backtestConfig, defaultCapital, koreanTaxSchedule, normalizeParams, type BacktestInput, type BacktestOk, type BacktestResult, type BacktestTrade, type Comparison } from '../../vps-api/backtest-engine-provider.mjs'
 
 export type BacktestMarket = 'KR' | 'US'
 /** What the person chose for costs. A blank field is "not applied", never a guess. */

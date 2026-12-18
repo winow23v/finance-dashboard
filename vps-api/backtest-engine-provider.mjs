@@ -12,7 +12,7 @@
 //  - Buy and hold goes through the same executor (same fills, same costs), so a comparison is like for like.
 // Costs, taxes and conversions that are not given are NOT estimated: the result says which were applied and which were not.
 import { discoveryConfig, strategies, strategyTimeline } from './discovery-signals-provider.mjs'
-import { entryDecision, exitDecision } from './strategy-rules.mjs'
+import { entryDecision, exitDecision } from './strategy-rules-provider.mjs'
 
 export const backtestConfig = Object.freeze({
   version: 2,

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { strategyTimeline } from './discovery-signals-provider.mjs'
-import { entryDecision, exitDecision } from './strategy-rules.mjs'
-import { alignBenchmark, annualized, backtestConfig, compareStrategies, curveInWon, koreanTaxSchedule, maxDrawdown, normalizeParams, runBacktest, sharpeOf, splitBacktest, taxScheduleFor, wonSummary } from './backtest-engine.mjs'
+import { entryDecision, exitDecision } from './strategy-rules-provider.mjs'
+import { alignBenchmark, annualized, backtestConfig, compareStrategies, curveInWon, koreanTaxSchedule, maxDrawdown, normalizeParams, runBacktest, sharpeOf, splitBacktest, taxScheduleFor, wonSummary } from './backtest-engine-provider.mjs'
 
 const dateOf = i => new Date(Date.UTC(2025, 0, 1) + i * 864e5).toISOString().slice(0, 10)
 // Open differs from close, so a fill at the signal close and a fill at the next open can never be confused.
@@ -201,10 +201,10 @@ test('a benchmark is aligned to the run, and refused when it does not cover the 
 
 test('the run does not read order, portfolio or settlement code', async () => {
   const { readFile } = await import('node:fs/promises')
-  const source = await readFile(new URL('./backtest-engine.mjs', import.meta.url), 'utf8')
+  const source = await readFile(new URL('./backtest-engine-provider.mjs', import.meta.url), 'utf8')
   const imports = [...source.matchAll(/^import .* from '(.+)'/gm)].map(match => match[1])
-  assert.deepEqual(imports, ['./discovery-signals-provider.mjs', './strategy-rules.mjs'])
-  const rules = await readFile(new URL('./strategy-rules.mjs', import.meta.url), 'utf8')
+  assert.deepEqual(imports, ['./discovery-signals-provider.mjs', './strategy-rules-provider.mjs'])
+  const rules = await readFile(new URL('./strategy-rules-provider.mjs', import.meta.url), 'utf8')
   assert.deepEqual([...rules.matchAll(/^import .* from '(.+)'/gm)], [], 'the shared rules import nothing')
 })
 

@@ -19,6 +19,7 @@ import { financialNumber, financialRate, financialPercent } from '../services/fi
 import { formatMoney } from '../services/money'
 import { type PickedStock } from './StockPicker'
 import { TradeForm } from './portfolio/TradeForm'
+import { AutoTrading } from './autotrade/AutoTrading'
 import { Dialog } from './Dialog'
 import { DataSourceInfo, InfoTip } from './InfoTip'
 import { LimitOrderForm, OrderTypeToggle, type OrderType } from './orders/LimitOrderForm'
@@ -27,7 +28,7 @@ import { useOrders } from './orders/useOrders'
 import { reservedShares } from '../services/orders'
 import { firstAccount, rememberAccount, rememberedAccount } from '../services/portfolioAccount'
 import { ownerName, useSymbolNames } from '../services/symbolNames'
-import { useOwnerUsNames } from '../services/usOwnerData'
+import { useOwnerUsNames, usOwner } from '../services/usOwnerData'
 import { closeSource } from '../services/priceBasis'
 
 const accounts = ['real', 'paper'] as const
@@ -75,13 +76,18 @@ export function Portfolio({ live, userId, usdKrw, usdKrwDate, fxBasis, kospi }: 
   useEffect(() => { if (asked) rememberEntry('account', asked) }, [asked])
   useEffect(() => { if (account) track('portfolio_view', { account_type: account }) }, [account])
   const ledger = { live, userId, usdKrw, usdKrwDate, fxBasis, kospi }
+  // Paper auto-trading is the owner's own tool; it sits beside the practice account and never changes it.
+  const [auto, setAuto] = useState(false)
+  const autoAllowed = live && usOwner() && !!userId
   const retry = <button type="button" className="button button-sm" onClick={() => { if (userId) void loadPortfolio(userId, true) }}>다시 불러오기</button>
   return <section className="portfolio" aria-label="포트폴리오">
     {userId && <div className="segmented account-switch" role="group" aria-label="계좌">
-      <button type="button" aria-pressed={account === 'real'} onClick={() => setAccount('real')}>실전 계좌</button>
-      <button type="button" aria-pressed={account === 'paper'} onClick={() => setAccount('paper')}>내 모의 계좌</button>
+      <button type="button" aria-pressed={!auto && account === 'real'} onClick={() => { setAuto(false); setAccount('real') }}>실전 계좌</button>
+      <button type="button" aria-pressed={!auto && account === 'paper'} onClick={() => { setAuto(false); setAccount('paper') }}>내 모의 계좌</button>
+      {autoAllowed && <button type="button" aria-pressed={auto} onClick={() => setAuto(true)}>모의 자동매매</button>}
     </div>}
-    {!userId ? import.meta.env.VITE_DATA_MODE === 'sample' ? <Ledger key="sample" {...ledger} preview={sampleTrades} />
+    {auto && autoAllowed && userId ? <AutoTrading userId={userId} />
+    : !userId ? import.meta.env.VITE_DATA_MODE === 'sample' ? <Ledger key="sample" {...ledger} preview={sampleTrades} />
       : <section className="panel portfolio-empty"><h2>로그인이 필요합니다</h2><p>내 계좌 기록은 로그인한 뒤 사용할 수 있습니다.</p></section>
     : view.data && account ? <>
       {view.failed && <p className="data-message" data-state="error" role="alert">최신 내용을 확인하지 못해 마지막으로 불러온 계좌를 표시합니다. {retry}</p>}

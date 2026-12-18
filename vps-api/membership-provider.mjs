@@ -146,6 +146,10 @@ export function createMembership({
     orders(operation, args) {
       return rest('rpc/finance_order_' + operation, {}, { method: 'POST', body: args, failureCode: 'ORDERS_UNAVAILABLE' })
     },
+    // Paper auto-trading accounts, orders and valuations. A missing table or function reads as "unavailable", never as "no accounts".
+    autotrade(operation, args) {
+      return rest('rpc/finance_auto_' + operation, {}, { method: 'POST', body: args, failureCode: 'AUTOTRADE_UNAVAILABLE' })
+    },
     // Daily account valuations. A missing table or function reads as "unavailable", never as an account without history.
     valuation(operation, args) {
       return rest('rpc/finance_valuation_' + operation, {}, { method: 'POST', body: args, failureCode: 'VALUATIONS_UNAVAILABLE' })

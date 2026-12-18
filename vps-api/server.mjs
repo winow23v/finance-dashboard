@@ -32,6 +32,7 @@ import { registerPortfolio } from './portfolio-provider.mjs'
 import { registerChallenge } from './challenge-provider.mjs'
 import { registerJournal } from './journal-provider.mjs'
 import { registerOrders } from './order-provider.mjs'
+import { createAutoTrader, registerAutoTrading } from './autotrade-provider.mjs'
 import { createValuationJob, registerValuations } from './valuation-provider.mjs'
 import { ProviderError, withHealthMetadata } from './public-provider.mjs'
 import { createIndexSnapshot, marketIndices } from './market-index-provider.mjs'
@@ -122,6 +123,10 @@ export async function buildApp({
   orderEveryMs = 0,
   // Daily account valuation job (FINANCE_DAILY_VALUATION=1). 0 keeps it off; the read route exists either way.
   valuationEveryMs = 0,
+  // Paper auto-trading (AUTOTRADE_ENABLED=1, off by default): how often the strategy runner passes. Without the switch no account can
+  // be started and nothing runs; the owner-only routes exist either way.
+  autoTradeEveryMs = 0,
+  autoTradeEnabled = false,
   discoveryFile,
   usMasterFile,
   tossDiscoveryFiles,
@@ -752,6 +757,26 @@ export async function buildApp({
       supported: { KR: Boolean(memberKrx?.screenerSeries), US: Boolean(memberUs?.screenerSeries) },
       stale: { KR: memberKrx?.screenerStale && (() => memberKrx.screenerStale()) },
     }))
+    // Paper auto-trading reads the daily bars and the discovery result this process already holds; it calls no outside service.
+    const toBars = bars => bars.map(({ tradingDate, open, high, low, close, volume }) => ({ date: tradingDate, open, high, low, close, volume }))
+    const autoTrader = createAutoTrader({ membership, log,
+      candidates: async market => {
+        const view = (await discovery.view({
+          supported: { KR: Boolean(memberKrx?.screenerSeries), US: Boolean(memberUs?.screenerSeries) },
+          stale: { KR: memberKrx?.screenerStale && (() => memberKrx.screenerStale()) } })).markets[market]
+        return view?.rows ? { status: view.status, tradingDate: view.tradingDate, partial: Boolean(view.partial), rows: view.rows } : null
+      },
+      load: async (market, symbol) => {
+        if (market === 'KR') {
+          const data = await memberKrx?.stockHistory(symbol)
+          if (!data || data.reason || data.history?.completeness !== 'complete') return { reason: 'unavailable' }
+          return { name: data.name, exchange: 'XKRX', board: data.market, bars: toBars(data.history.bars) }
+        }
+        const data = await memberUs?.stock(symbol)
+        if (!data || data.status === 'unavailable' || data.reason || data.history?.completeness !== 'complete') return { reason: 'unavailable' }
+        return { name: symbol, exchange: 'XNAS', board: null, bars: toBars(data.history.bars) }
+      } })
+    registerAutoTrading(app, { membership, trader: autoTrader, enabled: autoTradeEnabled, everyMs: autoTradeEveryMs })
     const owner = request => Boolean(membership.isAdmin(request.memberUser?.id))
     // Signals follow newly collected bars without waiting for a member to open the screen. The check reads saved
     // files only, and a market is recalculated only when its data version changed.
@@ -1069,6 +1094,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       challengeSettleMs: 60_000,
       orderEveryMs: 30_000,
       valuationEveryMs: process.env.FINANCE_DAILY_VALUATION === '1' ? 30 * 60_000 : 0,
+      autoTradeEnabled: process.env.AUTOTRADE_ENABLED === '1',
+      autoTradeEveryMs: process.env.AUTOTRADE_ENABLED === '1' ? 10 * 60_000 : 0,
       discoveryFile: process.env.FINANCE_MEMBER_KRX === '1' ? join(memberKrxCacheDir(), 'discovery-v1.json') : undefined,
       usMasterFile: process.env.FINANCE_MEMBER_KRX === '1' ? join(memberKrxCacheDir(), 'toss-us-master-v1.json') : undefined,
       tossDiscoveryFiles: process.env.FINANCE_MEMBER_KRX === '1'

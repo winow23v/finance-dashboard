@@ -60,7 +60,9 @@ VALUATION = MIGRATIONS / '202612200001_finance_account_valuations.sql'
 VALUATION_TABLE = 'finance_account_valuations'
 VALUATION_FUNCTIONS = ['finance_valuation_targets(uuid,integer)', 'finance_valuation_save(uuid,text,uuid,integer,jsonb)', 'finance_valuation_read(uuid,text,uuid)']
 ORDERS = MIGRATIONS / '202612210001_finance_limit_orders.sql'
-AFTER_DENY = [WORKSPACE, CONSENT, PORTFOLIO, CHALLENGE, CHALLENGE_GUARD, JOURNAL, VALUATION, ORDERS]
+AUTO = MIGRATIONS / '202612220001_finance_auto_trading.sql'
+AUTO_TABLES = ['finance_auto_accounts', 'finance_auto_positions', 'finance_auto_orders', 'finance_auto_valuations']
+AFTER_DENY = [WORKSPACE, CONSENT, PORTFOLIO, CHALLENGE, CHALLENGE_GUARD, JOURNAL, VALUATION, ORDERS, AUTO]
 
 
 def migration_order():
@@ -1007,6 +1009,29 @@ where c.relkind='r' and (n.nspname in ('auth','supabase_migrations') or (n.nspna
         after_o = schema()
         sql('set role postgres;\n' + ORDERS.read_text(), 'finance_orders already exists')
         assert schema() == after_o
+        # Paper auto-trading migration 202612220001 (prepared, never applied to production): four new tables and finance_auto_* functions,
+        # nothing existing touched. Behaviour is rehearsed in vps-api/autotrade.test.mjs; here: atomic apply, RLS/deny, least privilege, exact rollback.
+        before_a_data = fingerprint()
+        failure = re.sub(r'\ncommit;\s*$', '\nselect 1/0;\ncommit;\n', AUTO.read_text())
+        sql('set role postgres;\n' + failure, 'division by zero')
+        assert schema() == after_o and fingerprint() == before_a_data
+        sql('set role postgres;\n' + AUTO.read_text())
+        assert [x for x in fingerprint().splitlines() if 'finance_auto' not in x] == before_a_data.splitlines()
+        sql(deny_result_sql(DENY_TABLES + PORTFOLIO_TABLES + CHALLENGE_TABLES + [VALUATION_TABLE, 'finance_orders'] + AUTO_TABLES, 'earlier deny policies plus orders and auto-trading'))
+        sql(deny_policy_sql(AUTO_TABLES))
+        sql(check("(select array_agg(a.privilege_type::text order by a.privilege_type) from aclexplode((select relacl from pg_class where oid='public.finance_auto_accounts'::regclass)) a"
+                  " where a.grantee='service_role'::regrole)=array['INSERT','SELECT','UPDATE']", 'finance_auto_accounts service_role least privilege (no delete)'))
+        sql(check("(select array_agg(a.privilege_type::text order by a.privilege_type) from aclexplode((select relacl from pg_class where oid='public.finance_auto_valuations'::regclass)) a"
+                  " where a.grantee='service_role'::regrole)=array['INSERT','SELECT']", 'finance_auto_valuations service_role insert and select only'))
+        sql(check("(select bool_and(not prosecdef and proconfig=array['search_path=\"\"']) from pg_proc where pronamespace='public'::regnamespace and proname like 'finance_auto%')", 'auto-trading functions invoker, empty search_path'))
+        sql(check("not exists (select 1 from pg_proc p, aclexplode(p.proacl) a where p.pronamespace='public'::regnamespace and p.proname like 'finance_auto%' and a.grantee in (0, 'anon'::regrole, 'authenticated'::regrole))", 'auto-trading functions closed to clients'))
+        after_a = schema()
+        sql('set role postgres;\n' + AUTO.read_text(), 'finance_auto_accounts already exists')
+        assert schema() == after_a
+        sql('set role postgres;\n' + (HERE / 'autotrade/rollback-202612220001.sql').read_text())
+        assert schema() == after_o and fingerprint() == before_a_data
+        summary['autoTradingMigrationSha256'] = hashlib.sha256(AUTO.read_bytes()).hexdigest()
+        summary['autoTradingMigrationRlsGrantsDenyAtomicRollback'] = 'PASS'
         sql('set role postgres;\n' + (HERE / 'orders/rollback-202612210001.sql').read_text())
         assert schema() == before_o and fingerprint() == before_o_data
         summary['ordersMigrationSha256'] = hashlib.sha256(ORDERS.read_bytes()).hexdigest()
