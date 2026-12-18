@@ -111,6 +111,12 @@ export function createUsMarketProvider({ root, queue, clock = Date.now }) {
   const asBars = bars => bars.map(({ tradingDate, open, high, low, close, volume }) => ({ date: tradingDate, open, high, low, close, volume }))
 
   return {
+    // The unadjusted daily bars of a stock: what a past trade really paid (the analysis bars are dividend-adjusted).
+    async executionBars(symbol) {
+      if (!tickerPattern.test(symbol)) return null
+      const result = await read(symbol, false)
+      return result.raw ? result.raw.map(({ tradingDate, open, high, low, close, volume }) => ({ date: tradingDate, open, high, low, close, volume })) : null
+    },
     // Closes for a valuation day, from the collected files only. The session is the last S&P 500 bar on or before `date`;
     // until the index shows that the day is over (a bar of it, or a next session later than it) the answer is pending.
     async closesOn(date, symbols) {
