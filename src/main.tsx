@@ -7,6 +7,8 @@ import 'sonner/dist/styles.css'
 import './styles/base.css'
 import './styles/motion.css'
 import './styles/cockpit.css'
+import './styles/displayCurrency.css'
+import './styles/verified-ui.css'
 import { installRouter } from './services/routes'
 import { installModalHistory } from './services/modalHistory'
 

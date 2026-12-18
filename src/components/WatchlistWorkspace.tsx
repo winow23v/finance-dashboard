@@ -1,3 +1,4 @@
+import { DisplayPrice } from './DisplayCurrency'
 import { track } from '../services/analytics'
 import { navigate } from '../services/routes'
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -248,7 +249,6 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
             const profile = item.market === 'KR' ? profiles.get(item.symbol) : undefined
             const expanded = open === section.id + key
             const currency = item.market === 'KR' ? 'KRW' : 'USD'
-            const price = quote ? (currency === 'USD' ? '$' + financialNumber(quote.price, 2) : financialNumber(quote.price, 0) + '원') : '—'
             const themes = categoryOf(key).themes
             return <Fragment key={key}><tr data-open={expanded || undefined} className="ws-row" onClick={event => {
               // The whole card opens the stock; its own controls and links keep their action.
@@ -259,7 +259,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
                 <small>{item.symbol} · {observations.get(marketSymbolKey(item))?.segment ?? (item.market === 'KR' ? '국내' : '미국')}{themes.length > 0 && ` · 테마 ${themes.join(', ')}`}</small></div>
                 {(() => { const recent = observations.get(marketSymbolKey(item))?.recent
                   return recent && <SparklineSvg values={recent.closes} from={recent.from} to={recent.to} /> })()}</div></th>
-              <td data-label="현재가" className="num-col">{price}{quote && (() => {
+              <td data-label="현재가" className="num-col"><DisplayPrice value={quote?.price} currency={currency} />{quote && (() => {
                 const live = observations.get(marketSymbolKey(item))?.live
                 return <><small>{quote.live ? <><time dateTime={quote.live.observedAt}>{liveLabel(quote.live.observedAt)}</time>{quote.changePercent === null && ' · 등락 기준 미확인'}</>
                   : <><time dateTime={quote.tradingDate}>{quote.tradingDate}</time> 종가{quote.delayed && <b> · 공급 지연</b>}</>}</small>
@@ -304,7 +304,7 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
             </td></tr>}
           </Fragment>
           })}</tbody>
-        </table> : <p className="state ws-empty">조건에 맞는 종목이 없습니다.</p>)}
+        </table> : <div className="state ws-empty"><p>조건에 맞는 종목이 없습니다.</p>{(words.length > 0 || move !== 'all') && <div className="ui-empty-actions"><button className="button" type="button" onClick={() => { setFilter(''); setMove('all') }}>필터 초기화</button></div>}</div>)}
       </section>
     })}
   </div>

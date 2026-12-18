@@ -1,0 +1,15 @@
+.progressive-list-actions {
+  display: flex;
+  justify-content: center;
+  margin-block-start: 8px;
+}
+.progressive-list-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 44px;
+  max-width: 100%;
+  white-space: nowrap;
+  font-size: 14px;
+}

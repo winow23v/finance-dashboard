@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ShowMore } from '../ui/ShowMore'
+import { ProgressiveList } from '../ui/ProgressiveList'
 import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react'
 import { InfoTip } from '../InfoTip'
 import { coveredYears } from '../../services/marketEvents'
@@ -15,11 +15,11 @@ type View = 'calendar' | 'list'
 
 function EntryList({ entries, today, empty }: { entries: CalendarEntry[]; today: string; empty: string }) {
   if (!entries.length) return <p className="state" role="status">{empty}</p>
-  return <ShowMore key={entries[0].date} items={entries}>{rows => <ul className="market-calendar-list">{rows.map(entry => <li key={entry.date + entry.market + entry.title} data-kind={entry.dot}>
+  return <ProgressiveList key={entries[0].date} rows={entries}>{rows => <ul className="market-calendar-list">{rows.map(entry => <li key={entry.date + entry.market + entry.title} data-kind={entry.dot}>
     <span className="market-calendar-when"><time dateTime={entry.date}>{entry.date.slice(5)}</time><small className="num">{dDay(entry.date, today)}</small></span>
     <span className="market-calendar-what"><strong>{entry.title}</strong>
       <small>{entry.market === 'KR' ? '한국' : '미국'} · {entry.time} · <span data-status={entry.status}>{entry.status}</span></small></span>
-  </li>)}</ul>}</ShowMore>
+  </li>)}</ul>}</ProgressiveList>
 }
 
 /** Published release and meeting dates (through the API) together with the exchange dates the app already keeps. */

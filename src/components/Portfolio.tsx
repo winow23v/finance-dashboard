@@ -1,5 +1,6 @@
-import { followEntry, readEntry, rememberEntry } from '../services/routes'
-import { ShowMore } from './ui/ShowMore'
+import { followEntry, href, readEntry, rememberEntry } from '../services/routes'
+import { ProgressiveList } from './ui/ProgressiveList'
+import { useDisplayCurrency } from './DisplayCurrency'
 import { FxBasis, type FxBasisInfo } from './FxBasis'
 import { track } from '../services/analytics'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -127,14 +128,16 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
   }, [queued, account, preview, onQueued])
   const [calculator, setCalculator] = useState<Valued | null>(null)
   const [dialog, setDialog] = useState<{ kind: 'topup' } | { kind: 'deposits' } | { kind: 'reset' } | { kind: 'delete'; trade: Transaction } | null>(null)
-  const [view, setView] = useState<'krw' | 'usd' | 'split'>('krw')
+  // 원화/달러 is the choice shared with the price lists; 통화별 is a view of this screen only.
+  const { primary, setPrimary } = useDisplayCurrency()
+  const [byCurrency, setByCurrency] = useState(false)
   const open = valued.filter(row => row.quantity > 0)
   const combined = combinedKrw(totals, usdKrw)
   // Exchange-rate controls and notes only matter while a dollar position is held.
   const usdHeld = open.some(row => row.currency === 'USD')
-  const split = usdHeld && view === 'split'
+  const split = usdHeld && byCurrency
   // A display choice only: won totals divided by today's rate. Records, realized profit and returns stay as they are.
-  const dollar = view === 'usd' && !!usdKrw
+  const dollar = !split && primary === 'USD' && !!usdKrw
   const money = (krw: number, signed = false) => dollar ? formatMoney(krw / usdKrw!, 'USD', signed) : formatMoney(krw, 'KRW', signed)
   // Booked profit stays in its own currency: it is never added to the unrealized figure or converted at today's rate.
   const realized = totals.filter(total => transactions.some(tx => tx.side === 'sell' && tx.currency === total.currency))
@@ -216,6 +219,7 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
       <p>{paper ? '가상 자금을 충전한 뒤 매수·매도를 연습할 수 있습니다. 실제 결제는 발생하지 않습니다.' : '매수·매도 기록을 추가하면 보유 종목, 평가손익, 보유 주식 내 비중을 자동으로 계산합니다.'}</p>
       <div className="member-actions">
         {paper ? topupButton : <button type="button" className="button button-primary" onClick={() => setSheet({ stock: null, side: 'buy' })}><Plus size={16} aria-hidden="true" /> 첫 거래 추가하기</button>}
+        <a className="text-link" href={href('domestic')}>시세 보러 가기 →</a>
       </div>
     </section>
   </> : <>
@@ -224,9 +228,9 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
         <header className="side-card-head">
           <h2 id={account + '-total'}><Wallet size={16} strokeWidth={1.75} aria-hidden="true" />{preview ? '샘플 평가금액' : paper ? '모의 계좌 총자산' : '총 평가금액'}</h2>
           {(usdKrw || usdHeld) && <div className="segmented segmented-sm" role="group" aria-label="통화 보기">
-            <button type="button" aria-pressed={!split && !dollar} onClick={() => setView('krw')}>원화</button>
-            {usdKrw && <button type="button" aria-pressed={dollar} onClick={() => setView('usd')}>달러</button>}
-            {usdHeld && <button type="button" aria-pressed={split} onClick={() => setView('split')}>통화별</button>}
+            <button type="button" aria-pressed={!split && !dollar} onClick={() => { setPrimary('KRW'); setByCurrency(false) }}>원화</button>
+            {usdKrw && <button type="button" aria-pressed={dollar} onClick={() => { setPrimary('USD'); setByCurrency(false) }}>달러</button>}
+            {usdHeld && <button type="button" aria-pressed={split} onClick={() => setByCurrency(true)}>통화별</button>}
           </div>}
         </header>
         {split ? <dl className="currency-totals">{totals.map(total => <div key={total.currency}>
@@ -314,10 +318,15 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
           <p><strong>계산 기준</strong> 평가금액 = 현재가 × 수량. 시세를 확인하지 못한 종목은 평가하지 않습니다.</p>
         </DataSourceInfo>}</h2>
           {paper && <p>모의 계좌는 실전 자산에 합산하지 않습니다.</p>}</div>
-        {!preview && <button type="button" className="button button-primary" onClick={() => setSheet({ stock: null, side: 'buy' })}><Plus size={16} aria-hidden="true" />거래 추가</button>}
+        {!preview && open.length > 0 && <button type="button" className="button button-primary" onClick={() => setSheet({ stock: null, side: 'buy' })}><Plus size={16} aria-hidden="true" />거래 추가</button>}
       </div>
-      {open.length === 0 ? <p className="state" role="status">보유 종목이 없습니다. ‘거래 추가’로 첫 거래를 기록하세요.</p>
-        : <ShowMore key={account} items={open}>{shownRows => <table className="data-table holdings-table">
+      {open.length === 0 ? <div className="state"><p role="status">보유 종목이 없습니다.</p>
+        {!preview && <div className="ui-empty-actions">
+          <button type="button" className="button button-primary" onClick={() => setSheet({ stock: null, side: 'buy' })}><Plus size={16} aria-hidden="true" />거래 추가</button>
+          <a className="text-link" href={href('domestic')}>시세 보러 가기 →</a>
+        </div>}
+      </div>
+        : <ProgressiveList key={account} rows={open}>{shownRows => <table className="data-table holdings-table">
           <thead><tr><th scope="col">종목</th><th scope="col">수량</th><th scope="col">평균단가</th><th scope="col">현재가</th><th scope="col">매입금액</th><th scope="col">평가금액</th><th scope="col">평가손익</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
           <tbody>{shownRows.map(row => <tr key={row.key}>
             <th scope="row"><a href={stockHref(row)}>{ownerName(row) ?? row.name ?? row.symbol}</a><small>{row.market === 'KR' ? '국내' : '미국'} · {row.symbol} · {row.currency}</small></th>
@@ -335,7 +344,7 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
               <a className="button button-sm" href={stockHref(row)}>차트 분석</a>
             </td>
           </tr>)}</tbody>
-        </table>}</ShowMore>}
+        </table>}</ProgressiveList>}
       {errors.length > 0 && <p className="data-message" data-state="error" role="status">계산에서 제외된 기록 {errors.length}건 (보유 수량 초과 매도). 거래 내역에서 매수 기록을 확인하거나 해당 매도를 수정해 주세요.</p>}
     </section>
 
@@ -343,7 +352,7 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
 
     {transactions.length > 0 && <section className="panel" aria-labelledby={account + '-history'}>
       <div className="panel-heading"><h2 id={account + '-history'}>거래 내역 · 복기</h2><p>{transactions.length}건</p></div>
-      <ShowMore key={account} items={[...transactions].sort((a, b) => b.date.localeCompare(a.date))}>{recent => <ul className="transaction-list">{recent.map(tx => <li key={tx.id}>
+      <ProgressiveList key={account} rows={[...transactions].sort((a, b) => b.date.localeCompare(a.date))}>{recent => <ul className="transaction-list">{recent.map(tx => <li key={tx.id}>
         <div>
           <span className="num">{tx.date}</span> <b className={tx.side === 'buy' ? 'up' : 'down'}>{tx.side === 'buy' ? '매수' : '매도'}</b>{' '}
           {ownerName(tx) ?? tx.name ?? tx.symbol} <span className="num">{quantityText(tx.quantity)}주 @ {formatMoney(tx.price, tx.currency)}</span>
@@ -357,7 +366,7 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
             onClick={() => setSheet({ stock: { market: tx.market, exchange: tx.exchange, symbol: tx.symbol, name: tx.name ?? tx.symbol, currency: tx.currency }, side: tx.side, trade: tx })}><Pencil size={15} aria-hidden="true" /></button>
           {!orderTrades.has(tx.id) && <button type="button" className="icon-button" aria-label="거래 삭제" title="거래 삭제" onClick={() => setDialog({ kind: 'delete', trade: tx })}><Trash2 size={15} aria-hidden="true" /></button>}
         </div>}
-      </li>)}</ul>}</ShowMore>
+      </li>)}</ul>}</ProgressiveList>
       <p className="heatmap-meta">{paper ? '배당과 환전 수수료는 반영하지 않는 연습용 계산입니다.' : '배당·환전 손익은 반영하지 않는 기록용 계산입니다.'}</p>
     </section>}
 

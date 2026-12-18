@@ -1,3 +1,4 @@
+import { QuoteStatus } from '../ui/QuoteStatus'
 import { useContext } from 'react'
 import { ArrowUpRight, Radar } from 'lucide-react'
 import { href } from '../../services/routes'
@@ -70,6 +71,7 @@ export function SignalWidget({ live, signedIn, first = 'KR', trading = false }: 
           : !data ? <p className="side-empty" role="status">신호를 불러오지 못했습니다. 신호 0건이 아닙니다.</p>
             : !judged ? <p className="side-empty" role="status">판정에 필요한 데이터가 없습니다. 신호 0건이 아닙니다.</p>
               : <>
+                <QuoteStatus mode={result.refreshFailed ? 'failed' : markets.some(market => data.markets[market].status === 'stale') ? 'delayed' : 'judged'} observedAt={data.computedAt} />
                 <dl className="signal-summary">{groups.map(([id, label, value]) =>
                   <div key={id} data-field={id === 'down' ? 'risk' : id}><dt>{label}</dt><dd className="num">{count(value)}{unique ? '종목' : '건'}</dd></div>)}</dl>
                 <p className="heatmap-meta">최신 확정 일봉 기준 · {markets.map(market => {

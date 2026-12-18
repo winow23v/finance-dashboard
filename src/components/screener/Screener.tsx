@@ -1,7 +1,9 @@
+import { QuoteStatus } from '../ui/QuoteStatus'
 import { lazy, Suspense, useContext, useEffect, useState } from 'react'
 import { BookOpen } from 'lucide-react'
 import { categories, interleave, loadPrefs, marketFilters, marketName, savePrefs, selectedMarkets, signals, stateNames, useScreenList, useScreenOverview,
   signalAge, type MarketMeta, type ScreenMarket, type ScreenOverview, type ScreenPrefs, type ScreenRow, type SignalState } from '../../services/screener'
+import { listPreviewSize } from '../ui/ProgressiveList'
 import { LoadingSkeleton } from '../LoadingSkeleton'
 import { WatchContext } from '../watch/WatchStar'
 import { ScreenerRow } from './ScreenerRow'
@@ -14,7 +16,6 @@ import { followEntry, readEntry, rememberEntry } from '../../services/routes'
 const screenTabs = ['signals', 'discovery', 'backtest'] as const
 const sharedBase = '/api/v1/screener'
 
-const preview = 5
 // What a category chip counts as meeting its rule; approaching and lost rows are left to the state view.
 const metStates: readonly SignalState[] = ['confirmed', 'held']
 
@@ -33,7 +34,7 @@ function MarketNote({ market, meta }: { market: ScreenMarket; meta: MarketMeta }
 /** All rows of one signal or state, read only when the reader asks for them. */
 function FullList({ path, markets, showAll, states, expected }: { path: string; markets: ScreenMarket[]; showAll: boolean; states?: readonly SignalState[]; expected?: number }) {
   const result = useScreenList(path)
-  const [limit, setLimit] = useState(showAll ? 100 : preview)
+  const [limit, setLimit] = useState(showAll ? 100 : listPreviewSize)
   if (!result) return <LoadingSkeleton message="신호 목록을 불러오는 중입니다." shape="rows" />
   if (!result.data) return <p className="state" role="status">신호 목록을 불러오지 못했습니다.</p>
   const items = interleave(markets.map(market => result.data!.items.filter(row => row.m === market && (!states || states.includes(row.st)))))
@@ -73,8 +74,8 @@ export function Category({ id, name, data, markets, base = sharedBase }: { id: s
     {all ? <FullList key={active} path={base + '/signals/' + active} markets={markets} showAll states={metStates} expected={count(active)} />
         : !count(active) ? <p className="state" role="status">{nothing ? '판정에 필요한 데이터가 없어 판정하지 못했습니다(조건 충족 0건이 아닙니다).'
           : '조건을 충족한 종목이 없습니다.' + (unjudged(active) ? ` 데이터가 부족한 ${unjudged(active).toLocaleString('ko-KR')}종목은 미판정입니다.` : '')}</p>
-          : <ul className="screen-list">{rows.slice(0, preview).map(row => <ScreenerRow key={row.m + row.s} row={row} />)}</ul>}
-    {count(active) > preview && <button type="button" className="button button-sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? '접기' : `전체 보기 (${count(active)})`}</button>}
+          : <ul className="screen-list">{rows.slice(0, listPreviewSize).map(row => <ScreenerRow key={row.m + row.s} row={row} />)}</ul>}
+    {(all || count(active) > Math.min(rows.length, listPreviewSize)) && <button type="button" className="button button-sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? '접기' : `전체 보기 (${count(active)})`}</button>}
   </section>
 }
 
@@ -128,7 +129,8 @@ export function Screener({ live, signedIn, owner = false }: { live: boolean; sig
             : <>
               <div className="screen-meta heatmap-meta">
                 {markets.map(market => <MarketNote key={market} market={market} meta={data.markets[market]} />)}
-                <p>갱신 {new Date(data.computedAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' })} KST · 신호 {total!.hits.toLocaleString('ko-KR')}건 · 종목 {total!.symbols.toLocaleString('ko-KR')}개</p>
+                <QuoteStatus mode={result.refreshFailed ? 'failed' : markets.some(market => data.markets[market].status === 'stale') ? 'delayed' : 'judged'} observedAt={data.computedAt} />
+                <p>신호 {total!.hits.toLocaleString('ko-KR')}건 · 종목 {total!.symbols.toLocaleString('ko-KR')}개</p>
               </div>
               {prefs.view === 'state' ? <States data={data} markets={markets} />
                 : categories.map(category => category.id !== 'flow'

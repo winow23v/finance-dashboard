@@ -1,5 +1,7 @@
+import { DisplayCurrencyToggle, DisplayPrice } from './DisplayCurrency'
+import { QuoteStatus } from './ui/QuoteStatus'
+import { ProgressiveList } from './ui/ProgressiveList'
 import { WatchStar } from './watch/WatchStar'
-import { ShowMore } from './ui/ShowMore'
 import { useEffect, useState, type ReactNode } from 'react'
 import { financialNumber, financialPercent, shareVolume } from '../services/financialNumbers'
 import { formatWon } from '../services/formatWon'
@@ -7,7 +9,7 @@ import { stockHref } from '../services/marketListings'
 import { cachedName, pendingNameLabel, rememberNames, useSymbolNames } from '../services/symbolNames'
 import { readTossShared, useTossIndices } from '../services/tossIndicesShared'
 import { onMemberDataReset } from '../services/requestCache'
-import { indexName, kstStamp, parseTossRanking, rankingPath, rankingViews, sessionLabel, type TossRankRow } from '../services/tossMarket'
+import { indexName, parseTossRanking, rankingPath, rankingViews, sessionLabel, type TossRankRow } from '../services/tossMarket'
 
 // Rendered by App only for the owner account, so other users never call /api/v1/toss/*.
 // Toss current values and KRX confirmed closes are shown separately and never merged into one list.
@@ -80,7 +82,7 @@ function Row({ row, view }: { row: TossRankRow; view: typeof rankingViews[number
       <small>{[row.listedMarket, row.symbol].filter(Boolean).join(' · ')}</small>
     </a>
     <span className="toss-rank-value">
-      <span>{row.price === null ? '가격 미제공' : financialNumber(row.price, 0) + '원'} <span className={movement(row.changePercent)}>{row.changePercent === null ? '' : financialPercent(row.changePercent, true)}</span></span>
+      <span><DisplayPrice value={row.price} currency="KRW" fallback="가격 미제공" /></span><span className={movement(row.changePercent)}>{row.changePercent === null ? '' : financialPercent(row.changePercent, true)}</span>
       {view === 'turnover' && <small>거래대금 {formatWon(row.tradingAmount)}</small>}
       {view === 'volume' && <small>거래량 {shareVolume(row.tradingVolume)}</small>}
     </span>
@@ -109,16 +111,17 @@ export function TossRankings({ revision, fallback }: { revision: number; fallbac
     <p className="heatmap-meta" role="status">토스 순위를 사용할 수 없어 KRX 확정 종가 기준 순위를 표시합니다.</p>
     {fallback}
   </>
-  return <section className="panel toss-market" aria-label="실시간 순위">
-    <div className="section-heading"><h2>실시간 순위 <small>토스증권 20위</small></h2></div>
+  return <section className="panel toss-market" aria-label="종목 순위">
+    <div className="section-heading ui-list-heading"><h2>종목 순위 <small>토스증권 20위</small></h2><DisplayCurrencyToggle /></div>
     <div className="periods" role="group" aria-label="순위 기준">
       {rankingViews.map(item => <button key={item.key} type="button" aria-pressed={key === item.key} onClick={() => setKey(item.key)}>{item.label}</button>)}
     </div>
     {!result ? <p className="state" role="status">순위를 불러오는 중입니다.</p>
       : !result.data ? <p className="state" role="status">토스 순위를 사용할 수 없습니다.</p>
         : <>
-          <p className="heatmap-meta">{closed && `${session.phase === 'holiday' ? '휴장' : '장 마감'} · 마지막 집계 · `}{view.basis} · 토스 집계 {kstStamp(result.data.rankedAt)}{result.failed ? ' · 갱신 실패, 이전 값' : result.kept ? ' · 이전에 받은 값, 새로 읽는 중' : ''}</p>
-          {result.data.rankings.length ? <ShowMore key={key} items={result.data.rankings}>{rows => <ol className="stock-list ranking-list">{rows.map(row => <Row key={row.symbol} row={row} view={key} />)}</ol>}</ShowMore>
+          <QuoteStatus mode={result.failed ? 'failed' : result.kept ? 'delayed' : session?.phase === 'holiday' ? 'holiday' : closed ? 'closed' : 'observed'} observedAt={result.data.rankedAt} />
+          <p className="heatmap-meta">{view.basis} · 토스증권{result.failed ? ' · 이전 값' : ''}</p>
+          {result.data.rankings.length ? <ProgressiveList key={key} rows={result.data.rankings}>{visible => <ol className="stock-list ranking-list">{visible.map(row => <Row key={row.symbol} row={row} view={key} />)}</ol>}</ProgressiveList>
             : <p className="state" role="status">집계된 순위가 없습니다.</p>}
         </>}
   </section>

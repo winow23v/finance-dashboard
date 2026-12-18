@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { ShowMore } from './ui/ShowMore'
+import { ProgressiveList } from './ui/ProgressiveList'
 import { CircleCheck, Plus, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
 import { abandonChallenge, challengeView, joinChallenge, loadChallenge, readChallengeDetail, subscribeChallenge, tradeChallenge } from '../services/challengeApi'
@@ -317,7 +317,7 @@ function Running({ challenge, view, loading, userId, live, usdKrw, now }: { chal
     <section className="panel" aria-labelledby="challenge-holdings">
       <div className="panel-heading"><h2 id="challenge-holdings">보유 종목</h2></div>
       {open.length === 0 ? <p className="state" role="status">보유 종목이 없습니다.{trading ? ' ‘매수·매도’로 첫 거래를 해보세요.' : ''}</p>
-        : <ShowMore key={challenge.id} items={open}>{shownRows => <table className="data-table holdings-table">
+        : <ProgressiveList key={challenge.id} rows={open}>{shownRows => <table className="data-table holdings-table">
           <thead><tr><th scope="col">종목</th><th scope="col">수량</th><th scope="col">평균단가</th><th scope="col">현재가</th><th scope="col">매입금액</th><th scope="col">평가금액</th><th scope="col">평가손익</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
           <tbody>{shownRows.map(row => <tr key={row.key}>
             <th scope="row"><a href={stockHref(row)}>{ownerName(row) ?? row.name ?? row.symbol}</a><small>{row.market === 'KR' ? '국내' : '미국'} · {row.symbol} · {row.currency}</small></th>
@@ -335,7 +335,7 @@ function Running({ challenge, view, loading, userId, live, usdKrw, now }: { chal
               <a className="button button-sm" href={stockHref(row)}>차트 분석</a>
             </td>
           </tr>)}</tbody>
-        </table>}</ShowMore>}
+        </table>}</ProgressiveList>}
       {errors.length > 0 && <p className="data-message" data-state="error" role="status">계산에서 제외된 기록 {errors.length}건이 있습니다.</p>}
     </section>
 
@@ -374,7 +374,7 @@ function TradeList({ trades }: { trades: ChallengeData['trades'] }) {
   if (!trades.length) return null
   return <section className="panel" aria-labelledby="challenge-history-list">
     <div className="panel-heading"><h2 id="challenge-history-list">거래 내역</h2><p>{trades.length}건</p></div>
-    <ShowMore items={[...trades].reverse()}>{recent => <ul className="transaction-list">{recent.map(tx => <li key={tx.id}><div>
+    <ProgressiveList rows={[...trades].reverse()}>{recent => <ul className="transaction-list">{recent.map(tx => <li key={tx.id}><div>
       <span className="num">{kstText(tx.executedAt)}</span> <b className={tx.side === 'buy' ? 'up' : 'down'}>{tx.side === 'buy' ? '매수' : '매도'}</b>{' '}
       {ownerName(tx) ?? tx.name ?? tx.symbol} <span className="num">{quantityText(tx.quantity)}주 @ {formatMoney(tx.price, tx.currency)}</span>
       <small className="num">체결 금액 {won(tx.amountKrw)}{charges(tx) > 0 && ` · 수수료·세금 ${formatMoney(charges(tx), tx.currency)}`}</small>
@@ -387,7 +387,7 @@ function TradeList({ trades }: { trades: ChallengeData['trades'] }) {
           {tx.fxRate && tx.fxSource && <p><strong>환율 출처</strong> {tx.fxSource}</p>}
         </DataSourceInfo></small>
       {tx.memo && <p className="trade-review">{tx.memo}</p>}
-    </div></li>)}</ul>}</ShowMore>
+    </div></li>)}</ul>}</ProgressiveList>
   </section>
 }
 

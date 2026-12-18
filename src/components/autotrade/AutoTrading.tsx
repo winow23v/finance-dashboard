@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ShowMore } from '../ui/ShowMore'
+import { ProgressiveList } from '../ui/ProgressiveList'
 import { toast } from 'sonner'
 import { strategies } from '../../services/discovery'
 import {
@@ -114,12 +114,12 @@ function Account({ account, enabled, onStart, onPause, onHalt, onMode, onStop }:
     {!run && account.status === 'running' && <p className="autotrade-run">서버의 첫 실행을 기다리는 중입니다.</p>}
     <h3>보유 종목</h3>
     {account.positions.length === 0 ? <p className="state" role="status">보유 종목이 없습니다.</p>
-      : <ShowMore items={account.positions}>{positions => <ul className="order-list">{positions.map(position => <li key={position.symbol}>
+      : <ProgressiveList rows={account.positions}>{positions => <ul className="order-list">{positions.map(position => <li key={position.symbol}>
         <div className="order-head"><b>{position.name ?? position.symbol}</b><span className="num">{position.symbol}</span></div>
-        <p className="num">{financialNumber(position.quantity, 0)}주 · 평균 {money(position.avgPrice)} · 취득 {money(position.cost)} · {position.entryDate} 진입</p></li>)}</ul>}</ShowMore>}
+        <p className="num">{financialNumber(position.quantity, 0)}주 · 평균 {money(position.avgPrice)} · 취득 {money(position.cost)} · {position.entryDate} 진입</p></li>)}</ul>}</ProgressiveList>}
     <h3>신호 · 체결 · 보류 이력</h3>
     {account.orders.length === 0 ? <p className="state" role="status">아직 기록된 신호가 없습니다.</p>
-      : <ShowMore items={account.orders}>{orders => <ul className="order-list">{orders.map(order => <OrderRow key={order.id} order={order} money={money} />)}</ul>}</ShowMore>}
+      : <ProgressiveList rows={account.orders}>{orders => <ul className="order-list">{orders.map(order => <OrderRow key={order.id} order={order} money={money} />)}</ul>}</ProgressiveList>}
   </>
 }
 

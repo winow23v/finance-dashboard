@@ -1,0 +1,7 @@
+.quote-status-line { margin: 0 0 .5rem; color: var(--muted); }
+.quote-status-line .status-dot { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ui-list-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+.ui-list-heading > :first-child { margin-inline-end: auto; }
+.ui-empty-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .75rem; }
+.ui-empty-actions :is(button, a) { min-height: 44px; display: inline-flex; align-items: center; }
+.watch-metrics .display-price { min-width: max-content; }

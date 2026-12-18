@@ -1230,7 +1230,7 @@ h2 .info-tip svg { color: inherit; }
   .mobile-menu-groups a[aria-current] { font-weight: 700; }
 }
 @media (max-width: 359.98px) {
-  .app .topbar .top-actions button.icon-button:not(.theme-button, .mobile-menu-trigger, .command-trigger) { display: none; }
+  .app .topbar .top-actions button.icon-button:not(.theme-button, .mobile-menu-trigger, .command-trigger, .command-dialog *) { display: none; }
   .mobile-title { font-size: .9375rem; }
 }
 /* Key figures on phones: the day's change and the account return read at a glance. */
@@ -1527,7 +1527,6 @@ button.trade-calendar-day:hover { border-color: var(--line); }
 @media (max-width: 720px) { .autotrade .bt-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .autotrade-head .member-actions { width: 100%; } }
 
 /* ======== v3.25.1 ======== */
-.show-more { display: flex; justify-self: center; align-self: center; width: max-content; margin: 8px auto 0; }
 .bt-symbol { min-width: 0; }
 .bt-symbol .stock-picker-selected { display: none; }
 .bt-symbol .stock-picker-field > span { color: var(--muted); font-size: .75rem; }

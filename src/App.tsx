@@ -2,6 +2,7 @@ import { FxBasis } from './components/FxBasis'
 import { resolveIndexSnapshot } from './services/indexSnapshot'
 import { useMarketEntry, type MarketAssessment } from './services/useMarketEntry'
 import { LoadingSkeleton } from './components/LoadingSkeleton'
+import { DisplayCurrencyProvider } from './components/DisplayCurrency'
 import { CommandPalette, type PaletteEntry } from './components/CommandPalette'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -571,7 +572,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   // The judged summary leads the economy screen. One position, so moving to an FX address does not remount or re-read it.
   const thermometer = economyPage && isApi && <MacroThermometer usdKrw={usdKrwBasis && { rate: usdKrw?.rate ?? null, ...usdKrwBasis }} tenYear={usRows?.find(row => row.seriesId === 'DGS10')} admin={!sampleMode && !!member?.admin} />
 
-  return <WatchContext.Provider value={{ selected: watchlist, onToggle: toggleWatch, blocked, pending: pendingFavorites }}>
+  return <DisplayCurrencyProvider basis={{ ...usdKrwBasis, rate: usdKrw?.rate ?? null, observationDate: usdKrw?.observationDate ?? null }}><WatchContext.Provider value={{ selected: watchlist, onToggle: toggleWatch, blocked, pending: pendingFavorites }}>
     {/* Outside .app: the toaster renders an empty <section>, which would take a row of the app grid. */}
     <Toaster position="bottom-center" theme={resolvedTheme} closeButton duration={2000} offset={{ bottom: 24 }} mobileOffset={{ bottom: 120 }}
       toastOptions={{ className: 'fd-toast' }} containerAriaLabel="알림" />
@@ -600,7 +601,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         fx={isApi ? usdKrw : fx ? { rate: fx.price, observationDate: null } : undefined}
         items={tickerItems} />
       <div className="top-actions">
-        <CommandPalette entries={paletteEntries} searchListings={isApi ? searchKrxListings : undefined} />
+        <CommandPalette entries={paletteEntries} canTrade={!!screenUser} searchListings={isApi ? searchKrxListings : undefined} />
         <StatusDot tone={tone}>
           {!isApi ? <p>DEMO 모드: 가상 데이터로 화면만 확인합니다.</p> : <>
             {indices.entry?.lastCheck.message && <p>{indices.entry.lastCheck.message}</p>}
@@ -817,7 +818,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           </section>)}
       </nav>
     </dialog>
-  </div></WatchContext.Provider>
+  </div></WatchContext.Provider></DisplayCurrencyProvider>
 }
 
 function SettingSelect<T extends string>({ label, value, options, onChange }: {
