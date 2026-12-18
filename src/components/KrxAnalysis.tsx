@@ -134,7 +134,7 @@ export function KrxAnalysis({ symbol, actions, refresh = 0, onRefreshResult, evi
               {data.fullName && data.fullName !== data.name && data.fullName.replace(/\s*보통주$/, '') !== data.name && <small>{data.fullName}</small>}
               <small>{data.symbol}, {data.market} (XKRX), KRW{data.shareClass && ' / ' + data.shareClass}</small>
             </div>
-            {price.selected ? <StockPrice state={price} closeLabel="KRX 정규장 종가" /> : <p className="state">최신 공식 종가 없음</p>}
+            {price.selected ? <StockPrice state={price} closeLabel="KRX 정규장 종가" scope={data.symbol} /> : <p className="state">최신 공식 종가 없음</p>}
             {actions}
             <div className="analysis-meta">
               {quote && !price.selected?.live && <span><Clock size={14} aria-hidden="true" /> 거래일 <time dateTime={quote.tradingDate}>{quote.tradingDate}</time></span>}

@@ -198,10 +198,14 @@ a.panel, .ranking-list li, .watch-card, .provider-cards > li { transition: backg
 
 /* Weekly mini calendar on the economy summary */
 .week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin: 10px 0 0; padding: 0; list-style: none; }
-.week-strip li { position: relative; display: grid; justify-items: center; gap: 1px; padding: 5px 0 9px; border-radius: 8px; color: var(--muted); font-size: .6875rem; }
+.week-strip li { position: relative; border-radius: 8px; }
+.week-strip li button { position: relative; display: grid; justify-items: center; gap: 1px; width: 100%; min-height: 44px; padding: 5px 0 9px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-size: .6875rem; cursor: pointer; transition: background-color var(--t-fade) ease; }
+.week-strip li button:disabled { cursor: default; }
+.week-strip li button:not(:disabled):hover { background: var(--control); }
 .week-strip li b { color: var(--text); font-size: .875rem; font-weight: 650; }
-.week-strip li[aria-current="date"] { background: var(--control); }
+.week-strip li[aria-current="date"] button { background: var(--control); }
 .week-strip li[aria-current="date"] b { color: var(--accent); }
+.week-strip li[data-picked] button { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .week-strip li i { position: absolute; bottom: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 
 /* Emphasis: key figures read first (price, change, total, return). */

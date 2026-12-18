@@ -255,10 +255,10 @@ export function WatchlistWorkspace({ selected, onToggle, blocked, observations, 
               if ((event.target as HTMLElement).closest('a,button,select,input,textarea,label') || window.getSelection()?.toString()) return
               navigate(stockHref(item))
             }}>
-              <th scope="row"><a href={stockHref(item)} className="ws-name">{nameOf(key)}</a>
-                <small>{item.symbol} · {observations.get(marketSymbolKey(item))?.segment ?? (item.market === 'KR' ? '국내' : '미국')}{themes.length > 0 && ` · 테마 ${themes.join(', ')}`}</small>
+              <th scope="row"><div className="ws-ident"><div className="ws-ident-text"><a href={stockHref(item)} className="ws-name">{nameOf(key)}</a>
+                <small>{item.symbol} · {observations.get(marketSymbolKey(item))?.segment ?? (item.market === 'KR' ? '국내' : '미국')}{themes.length > 0 && ` · 테마 ${themes.join(', ')}`}</small></div>
                 {(() => { const recent = observations.get(marketSymbolKey(item))?.recent
-                  return recent && <SparklineSvg values={recent.closes} from={recent.from} to={recent.to} /> })()}</th>
+                  return recent && <SparklineSvg values={recent.closes} from={recent.from} to={recent.to} /> })()}</div></th>
               <td data-label="현재가" className="num-col">{price}{quote && (() => {
                 const live = observations.get(marketSymbolKey(item))?.live
                 return <><small>{quote.live ? <><time dateTime={quote.live.observedAt}>{liveLabel(quote.live.observedAt)}</time>{quote.changePercent === null && ' · 등락 기준 미확인'}</>

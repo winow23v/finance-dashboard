@@ -1398,3 +1398,69 @@ button.trade-calendar-day:hover { border-color: var(--line); }
   background-size: 60% 100%; background-repeat: no-repeat; animation: fd-shimmer 1.4s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) { .loading-skeleton i, .skeleton-card i, .chart-skeleton { animation: none; } }
+
+/* Login screen only: the candlestick canvas sits behind the static silhouette. */
+.gate-canvas { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; opacity: .75; }
+
+/* ======== v3.23.9 interaction layer ======== */
+/* Cards: a few degrees of lean toward a mouse pointer (set by one delegated listener; touch and reduced motion never get it). */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  [data-tilt] { transform: perspective(700px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)); transition: transform 160ms var(--ease-out), box-shadow 160ms ease; will-change: auto; }
+  [data-tilt]:hover { box-shadow: 0 6px 18px color-mix(in srgb, var(--text) 10%, transparent); }
+}
+
+/* Menu: one highlight slides between entries; without it (or before the first measure) the entry keeps its own background. */
+.side-navigation { position: relative; }
+.side-navigation[data-indicator]::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: var(--nav-h, 44px); border-radius: 10px; background: var(--accent-bg); transform: translateY(var(--nav-y, 0px)); pointer-events: none; }
+.side-navigation[data-indicator="on"]::before { transition: transform 220ms var(--ease-out), height 220ms var(--ease-out); }
+.side-navigation[data-indicator] a { position: relative; }
+.side-navigation[data-indicator] a[aria-current] { background: transparent; }
+
+/* Price change: only the background of the price blinks; the digits are never animated. */
+@keyframes fd-flash-up { from { background-color: color-mix(in srgb, var(--up, #d6303a) 28%, transparent); } to { background-color: transparent; } }
+@keyframes fd-flash-up-b { from { background-color: color-mix(in srgb, var(--up, #d6303a) 28%, transparent); } to { background-color: transparent; } }
+@keyframes fd-flash-down { from { background-color: color-mix(in srgb, var(--down, #2f6fe0) 28%, transparent); } to { background-color: transparent; } }
+@keyframes fd-flash-down-b { from { background-color: color-mix(in srgb, var(--down, #2f6fe0) 28%, transparent); } to { background-color: transparent; } }
+/* Two names per direction: a second change in a row swaps the name, so the highlight restarts. */
+[data-flash] { border-radius: 4px; animation-duration: 800ms; animation-timing-function: ease-out; }
+[data-flash="up0"] { animation-name: fd-flash-up; } [data-flash="up1"] { animation-name: fd-flash-up-b; }
+[data-flash="down0"] { animation-name: fd-flash-down; } [data-flash="down1"] { animation-name: fd-flash-down-b; }
+
+/* Scroll entrance for sections below the fold (browsers with scroll-driven animation; others show them at once). */
+@keyframes fd-reveal { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .lazy-section:not(.waiting) > *, .market-grid > * + * { animation: fd-reveal linear both; animation-timeline: view(); animation-range: entry 0% entry 35%; }
+  }
+}
+
+/* Buttons: stronger press feedback */
+.button:active:not(:disabled), .icon-button:active:not(:disabled) { transform: scale(.95); }
+.button, .icon-button { transition: background-color var(--t-fade) ease, border-color var(--t-fade) ease, transform 90ms var(--ease-out), box-shadow var(--t-fade) ease; }
+@media (hover: hover) { .button:hover:not(:disabled) { box-shadow: 0 1px 6px color-mix(in srgb, var(--text) 12%, transparent); } }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-flash] { animation: none !important; }
+  .side-navigation[data-indicator]::before { transition: none !important; }
+  .button:active, .icon-button:active { transform: none !important; }
+}
+
+/* Watchlist: name and sparkline share one row on wide screens, so rows stay short; the price reads first. */
+.ws-ident-text { min-width: 0; }
+@media (min-width: 768px) {
+  .ws-ident { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .ws-ident > svg, .ws-ident > .sparkline { flex: none; }
+  .ws-table td[data-label="현재가"] { font-size: 1rem; font-weight: 700; }
+  .ws-table td[data-label="현재가"] small { font-size: .75rem; font-weight: 400; }
+}
+@media (min-width: 768px) {
+  .ws-table thead th:first-child { width: 23%; }
+  .ws-table thead th:nth-child(6) { width: 29%; }
+  .ws-ident-text small { overflow-wrap: normal; word-break: keep-all; }
+}
+
+/* Phones: the bottom sheet rises from the screen edge; the drawer backdrop fades in with it. */
+@keyframes fd-sheet-rise { from { opacity: .6; transform: translateY(32px); } to { opacity: 1; transform: none; } }
+@media (max-width: 767.98px) and (prefers-reduced-motion: no-preference) {
+  dialog.sheet[open]:not(.sheet-dragging) { animation: fd-sheet-rise 240ms var(--ease-out) both; }
+}

@@ -2,6 +2,7 @@ import { ArrowLeftRight } from 'lucide-react'
 import type { MarketIndex } from '../../types/finance'
 import { financialNumber, financialRate, financialPercent } from '../../services/financialNumbers'
 import { href } from '../../services/routes'
+import { FlashValue } from '../ui/FlashValue'
 
 // `live` (owner Toss value) replaces the KRX close when it is at least as recent; `note` marks the basis (장중, 전일, MM-DD).
 export type TickerItem = { id: string; label: string; href: string; quote?: MarketIndex | null
@@ -22,7 +23,7 @@ export function TickerStrip({ items, fx, loading }: { items: TickerItem[]; fx: F
       const value = live ?? (quote && quote.status !== 'unavailable' ? quote : undefined)
       return <a key={id} className="ticker-item" href={href} title={basis} aria-busy={loading && !quote && !live ? true : undefined}>
         <span className="ticker-label">{label}{note && <small className="ticker-note">{short ?? note}</small>}</span>
-        <span className="ticker-price num">{value ? financialNumber(value.price) : '—'}</span>
+        <FlashValue className="ticker-price num" value={value?.price} scope={id}>{value ? financialNumber(value.price) : '—'}</FlashValue>
         <Delta percent={value?.changePercent} />
       </a>
     })}

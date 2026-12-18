@@ -6,8 +6,10 @@ import { forgetOwnerNames, rememberOwnerNames } from './symbolNames'
 // on every one of these routes. Other accounts never call them.
 let owner = false
 export function setUsOwner(value: boolean) {
+  // Called while the app renders: only a real owner -> not-owner change clears names, so no listener is notified on every render.
+  const wasOwner = owner
   owner = value
-  if (!value) { forgetOwnerNames(); askedNames.clear() }
+  if (!value && wasOwner) { forgetOwnerNames(); askedNames.clear() }
 }
 export const usOwner = () => owner
 
