@@ -13,9 +13,17 @@ const priced = (trade: Row) => ({ ...trade, currency: trade.market === 'US' ? 'U
 // Preview only: localStorage 'finance-sample-seed' = '1' opens the paper account with 1,000,000 won and six Samsung shares,
 // so screens that need a priced position can be checked.
 if (typeof localStorage !== 'undefined' && localStorage.getItem('finance-sample-seed') === '1') {
-  accounts.paper.cash.push({ id: 'cash-seed', kind: 'initial_topup', amount: 1_000_000, currency: 'KRW', date: today(), createdAt: new Date().toISOString() })
-  accounts.paper.transactions.push({ id: 'trade-seed', market: 'KR', exchange: 'XKRX', symbol: '005930', name: '삼성전자', side: 'buy', date: today(),
-    quantity: 6, price: 71_700, fee: 0, tax: 0, currency: 'KRW' })
+  const seedTrade = (id: string, market: string, exchange: string, symbol: string, name: string, side: string, quantity: number, price: number, ago: number): Row =>
+    priced({ id, market, exchange, symbol, name, side, date: new Date(Date.now() + 9 * 3_600_000 - ago * 86_400_000).toISOString().slice(0, 10), quantity, price, fee: 0, tax: 0 })
+  for (const account of [accounts.paper, accounts.real]) {
+    account.cash.push({ id: 'cash-seed-' + account.kind, kind: 'initial_topup', amount: account.kind === 'paper' ? 20_000_000 : 50_000_000, currency: 'KRW', date: today(), createdAt: new Date().toISOString() })
+    account.transactions.push(
+      seedTrade('t1-' + account.kind, 'KR', 'XKRX', '005930', '삼성전자', 'buy', 60, 71_700, 20),
+      seedTrade('t2-' + account.kind, 'KR', 'XKRX', '000660', 'SK하이닉스', 'buy', 12, 175_000, 14),
+      seedTrade('t3-' + account.kind, 'KR', 'XKRX', '035420', 'NAVER', 'buy', 8, 220_000, 10),
+      seedTrade('t4-' + account.kind, 'KR', 'XKRX', '035420', 'NAVER', 'sell', 3, 214_000, 3),
+      seedTrade('t5-' + account.kind, 'US', 'XNAS', 'NVDA', 'NVIDIA', 'buy', 15, 138.5, 7))
+  }
 }
 
 export function samplePortfolio(route: string, method: string, body?: string): unknown {
