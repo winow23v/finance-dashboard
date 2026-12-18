@@ -7,6 +7,7 @@ import { YieldTable } from '../economy/YieldTable'
 import { useSchedule, useYields } from '../../services/economicData'
 import { dDay, kstParts, upcomingMajor } from '../../services/economicSchedule'
 import { kstStamp } from '../../services/tossMarket'
+import { formatReferencePrice, useReferenceQuotes } from '../../services/referenceQuotes'
 
 const pairs: readonly [Currency, string, number][] = [['USD', '달러 USD', 1], ['JPY', '엔 100 JPY', 100], ['EUR', '유로 EUR', 1]]
 
@@ -15,6 +16,7 @@ export function EconomySummary({ revision, live }: { revision: number; live: boo
   const latest = useFxLatest(revision, live)
   const yields = useYields(live, revision)
   const schedule = useSchedule(live, revision)
+  const reference = useReferenceQuotes(revision, live)?.data?.filter(group => group.rows.length > 0) ?? []
   const rows = pairs.map(([base, label, unit]) => ({ base, label, unit, value: latestRate(latest?.data, base, 'KRW') }))
   const date = rows.find(row => row.value?.observationDate)?.value?.observationDate
   const delayed = latest?.refreshFailed || latest?.data?.refreshError
@@ -22,8 +24,9 @@ export function EconomySummary({ revision, live }: { revision: number; live: boo
   const upcoming = schedule?.data ? upcomingMajor(schedule.data.events, Date.now(), 3) : []
   return <section className="panel economy-summary" aria-labelledby="economy-summary-title">
     <header className="side-card-head">
-      <h2 id="economy-summary-title"><ArrowLeftRight size={16} strokeWidth={1.75} aria-hidden="true" />경제·환율{live && (date || yields?.data) && <DataSourceInfo label="경제·환율 데이터 기준">
+      <h2 id="economy-summary-title"><ArrowLeftRight size={16} strokeWidth={1.75} aria-hidden="true" />경제·환율{live && (date || yields?.data || reference.length > 0) && <DataSourceInfo label="경제·환율 데이터 기준">
         {date && <p><strong>환율</strong> ECB 기준환율 · 기준일 {date}</p>}
+        {reference.map(group => <p key={group.id}><strong>{group.label}</strong> {group.source}{group.id === 'offHours' ? ' · 장외 참고 가격, 체결·평가·신호에는 쓰지 않음' : ''}{group.id === 'metals' ? ' · 1트로이온스 기준 현물' : ''} · 서버 조회 {group.collectedAt ? kstStamp(group.collectedAt) : '미확인'}{group.status === 'stale' ? ' · 갱신 지연' : ''}</p>)}
         {yields?.data && <p><strong>미국채 금리</strong> {yields.data.source.name} 일일 고시 · {yields.data.rows.map(row => `${row.id.replace('Y', '년')} ${row.date ?? '미확인'}`).join(', ')} · 서버 조회 {kstStamp(yields.data.collectedAt)} · 변동은 전 영업일 대비 bp(0.01%p)</p>}
       </DataSourceInfo>}</h2>
       <a className="text-link" href={href('economy')}>더 보기<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a>
@@ -34,6 +37,8 @@ export function EconomySummary({ revision, live }: { revision: number; live: boo
           : <>
             <dl className="economy-rates">{rows.map(row => <div key={row.base}><dt>{row.label}</dt>
               <dd className="num">{row.value?.rate == null ? '—' : financialRate(row.value.rate * row.unit, 'KRW') + '원'}</dd></div>)}</dl>
+            {reference.map(group => <dl className="economy-rates" key={group.id}>{group.rows.map(row => <div key={row.symbol}><dt>{row.name}{group.id === 'offHours' ? ' (장외 참고)' : ''}</dt>
+              <dd className="num">{formatReferencePrice(row)}</dd></div>)}</dl>)}
             {delayed && <p className="heatmap-meta" role="status">환율 갱신 지연 · {date} 값</p>}
           </>}
     {live && <YieldTable result={yields} />}
