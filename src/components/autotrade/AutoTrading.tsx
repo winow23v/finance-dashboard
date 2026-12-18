@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { ProgressiveList } from '../ui/ProgressiveList'
 import { toast } from 'sonner'
 import { strategies } from '../../services/discovery'
 import {
@@ -99,9 +100,9 @@ function Account({ account, enabled, onStart, onPause, onHalt, onMode, onStop }:
     </div>
     {account.stopReason === 'EMERGENCY_STOP' && account.status === 'paused' && <p className="data-message" role="status">긴급 중지된 상태입니다. 시작 버튼으로 다시 실행할 수 있습니다.</p>}
     <dl className="bt-stats">
-      <div className="bt-stat"><dt>총자산 <InfoTip label="총자산 기준"><p>{summary.basis === '취득가' ? '현금과 보유 종목의 취득 금액 합계입니다. 오늘 종가 평가는 일봉 수집이 끝난 뒤 서버가 기록합니다.' : `서버가 기록한 ${summary.basis} 평가입니다.`}</p></InfoTip></dt>
+      <div className="bt-stat" data-strong><dt>총자산 <InfoTip label="총자산 기준"><p>{summary.basis === '취득가' ? '현금과 보유 종목의 취득 금액 합계입니다. 오늘 종가 평가는 일봉 수집이 끝난 뒤 서버가 기록합니다.' : `서버가 기록한 ${summary.basis} 평가입니다.`}</p></InfoTip></dt>
         <dd className="num">{money(summary.total)}<small> {summary.basis}</small></dd></div>
-      <div className="bt-stat"><dt>수익률</dt><dd className={'num ' + tone(summary.returnPercent)}>{financialPercent(summary.returnPercent, true)}</dd></div>
+      <div className="bt-stat" data-strong><dt>수익률</dt><dd className={'num ' + tone(summary.returnPercent)}>{financialPercent(summary.returnPercent, true)}</dd></div>
       <div className="bt-stat"><dt>현금</dt><dd className="num">{money(account.cash)}</dd></div>
       <div className="bt-stat"><dt>초기 투자금</dt><dd className="num">{money(account.initialCash)}</dd></div>
     </dl>
@@ -113,12 +114,12 @@ function Account({ account, enabled, onStart, onPause, onHalt, onMode, onStop }:
     {!run && account.status === 'running' && <p className="autotrade-run">서버의 첫 실행을 기다리는 중입니다.</p>}
     <h3>보유 종목</h3>
     {account.positions.length === 0 ? <p className="state" role="status">보유 종목이 없습니다.</p>
-      : <ul className="order-list">{account.positions.map(position => <li key={position.symbol}>
+      : <ProgressiveList rows={account.positions}>{positions => <ul className="order-list">{positions.map(position => <li key={position.symbol}>
         <div className="order-head"><b>{position.name ?? position.symbol}</b><span className="num">{position.symbol}</span></div>
-        <p className="num">{financialNumber(position.quantity, 0)}주 · 평균 {money(position.avgPrice)} · 취득 {money(position.cost)} · {position.entryDate} 진입</p></li>)}</ul>}
+        <p className="num">{financialNumber(position.quantity, 0)}주 · 평균 {money(position.avgPrice)} · 취득 {money(position.cost)} · {position.entryDate} 진입</p></li>)}</ul>}</ProgressiveList>}
     <h3>신호 · 체결 · 보류 이력</h3>
     {account.orders.length === 0 ? <p className="state" role="status">아직 기록된 신호가 없습니다.</p>
-      : <ul className="order-list">{account.orders.map(order => <OrderRow key={order.id} order={order} money={money} />)}</ul>}
+      : <ProgressiveList rows={account.orders}>{orders => <ul className="order-list">{orders.map(order => <OrderRow key={order.id} order={order} money={money} />)}</ul>}</ProgressiveList>}
   </>
 }
 

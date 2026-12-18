@@ -1,3 +1,4 @@
+import { href } from '../services/routes'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { BookOpen, CalendarRange, Plus, Trophy } from 'lucide-react'
 import { toast } from 'sonner'
@@ -156,6 +157,7 @@ export function JournalList({ userId }: { userId: string }) {
     return () => controller.abort()
   }, [userId, filter, version])
   const reload = useCallback(() => setVersion(value => value + 1), [])
+  const isFiltered = Boolean(search.trim() || filter.accountKind || filter.from || filter.to || filter.tag)
   const patch = (next: Partial<JournalFilter>) => setFilter(current => ({ ...current, ...next, offset: 0 }))
 
   return <section className="portfolio journal" aria-label="투자 일지">
@@ -170,10 +172,16 @@ export function JournalList({ userId }: { userId: string }) {
       {filter.tag && <button type="button" className="button button-sm" onClick={() => patch({ tag: undefined })}>#{filter.tag} ✕</button>}
     </div>
     {state === 'loading' && !page && <LoadingSkeleton message="일지를 불러오는 중…" />}
-    {state === 'failed' && <p className="data-message" data-state="error" role="alert">일지를 불러오지 못했습니다. 비어 있는 것이 아닙니다.
+    {state === 'failed' && <p className="data-message" data-state="error" role="alert">일지를 불러오지 못했습니다. {page?.entries.length ? '이전에 불러온 일지를 표시합니다.' : '비어 있는 것이 아닙니다.'}
       <button type="button" className="button button-sm" onClick={reload}>다시 불러오기</button></p>}
-    {state !== 'failed' && page && (page.entries.length === 0
-      ? <p className="state" role="status">{Object.values(filter).some(Boolean) ? '조건에 맞는 일지가 없습니다.' : '아직 일지가 없습니다. 거래 이유 한 줄부터 남겨 보세요.'}</p>
+    {page && (page.entries.length === 0
+      ? state === 'ready' && <div className="state">
+        <p role="status">{isFiltered ? '조건에 맞는 일지가 없습니다.' : '아직 일지가 없습니다. 거래 이유 한 줄부터 남겨 보세요.'}</p>
+        <div className="ui-empty-actions">{isFiltered
+          ? <button type="button" className="button" onClick={() => { setSearch(''); setFilter({ offset: 0 }) }}>필터 초기화</button>
+          : <><button type="button" className="button button-primary" onClick={() => setEditing('new')}><Plus size={14} aria-hidden="true" /> 일지 작성</button>
+            <a className="text-link" href={href('domestic')}>시세 보러 가기 →</a></>}</div>
+      </div>
       : <ul className="journal-items">{page.entries.map(item => <li key={item.id}>
         <button type="button" className="journal-item" onClick={() => setEditing(item)}>
           <span className="journal-meta"><time>{item.basisDate}</time><b>{journalKinds[item.accountKind]}</b>{item.symbol && <span>{item.stockName ?? item.symbol}</span>}{item.tradeId && <span>거래 연결</span>}</span>

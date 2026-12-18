@@ -11,16 +11,16 @@ import { focusMarket, type Focus, type MarketClock } from '../../services/market
 
 export type Mover = { name: string; href: string; percent: number }
 type Line = { key: string; label: string; body: ReactNode; basis?: string }
-/** One index reading with its own basis: a confirmed close names its day, a Toss reading says so. */
-export type IndexFigure = { id: string; market: 'KR' | 'US'; label: string; percent: number | null; price: number; basis: string; source?: string }
+/** Where a top-strip index came from, for the briefing's ⓘ. */
+export type IndexSource = { id: string; label: string; source?: string }
 
 // Which summaries lead in each session; the rest stay behind the expander.
 const order: Record<Focus, readonly string[]> = {
-  'kr-before': ['us-index', 'movers', 'breadth'], 'kr-pre': ['us-index', 'movers', 'breadth'],
-  'kr-regular': ['kr-index', 'turnover', 'breadth'], 'kr-close': ['kr-index', 'breadth', 'turnover'],
-  'kr-after': ['kr-index', 'movers', 'breadth'], 'us-before': ['kr-index', 'us-index', 'movers'],
-  'us-regular': ['us-index', 'movers', 'kr-index'], 'us-close': ['us-index', 'movers', 'kr-index'],
-  holiday: ['kr-index', 'us-index', 'breadth'],
+  'kr-before': ['movers', 'breadth', 'turnover'], 'kr-pre': ['movers', 'breadth', 'turnover'],
+  'kr-regular': ['turnover', 'breadth', 'movers'], 'kr-close': ['breadth', 'turnover', 'movers'],
+  'kr-after': ['movers', 'breadth', 'turnover'], 'us-before': ['movers', 'breadth', 'turnover'],
+  'us-regular': ['movers', 'breadth', 'turnover'], 'us-close': ['movers', 'breadth', 'turnover'],
+  holiday: ['breadth', 'movers', 'turnover'],
 }
 // What these sessions do not have here, said once rather than shown as if it were live.
 const unprovided: Partial<Record<Focus, string>> = {
@@ -32,11 +32,11 @@ const markets: readonly KrxMarket[] = ['KOSPI', 'KOSDAQ']
 const visible = 3
 const tone = (value: number) => value > 0 ? 'up' : value < 0 ? 'down' : 'flat'
 
-/** Short fixed list built from data the home screen already holds. Index and FX figures stay in the top strip. */
+/** Short fixed list built from data the home screen already holds. Index and FX figures are in the top strip and not repeated. */
 export function MarketBriefing({ krx, movers, notes, sectors, clock, indices, revision }: {
   revision: number
   clock: MarketClock
-  indices: IndexFigure[]
+  indices: IndexSource[]
   /** undefined while loading, null when nothing usable arrived, absent entirely without a data connection. */
   krx?: KrxOverview | null; movers: Mover[]
   /** Delays, provider failures and closed days, already worded. */
@@ -48,12 +48,6 @@ export function MarketBriefing({ krx, movers, notes, sectors, clock, indices, re
   const basis = krx?.tradingDate ? krx.tradingDate.slice(5) + ' KRX 종가' : undefined
   const breadth = krx?.breadth
   const lines: Line[] = []
-  for (const market of ['KR', 'US'] as const) {
-    const figures = indices.filter(item => item.market === market)
-    if (figures.length) lines.push({ key: market === 'KR' ? 'kr-index' : 'us-index', label: market === 'KR' ? '국내 지수' : '미국 지수',
-      body: figures.map(item => <span key={item.id} className="briefing-part">{item.label} <b className="num">{financialNumber(item.price)}</b>
-        {item.percent !== null && <b className={'num ' + tone(item.percent)}> {financialPercent(item.percent, true)}</b>} <span className="muted">{item.basis}</span></span>) })
-  }
   if (breadth) lines.push({ key: 'breadth', label: '등락 분포', basis, body: markets.map(market => <span key={market} className="briefing-part">
     {market} <b className="num up">상승 {breadth[market].advances.toLocaleString('ko-KR')}</b> · <b className="num down">하락 {breadth[market].declines.toLocaleString('ko-KR')}</b>
   </span>) })
@@ -77,7 +71,7 @@ export function MarketBriefing({ krx, movers, notes, sectors, clock, indices, re
     <p className="heatmap-meta briefing-session">국내 {clock.kr.label} · 미국 {clock.us.label}
       {clock.kr.venues && ' · ' + clock.kr.venues}{unprovided[clock.focus] && ' · ' + unprovided[clock.focus]}</p>
     {shown.length ? <BriefingList lines={shown} />
-      : <p className="side-empty" role="status">{krx === undefined ? '시장 데이터를 불러오는 중입니다.' : '요약할 시장 자료가 없습니다.'}</p>}
+      : <p className="side-empty" role="status">{krx === undefined ? '시장 데이터를 불러오는 중입니다.' : '상단 지수 외에 요약할 시장 자료가 없습니다.'}</p>}
     {(rest.length > 0 || sectors) && <details className="briefing-more" onToggle={event => { if (event.currentTarget.open) setOpened(true) }}>
       <summary>{sectors ? '업종 강약 펼치기' : '지표 더 펼치기'}</summary>
       {rest.length > 0 && <BriefingList lines={rest} />}

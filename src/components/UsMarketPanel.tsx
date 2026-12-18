@@ -1,3 +1,6 @@
+import { DisplayCurrencyToggle, DisplayPrice } from './DisplayCurrency'
+import { ProgressiveList } from './ui/ProgressiveList'
+import { QuoteStatus } from './ui/QuoteStatus'
 import { WatchStar } from './watch/WatchStar'
 import { marketListings } from '../services/marketListings'
 import { rememberOwnerNames } from '../services/symbolNames'
@@ -124,28 +127,30 @@ export function UsMarketPanel({ owner = false, vixEnabled = false }: { owner?: b
     </section> : <p className="panel state" role="status">히트맵에 표시할 종목 시세가 없습니다.</p>
   })()
   const movers = data && (toss.data ? <section className="panel" aria-label="미국 주요 종목">
-    <div className="panel-heading"><h2 className="with-info">주요 종목 <small>거래대금 상위</small>{sourceInfo}</h2></div>
-    <div className="table-scroll" role="region" aria-label="미국 주요 종목" tabIndex={0}><table className="data-grid us-movers">
-      <thead><tr><th scope="col">종목</th><th scope="col" className="num-col">가격(USD)</th><th scope="col" className="num-col">등락률</th></tr></thead>
-      <tbody>{toss.data.rows.map(row => <tr key={row.symbol}>
+    <div className="panel-heading ui-list-heading"><h2 className="with-info">주요 종목 <small>거래대금 상위</small>{sourceInfo}</h2><DisplayCurrencyToggle /></div>
+    <QuoteStatus mode={toss.failed ? 'failed' : 'observed'} observedAt={toss.data.rankedAt} />
+    <ProgressiveList rows={toss.data.rows}>{visible => <div className="table-scroll" role="region" aria-label="미국 주요 종목" tabIndex={0}><table className="data-grid us-movers">
+      <thead><tr><th scope="col">종목</th><th scope="col" className="num-col">가격</th><th scope="col" className="num-col">등락률</th></tr></thead>
+      <tbody>{visible.map(row => <tr key={row.symbol}>
         <th scope="row"><span className="table-name"><WatchStar item={listingOf(row.symbol)} name={row.name} />
           <a className="table-stock" href={stockHref(listingOf(row.symbol))}><b>{row.name}</b><small>{row.symbol}</small></a></span></th>
-        <td className="num-col">{financialNumber(row.price, 2)}</td>
+        <td className="num-col"><DisplayPrice value={row.price} currency="USD" /></td>
         <td className="num-col">{row.changePercent === null ? <span className="muted">—</span>
           : <span className="change-text" data-tone={row.changePercent > 0 ? 'up' : row.changePercent < 0 ? 'down' : 'flat'}>{financialPercent(row.changePercent, true)}</span>}</td>
-      </tr>)}</tbody></table></div>
+      </tr>)}</tbody></table></div>}</ProgressiveList>
     {toss.failed && <p className="heatmap-meta" role="status">갱신에 실패해 이전 값을 표시합니다</p>}
   </section> : <section className="panel" aria-label="미국 주요 종목">
-    <div className="panel-heading"><h2 className="with-info">주요 종목{sourceInfo}</h2></div>
+    <div className="panel-heading ui-list-heading"><h2 className="with-info">주요 종목{sourceInfo}</h2><DisplayCurrencyToggle /></div>
+    <QuoteStatus mode={result?.refreshFailed ? 'failed' : data.live ? 'observed' : 'closeBasis'} observedAt={data.live?.observedAt} tradingDate={data.tradingDate} />
     {owner && toss.failed && <p className="heatmap-meta" role="status">토스 순위를 불러오지 못해 Yahoo 수집 목록을 표시합니다.</p>}
-    {data.movers.length ? <div className="table-scroll" role="region" aria-label="미국 주요 종목" tabIndex={0}><table className="data-grid us-movers">
-      <thead><tr><th scope="col">종목</th><th scope="col" className="num-col">가격(USD)</th><th scope="col" className="num-col">등락률</th></tr></thead>
-      <tbody>{data.movers.map(row => <tr key={row.symbol}>
+    {data.movers.length ? <ProgressiveList rows={data.movers}>{visible => <div className="table-scroll" role="region" aria-label="미국 주요 종목" tabIndex={0}><table className="data-grid us-movers">
+      <thead><tr><th scope="col">종목</th><th scope="col" className="num-col">가격</th><th scope="col" className="num-col">등락률</th></tr></thead>
+      <tbody>{visible.map(row => <tr key={row.symbol}>
         <th scope="row"><span className="table-name"><WatchStar item={listingOf(row.symbol)} name={row.name} />
           <a className="table-stock" href={stockHref(listingOf(row.symbol))}><b>{row.name}</b><small>{row.symbol}</small></a></span></th>
-        <td className="num-col">{financialNumber(row.price, 2)}{data.live && !row.live && <small className="muted"> 일 종가</small>}{row.delayed && <small className="muted"> {row.tradingDate} · 공급 지연</small>}</td>
+        <td className="num-col"><DisplayPrice value={row.price} currency="USD" />{data.live && !row.live && <small className="muted"> 일 종가</small>}{row.delayed && <small className="muted"> {row.tradingDate} · 공급 지연</small>}</td>
         <td className="num-col"><span className="change-text" data-tone={row.changePercent > 0 ? 'up' : row.changePercent < 0 ? 'down' : 'flat'}>{financialPercent(row.changePercent, true)}</span></td>
-      </tr>)}</tbody></table></div> : <p className="state" role="status">수집된 종목 시세가 없습니다.</p>}
+      </tr>)}</tbody></table></div>}</ProgressiveList> : <p className="state" role="status">수집된 종목 시세가 없습니다.</p>}
     {basisNote}
   </section>)
   const sectors = data && <section className="panel" aria-label="미국 업종 동향">

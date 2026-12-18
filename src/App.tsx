@@ -2,6 +2,7 @@ import { FxBasis } from './components/FxBasis'
 import { resolveIndexSnapshot } from './services/indexSnapshot'
 import { useMarketEntry, type MarketAssessment } from './services/useMarketEntry'
 import { LoadingSkeleton } from './components/LoadingSkeleton'
+import { DisplayCurrencyProvider } from './components/DisplayCurrency'
 import { CommandPalette, type PaletteEntry } from './components/CommandPalette'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -500,6 +501,11 @@ export function App({ member, signOut, accountBusy, accountError }: {
     ...[...mainMenu, ...(!isApi || tab === 'trends' ? [trends] : []), ...(member?.admin ? adminPages.slice(1) : [])]
       .map(item => ({ label: item.label, href: href(item.id), detail: '메뉴', group: '메뉴' })),
     ...marketTabs.map(({ id, label }) => ({ label: label + ' 시장', href: href(id), detail: '시장', group: '메뉴' })),
+    // Names people type for the figures on the economy screen; no data is read for the search itself.
+    ...([['rates', '기준금리·국채 금리', '금리 기준금리 국채 국고채 장단기 FOMC 한국은행 연준'], ['prices', '소비자물가(CPI)', '물가 CPI PCE 인플레이션'],
+      ['activity', '경기·고용', 'GDP 성장률 실업률 고용 경기'], ['liquidity', '통화량·유동성', 'M2 통화량 유동성'],
+      ['calendar', '경제 일정', '발표 일정 FOMC 금통위 캘린더']] as const).map(([id, label, keywords]) =>
+      ({ id: 'indicator-' + id, label, href: href('economy'), detail: '경제·일정 화면', keywords, group: '경제지표' })),
     ...marketIndices.map(item => ({ label: item.name, href: href('index/' + item.id), detail: marketNames[item.market] + ' 지수', keywords: item.id + item.short, group: '지수·환율' })),
     ...['USD/KRW', 'JPY/KRW', 'EUR/KRW', 'USD/JPY'].map(pair => ({ label: pair, href: href('economy/fx/' + pair), detail: '환율', keywords: pair.replace('/', ''), group: '지수·환율' })),
     ...marketListings.map(({ listing, name }) => ({ label: ownerName(listing) ?? name, href: stockHref(listing), detail: listing.symbol + ' · ' + marketNames[listing.market],
@@ -550,16 +556,8 @@ export function App({ member, signOut, accountBusy, accountError }: {
         : close ? { note: note!, short: close.tradingDate.slice(5) + (close.status === 'stale' || korean && close.tradingDate < (tradingKrDay ?? closedKrDay) ? ' 이전' : ' 종가'), basis: `${close.tradingDate} 종가 · ${korean ? 'KRX 일별 확정 자료' : close.source} · 수집 ${kstStamp(close.collectedAt)} · 전일 종가 대비${gap ? ` · ${gap} · 실시간 지수 대신 최근 확정 종가를 표시` : ''}`,
           ...(gap && { short: `${close.tradingDate.slice(5)} ${gap.includes('실패') ? '실패' : '이전'}` }) } : {}) }
   })
-  // The same readings as the top strip, for the briefing to order by session.
-  const indexFigures = tickerItems.flatMap(item => {
-    const market = marketIndices.find(entry => entry.id === item.id)!.market
-    const quote = item.quote && item.quote.status !== 'unavailable' ? item.quote : undefined
-    const reading = item.live ?? quote
-    if (!reading) return []
-    // The strip's note already names the day and whether it is a Toss or a KRX reading.
-    const basis = item.note ?? `${quote?.tradingDate.slice(5) ?? ''} 종가`
-    return [{ id: item.id, market, label: item.label, price: reading.price, percent: reading.changePercent, basis, source: item.basis }]
-  })
+  // The top strip shows the values; the briefing only names their sources.
+  const indexSourceNotes = tickerItems.map(item => ({ id: item.id, label: item.label, source: item.basis }))
   // Home briefing: states worth knowing only; normal operation adds no line.
   const briefingNotes = !isApi ? [] : [
     indices.entry?.lastCheck.message, krxOverview?.lastCheck.message && 'KRX: ' + krxOverview.lastCheck.message,
@@ -571,7 +569,10 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const indexSources = market ? tickerItems.filter(item => marketIndices.find(entry => entry.id === item.id)!.market === market) : []
   const dow = market === 'US' ? marketQuotes?.find(quote => quote.id === 'dow') : undefined
 
-  return <WatchContext.Provider value={{ selected: watchlist, onToggle: toggleWatch, blocked, pending: pendingFavorites }}>
+  // The judged summary leads the economy screen. One position, so moving to an FX address does not remount or re-read it.
+  const thermometer = economyPage && isApi && <MacroThermometer usdKrw={usdKrwBasis && { rate: usdKrw?.rate ?? null, ...usdKrwBasis }} tenYear={usRows?.find(row => row.seriesId === 'DGS10')} admin={!sampleMode && !!member?.admin} />
+
+  return <DisplayCurrencyProvider basis={{ ...usdKrwBasis, rate: usdKrw?.rate ?? null, observationDate: usdKrw?.observationDate ?? null }}><WatchContext.Provider value={{ selected: watchlist, onToggle: toggleWatch, blocked, pending: pendingFavorites }}>
     {/* Outside .app: the toaster renders an empty <section>, which would take a row of the app grid. */}
     <Toaster position="bottom-center" theme={resolvedTheme} closeButton duration={2000} offset={{ bottom: 24 }} mobileOffset={{ bottom: 120 }}
       toastOptions={{ className: 'fd-toast' }} containerAriaLabel="알림" />
@@ -600,7 +601,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         fx={isApi ? usdKrw : fx ? { rate: fx.price, observationDate: null } : undefined}
         items={tickerItems} />
       <div className="top-actions">
-        <CommandPalette entries={paletteEntries} searchListings={isApi ? searchKrxListings : undefined} />
+        <CommandPalette entries={paletteEntries} canTrade={!!screenUser} searchListings={isApi ? searchKrxListings : undefined} />
         <StatusDot tone={tone}>
           {!isApi ? <p>DEMO 모드: 가상 데이터로 화면만 확인합니다.</p> : <>
             {indices.entry?.lastCheck.message && <p>{indices.entry.lastCheck.message}</p>}
@@ -673,11 +674,11 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {error && (!isApi || !economyPage) && <div className="panel state"><p role="alert">{isApi ? 'API 데이터를 불러오지 못했습니다.' : '데이터 갱신에 실패했습니다.'}</p><button className="button" onClick={refresh} disabled={!!refreshUntil}>다시 시도</button></div>}
         <Suspense fallback={<LoadingSkeleton message="차트를 준비하는 중입니다." shape="chart" />}>
         {overview && <div className="home-flow">
-          <MarketBriefing revision={request} krx={isApi ? krxOverview?.display : null} movers={movers} notes={briefingNotes} sectors={tossBoard} clock={clock} indices={indexFigures} />
+          <MarketBriefing revision={request} krx={isApi ? krxOverview?.display : null} movers={movers} notes={briefingNotes} sectors={tossBoard} clock={clock} indices={indexSourceNotes} />
           <LazySection title="투자 신호"><SignalWidget live={isApi} signedIn={!!member || sampleMode} first={focusMarket(clock.focus)}
             trading={clock.focus === 'kr-regular' || clock.focus === 'kr-after' || clock.focus === 'us-regular'} /></LazySection>
-          <PortfolioSnapshot userId={screenUser} live={isApi} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />
           <Watchlist {...watchlistProps} summary onObservations={onWatchObservations} />
+          <PortfolioSnapshot userId={screenUser} live={isApi} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />
           <EconomySummary revision={request} live={isApi} />
         </div>}
         {market === 'KR' && <>
@@ -711,6 +712,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {tab === 'watchlist' && <Watchlist {...watchlistProps} standalone storage={member ? 'account' : 'browser'} owner={!!member?.admin} userId={member?.userId} />}
         {tab === 'trends' && isApi && <HistoryChart simulated={false} items={trendKeywords.map(name => ({ id: name, name }))} revision={revision} />}
         {snapshot && tab === 'trends' && <HistoryChart simulated items={snapshot.trendTopics.map(name => ({ id: name, name }))} revision={revision} />}
+        {thermometer}
         {economyPage && isApi && <FxDashboard revision={economyRevision} requestedPair={fxPair} onRefreshReady={setFxReady} onRefreshResult={onRefreshResult} />}
         {economyPage && isApi && <FxConverter revision={economyRevision} />}
         {economyPage && !fxPair && <Suspense fallback={<LoadingSkeleton message="일정을 불러오는 중입니다." shape="rows" />}><MarketCalendar live={isApi} revision={economyRevision} /></Suspense>}
@@ -718,7 +720,6 @@ export function App({ member, signOut, accountBusy, accountError }: {
         </>}
         {(economyPage || visitedEconomy) && (isApi || snapshot) &&
           <div className="economy-stack" hidden={!economyPage}>
-          {isApi && economyPage && <MacroThermometer usdKrw={usdKrwBasis && { rate: usdKrw?.rate ?? null, ...usdKrwBasis }} tenYear={usRows?.find(row => row.seriesId === 'DGS10')} admin={!sampleMode && !!member?.admin} />}
           {isApi && economyPage && <IndicatorGroups revision={economyRevision} />}
           {isApi && <EconomyCompare koreaRows={koreaRows} usRows={usRows} usState={usState} />}
           {isApi && <KoreaEconomy revision={economyRevision} visible={economyPage} onRefreshReady={setEcosReady} onRefreshResult={onRefreshResult} onData={setKoreaRows} />}
@@ -817,7 +818,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           </section>)}
       </nav>
     </dialog>
-  </div></WatchContext.Provider>
+  </div></WatchContext.Provider></DisplayCurrencyProvider>
 }
 
 function SettingSelect<T extends string>({ label, value, options, onChange }: {

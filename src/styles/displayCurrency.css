@@ -1,0 +1,5 @@
+.display-currency-toggle { flex: 0 0 auto; vertical-align: middle; }
+.display-currency-toggle > button { min-inline-size: 44px; min-block-size: 44px; }
+.display-price { display: inline-grid; gap: 2px; min-width: 0; font-variant-numeric: tabular-nums; }
+.display-price-main, .display-price-other { white-space: nowrap; }
+.display-price .display-price-other { color: var(--muted); font-size: .72rem; font-weight: 400; line-height: 1.3; }

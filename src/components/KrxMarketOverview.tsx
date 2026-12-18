@@ -1,3 +1,5 @@
+import { DisplayCurrencyToggle, DisplayPrice } from './DisplayCurrency'
+import { ProgressiveList } from './ui/ProgressiveList'
 import { WatchStar } from './watch/WatchStar'
 import { track } from '../services/analytics'
 import { financialNumber, financialPercent, shareVolume } from '../services/financialNumbers'
@@ -60,14 +62,16 @@ const rankings = [
 export function KrxMovers({ data, message }: { data?: KrxOverview | null; message?: string }) {
   const leaders = data?.leaders
   return <section className="panel movers-panel" aria-label="주요 등락 현황">
-    <div className="section-heading"><h2>주요 등락 현황 {data?.tradingDate && <small>한국거래소 통계정보 · {data.tradingDate} 종가</small>}</h2></div>
+    <div className="section-heading"><h2>주요 등락 현황 {data?.tradingDate && <small>한국거래소 통계정보 · {data.tradingDate} 종가</small>}</h2>
+      {leaders && Object.values(leaders).some(rows => rows?.some(row => row.price > 0)) && <DisplayCurrencyToggle />}
+    </div>
     {!data || !leaders ? <p className="state" role="status">{message ?? state(data)}</p> : <>
       <MarketBasis data={data} />
       <SegmentTabs label="시장 랭킹" items={rankings.flatMap(({ key, label, format }) => {
           const rows = leaders[key]
           if (!rows) return []
-          return [{ label, content: rows.length ? <ol className="stock-list ranking-list">
-              {rows.map(row => <li key={row.market + ':' + row.symbol} className="has-watch">
+          return [{ label, content: rows.length ? <ProgressiveList rows={rows}>{visible => <ol className="stock-list ranking-list">
+              {visible.map(row => <li key={row.market + ':' + row.symbol} className="has-watch">
                 <WatchStar item={{ market: 'KR', exchange: 'XKRX', symbol: row.symbol }} name={row.shortName} />
                 <a className="stock-detail-link" href={link(row)}>
                   <span className="mover-name" title={row.shortName}>
@@ -75,9 +79,12 @@ export function KrxMovers({ data, message }: { data?: KrxOverview | null; messag
                   </span>
                   <small>{row.market} · {row.symbol}</small>
                 </a>
-                <span className={key === 'advances' || key === 'declines' ? movementClass(row.changePercent) : undefined}>{format(row)}</span>
+                <span>
+                  {row.price > 0 && <DisplayPrice value={row.price} currency="KRW" />}
+                  <span className={key === 'advances' || key === 'declines' ? movementClass(row.changePercent) : undefined}>{format(row)}</span>
+                </span>
               </li>)}
-            </ol> : <p className="state">해당 종목 없음</p> }]
+            </ol>}</ProgressiveList> : <p className="state">해당 종목 없음</p> }]
         })} />
     </>}
   </section>

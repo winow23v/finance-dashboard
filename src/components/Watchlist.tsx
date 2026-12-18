@@ -1,3 +1,4 @@
+import { DisplayCurrencyToggle, DisplayPrice } from './DisplayCurrency'
 import { financialNumber, financialPercent } from '../services/financialNumbers'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { SearchButton, useSearchComposition } from './SearchButton'
@@ -70,8 +71,6 @@ function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteSt
       const venue = segment ?? (listing.exchange === 'US' ? '거래소 미확인' : listing.exchange)
       const status = regular?.usingPreviousClose ? '이전 정상 종가 사용' : regular?.reason && !['before-collection', 'weekend'].includes(regular.reason) ? regularQuoteStatus(regular.reason)
         : afterHours?.every(entry => entry.status === 'market-closed') && afterHours.length ? '시간외 휴장' : undefined
-      const price = quote && (currency === 'USD' ? '$' + financialNumber(quote.price, quote.price < 1 ? 4 : 2)
-        : financialNumber(quote.price, currency === 'KRW' ? 0 : 2) + (currency === 'KRW' ? '원' : ''))
       const busy = !!pending?.has(favoriteKey(listing))
       return <li className="watch-row" key={marketSymbolKey(listing)} data-pending={busy || undefined}>
         <a className="stock-detail-link watch-identity" href={stockHref(listing)} title={name}>
@@ -83,7 +82,7 @@ function StockList({ rows, saved, onToggle, label, blocked, pending, showQuoteSt
         {sparklines && (observation?.quote ? <Sparkline listing={listing} recent={observation.recent} /> : <span className="sparkline" aria-hidden="true" />)}
         {(quote || showQuoteStatus) && <div className="watch-metrics">
           {quote ? <>
-            <strong>{price}</strong>
+            <DisplayPrice as="strong" value={quote.price} currency={currency} />
             <span className="watch-change">
               {quote.changePercent !== null && <span data-market={listing.market} className={'change-badge ' + (quote.changePercent > 0 ? 'up' : quote.changePercent < 0 ? 'down' : 'flat')}>
                 {financialPercent(quote.changePercent, true)}
@@ -342,14 +341,15 @@ export function Watchlist({ selected, onToggle, market, blocked, pending, loadin
     <div className="panel-heading">
       <div><h2 className={standalone ? 'sr-only' : undefined}><Star size={17} aria-hidden="true" /> {title}</h2>
         {!loading && <p>{marketRows.length}개 종목{storage && (storage === 'account' ? ' · 회원 계정에 저장' : ' · 이 브라우저에 저장')}</p>}</div>
-      <button type="button" className="button" onClick={openSearch}><Plus size={16} aria-hidden="true" /> {standalone ? '종목 추가' : '종목 검색'}</button>
+      <div className="ui-empty-actions"><DisplayCurrencyToggle /><button type="button" className="button" onClick={openSearch}><Plus size={16} aria-hidden="true" /> {standalone ? '종목 추가' : '종목 검색'}</button></div>
     </div>
     {standalone && selected.length > 0 && <WatchlistWorkspace selected={selected} onToggle={onToggle} blocked={blocked} observations={quoted} live={live} technical={live ? technical : undefined}
       owner={owner} userId={userId} ready={!loading && !blocked} />}
     {standalone && quoteStatus === 'error' && <p className="data-message watch-quote-message" data-state="error" role="status">일부 종가를 조회하지 못했습니다. 기존 조회값은 계속 표시합니다.</p>}
-    {!standalone && (rows.length ? renderRows(rows, title)
-      : !loading && <div className="state watch-empty" data-state="empty"><strong>등록된 관심종목이 없습니다.</strong>
-        <QuickAdd market={market} onToggle={onToggle} blocked={blocked} /></div>)}
+    {!standalone && rows.length > 0 && renderRows(rows, title)}
+    {!loading && (standalone ? selected.length === 0 : rows.length === 0) && <div className="state watch-empty" data-state="empty"><strong>등록된 관심종목이 없습니다.</strong>
+        <QuickAdd market={market} onToggle={onToggle} blocked={blocked} />
+        <div className="ui-empty-actions"><a className="text-link" href={href('domestic')}>시세 보러 가기 →</a></div></div>}
     {summary && marketRows.length > 0 && <a className="text-link overview-watch-link" href={href('watchlist')}>더 보기<ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" /></a>}
     <dialog className="stock-search-dialog" ref={editor} aria-labelledby={titleId} onClose={() => { resetSearch() }} onClick={event => {
       if (event.target instanceof Element && event.target.closest('a')) editor.current?.close()

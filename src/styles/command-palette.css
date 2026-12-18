@@ -1,0 +1,26 @@
+/* Reuse the native command dialog and tokens; these selectors scope the layout to it. */
+@media (min-width: 1024px) {
+  button.command-trigger[aria-keyshortcuts] { inline-size: clamp(200px, 18vw, 240px); min-inline-size: 0; }
+  .command-trigger[aria-keyshortcuts] .command-trigger-label { display: block; flex: 1; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+  .command-trigger[aria-keyshortcuts] kbd { margin-inline-start: auto; }
+}
+.command-dialog [cmdk-root] { grid-template-rows: auto auto minmax(0, 1fr) auto auto; }
+.command-dialog .command-field { grid-row: 1; }
+.command-dialog .command-scopes { grid-row: 2; }
+.command-dialog .command-list { grid-row: 3; min-block-size: 0; }
+.command-dialog .command-empty { grid-row: 4; }
+.command-result[data-stock] { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.command-dialog .command-list [cmdk-item] { grid-template-columns: minmax(0, 1fr) 14px; gap: 8px; }
+.command-dialog .command-list .command-trade { display: inline-flex; min-block-size: 44px; min-inline-size: 44px; white-space: nowrap; }
+.command-item-text { grid-column: 1; display: grid; min-inline-size: 0; line-height: 1.35; }
+.command-item-text small { white-space: nowrap; }
+.command-dialog .command-list [cmdk-item] > svg { grid-column: 2; }
+.command-dialog .command-actions { grid-row: 5; border-top: 1px solid var(--line); padding-inline: 10px; }
+.command-dialog .command-actions .button-sm, .command-dialog .command-actions .icon-button { min-block-size: 44px; min-inline-size: 44px; }
+.command-dialog .command-empty .text-link { display: inline-flex; align-items: center; min-block-size: 44px; }
+@media (max-width: 767.98px) {
+  button.command-trigger[aria-keyshortcuts] { inline-size: 44px; min-inline-size: 44px; block-size: 44px; padding: 0; }
+  .command-trigger[aria-keyshortcuts] .command-trigger-label, .command-trigger[aria-keyshortcuts] kbd { display: none; }
+  dialog.command-dialog[open] { margin: auto 0 var(--sheet-keyboard, 0px); inline-size: 100%; max-inline-size: 100%; border-radius: var(--radius-panel) var(--radius-panel) 0 0; }
+  .command-dialog .command-actions { flex-wrap: wrap; }
+}
