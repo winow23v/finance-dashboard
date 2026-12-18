@@ -57,7 +57,7 @@ export function AutoTrading({ userId }: { userId: string }) {
           onHalt={() => act(() => controlAutoAccount(userId, live.id, 'halt'), '긴급 중지했습니다. 대기 중이던 주문은 취소되었습니다.')}
           onMode={mode => mode === 'paper' ? setConfirm({ kind: 'paper', id: live.id }) : act(() => setAutoMode(userId, live.id, mode), '검증 모드로 바꿨습니다.')}
           onStop={() => setConfirm({ kind: 'stop', id: live.id })} />)}
-        {freeMarkets.length > 0 && <CreateForm markets={freeMarkets} onCreate={draft => act(() => createAutoAccount(userId, draft), '계좌를 만들었습니다. 검증 모드·일시정지 상태입니다.')} />}
+        {freeMarkets.length > 0 && <CreateForm key={freeMarkets.join()} markets={freeMarkets} onCreate={draft => act(() => createAutoAccount(userId, draft), '계좌를 만들었습니다. 검증 모드·일시정지 상태입니다.')} />}
         {view.accounts.filter(account => account.status === 'stopped').length > 0 && <details className="autotrade-ended"><summary>종료된 계좌 {view.accounts.filter(account => account.status === 'stopped').length}개</summary>
           {view.accounts.filter(account => account.status === 'stopped').map(account => <p key={account.id}>{account.name} · {account.market === 'KR' ? '국내' : '미국'} · 최종 {financialPercent(summaryOf(account).returnPercent, true)}</p>)}</details>}
       </>}
