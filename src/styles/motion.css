@@ -193,12 +193,6 @@ a.panel, .ranking-list li, .watch-card, .provider-cards > li { transition: backg
 }
 .text-link svg { transition: transform var(--t-fade) var(--ease-out); }
 
-/* Loading: a soft light sweep over the skeleton blocks replaces the plain pulse. */
-.loading-skeleton i, .skeleton-card i, .chart-skeleton {
-  background-image: linear-gradient(90deg, transparent 0, color-mix(in srgb, var(--text) 9%, transparent) 50%, transparent 100%);
-  background-size: 60% 100%; background-repeat: no-repeat; animation: fd-shimmer 1.4s ease-in-out infinite;
-}
-
 /* Refresh: a thin progress line under the header while a refresh is running. */
 .topbar:has(.refresh-spin)::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--accent), transparent); animation: fd-bar 1s linear infinite; pointer-events: none; }
 
