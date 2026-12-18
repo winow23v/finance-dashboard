@@ -1,4 +1,4 @@
-import { riskLabels, stateLabels, strategies, strategyById, type DiscoveryRow, type DiscoveryState } from '../../vps-api/discovery-signals-provider.mjs'
+import { riskLabels, stateLabels, strategies, strategyById, type DiscoveryRow, type DiscoveryState, type LongRow } from '../../vps-api/discovery-signals-provider.mjs'
 import { createRequestCache } from './requestCache'
 import { usePublicData } from './usePublicData'
 import { useEffect, useState } from 'react'
@@ -7,7 +7,9 @@ import { formatMoney } from './money'
 
 export { riskLabels, stateLabels, strategies, strategyById, type DiscoveryRow, type DiscoveryState }
 
+export type DiscoveryLong = { rows: LongRow[]; total: number; judged: number; insufficient: number; excluded: number; minBars: number }
 export type DiscoveryMarket = {
+  long?: DiscoveryLong
   status: 'available' | 'stale' | 'preparing' | 'failed' | 'unsupported'
   tradingDate?: string; analyzedAt?: string; universe?: number; analyzed?: number; partial?: boolean; pendingDate?: string
   excluded?: Record<string, number>; found?: number; states?: Record<DiscoveryState, number>; counts?: Record<string, number>; rows?: DiscoveryRow[]
@@ -23,6 +25,9 @@ export function parseDiscovery(value: unknown): DiscoveryResult {
     if (!object(market) || typeof market.status !== 'string') throw new Error('Invalid discovery response')
     if (market.rows !== undefined && !(Array.isArray(market.rows) && market.rows.every(row => object(row) && typeof row.s === 'string'
       && Array.isArray(row.strategies) && Array.isArray(row.risks) && object(row.values)))) throw new Error('Invalid discovery response')
+    const long = market.long
+    if (long !== undefined && !(object(long) && Array.isArray(long.rows) && long.rows.every(row => object(row) && typeof row.s === 'string'
+      && Array.isArray(row.reasons) && object(row.values) && object(row.breakout)))) throw new Error('Invalid discovery response')
   }
   return value as unknown as DiscoveryResult
 }

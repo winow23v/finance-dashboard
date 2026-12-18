@@ -3,6 +3,7 @@
 import { setImmediate as yieldLoop } from 'node:timers/promises'
 import { ProviderError } from './public-provider.mjs'
 import { screenSymbol, thresholds } from './signals-provider.mjs'
+import { longBreakoutMinBars } from './discovery-signals-provider.mjs'
 import { usNames } from './us-overview-provider.mjs'
 
 // Data versions and freshness are looked at this often; a market is recalculated only when its data version changes.
@@ -12,7 +13,7 @@ const checkEveryMs = 5 * 60_000
 const retryMs = 60 * 60_000
 const krMarkets = ['KOSPI', 'KOSDAQ']
 
-export function createScreener({ krx, memberUs, toss, discovery, clock = Date.now, log = () => {} }) {
+export function createScreener({ krx, memberUs, toss, discovery, themes, clock = Date.now, log = () => {} }) {
   let snapshot, checkedAt = -Infinity, building
   const results = {} // market -> { version, meta, hits, computedAt, computeMs, staleAt, failed }
 
@@ -24,15 +25,16 @@ export function createScreener({ krx, memberUs, toss, discovery, clock = Date.no
       if (++count % 50 === 0) await yieldLoop()
       // A series that does not reach the market's latest confirmed day is not judged as if it did.
       const info = { m: market, x: typeof exchange === 'function' ? exchange(stock.symbol) : exchange, s: stock.symbol, n: stock.name }
-      if (stock.bars.at(-1)?.date !== date) { sink?.add(info, stock.bars, date); delayed++; continue }
+      const long = stock.older && { older: stock.older, marketCap: stock.marketCap, shareClass: stock.shareClass }
+      if (stock.bars.at(-1)?.date !== date) { sink?.add(info, stock.bars, date, [], undefined, long); delayed++; continue }
       if (stock.bars.length < thresholds.emaMinBars) insufficient++
-      if (stock.bars.length < 2) { sink?.add(info, stock.bars, date); continue }
+      if (stock.bars.length < 2) { sink?.add(info, stock.bars, date, [], undefined, long); continue }
       analyzed++
       if (stock.staleAt !== undefined) staleAt.push(stock.staleAt)
       if (!stock.bars.slice(-(thresholds.turnoverAverage + 1)).every(bar => Number.isFinite(bar.turnover))) estimated++
       const found = screenSymbol(info, stock.bars, context, undetermined)
       hits.push(...found)
-      sink?.add(info, stock.bars, date, found, stock.staleAt)
+      sink?.add(info, stock.bars, date, found, stock.staleAt, long)
     }
     return { counts: { analyzed, insufficient, delayed, estimated }, staleAt }
   }
@@ -47,12 +49,15 @@ export function createScreener({ krx, memberUs, toss, discovery, clock = Date.no
     const total = { tradingDate: null, universe: 0, analyzed: 0, insufficient: 0, suspended: 0, basisBreak: 0, delayed: 0, estimated: 0 }
     const series = []
     for (const market of krMarkets) {
-      const found = await krx.screenerSeries(market)
+      const found = await krx.screenerSeries(market, 260, longBreakoutMinBars + 30)
       if (!found) throw new ProviderError(503, 'SCREENER_KRX_UNAVAILABLE')
       series.push([market, found])
     }
     // Both boards are judged on the same latest day; a board collected later is counted as delayed, not as current.
     total.tradingDate = series.map(([, found]) => found.date).sort().at(-1)
+    const pass = themes?.begin()
+    for (const [, found] of series) for (const stock of found.stocks) pass?.add(stock.symbol, stock.bars, total.tradingDate)
+    pass?.finish(total.tradingDate)
     for (const [market, found] of series) {
       const { counts } = await screen(found.stocks, 'KR', market, { index }, total.tradingDate, hits, undetermined, sink)
       total.universe += found.stocks.length + found.suspended

@@ -14,3 +14,22 @@ import type { Bar } from './signals-provider.mjs'
 export function exclusionOf(bars: Bar[], date: string): string | null
 export function evaluateStock(bars: Bar[], market: 'KR' | 'US'): Omit<DiscoveryRow, 'm' | 'x' | 's' | 'n' | 'signals'> | null
 export function strategyTimeline(bars: Bar[]): (string[] | null)[]
+
+export type LongTech = 'met' | 'near' | 'overheated'
+export type LongRow = { m: 'KR'; x: string; s: string; n: string; tech: LongTech; reasons: string[]; capUnknown: boolean
+  open: number; high: number; low: number; close: number; change: number; money: number; marketCap: number | null
+  sma: number; gap: number; volumeRatio: number | null
+  breakout: { date: string; close: number; sessionsAgo: number; volumeRatio: number | null }
+  values: { ema20: number | null; ema50: number | null; rsi: number | null; macd: number | null; atr: number | null; resistance: number } }
+export const longStrategy: StrategyDefinition
+export const longBreakoutMinBars: number
+export const longTechLabels: Readonly<Record<LongTech, string>>
+export const longReasonLabels: Readonly<Record<string, string>>
+export function sma(values: number[], window: number): (number | null)[]
+export function atr(bars: Bar[], period?: number): number | null
+export function longExcluded(info: { name?: string; shareClass?: string }): boolean
+export function longTimeline(bars: Bar[]): (string[] | null)[]
+export function evaluateLongBreakout(bars: Bar[], extra?: { older?: number[]; marketCap?: number | null }):
+  { judged: boolean } & Partial<Omit<LongRow, 'm' | 'x' | 's' | 'n'>>
+export function scenarioOf(row: Pick<LongRow, 'tech' | 'sma' | 'close' | 'breakout' | 'values'>):
+  { ok: false; reason: string } | { ok: true; first: number[]; second: number[]; entry: number; stop: number; target1: number; target2: number; ratio: number; target1Basis: string; gapLimit: number }

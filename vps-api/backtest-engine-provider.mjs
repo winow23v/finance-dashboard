@@ -11,7 +11,7 @@
 //  - A signal on the last bar is reported as pending, not as a trade. An open position is valued at the last close, without exit costs.
 //  - Buy and hold goes through the same executor (same fills, same costs), so a comparison is like for like.
 // Costs, taxes and conversions that are not given are NOT estimated: the result says which were applied and which were not.
-import { discoveryConfig, strategies, strategyTimeline } from './discovery-signals-provider.mjs'
+import { discoveryConfig, longBreakoutMinBars, longStrategy, longTimeline, strategies, strategyTimeline } from './discovery-signals-provider.mjs'
 import { entryDecision, exitDecision } from './strategy-rules-provider.mjs'
 
 export const backtestConfig = Object.freeze({
@@ -46,7 +46,7 @@ export const koreanTaxSchedule = Object.freeze({
 /** The schedule for a Korean listing board, or null when no official schedule is known for it. */
 export const taxScheduleFor = board => koreanTaxSchedule[board] ? koreanTaxSchedule[board].map(entry => ({ ...entry })) : null
 
-const strategyIds = new Set([...strategies.map(strategy => strategy.id), 'hold'])
+const strategyIds = new Set([...strategies.map(strategy => strategy.id), longStrategy.id, 'hold'])
 const isNumber = value => typeof value === 'number' && Number.isFinite(value)
 const within = (value, [low, high]) => isNumber(value) && value >= low && value <= high
 const optional = (value, range) => value === null || value === undefined ? null : within(value, range) ? value : undefined
@@ -138,21 +138,26 @@ function taxOn(schedule, date) {
   return found
 }
 
+/** The first bar a strategy can be judged on. */
+const warmupOf = strategy => strategy === longStrategy.id ? longBreakoutMinBars - 1 : discoveryConfig.minBars - 2
+
 /** Series, window and shared strategy timeline of one stock: everything a run needs that does not depend on the strategy chosen. */
 function prepare(bars, params, unadjusted) {
   const usable = usableBars(bars, unadjusted)
   if (!usable) return { failure: { status: 'unavailable', reason: 'invalid-bars' } }
   const series = usable.bars, n = series.length
   const requested = params.sessions ?? backtestConfig.periods[params.period]
-  const first = Math.max(n - requested, discoveryConfig.minBars - 2, 1)
+  const first = Math.max(n - requested, warmupOf(params.strategy), 1)
   if (n - first < backtestConfig.minSessions) {
     return { failure: { status: 'unavailable', reason: usable.basisBreak ? 'price-basis-break' : 'insufficient-history', sessions: n, basisBreak: usable.basisBreak } }
   }
-  return { series, n, first, requested, basisBreak: usable.basisBreak, unadjusted, timeline: strategyTimeline(series) }
+  return { series, n, first, requested, basisBreak: usable.basisBreak, unadjusted, timeline: strategyTimeline(series),
+    long: params.strategy === longStrategy.id ? longTimeline(series) : null }
 }
 
 function simulate(context, params) {
-  const { series, n, first, timeline } = context
+  const { series, n, first } = context
+  const timeline = params.strategy === longStrategy.id ? context.long : context.timeline
   const hold = params.strategy === 'hold'
   const met = hold ? () => true : i => timeline[i]?.includes(params.strategy) ?? false
   const entryMode = hold ? 'met' : params.entryMode
@@ -282,7 +287,8 @@ export function compareStrategies(bars, input, options) {
   const prepared = setup(bars, input, options)
   if (prepared.failure) return prepared.failure
   const { context, params } = prepared
-  const rows = [...strategies.map(strategy => strategy.id), 'hold'].map(id => {
+  // The long breakout is compared only when it is the chosen strategy: its window starts much later than the others need.
+  const rows = [...strategies.map(strategy => strategy.id), ...(context.long ? [longStrategy.id] : []), 'hold'].map(id => {
     const strategyParams = { ...params, strategy: id }
     const run = simulate(context, strategyParams)
     const { metrics } = describe(context, strategyParams, run)
@@ -307,7 +313,7 @@ export function splitBacktest(bars, input, validationPercent, options) {
   if (!usable) return { status: 'unavailable', reason: 'invalid-bars' }
   // The part of the requested window the history really covers: a short history shrinks both parts, so the share stays what it says.
   const requested = checked.params.sessions ?? backtestConfig.periods[checked.params.period]
-  const total = Math.min(requested, usable.bars.length - Math.max(discoveryConfig.minBars - 2, 1))
+  const total = Math.min(requested, usable.bars.length - Math.max(warmupOf(checked.params.strategy), 1))
   const validation = Math.round(total * validationPercent / 100), analysis = total - validation
   if (analysis < backtestConfig.minSessions || validation < backtestConfig.minSessions) return { status: 'unavailable', reason: 'insufficient-history', sessions: usable.bars.length }
   const analysisRun = runBacktest(usable.bars.slice(0, usable.bars.length - validation), { ...input, sessions: analysis }, { unadjusted: false })

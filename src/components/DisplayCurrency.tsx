@@ -29,8 +29,8 @@ export function DisplayCurrencyToggle() {
   const enabled = canConvertPrice(basis)
   const title = enabled ? 'ECB 환율 기준일 ' + basis.observationDate + (basis.delayed ? ' · 갱신 지연(이전 정상값)' : '') : '확인된 USD/KRW 환율이 없어 원래 통화로 표시합니다.'
   return <div className="segmented segmented-sm display-currency-toggle" role="group" aria-label="기준 통화 전환" title={title}>
-    <button type="button" disabled={!enabled} aria-label="달러 기준" aria-pressed={enabled && primary === 'USD'} onClick={() => setPrimary('USD')}>$</button>
-    <button type="button" disabled={!enabled} aria-label="원화 기준" aria-pressed={enabled && primary === 'KRW'} onClick={() => setPrimary('KRW')}>원</button>
+    <button type="button" disabled={!enabled} aria-label="원화 기준" aria-pressed={enabled && primary === 'KRW'} onClick={() => setPrimary('KRW')}>원화</button>
+    <button type="button" disabled={!enabled} aria-label="달러 기준" aria-pressed={enabled && primary === 'USD'} onClick={() => setPrimary('USD')}>달러</button>
   </div>
 }
 

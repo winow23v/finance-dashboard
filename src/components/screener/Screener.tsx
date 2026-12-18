@@ -47,7 +47,7 @@ function FullList({ path, markets, showAll, states, expected }: { path: string; 
     ['과거 신호', visible.filter(row => signalAge(row) === 'past')]] as const
   return <>
     {parts.map(([title, rows]) => rows.length > 0 && <section key={title} className="screen-part"><h3 className="screen-part-title">{title}</h3>{list(rows)}</section>)}
-    {items.length > limit && <button type="button" className="button button-sm" onClick={() => setLimit(value => value + 100)}>더 보기 ({limit}/{items.length})</button>}
+    {items.length > limit && <button type="button" className="button button-sm" onClick={() => setLimit(value => value + 100)}>나머지 {items.length - limit}개 보기</button>}
     {total > items.length && <p className="heatmap-meta">전체 {total.toLocaleString('ko-KR')}건 중 시장별 거래대금·상태 순 상위를 표시합니다.</p>}
   </>
 }
@@ -75,7 +75,7 @@ export function Category({ id, name, data, markets, base = sharedBase }: { id: s
         : !count(active) ? <p className="state" role="status">{nothing ? '판정에 필요한 데이터가 없어 판정하지 못했습니다(조건 충족 0건이 아닙니다).'
           : '조건을 충족한 종목이 없습니다.' + (unjudged(active) ? ` 데이터가 부족한 ${unjudged(active).toLocaleString('ko-KR')}종목은 미판정입니다.` : '')}</p>
           : <ul className="screen-list">{rows.slice(0, listPreviewSize).map(row => <ScreenerRow key={row.m + row.s} row={row} />)}</ul>}
-    {(all || count(active) > Math.min(rows.length, listPreviewSize)) && <button type="button" className="button button-sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? '접기' : `전체 보기 (${count(active)})`}</button>}
+    {(all || count(active) > Math.min(rows.length, listPreviewSize)) && <button type="button" className="button button-sm" aria-expanded={all} onClick={() => setAll(!all)}>{all ? '접기' : `나머지 ${count(active) - Math.min(rows.length, listPreviewSize)}개 보기`}</button>}
   </section>
 }
 
@@ -110,7 +110,7 @@ export function Screener({ live, signedIn, owner = false }: { live: boolean; sig
   </div>
   if (owner && toss) return <div className="screener">{tabs}<Suspense fallback={<LoadingSkeleton message="화면을 불러오는 중입니다." shape="rows" />}><TossUs watchlist={watch?.selected ?? []} /></Suspense></div>
   if (prefs.tab === 'backtest') return <div className="screener">{tabs}<Backtest live={live} signedIn={signedIn} /></div>
-  if (prefs.tab === 'discovery') return <div className="screener">{tabs}<Discovery live={live} signedIn={signedIn} initial={prefs.market === 'US' ? 'US' : 'KR'} /></div>
+  if (prefs.tab === 'discovery') return <div className="screener">{tabs}<Discovery live={live} signedIn={signedIn} owner={owner} initial={prefs.market === 'US' ? 'US' : 'KR'} /></div>
   return <div className="screener">
     {tabs}
     <div className="screen-toolbar">

@@ -1470,7 +1470,8 @@ export function createKrxProvider({
   // Screener input: every share of the latest snapshot with its saved daily bars, oldest first. Reads the files only.
   // A series stops at its first missing day, suspension day or price-basis break (a move past the ±30% daily limit:
   // the saved prices are unadjusted, so bars before a split are not comparable).
-  async function screenerSeries(market, sessions = 260) {
+  // `longSessions` reads further back keeping closes only (`older`), for the long average without holding whole bars.
+  async function screenerSeries(market, sessions = 260, longSessions = 0) {
     const target = targetFor()
     const trades = await load(endpoint[market].trades, target)
     const listings = await load(endpoint[market].listings, target)
@@ -1482,14 +1483,16 @@ export function createKrxProvider({
     for (const row of latest.rows) {
       if (!toBar(row)) { suspended++; continue }
       stocks.set(row.symbol, { symbol: row.symbol, name: listingDisplayName(row.symbol, names.get(row.symbol) ?? row, row.name), open: true,
+        older: [], marketCap: tradeValues(row).marketCap, shareClass: names.get(row.symbol)?.shareClass ?? '',
         bars: [{ date: latest.date, open: row.open, high: row.high, low: row.low, close: row.price, volume: row.volume, turnover: tradeValues(row).turnover ?? undefined }] })
     }
     let count = 1
     for (const date of tradingCandidates(day(Date.parse(latest.date) - dayMs), historyClosed)) {
-      if (count >= sessions) break
+      if (count >= Math.max(sessions, longSessions)) break
       const cached = await readHistory(market, date)
       if (cached?.rows.length === 0 && !cached.noTrades?.length && (!scheduledOnly || !calendar.known(date))) continue
       if (!cached) break
+      const far = count >= sessions
       count++
       const rows = new Map(cached.rows.map(row => [row[0], row]))
       for (const stock of stocks.values()) {
@@ -1497,12 +1500,14 @@ export function createKrxProvider({
         const row = rows.get(stock.symbol)
         if (!row) { stock.open = false; continue }
         const [, open, high, low, close, volume] = row
-        if (Math.abs(stock.bars.at(-1).close / close - 1) > 0.305) { stock.open = false; basisBreak++; continue }
+        if (Math.abs((stock.older.at(-1) ?? stock.bars.at(-1).close) / close - 1) > 0.305) { stock.open = false; basisBreak++; continue }
+        if (far) { stock.older.push(close); continue }
         stock.bars.push({ date, open, high, low, close, volume, turnover: cached.tradeData?.[stock.symbol]?.[0] ?? undefined })
       }
     }
     return { date: latest.date, suspended, basisBreak,
-      stocks: [...stocks.values()].map(({ symbol, name, bars }) => ({ symbol, name, bars: bars.reverse() })) }
+      stocks: [...stocks.values()].map(({ symbol, name, bars, older, marketCap, shareClass }) => ({ symbol, name, bars: bars.reverse(),
+        ...(longSessions && { older: older.reverse(), marketCap, shareClass }) })) }
   }
 
   return {

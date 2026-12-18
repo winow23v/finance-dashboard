@@ -127,6 +127,8 @@ export function sampleResponse(path: string, method: string, body?: string): Res
   if (route.startsWith('/api/v1/orders/')) { const result = sampleOrders(route, method, body); if (result) return json(result) }
   if (route.startsWith('/api/v1/portfolio')) { const result = samplePortfolio(route, method, body); if (result) return json(result) }
   if (route === '/api/v1/discovery') return json(sampleDiscovery())
+  if (route === '/api/v1/discovery/themes') return json({ status: 'available', themes: [{ name: '샘플 테마', members: krStocks.slice(0, 3).map(stock => stock.symbol),
+    median: { 5: 3.1, 10: 4.2, 20: 6.5 }, rising: { 5: 66.7, 10: 66.7 }, relative: { 5: 2.4, 10: 3 }, turnoverChange: 41.5, strong: true }] })
   if (route.startsWith('/api/v1/screener')) { const body = sampleScreener(route, q); if (body) return json(body) }
 
   if (route === '/api/v1/market/snapshot') return json({ source: { label: 'SAMPLE', simulated: false }, quotes: indices.map(index => {
