@@ -19,6 +19,7 @@ const unavailableText: Record<string, string> = {
   'price-basis-break': '분할·병합 등으로 가격 기준이 끊겨 분석할 수 없습니다.',
   'invalid-bars': '일봉 데이터에 이상이 있어 분석할 수 없습니다.',
   'invalid-params': '설정 값이 올바르지 않습니다.',
+  'incomplete-history': '일봉에 빠진 거래일이 있어 분석할 수 없습니다.',
   'not-found': '종목을 찾을 수 없거나 일봉이 수집되지 않았습니다.',
   'not-published': '아직 일봉이 수집되지 않았습니다.',
   collecting: '일봉을 수집하는 중입니다. 잠시 후 다시 시도해 주세요.',
@@ -37,10 +38,13 @@ async function loadBars(market: BacktestMarket, symbol: string): Promise<Loaded>
   try {
     if (market === 'KR') {
       const data = await readKrxStockHistory(symbol)
+      if (data.history.completeness !== 'complete') return { reason: 'incomplete-history' }
       return { name: data.name, bars: toBars(data.history.bars), basis: '수정 전 종가(분할·병합 미반영)' }
     }
     const data = await readUsStockHistory(symbol)
     if (data.status === 'unavailable') return { reason: data.reason }
+    // Bars are read as consecutive sessions: a history with missing days would be skipped over, not refused by the engine.
+    if (data.history.completeness !== 'complete') return { reason: 'incomplete-history' }
     const basis = data.history.adjustment === 'split-adjusted' ? '분할 수정 종가(토스, 소유자)' : '분할·배당 수정 종가(Yahoo)'
     return { name: symbol, bars: toBars(data.history.bars), basis }
   } catch (error) {
@@ -50,6 +54,14 @@ async function loadBars(market: BacktestMarket, symbol: string): Promise<Loaded>
 }
 
 // Same stock, same settings, same data day and versions give the same result: kept for the session, so a repeated run costs nothing.
+/** A digest of every price in the series: a corrected bar or another provider gives another key, whatever the dates and length. */
+function fingerprint(bars: Loaded extends infer L ? L extends { bars: infer B } ? B : never : never, basis: string) {
+  let hash = 2166136261
+  const mix = (text: string) => { for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619) >>> 0 }
+  mix(basis)
+  for (const bar of bars) mix(`${bar.date}|${bar.open}|${bar.high}|${bar.low}|${bar.close}|${bar.volume};`)
+  return hash.toString(36)
+}
 const runs = new Map<string, BacktestOutcome>()
 onMemberDataReset(() => runs.clear())
 const runLimit = 12
@@ -58,7 +70,7 @@ export async function runStockBacktest(market: BacktestMarket, symbol: string, i
   const loaded = await loadBars(market, symbol)
   if ('reason' in loaded) return { status: 'unavailable', reason: loaded.reason }
   const last = loaded.bars.at(-1)
-  const key = JSON.stringify([memberDataEpoch(), market === 'US' && usOwner(), market, symbol, input, last?.date, loaded.bars.length, loaded.bars[0]?.date,
+  const key = JSON.stringify([memberDataEpoch(), market === 'US' && usOwner(), market, symbol, input, last?.date, loaded.bars.length, fingerprint(loaded.bars, loaded.basis),
     backtestConfig.version, discoveryConfig.version])
   const hit = runs.get(key)
   if (hit) { runs.delete(key); runs.set(key, hit); return hit }
