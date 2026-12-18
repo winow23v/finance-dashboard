@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { ArrowUpRight, ArrowLeftRight } from 'lucide-react'
 import { latestRate, useFxLatest, type Currency } from '../../services/fxRates'
 import { financialRate } from '../../services/financialNumbers'
@@ -9,6 +10,7 @@ import { dDay, kstParts, upcomingMajor } from '../../services/economicSchedule'
 import { kstStamp } from '../../services/tossMarket'
 import { formatReferencePrice, useReferenceQuotes } from '../../services/referenceQuotes'
 
+const referenceMaxAgeMs = 10 * 60_000
 const pairs: readonly [Currency, string, number][] = [['USD', '달러 USD', 1], ['JPY', '엔 100 JPY', 100], ['EUR', '유로 EUR', 1]]
 
 /** Reference rates, US Treasury yields and the next major releases; series and the full calendar stay on the economy page. */
@@ -17,8 +19,16 @@ export function EconomySummary({ revision, live }: { revision: number; live: boo
   const yields = useYields(live, revision)
   const schedule = useSchedule(live, revision)
   const quotes = useReferenceQuotes(revision, live)
+  // The age limit is judged at render time, so a screen left untouched re-renders when the oldest group reaches it.
+  const [, expire] = useState(0)
+  const oldest = (quotes?.data ?? []).flatMap(group => group.collectedAt ? [Date.parse(group.collectedAt)] : []).filter(at => Date.now() - at < referenceMaxAgeMs).sort()[0]
+  useEffect(() => {
+    if (oldest === undefined) return
+    const timer = window.setTimeout(() => expire(count => count + 1), Math.max(1000, oldest + referenceMaxAgeMs - Date.now() + 500))
+    return () => window.clearTimeout(timer)
+  }, [oldest])
   // A kept answer is not kept for ever: a group older than the server's own limit is dropped, a failed refresh marks the rest as late.
-  const reference = (quotes?.data ?? []).filter(group => group.rows.length > 0 && group.collectedAt !== null && Date.now() - Date.parse(group.collectedAt) < 10 * 60_000)
+  const reference = (quotes?.data ?? []).filter(group => group.rows.length > 0 && group.collectedAt !== null && Date.now() - Date.parse(group.collectedAt) < referenceMaxAgeMs)
     .map(group => quotes?.refreshFailed ? { ...group, status: 'stale' as const } : group)
   const rows = pairs.map(([base, label, unit]) => ({ base, label, unit, value: latestRate(latest?.data, base, 'KRW') }))
   const date = rows.find(row => row.value?.observationDate)?.value?.observationDate
