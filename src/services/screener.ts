@@ -80,12 +80,12 @@ export const groups: readonly { id: string; name: string; signals: string[] }[] 
   { id: 'flow', name: '기관·외국인 수급', signals: ['flow-joint', 'flow-streak'] },
 ]
 
-export type ScreenPrefs = { market: MarketFilter; view: 'signal' | 'state'; group: string; tab: 'signals' | 'discovery' }
+export type ScreenPrefs = { market: MarketFilter; view: 'signal' | 'state'; group: string; tab: 'signals' | 'discovery' | 'backtest' }
 const prefsKey = 'finance.screener.view'
 export function loadPrefs(): ScreenPrefs {
   const value = guestPreferences.load(prefsKey) as Partial<ScreenPrefs> | undefined
   return { market: value?.market === 'KR' || value?.market === 'US' ? value.market : 'all',
-    tab: value?.tab === 'discovery' ? 'discovery' : 'signals',
+    tab: value?.tab === 'discovery' || value?.tab === 'backtest' ? value.tab : 'signals',
     view: value?.view === 'state' ? 'state' : 'signal', group: groups.some(group => group.id === value?.group) ? value!.group! : 'all' }
 }
 export const savePrefs = (prefs: ScreenPrefs) => { guestPreferences.save(prefsKey, prefs) }

@@ -7,10 +7,11 @@ import { WatchContext } from '../watch/WatchStar'
 import { ScreenerRow } from './ScreenerRow'
 import { SignalGuide } from './SignalGuide'
 import { Discovery } from './Discovery'
+import { Backtest } from './Backtest'
 const TossUs = lazy(() => import('./TossUs').then(module => ({ default: module.TossUs })))
 import { followEntry, readEntry, rememberEntry } from '../../services/routes'
 
-const screenTabs = ['signals', 'discovery'] as const
+const screenTabs = ['signals', 'discovery', 'backtest'] as const
 const sharedBase = '/api/v1/screener'
 
 const preview = 5
@@ -103,10 +104,11 @@ export function Screener({ live, signedIn, owner = false }: { live: boolean; sig
   const data = result?.data
   const total = data && markets.reduce((sum, market) => ({ symbols: sum.symbols + data.summary[market].symbols, hits: sum.hits + data.summary[market].hits }), { symbols: 0, hits: 0 })
   const tabs = <div className="segmented account-switch" role="group" aria-label="스크리너 종류">
-    {([['signals', '투자 신호'], ['discovery', '자동발굴']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={!(owner && toss) && prefs.tab === id} onClick={() => { setToss(false); setPrefs({ ...prefs, tab: id }) }}>{label}</button>)}
+    {([['signals', '투자 신호'], ['discovery', '자동발굴'], ['backtest', '백테스팅']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={!(owner && toss) && prefs.tab === id} onClick={() => { setToss(false); setPrefs({ ...prefs, tab: id }) }}>{label}</button>)}
     {owner && <button type="button" aria-pressed={toss} onClick={() => setToss(true)}>미국 · 토스</button>}
   </div>
   if (owner && toss) return <div className="screener">{tabs}<Suspense fallback={<LoadingSkeleton message="화면을 불러오는 중입니다." shape="rows" />}><TossUs watchlist={watch?.selected ?? []} /></Suspense></div>
+  if (prefs.tab === 'backtest') return <div className="screener">{tabs}<Backtest live={live} signedIn={signedIn} /></div>
   if (prefs.tab === 'discovery') return <div className="screener">{tabs}<Discovery live={live} signedIn={signedIn} initial={prefs.market === 'US' ? 'US' : 'KR'} /></div>
   return <div className="screener">
     {tabs}

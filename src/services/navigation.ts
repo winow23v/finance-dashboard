@@ -27,7 +27,7 @@ export function mobileMenuGroups({ signedIn, admin, live, extra = [] }: { signed
   return [
     { label: '시장 데이터', items: [tile('overview', '홈', BarChart3), tile('domestic', '국내 시장', Building2), tile('global', '해외 시장', Globe),
       ...(live ? [tile('economy/fx/USD/KRW', '환율', ArrowLeftRight)] : []), tile('economy', '경제지표', Calendar)] },
-    { label: '투자 분석', items: [tile('compare', '투자 신호', Search, '?view=signals'), tile('compare', '자동발굴', Radar, '?view=discovery'),
+    { label: '투자 분석', items: [tile('compare', '투자 신호', Search, '?view=signals'), tile('compare', '자동발굴', Radar, '?view=discovery'), tile('compare', '백테스팅', FlaskConical, '?view=backtest'),
       tile('compare/ab', 'A vs B 비교', GitCompareArrows), ...extra] },
     { label: '투자 관리', items: [tile('watchlist', '관심종목', Star),
       ...(signedIn ? [tile('portfolio', '실전 계좌', Briefcase, '?account=real'), tile('portfolio', '모의 계좌', FlaskConical, '?account=paper')] : [tile('portfolio', '포트폴리오', Briefcase)]),

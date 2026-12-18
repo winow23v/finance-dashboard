@@ -3,6 +3,7 @@ import { listingOf, rowName, signalById, stateNames, type SignalState } from '..
 import { changeText, closeText, excludedText, filterRows, reasonText, riskLabels, shownState, shownStrategies, stateLabels, strategies, strategyById,
   totalOf, useDiscovery, valueLines, type DiscoveryMarket, type DiscoveryRow, type DiscoveryState, type StrategyFilter } from '../../services/discovery'
 import { stockHref } from '../../services/marketListings'
+import { href } from '../../services/routes'
 import { LoadingSkeleton } from '../LoadingSkeleton'
 import { InfoTip } from '../InfoTip'
 import { WatchContext, WatchStar } from '../watch/WatchStar'
@@ -35,6 +36,10 @@ function Evidence({ row, date }: { row: DiscoveryRow; date: string }) {
   </InfoTip>
 }
 
+const testLink = (row: DiscoveryRow, strategy: StrategyFilter) => href('compare') + '?view=backtest&market=' + row.m + '&symbol=' + encodeURIComponent(row.s)
+  + '&strategy=' + encodeURIComponent(strategy !== 'all' ? strategy : row.strategies.find(item => item.st !== 'released')?.id ?? row.strategies[0]?.id ?? 'uptrend')
+const testHref = (row: DiscoveryRow, strategy: StrategyFilter) => <a className="button button-sm" href={testLink(row, strategy)}>백테스트</a>
+
 function Risks({ row }: { row: DiscoveryRow }) {
   return row.risks.length ? <span className="discovery-risks">{row.risks.map(risk => <span key={risk.id}>{riskLabels[risk.id]?.name ?? risk.id}</span>)}</span> : null
 }
@@ -56,7 +61,7 @@ function Table({ rows, strategy, date }: { rows: DiscoveryRow[]; strategy: Strat
         <td className="discovery-reason">{reasonText(row, strategy)}</td>
         <td>{row.risks.length ? <Risks row={row} /> : <span className="discovery-none">—</span>}</td>
         <td className="num">{shown.first}</td>
-        <td className="discovery-actions"><Evidence row={row} date={date} /><a className="button button-sm" href={stockHref(listing)}>차트 분석</a></td>
+        <td className="discovery-actions"><Evidence row={row} date={date} /><a className="button button-sm" href={stockHref(listing)}>차트 분석</a>{testHref(row, strategy)}</td>
       </tr>
     })}</tbody>
   </table></div>
@@ -80,7 +85,7 @@ function Rows({ rows, strategy, date }: { rows: DiscoveryRow[]; strategy: Strate
         </span>
         <span className="screen-metric num">{closeText(row)} <span className={tone(row.change)}>{changeText(row)}</span></span>
       </a>
-      <Evidence row={row} date={date} />
+      <Evidence row={row} date={date} />{testHref(row, strategy)}
     </li>
   })}</ul>
 }

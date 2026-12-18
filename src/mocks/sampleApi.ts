@@ -181,6 +181,12 @@ export function sampleResponse(path: string, method: string, body?: string): Res
       history: { currency: 'KRW', timeZone: 'Asia/Seoul', adjustment: 'unadjusted', completeness: 'complete', bars } })
   }
 
+  const krIndex = route.match(/^\/api\/v1\/market\/kr\/indices\/(kospi|kosdaq)\/history$/)
+  if (krIndex) {
+    const bars = makeBars('krx-index-' + krIndex[1], krIndex[1] === 'kospi' ? 2650 : 840, 520, 0.008, 1, false)
+    return json({ id: krIndex[1].toUpperCase(), source: 'KRX OPEN API (SAMPLE)', bars: bars.map(({ tradingDate, open, high, low, close, volume }) => ({ tradingDate, open, high, low, close, volume })) })
+  }
+
   const usHistory = route.match(/^\/api\/v1\/market\/us\/(stocks|indices)\/([^/]+)\/history$/)
   if (usHistory) {
     const id = decodeURIComponent(usHistory[2])
