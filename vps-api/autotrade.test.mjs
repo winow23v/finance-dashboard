@@ -497,7 +497,8 @@ test('the session after a buy signal decides the buy: a halted day that left no 
 
 test('an entry whose execution open has already passed is not placed (an account started mid-session, a server that was down)', async () => {
   const open = nextSessionOpen('US', '2026-12-17', createKrxCalendar())
-  assert.equal(new Date(open).toISOString(), '2026-12-18T09:00:00.000Z', 'pre-market is the first window; fills use the regular session')
+  assert.equal(new Date(open).toISOString(), '2026-12-18T14:30:00.000Z', 'the regular session opens 09:30 ET; pre-market does not count')
+  assert.equal(new Date(nextSessionOpen('KR', '2026-12-14', createKrxCalendar())).toISOString(), '2026-12-15T00:00:00.000Z')
   await cleanup()
   const bars = make(wave())
   const signal = strategyTimeline(bars).findIndex((met, i) => i > 119 && met?.includes('uptrend') && !strategyTimeline(bars)[i - 1].includes('uptrend'))
@@ -512,4 +513,24 @@ test('an entry whose execution open has already passed is not placed (an account
   await pass(() => 500) // the open is still ahead
   now = await accountOf(account.id)
   assert.equal(now.orders.length, 1)
+})
+
+test('the day is not valued while an earlier order could still fill on or before it', async () => {
+  await cleanup()
+  const bars = make(wave())
+  const account = await create()
+  await call('control', { member_id: alice, target: account.id, action: 'mode', new_mode: 'paper' })
+  await call('control', { member_id: alice, target: account.id, action: 'start' })
+  await call('plan', { target: account.id, plans: [{ exchange: 'XNAS', symbol: 'AAA', name: 'AAA', side: 'buy', reason: 'signal', signalDate: bars[200].date, signalClose: 100, budget: 5000 }] })
+  const candidates = async () => ({ status: 'available', tradingDate: bars[202].date, partial: false, rows: [] })
+  // The order's fill bar is not in the data yet: the history stops at its signal day.
+  await trader({ membership, candidates, load: async () => ({ name: 'AAA', exchange: 'XNAS', board: null, bars: bars.slice(0, 201) }) }).run()
+  const waiting = await accountOf(account.id)
+  assert.equal(waiting.valuations.length, 0)
+  assert.ok(waiting.lastRun.notes.includes('VALUATION_PENDING'))
+  await trader({ membership, candidates, load: async () => ({ name: 'AAA', exchange: 'XNAS', board: null, bars: bars.slice(0, 203) }) }).run()
+  const done = await accountOf(account.id)
+  assert.equal(done.orders[0].status, 'filled')
+  assert.equal(done.valuations.length, 1)
+  assert.equal(done.valuations[0].equity, done.cash + done.positions[0].quantity * bars[202].close)
 })

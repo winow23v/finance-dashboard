@@ -19,7 +19,7 @@ import { backtestConfig, defaultCapital, taxScheduleFor } from './backtest-engin
 import { strategies, strategyTimeline } from './discovery-signals-provider.mjs'
 import { entryDecision, exitDecision } from './strategy-rules-provider.mjs'
 import { createKrxCalendar } from './krx-calendar-provider.mjs'
-import { newYorkDay, nextTradingOpen, seoulDay } from './challenge-schedule-provider.mjs'
+import { newYorkDay, nextTradingOpen, seoulDay, tradingWindows } from './challenge-schedule-provider.mjs'
 
 export const autoConfig = Object.freeze({
   // Judged candidates per pass: the discovery list is sorted by traded value, the rest is not looked at.
@@ -145,7 +145,11 @@ export function nextSessionDay(market, signalDate, calendar) {
 }
 /** The instant that session opens (the price an order for the signal day is filled at), or null when the calendar does not say. */
 export function nextSessionOpen(market, signalDate, calendar) {
-  return nextTradingOpen(market, Date.parse(signalDate + 'T23:00:00Z'), calendar)
+  // The first window can be extended hours; the daily bar's open, which fills use, is the regular session's.
+  const first = nextTradingOpen(market, Date.parse(signalDate + 'T23:00:00Z'), calendar)
+  if (first === null) return null
+  const regular = tradingWindows(market, (market === 'US' ? newYorkDay : seoulDay)(first), calendar).find(window => window.phase === 'regular')
+  return regular ? regular.open : null
 }
 
 /**
@@ -219,7 +223,9 @@ export function createAutoTrader({ membership, load, candidates, calendar = crea
 
     // 2. Valuation at the latest confirmed close, only when every holding has that close.
     if (!delayed) {
-      let value = 0, complete = true
+      // A planned order from an earlier day whose bar has not arrived could still fill on or before this day; valuations are never
+      // rewritten, so the day waits until those orders are filled, held or cancelled.
+      let value = 0, complete = !account.planned.some(order => order.signal_date < run.date)
       for (const position of account.positions) {
         const data = await get(position.symbol)
         const last = usable(data) ? data.bars.at(-1) : null
