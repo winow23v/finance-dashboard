@@ -232,6 +232,9 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
               {' · '}총손익 <span className={'num ' + tone(practice.pnl)}>{formatMoney(practice.pnl ?? 0, 'KRW', true)}</span>
               <InfoTip label="계좌 수익률 계산 기준"><p>총손익 ÷ 누적 충전 금액의 단순 누적 수익률입니다. 추가로 충전하면 누적 충전 금액이 늘어 수익률이 달라집니다.</p>
                 {usdLedger && <p>달러 거래는 거래에 기록된 거래일 ECB 기준환율로 현금에 반영하며, 환율 변동 손익이 총손익에 포함됩니다.</p>}</InfoTip></p>}
+            {!paper && combined && open.length > unpriced && <p className="account-return">주식 평가수익률{' '}
+              <span className={'num ' + tone(combined.unrealizedPnl)}>{combined.returnPercent === null ? '—' : financialPercent(combined.returnPercent, true)}</span>
+              {' · '}평가손익 <span className={'num ' + tone(combined.unrealizedPnl)}>{formatMoney(combined.unrealizedPnl, 'KRW', true)}</span></p>}
             {paper && shares && <div className="asset-shares">
               <div className="weight-bar" aria-hidden="true"><span data-asset="stock" style={{ flexGrow: shares.stock }} /><span data-asset="cash" style={{ flexGrow: shares.cash }} /></div>
               <ul aria-label="전체 자산 비중">
@@ -247,8 +250,8 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
             <dl className="asset-figures">
               {paper && <div><dt>주식 평가금액</dt><dd className="num">{!open.length ? formatMoney(0, 'KRW') : combined && !unpriced ? formatMoney(combined.marketValue, 'KRW') : '—'}</dd></div>}
               <div><dt>주식 매입금액</dt><dd className="num">{!open.length ? formatMoney(0, 'KRW') : combined && unpriced < open.length ? formatMoney(combined.costBasis, 'KRW') : '—'}</dd></div>
-              <div><dt>주식 평가손익</dt><dd className={'num ' + tone(combined?.unrealizedPnl)}>{combined && open.length > unpriced ? formatMoney(combined.unrealizedPnl, 'KRW', true) : '—'}</dd></div>
-              <div><dt>주식 평가수익률</dt><dd className={'num ' + tone(combined?.returnPercent)}>{combined && combined.returnPercent !== null ? financialPercent(combined.returnPercent, true) : '—'}</dd></div>
+              {paper && <div><dt>주식 평가손익</dt><dd className={'num ' + tone(combined?.unrealizedPnl)}>{combined && open.length > unpriced ? formatMoney(combined.unrealizedPnl, 'KRW', true) : '—'}</dd></div>}
+              {paper && <div><dt>주식 평가수익률</dt><dd className={'num ' + tone(combined?.returnPercent)}>{combined && combined.returnPercent !== null ? financialPercent(combined.returnPercent, true) : '—'}</dd></div>}
               {realized.length > 0 && <div><dt>실현손익</dt><dd className="num">{realized.map(total => <span key={total.currency} className={tone(total.realizedPnl)}>{formatMoney(total.realizedPnl, total.currency, true)}</span>)}</dd></div>}
             </dl>
           </section>}

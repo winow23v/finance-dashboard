@@ -221,7 +221,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const screenUser = member?.userId ?? (sampleMode ? 'sample-member' : undefined)
   useEffect(() => { if (sampleMode && !member) setMemberSession('sample', 'sample-member') }, [member])
   const analytics = useAnalytics(tab, member?.userId)
-  const { selected: watchlist, toggle, localError, blocked, pending: pendingFavorites, sync } = useWatchlist(member?.userId)
+  const { selected: watchlist, toggle, localError, blocked, pending: pendingFavorites, sync } = useWatchlist(screenUser)
   const [settingsFailure, setSettingsFailure] = useState(false)
   const [snapshot, setSnapshot] = useState<FinanceSnapshot>()
   const [revision, setRevision] = useState(0)
@@ -673,7 +673,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
           <MarketBriefing revision={request} krx={isApi ? krxOverview?.display : null} movers={movers} notes={briefingNotes} sectors={tossBoard} clock={clock} indices={indexFigures} />
           <LazySection title="투자 신호"><SignalWidget live={isApi} signedIn={!!member || sampleMode} first={focusMarket(clock.focus)}
             trading={clock.focus === 'kr-regular' || clock.focus === 'kr-after' || clock.focus === 'us-regular'} /></LazySection>
-          <PortfolioSnapshot userId={member?.userId} live={isApi} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />
+          <PortfolioSnapshot userId={screenUser} live={isApi} usdKrw={isApi ? usdKrw?.rate ?? null : fx?.price ?? null} />
           <Watchlist {...watchlistProps} summary onObservations={onWatchObservations} />
           <EconomySummary revision={request} live={isApi} />
         </div>}

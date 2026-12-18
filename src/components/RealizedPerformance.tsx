@@ -35,7 +35,8 @@ export function RealizedPerformance({ transactions, ledger }: { transactions: re
   const day = picked?.startsWith(current) ? days.get(picked) : undefined
   return <details className="realized-performance" open={shown}>
     <summary onClick={event => { event.preventDefault(); setOpen(!shown) }}>누적 실현손익 · 매매 달력</summary>
-    {shown && <>
+    {shown && <div className="rp-grid">
+      <div className="rp-chart">
       <h4 className="with-info">누적 실현손익 (원화)<InfoTip label="실현손익 계산 기준">
         <p>이 계좌에 체결 기록이 있는 매도만, 평균 단가 기준으로 수수료·세금을 반영해 계산합니다. 평가손익·입출금·주문 예약금은 포함하지 않습니다.</p>
         <p>미국 주식은 거래에 기록된 환율로 환산하며, 기록이 없는 매도는 제외합니다. 현재 환율로 다시 계산하지 않습니다.</p>
@@ -49,7 +50,8 @@ export function RealizedPerformance({ transactions, ledger }: { transactions: re
         </Suspense></>
         : <p className="state" role="status">이 기간에 원화로 확인되는 실현손익이 없습니다.</p>}
       {unknown > 0 && <p className="data-message" data-state="info" role="status">거래 당시 환율이 없는 매도 {unknown}건은 제외했습니다.</p>}
-
+      </div>
+      <div className="rp-calendar">
       <h4>매매 달력</h4>
       <div className="trade-calendar-head">
         <button type="button" className="icon-button" aria-label="이전 달" onClick={() => setMonth(shiftMonth(current, -1))}><ChevronLeft size={18} aria-hidden="true" /></button>
@@ -74,6 +76,7 @@ export function RealizedPerformance({ transactions, ledger }: { transactions: re
         <p><strong>{day.date}</strong> · {toneLabel[dayTone(day)]}{day.pnlKrw !== null && <> · 실현손익 <span className="num">{won(day.pnlKrw)}</span></>}{day.unknown > 0 && ` · 환산 불가 ${day.unknown}건`}</p>
         <ul>{day.trades.map(tx => <li key={tx.id}>{tx.side === 'buy' ? '매수' : '매도'} {tx.name ?? tx.symbol} · <span className="num">{financialNumber(tx.quantity, tx.quantity % 1 ? 4 : 0)}주 × {formatMoney(tx.price, tx.currency)}</span></li>)}</ul>
       </div> : <p className="price-note">거래가 있는 날짜를 누르면 그날의 체결 내역을 봅니다.</p>}
-    </>}
+      </div>
+    </div>}
   </details>
 }
