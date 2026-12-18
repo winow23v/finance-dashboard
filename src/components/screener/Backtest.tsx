@@ -203,16 +203,16 @@ function Result({ outcome, form, onPick }: { outcome: Ok; form: Form; onPick: (i
     </section>
     <Comparison outcome={outcome} onPick={onPick} />
     <Split outcome={outcome} />
-    <section className="panel bt-result" aria-label="월별 수익률">
-      <header className="panel-heading"><h2>월별 수익률{inWon ? ' (달러 기준)' : ''}</h2></header>
+    <details className="panel bt-result bt-fold">
+      <summary><h2>월별 수익률{inWon ? ' (달러 기준)' : ''}</h2></summary>
       <ul className="bt-months">{result.monthly.map(month => <li key={month.month}><span className="num">{month.month}</span><b className={'num ' + tone(month.percent)}>{percent(month.percent)}</b></li>)}</ul>
-    </section>
-    <section className="panel bt-result" aria-label="매매 이력">
-      <header className="panel-heading"><h2>매매 이력</h2></header>
+    </details>
+    <details className="panel bt-result bt-fold">
+      <summary><h2>매매 이력 {result.trades.length}건</h2></summary>
       {result.trades.length ? <Trades trades={result.trades} market={market} strategy={params.strategy} />
         : <p className="state" role="status">{params.entryMode === 'new' ? '분석 기간에 새로 충족된 신호가 없어 거래가 없습니다. 이미 충족 중인 신호에서 시작하려면 “진입 방식”을 바꿔 보세요.' : '분석 기간에 충족된 신호가 없어 거래가 없습니다.'}</p>}
       {market === 'US' && <p className="bt-note">미국 종목의 가격은 {outcome.basis}입니다. 실제 체결가와 다를 수 있습니다.</p>}
-    </section>
+    </details>
     <p className="bt-footnote">{outcome.basis} 기준 · {result.data.lastDate}까지의 확정 일봉 · 계산 {outcome.ms}ms. 과거 성과는 미래 수익을 보장하지 않으며 매수·매도 권유가 아닙니다.</p>
   </>
 }

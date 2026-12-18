@@ -568,7 +568,7 @@ export function App({ member, signOut, accountBusy, accountError }: {
   const indexSources = market ? tickerItems.filter(item => marketIndices.find(entry => entry.id === item.id)!.market === market) : []
   const dow = market === 'US' ? marketQuotes?.find(quote => quote.id === 'dow') : undefined
 
-  // The judged summary leads the economy screen; an FX address keeps its chart at the top.
+  // The judged summary leads the economy screen. One position, so moving to an FX address does not remount or re-read it.
   const thermometer = economyPage && isApi && <MacroThermometer usdKrw={usdKrwBasis && { rate: usdKrw?.rate ?? null, ...usdKrwBasis }} tenYear={usRows?.find(row => row.seriesId === 'DGS10')} admin={!sampleMode && !!member?.admin} />
 
   return <WatchContext.Provider value={{ selected: watchlist, onToggle: toggleWatch, blocked, pending: pendingFavorites }}>
@@ -711,10 +711,9 @@ export function App({ member, signOut, accountBusy, accountError }: {
         {tab === 'watchlist' && <Watchlist {...watchlistProps} standalone storage={member ? 'account' : 'browser'} owner={!!member?.admin} userId={member?.userId} />}
         {tab === 'trends' && isApi && <HistoryChart simulated={false} items={trendKeywords.map(name => ({ id: name, name }))} revision={revision} />}
         {snapshot && tab === 'trends' && <HistoryChart simulated items={snapshot.trendTopics.map(name => ({ id: name, name }))} revision={revision} />}
-        {!fxPair && thermometer}
+        {thermometer}
         {economyPage && isApi && <FxDashboard revision={economyRevision} requestedPair={fxPair} onRefreshReady={setFxReady} onRefreshResult={onRefreshResult} />}
         {economyPage && isApi && <FxConverter revision={economyRevision} />}
-        {fxPair && thermometer}
         {economyPage && !fxPair && <Suspense fallback={<LoadingSkeleton message="일정을 불러오는 중입니다." shape="rows" />}><MarketCalendar live={isApi} revision={economyRevision} /></Suspense>}
         </Suspense>
         </>}
