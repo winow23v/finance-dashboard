@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { StockPicker } from '../StockPicker'
+import { cachedName, useSymbolNames } from '../../services/symbolNames'
 import { backtestConfig, defaultCapital, runStockBacktest, unavailableMessage, type Assumptions, type BacktestOk, type BacktestOutcome, type BacktestTrade, type RunRequest } from '../../services/backtest'
 import { strategies, strategyById } from '../../services/discovery'
 import { financialNumber, financialPercent } from '../../services/financialNumbers'
@@ -223,12 +225,13 @@ export function Backtest({ live, signedIn }: { live: boolean; signedIn: boolean 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm(previous => ({ ...previous, [key]: value }))
   const setMarket = (market: Market) => setForm(previous => ({ ...previous, market, symbol: '', inWon: false, ...blank(market) }))
   const entry = strategyById(form.strategy)
+  useSymbolNames()
   const loading = state.status === 'loading'
 
   async function run(next: Form = form) {
     // One run at a time: a run in progress is not started twice, and a newer run replaces an older one whose answer is dropped.
     const code = next.symbol.trim().toUpperCase()
-    if (!symbolPattern[next.market].test(code)) return setState({ status: 'error', message: next.market === 'KR' ? '종목코드 6자리를 입력해 주세요. 예: 005930' : '미국 티커를 입력해 주세요. 예: AAPL' })
+    if (!symbolPattern[next.market].test(code)) return setState({ status: 'error', message: next.market === 'KR' ? '종목을 검색해 선택해 주세요. 예: 삼성전자, 005930' : '종목을 검색해 선택해 주세요. 예: Apple, AAPL' })
     const [capital, feeBuy, feeSell, slipBuy, slipSell, tax, stop, take, hold] = [next.capital, next.feeBuy, next.feeSell, next.slipBuy, next.slipSell, next.tax, next.stop, next.take, next.hold].map(number)
     if (capital == null || [feeBuy, feeSell, slipBuy, slipSell, stop, take, hold].includes(undefined) || (next.taxMode === 'manual' && (tax == null))) {
       return setState({ status: 'error', message: '설정 값은 숫자로 입력해 주세요(초기 투자금 필수, 수수료·슬리피지·손절·익절은 비우면 사용 안 함, 직접 입력 세율은 숫자 필수).' })
@@ -272,10 +275,10 @@ export function Backtest({ live, signedIn }: { live: boolean; signedIn: boolean 
         <div className="segmented segmented-sm" role="group" aria-label="시장">
           {([['KR', '국내'], ['US', '미국']] as const).map(([id, label]) => <button key={id} type="button" aria-pressed={form.market === id} onClick={() => setMarket(id)}>{label}</button>)}
         </div>
-        <Field label={form.market === 'KR' ? '종목코드' : '티커'}>
-          <input value={form.symbol} onChange={event => set('symbol', event.target.value.toUpperCase())} inputMode={form.market === 'KR' ? 'numeric' : 'text'} autoCapitalize="characters"
-            autoComplete="off" spellCheck={false} maxLength={form.market === 'KR' ? 6 : 16} placeholder={form.market === 'KR' ? '005930' : 'AAPL'} aria-label="종목" />
-        </Field>
+        <div className="bt-symbol"><StockPicker live={live} onlyMarket={form.market} allowTicker
+          value={form.symbol ? { market: form.market, exchange: form.market === 'KR' ? 'XKRX' : 'US', symbol: form.symbol, currency: currency(form.market),
+            name: cachedName({ market: form.market, symbol: form.symbol }) ?? form.symbol } : null}
+          onPick={stock => set('symbol', stock.symbol)} /></div>
         <Field label="전략"><select value={form.strategy} onChange={event => set('strategy', event.target.value)}>
           {strategies.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
         <div className="segmented segmented-sm" role="group" aria-label="분석 기간">

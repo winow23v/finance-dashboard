@@ -1,4 +1,5 @@
 import { ownerName } from '../../services/symbolNames'
+import { ShowMore } from '../ui/ShowMore'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { kstText } from '../../services/challenge'
@@ -43,7 +44,7 @@ export function OrdersPanel({ userId, kind, account, state }: { userId: string; 
     {message && <p className="data-message" data-state="error" role="alert">{message}</p>}
     {!state.data ? (state.failed ? null : <LoadingSkeleton message="주문을 불러오는 중입니다." shape="rows" />)
       : shown.length === 0 ? <p className="state" role="status">{tab === 'open' ? '미체결 주문이 없습니다.' : '종료된 주문이 없습니다.'}</p>
-      : <ul className="order-list">{shown.map(order => {
+      : <ShowMore key={tab} items={shown}>{rows => <ul className="order-list">{rows.map(order => {
         const note = orderNote(order)
         return <li key={order.id}>
           <div className="order-head">
@@ -65,6 +66,6 @@ export function OrdersPanel({ userId, kind, account, state }: { userId: string; 
           </dl>
           {note && <p className="order-note">{note}</p>}
         </li>
-      })}</ul>}
+      })}</ul>}</ShowMore>}
   </section>
 }

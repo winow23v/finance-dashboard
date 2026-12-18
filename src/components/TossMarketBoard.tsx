@@ -1,4 +1,5 @@
 import { WatchStar } from './watch/WatchStar'
+import { ShowMore } from './ui/ShowMore'
 import { useEffect, useState, type ReactNode } from 'react'
 import { financialNumber, financialPercent, shareVolume } from '../services/financialNumbers'
 import { formatWon } from '../services/formatWon'
@@ -117,7 +118,7 @@ export function TossRankings({ revision, fallback }: { revision: number; fallbac
       : !result.data ? <p className="state" role="status">토스 순위를 사용할 수 없습니다.</p>
         : <>
           <p className="heatmap-meta">{closed && `${session.phase === 'holiday' ? '휴장' : '장 마감'} · 마지막 집계 · `}{view.basis} · 토스 집계 {kstStamp(result.data.rankedAt)}{result.failed ? ' · 갱신 실패, 이전 값' : result.kept ? ' · 이전에 받은 값, 새로 읽는 중' : ''}</p>
-          {result.data.rankings.length ? <ol className="stock-list ranking-list">{result.data.rankings.map(row => <Row key={row.symbol} row={row} view={key} />)}</ol>
+          {result.data.rankings.length ? <ShowMore key={key} items={result.data.rankings}>{rows => <ol className="stock-list ranking-list">{rows.map(row => <Row key={row.symbol} row={row} view={key} />)}</ol>}</ShowMore>
             : <p className="state" role="status">집계된 순위가 없습니다.</p>}
         </>}
   </section>

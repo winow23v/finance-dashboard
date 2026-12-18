@@ -11,7 +11,8 @@ import { WatchStar } from './watch/WatchStar'
 import type { MarketSymbol } from '../types/marketSymbol'
 import { track } from '../services/analytics'
 
-export type PaletteEntry = { label: string; detail: string; href: string; keywords?: string; group: string }
+/** `id` separates entries that open the same address (indicator names that share one screen). */
+export type PaletteEntry = { id?: string; label: string; detail: string; href: string; keywords?: string; group: string }
 const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 
 // Prefix and substring matches rank first; scattered character matches (초성-free fuzzy) rank last.
@@ -92,7 +93,7 @@ export function CommandPalette({ entries, searchListings }: { entries: PaletteEn
     const stock = matched.size ? parseStockPage(pageOfPath(entry.href) ?? '') : null
     return stock?.market === 'US' && matched.has(stock.symbol) ? { ...entry, keywords: (entry.keywords ?? '') + ' ' + term } : entry
   })
-  const all = [...local, ...listings, ...usEntries, ...typed]
+  const all: PaletteEntry[] = [...local, ...listings, ...usEntries, ...typed]
   const unfollow = useRef<() => void>(undefined)
   const groups = [...new Set(all.map(entry => entry.group))]
   const open = () => {
@@ -120,7 +121,10 @@ export function CommandPalette({ entries, searchListings }: { entries: PaletteEn
   }
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+      // `/` only outside text entry, so it can still be typed into any field (IME composition included).
+      const slash = event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.isComposing
+        && !(event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))
+      if (slash || (event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         open()
       }
@@ -132,8 +136,8 @@ export function CommandPalette({ entries, searchListings }: { entries: PaletteEn
     }
   }, [])
   return <>
-    <button type="button" className="command-trigger" aria-label="통합 검색" title="통합 검색 (⌘K / Ctrl+K)" aria-haspopup="dialog"
-      aria-keyshortcuts="Meta+K Control+K" onClick={open}>
+    <button type="button" className="command-trigger" aria-label="통합 검색" title="통합 검색 (/ · ⌘K / Ctrl+K)" aria-haspopup="dialog"
+      aria-keyshortcuts="/ Meta+K Control+K" onClick={open}>
       <Search size={16} strokeWidth={1.75} aria-hidden="true" />
       <span className="command-trigger-label">검색</span><kbd>⌘K</kbd>
     </button>
@@ -147,7 +151,7 @@ export function CommandPalette({ entries, searchListings }: { entries: PaletteEn
       <Command label="통합 검색" filter={rank} loop>
         <div className="command-field">
           <Search size={18} strokeWidth={1.75} aria-hidden="true" />
-          <Command.Input ref={input} value={query} onValueChange={setQuery} placeholder="종목·지수·환율·메뉴 검색" aria-label="종목, 지수, 환율 또는 메뉴 검색" />
+          <Command.Input ref={input} value={query} onValueChange={setQuery} placeholder="종목·지수·경제지표·메뉴 검색" aria-label="종목, 지수, 환율, 경제지표 또는 메뉴 검색" />
           <button type="button" className="icon-button" aria-label="검색 닫기" onClick={() => dialog.current?.close()}><X size={18} /></button>
         </div>
         {searchListings && <div className="periods command-scopes" role="group" aria-label="KRX 종목 검색 범위">
@@ -161,7 +165,7 @@ export function CommandPalette({ entries, searchListings }: { entries: PaletteEn
           {groups.map(group => <Command.Group key={group} heading={group}>
             {all.filter(entry => entry.group === group).map(entry => {
               const stock = parseStockPage(pageOfPath(entry.href) ?? '')
-              return <Command.Item key={entry.href} value={entry.href} keywords={[entry.label, entry.keywords ?? '', entry.detail]} onSelect={() => choose(entry.href)}
+              return <Command.Item key={entry.id ?? entry.href} value={entry.id ?? entry.href} keywords={[entry.label, entry.keywords ?? '', entry.detail]} onSelect={() => choose(entry.href)}
                 data-stock={stock ? true : undefined}>
                 <span className="command-item-label">{entry.label}</span>
                 <small>{entry.detail}</small>

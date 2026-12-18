@@ -165,18 +165,8 @@ dialog.sheet:not(.sheet-dragging) { transition: translate 180ms var(--ease-out);
 .ws-chips button:not(:disabled):active { transform: scale(.98); }
 
 /* ======== v3.23.8 motion layer: opacity/transform only, 150-250ms, no JS timers ======== */
-@keyframes fd-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes fd-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
 @keyframes fd-bar { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
-
-/* Page transition: the page's own blocks fade up when a route mounts them (no remount is forced). */
-#main-content > :is(.page-heading, .panel, section, .home-flow, .section-nav, div:not(.sample-banner)) { animation: fd-rise var(--t-slide) var(--ease-out) both; }
-/* Home: blocks appear in turn. */
-.home-flow > * { animation: fd-rise var(--t-slide) var(--ease-out) both; }
-.home-flow > :nth-child(2) { animation-delay: 40ms; }
-.home-flow > :nth-child(3) { animation-delay: 80ms; }
-.home-flow > :nth-child(4) { animation-delay: 120ms; }
-.home-flow > :nth-child(5) { animation-delay: 160ms; }
 
 /* Menu and tabs: the selected state eases in. */
 .side-navigation a, .rail-toggle, .segmented > :is(a, button), .periods :is(a, button) { transition: background-color var(--t-fade) ease, color var(--t-fade) ease, box-shadow var(--t-fade) ease; }
@@ -214,6 +204,6 @@ a.panel, .ranking-list li, .watch-card, .provider-cards > li { transition: backg
 .account-return .num { font-weight: 700; }
 
 @media (prefers-reduced-motion: reduce) {
-  #main-content > *, .home-flow > *, .loading-skeleton i, .skeleton-card i, .chart-skeleton, .topbar:has(.refresh-spin)::after { animation: none !important; }
+  .loading-skeleton i, .skeleton-card i, .chart-skeleton, .topbar:has(.refresh-spin)::after { animation: none !important; }
   .button:active, .icon-button:active, .chip:active { transform: none; }
 }
