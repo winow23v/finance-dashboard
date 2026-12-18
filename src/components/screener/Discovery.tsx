@@ -96,7 +96,7 @@ export function Result({ market, data, scope: scopeText = scope[market] }: { mar
   const phone = useSyncExternalStore(subscribe, () => matchMedia(phoneQuery).matches, () => false)
   const [strategy, setStrategy] = useState<StrategyFilter>('all')
   const [state, setState] = useState<DiscoveryState | 'current'>('current')
-  const [limit, setLimit] = useState(50)
+  const [limit, setLimit] = useState(6)
   if (data.status === 'unsupported') return <p className="panel state" role="status">이 시장은 자동발굴을 지원하지 않습니다.</p>
   if (data.status === 'preparing') return <p className="panel state" role="status">첫 분석을 기다리는 중입니다. 일별 수집 데이터로 서버가 계산하면 표시됩니다.</p>
   if (!data.rows || !data.tradingDate) return <p className="panel state" role="status">자동발굴 분석에 실패했습니다. 발굴 종목이 0개라는 뜻이 아닙니다.</p>
@@ -123,12 +123,12 @@ export function Result({ market, data, scope: scopeText = scope[market] }: { mar
       ? `${data.pendingDate} 수집이 끝나지 않아 ${date} 기준의 이전 분석 결과를 표시합니다.` : `최신 수집·분석을 확인하지 못해 ${date} 기준의 이전 결과를 표시합니다.`}</p>}
     {data.partial && <p className="data-message" data-state="info" role="status">일부 종목은 아직 {date} 일봉이 수집되지 않았습니다.</p>}
     <div className="screen-chips" role="group" aria-label="발굴 전략">
-      <button type="button" className="chip" aria-pressed={strategy === 'all'} onClick={() => { setStrategy('all'); setLimit(50) }}>전체 <b>{data.found}</b></button>
+      <button type="button" className="chip" aria-pressed={strategy === 'all'} onClick={() => { setStrategy('all'); setLimit(6) }}>전체 <b>{data.found}</b></button>
       {strategies.map(item => <button key={item.id} type="button" className="chip" aria-pressed={strategy === item.id}
-        onClick={() => { setStrategy(item.id); setLimit(50) }}>{item.name} <b>{data.counts?.[item.id] ?? 0}</b></button>)}
+        onClick={() => { setStrategy(item.id); setLimit(6) }}>{item.name} <b>{data.counts?.[item.id] ?? 0}</b></button>)}
     </div>
     <div className="segmented segmented-sm discovery-states" role="group" aria-label="발굴 상태">
-      {states.map(([id, label]) => <button key={id} type="button" aria-pressed={state === id} onClick={() => { setState(id); setLimit(50) }}>{label}</button>)}
+      {states.map(([id, label]) => <button key={id} type="button" aria-pressed={state === id} onClick={() => { setState(id); setLimit(6) }}>{label}</button>)}
     </div>
     <section className="panel discovery-list" aria-label="발굴 종목">
       {rows.length ? (phone ? <Rows rows={rows.slice(0, limit)} strategy={strategy} date={date} /> : <Table rows={rows.slice(0, limit)} strategy={strategy} date={date} />)
