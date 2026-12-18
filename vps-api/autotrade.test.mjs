@@ -402,3 +402,41 @@ test('a valuation is refused when the cash moved since the holdings were read', 
   assert.equal((await call('value', { target: account.id, valuation_day: '2026-12-15', holdings_value: 0, expected_cash: 9000 })).error, 'STALE_DAY')
   assert.equal((await call('value', { target: account.id, valuation_day: '2026-12-15', holdings_value: 0, expected_cash: 10_000 })).ok, true)
 })
+
+test('a series too short to judge the strategy never sells on "signal released"; price rules still apply', () => {
+  const short = make(Array.from({ length: 60 }, () => 100))
+  const account = { strategies: ['uptrend'], entryMode: 'new', exitOnRelease: true, stopLossPercent: 5, takeProfitPercent: null, maxHoldDays: null }
+  const last = short.at(-1)
+  assert.equal(strategyTimeline(short).at(-1), null)
+  assert.equal(judge(account, short, { avgPrice: last.close, entryDate: short[0].date }), null)
+  assert.equal(judge(account, short, { avgPrice: last.close * 1.2, entryDate: short[0].date })?.reason, 'stop')
+})
+
+test('a planned sale is held, not booked at the old share count, when a split rebased the history before its fill', async () => {
+  await cleanup()
+  const bars = make(wave())
+  const reference = await create(alice, { exitOnRelease: true })
+  await call('control', { member_id: alice, target: reference.id, action: 'mode', new_mode: 'paper' })
+  await call('control', { member_id: alice, target: reference.id, action: 'start' })
+  const sell = (await replay(reference, bars)).orders.filter(order => order.side === 'sell' && order.status === 'filled').at(-1)
+  const signalIndex = bars.findIndex(bar => bar.date === sell.signal_date)
+  await cleanup()
+  const account = await create(alice, { exitOnRelease: true })
+  await call('control', { member_id: alice, target: account.id, action: 'mode', new_mode: 'paper' })
+  await call('control', { member_id: alice, target: account.id, action: 'start' })
+  const pass = (series, i) => createAutoTrader({ membership, candidates: async () => ({ status: 'available', tradingDate: series[i].date, partial: false, rows: [] }),
+    load: async () => ({ name: 'AAA', exchange: 'XNAS', board: null, bars: series.slice(0, i + 1) }) }).run()
+  for (let i = 119; i <= signalIndex; i++) await pass(bars, i)
+  const planned = (await accountOf(account.id)).orders.find(order => order.side === 'sell' && order.status === 'planned')
+  assert.ok(planned, 'the sale is planned on the original basis')
+  const quantity = (await accountOf(account.id)).positions[0].quantity
+  // The fill day arrives on a history rebased 2:1 (what a provider returns after a split).
+  const split = bars.map(bar => ({ ...bar, open: bar.open / 2, high: bar.high / 2, low: bar.low / 2, close: bar.close / 2 }))
+  await pass(split, signalIndex + 1)
+  const after = await accountOf(account.id)
+  const held = after.orders.find(order => order.id === planned.id)
+  assert.equal(held.status, 'held')
+  assert.equal(held.hold_reason, 'PRICE_BASIS_CHANGED')
+  assert.equal(after.positions[0].quantity, quantity, 'the holding is untouched')
+  assert.ok(Math.abs(after.cash - (10_000 - after.positions[0].cost)) < 1e-6, 'no proceeds were booked')
+})

@@ -99,7 +99,7 @@ export const statusLabels: Record<AutoStatus, string> = { running: '실행 중',
 export const modeLabels: Record<AutoMode, string> = { dry_run: '검증 모드 (신호·예상 주문만 기록)', paper: '모의 자동매매 (가상 자금으로 체결)' }
 export const orderStatusLabels: Record<AutoOrderStatus, string> = { simulated: '신호 기록', planned: '체결 대기', filled: '체결', held: '보류', cancelled: '취소' }
 export const reasonLabels: Record<string, string> = { signal: '매수 신호', stop: '손절', take: '익절', release: '신호 해제', 'hold-days': '최대 보유 기간' }
-export const holdLabels: Record<string, string> = { HALTED: '거래정지', INSUFFICIENT_CASH: '현금 부족', POSITION_LIMIT: '보유 종목 한도', ALREADY_HELD: '이미 보유', OVERSELL: '보유 수량 없음',
+export const holdLabels: Record<string, string> = { HALTED: '거래정지', PRICE_BASIS_CHANGED: '분할 등으로 가격 기준이 바뀌어 보류', INSUFFICIENT_CASH: '현금 부족', POSITION_LIMIT: '보유 종목 한도', ALREADY_HELD: '이미 보유', OVERSELL: '보유 수량 없음',
   PAUSED: '일시정지로 취소', EMERGENCY_STOP: '긴급 중지로 취소', ACCOUNT_STOPPED: '종료로 취소' }
 export const noteLabels: Record<string, string> = { DATA_DELAYED: '일봉 수집이 최신이 아니어서 신규 주문을 보류했습니다.', DATA_PARTIAL: '일봉 수집이 아직 일부만 끝나 신규 주문을 보류했습니다.',
   VALUATION_PENDING: '일부 보유 종목의 최신 종가가 없어 평가를 미뤘습니다.', HOLDING_DATA_DELAYED: '일부 보유 종목의 일봉이 최신이 아니어서 매도 판단을 미뤘습니다.',

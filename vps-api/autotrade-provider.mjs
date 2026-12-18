@@ -119,7 +119,9 @@ export function judge(account, bars, position) {
   // An entry day that has left the history (a rolling window, a truncated series) only means the holding days are unknown: the
   // price rules still apply, so a stop is never skipped for want of the entry bar.
   const entry = bars.findIndex(bar => bar.date === position.entryDate)
-  const reason = exitDecision({ move: bars[i].close / position.avgPrice - 1, held: entry < 0 ? 0 : i - entry, metNow, exitOnRelease: account.exitOnRelease,
+  // A series too short to judge the strategy (timeline null) is "cannot judge", not "signal released": only the price and
+  // holding-day rules may sell then.
+  const reason = exitDecision({ move: bars[i].close / position.avgPrice - 1, held: entry < 0 ? 0 : i - entry, metNow, exitOnRelease: account.exitOnRelease && timeline[i] !== null,
     stop: account.stopLossPercent, take: account.takeProfitPercent, maxHold: account.maxHoldDays })
   return reason ? { side: 'sell', reason } : null
 }
@@ -156,6 +158,13 @@ export function createAutoTrader({ membership, load, candidates, clock = Date.no
       if (bar.volume === 0) {
         // A halted session: a buy is dropped, a sale waits for the next traded one (as in the backtest).
         if (order.side === 'buy') { await call('hold', { target: order.id, hold_code: 'HALTED' }); run.held++ }
+        continue
+      }
+      // A split or a large adjustment since the entry moves the whole history away from what was paid and leaves the stored share count
+      // unchanged: the booking would be wrong in quantity and proceeds, so it is held for the owner to look at.
+      const held = account.positions.find(item => item.symbol === order.symbol)
+      if (order.side === 'sell' && held && !sameBasis(data.bars, held)) {
+        await call('hold', { target: order.id, hold_code: 'PRICE_BASIS_CHANGED' }); run.held++; run.notes.push('PRICE_BASIS_CHANGED')
         continue
       }
       const price = fillPrice(order.side, bar, account)
