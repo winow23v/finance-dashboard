@@ -94,7 +94,8 @@ const sampleMode = import.meta.env.VITE_DATA_MODE === 'sample' // literal so pro
 const trendKeywords = ['반도체', '미국 금리', '환율', '코스피', '엔비디아', '배당주']
 const trends = { id: 'trends', label: '키워드 트렌드', icon: Flame } as const
 const refreshInterval = 30_000
-const compactRailQuery = '(min-width: 768px) and (max-width: 1199px)'
+// Tablet portrait/landscape and the Steam Deck (1280): icon rail by default; PC (1366+) keeps the full menu.
+const compactRailQuery = '(min-width: 768px) and (max-width: 1365.98px)'
 const railKey = 'finance.rail'
 const mobileQuery = '(max-width: 767.98px)'
 type Tab = typeof mainMenu[number]['id']

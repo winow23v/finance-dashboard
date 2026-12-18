@@ -136,6 +136,11 @@ main { gap: 16px; padding-block: 20px 40px; }
 .home-flow .market-briefing > .briefing-session { margin: 0; padding: 0; }
 .home-flow .watch-panel .stock-list { margin: 0; padding: 0; }
 .home-flow .watch-panel .stock-list > li { margin-inline: 0; padding-inline: 0; }
+/* Tablet and Steam Deck (768-1365): the five home sections sit in two columns; PC (1366+) keeps the single reading order. */
+@media (min-width: 768px) and (max-width: 1365.98px) {
+  .home-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; row-gap: 24px; align-items: start; }
+  .home-flow > .economy-summary, .home-flow > .panel.economy-summary { grid-column: 1 / -1; }
+}
 .market-briefing, .portfolio-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .briefing-list { display: grid; margin: 0; padding: 0; list-style: none; font-size: .875rem; }
 .briefing-list li { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; padding: 8px 0; }
@@ -1248,7 +1253,7 @@ h2 .info-tip svg { color: inherit; }
 .realized-performance { min-width: 0; margin-block: 16px; }
 .realized-performance > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
 .realized-performance h4 { margin-block: 16px 8px; }
-.trade-calendar-head { display: flex; align-items: center; gap: 8px; margin-block: 8px; }
+.trade-calendar-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 8px; }
 .trade-calendar-head strong { min-width: 7.5rem; text-align: center; font-variant-numeric: tabular-nums; }
 .trade-calendar-head .icon-button, .trade-calendar-head .button { min-width: 44px; min-height: 44px; }
 .trade-calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; max-width: 34rem; }
