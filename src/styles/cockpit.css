@@ -157,6 +157,8 @@ main { gap: 16px; padding-block: 20px 40px; }
 .briefing-more > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--muted); font-size: .8125rem; font-weight: 650; }
 .account-summaries { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px 32px; }
 @container dashboard (min-width: 640px) { .account-summaries { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* In the two-column home the section is half the width: its accounts stay stacked. */
+@media (min-width: 768px) and (max-width: 1365.98px) { .home-flow .account-summaries { grid-template-columns: minmax(0, 1fr); } }
 .account-summary { display: grid; gap: 8px; align-content: start; min-width: 0; }
 .account-summary h3 { margin: 0; font-size: .875rem; color: var(--muted); }
 .account-summary small :is(b, span) { font-weight: 650; white-space: nowrap; }
