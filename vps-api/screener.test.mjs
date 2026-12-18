@@ -263,8 +263,10 @@ test('the long read keeps older days as closes, under the same gap and price-bas
   const series = await provider.screenerSeries('KOSPI', 5, 30)
   const shape = Object.fromEntries(series.stocks.map(stock => [stock.symbol, [stock.bars.length, stock.older.length]]))
   assert.deepEqual(shape, { '000001': [5, 25], '000002': [5, 5], '000003': [4, 0] })
-  assert.equal(series.basisBreak, 1)
+  assert.equal(series.basisBreak, 0)
   assert.equal((await provider.screenerSeries('KOSPI')).stocks[0].older, undefined)
+  // The count describes the bars the other signals read: a break only in the far part is not added to it.
+  assert.equal((await provider.screenerSeries('KOSPI', 5)).basisBreak, 0)
 })
 
 test('snapshot is calculated once per data version and keeps a failed market out of the fresh results', async () => {

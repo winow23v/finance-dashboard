@@ -87,6 +87,15 @@ test('the backtest timeline agrees with the screen on price and volume, and read
   assert.equal(runBacktest(series({ n: 560, ago: 30 }), { market: 'KR', strategy: 'longbreak', period: '6M' }).status, 'ok')
 })
 
+test('an overheated day is no entry in the backtest either', () => {
+  for (const after of [130, 108]) {
+    const bars = series({ after, ago: 0 })
+    if (after === 108) for (const bar of bars.slice(-6, -1)) Object.assign(bar, { close: 88, open: 88, high: 89, low: 87 })
+    assert.equal(judge(bars).tech, 'overheated')
+    assert.deepEqual(longTimeline(bars).at(-1), [])
+  }
+})
+
 test('the seven strategies are unchanged and the new one is not among them', () => {
   assert.equal(strategies.length, 7)
   assert.ok(!strategies.some(item => item.id === 'longbreak'))

@@ -1500,7 +1500,7 @@ export function createKrxProvider({
         const row = rows.get(stock.symbol)
         if (!row) { stock.open = false; continue }
         const [, open, high, low, close, volume] = row
-        if (Math.abs((stock.older.at(-1) ?? stock.bars.at(-1).close) / close - 1) > 0.305) { stock.open = false; basisBreak++; continue }
+        if (Math.abs((stock.older.at(-1) ?? stock.bars.at(-1).close) / close - 1) > 0.305) { stock.open = false; if (!far) basisBreak++; continue }
         if (far) { stock.older.push(close); continue }
         stock.bars.push({ date, open, high, low, close, volume, turnover: cached.tradeData?.[stock.symbol]?.[0] ?? undefined })
       }

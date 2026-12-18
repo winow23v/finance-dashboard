@@ -22,7 +22,7 @@ export const discoveryConfig = Object.freeze({
   composite: { min: 2 },
   // The long-average breakout (v3.26). Separate from the seven strategies above: it needs its own, longer history.
   longBreakout: {
-    version: 1, market: 'KR', window: 480, within: 10, volumeRatio: 5, volumeWindow: 20, gapPercent: [0, 10], marketCap: [50_000_000_000, 500_000_000_000],
+    version: 1, market: 'KR', window: 480, within: 10, volumeRatio: 5, volumeWindow: 20, gapPercent: [0, 10], limitDayPercent: 25, marketCap: [50_000_000_000, 500_000_000_000],
     atrPeriod: 14, resistanceWindow: 120,
   },
   // Paper scenarios drawn from the breakout: display only, never an order.
@@ -262,6 +262,17 @@ export const longExcluded = ({ name = '', shareClass = '' }) => Boolean(shareCla
 export const longClassKnown = ({ shareClass = '' }) => shareClass !== ''
 
 /**
+ * The price and volume half of the breakout at bar `i`, the one test the screen and the backtest share. `gap` is against the
+ * average at that bar; `hot` names why the bar is overheated (never an entry).
+ */
+function breakoutAt(bars, i, gap) {
+  const day = change(bars[i - 1].close, bars[i].close), run = change(bars[i - c.risk.surge.days].close, bars[i].close)
+  const ratio = volumeRatio(bars, i)
+  return { day, ratio, loud: ratio >= lb.volumeRatio,
+    hot: [aboveGap(gap) && 'gap', day >= lb.limitDayPercent && 'limit', run >= c.risk.surge.percent && 'surge'].filter(Boolean) }
+}
+
+/**
  * The price and volume half of the breakout on every bar, for backtests: [] not met, ['longbreak'] met, null cannot be judged.
  * Market cap and listing status of past days are not kept, so a backtest cannot apply them and the screen says so.
  */
@@ -270,8 +281,10 @@ export function longTimeline(bars) {
   return bars.map((_, i) => {
     if (i < longBreakoutMinBars - 1) return null
     if (crossWithin(closes, average, i) === null) return []
-    const gap = change(average[i], closes[i]), ratio = volumeRatio(bars, i)
-    return !belowGap(gap) && !aboveGap(gap) && ratio >= lb.volumeRatio ? [longStrategy.id] : []
+    const gap = change(average[i], closes[i])
+    if (belowGap(gap)) return []
+    const { hot, loud } = breakoutAt(bars, i, gap)
+    return !hot.length && loud ? [longStrategy.id] : []
   })
 }
 
@@ -287,12 +300,11 @@ export function evaluateLongBreakout(bars, { older = [], marketCap = null } = {}
   const last = n - 1, cross = crossWithin(closes, average, last)
   const i = bars.length - 1, at = cross === null ? null : cross - older.length
   if (cross === null) return { judged: true }
-  const gap = change(average[last], closes[last]), ratio = volumeRatio(bars, i), bar = bars[i]
+  const gap = change(average[last], closes[last]), bar = bars[i]
   // Below the average again: the breakout has failed and is not a candidate.
   if (belowGap(gap)) return { judged: true }
-  const day = change(bars[i - 1].close, bar.close), run = change(bars[i - c.risk.surge.days].close, bar.close)
-  const hot = [aboveGap(gap) && 'gap', day >= 25 && 'limit', run >= c.risk.surge.percent && 'surge'].filter(Boolean)
-  const missing = [!(ratio >= lb.volumeRatio) && 'volume',
+  const { day, ratio, loud, hot } = breakoutAt(bars, i, gap)
+  const missing = [!loud && 'volume',
     marketCap !== null && !(marketCap >= lb.marketCap[0] && marketCap <= lb.marketCap[1]) && 'marketCap'].filter(Boolean)
   // More than one unmet condition is not "near".
   if (!hot.length && missing.length > 1) return { judged: true }
