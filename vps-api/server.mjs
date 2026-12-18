@@ -20,6 +20,7 @@ import { configureCboeVix } from './cboe-vix-provider.mjs'
 import { createMarketCache, MarketError } from './market-cache.mjs'
 
 import { createFxProvider, fxCurrencies, fxPeriods } from './fx-provider.mjs'
+import { createReferenceQuotes, registerReferenceQuotes } from './reference-quotes-provider.mjs'
 import { createEcosProvider } from './ecos-provider.mjs'
 import { createEconomicCalendarProvider } from './economic-calendar-provider.mjs'
 import { createTreasuryYieldProvider } from './treasury-yield-provider.mjs'
@@ -126,6 +127,8 @@ export async function buildApp({
   tossDiscoveryFiles,
   consentRateLimit = 20,
   fx = createFxProvider(),
+  // Spot metals, crypto and off-hours reference prices: each group is off until its FINANCE_REFERENCE_* flag is set.
+  referenceQuotes = createReferenceQuotes({ log: entry => { if (logger) console.info(JSON.stringify(entry)) } }),
   ecos = createEcosProvider(),
   economicCalendar = createEconomicCalendarProvider(),
   treasuryYields = createTreasuryYieldProvider(),
@@ -313,6 +316,11 @@ export async function buildApp({
     registerJournal(app, { membership })
     registerValuations(app, { membership, everyMs: valuationEveryMs, job: valuationEveryMs > 0 ? createValuationJob({ membership,
       krx: memberKrx, memberUs: usValuation, rateHistory: () => fx.history('USD/KRW', '1Y'),
+      // Owner accounts only: symbols the shared collection lacks are closed from the owner's Toss daily history.
+      ownerClose: async (symbol, session) => {
+        const found = tossUsHistory && toss?.enabled && toss.configured ? await tossUsHistory(symbol) : null
+        return found?.history?.rawCloses?.find(([day]) => day === session)?.[1] ?? null
+      },
       log: entry => console.info(JSON.stringify(entry)) }) : null })
     registerChallenge(app, { membership, toss, clock: challengeClock, ...(challengeFills !== undefined && { fillsEnabled: challengeFills }), settleEveryMs: challengeSettleMs,
       rateHistory: () => providerHealth.observe('fx', () => fx.history('USD/KRW', '1Y')),
@@ -405,6 +413,8 @@ export async function buildApp({
     }
     return getEconomyIndicators()
   })
+
+  if (membership) registerReferenceQuotes(app, { membership, quotes: referenceQuotes })
 
   app.get('/api/v1/fx/latest', { schema: { querystring: noQuery } }, () => providerHealth.observe('fx', () => fx.latest()))
 

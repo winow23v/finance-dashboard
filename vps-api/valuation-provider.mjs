@@ -130,7 +130,7 @@ export function valueDay(ledger, date, { kr, us, fx }) {
     stock += lot.quantity * price.close * (lot.market === 'US' ? fx.fxRate : 1)
     cost += lot.costKrw
     row.prices.push({ market: lot.market, symbol: lot.symbol, quantity: lot.quantity, close: price.close, date: price.date,
-      source: lot.market === 'KR' ? 'KRX OPEN API' : 'Yahoo Finance via yfinance' })
+      source: price.source ?? (lot.market === 'KR' ? 'KRX OPEN API' : 'Yahoo Finance via yfinance') })
   }
   if (missing) return { ...row, status: 'partial', reason: 'PRICE_UNAVAILABLE' }
   row.stockValue = round2(stock)
@@ -167,7 +167,23 @@ export function daysToValue(target, latest) {
   return days.sort().slice(-perAccountCap)
 }
 
-export function createValuationJob({ membership, krx, memberUs, rateHistory, clock = Date.now, log = () => {} }) {
+/**
+ * Owner accounts only: a held US symbol the shared collection has no bar for is priced from the owner's Toss daily history.
+ * The close must be the final raw close of exactly the valuation session; anything else leaves the symbol unpriced.
+ */
+async function withOwnerCloses(us, symbols, ownerClose) {
+  if (us?.status !== 'ready' || !us.session) return us
+  const missing = symbols.filter(symbol => !us.prices.has(symbol))
+  if (!missing.length) return us
+  const prices = new Map(us.prices)
+  for (const symbol of missing) {
+    const close = await Promise.resolve().then(() => ownerClose(symbol, us.session)).catch(() => null)
+    if (close > 0) prices.set(symbol, { close, date: us.session, source: 'Toss Securities Open API' })
+  }
+  return { ...us, prices }
+}
+
+export function createValuationJob({ membership, krx, memberUs, rateHistory, ownerClose, clock = Date.now, log = () => {} }) {
   let running
   // Where the next run starts. A run that uses up its budget continues after the last account it reached, so accounts
   // whose days stay unresolved cannot keep the later ones from ever being valued.
@@ -192,7 +208,8 @@ export function createValuationJob({ membership, krx, memberUs, rateHistory, clo
             const ledger = ledgerAt(target, date)
             const symbols = market => ledger.holdings.filter(lot => lot.market === market).map(lot => lot.symbol)
             const kr = symbols('KR').length ? await krx?.closesOn(date, symbols('KR')) : null
-            const us = symbols('US').length ? await memberUs?.closesOn(date, symbols('US')) : null
+            let us = symbols('US').length ? await memberUs?.closesOn(date, symbols('US')) : null
+            if (us && ownerClose && membership.isAdmin?.(target.userId)) us = await withOwnerCloses(us, symbols('US'), ownerClose)
             let fx = null
             if (symbols('US').length) {
               history ??= await Promise.resolve().then(rateHistory).catch(() => false)

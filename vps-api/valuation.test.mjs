@@ -246,3 +246,26 @@ test('unchanged pending accounts, which save nothing, do not keep a later accoun
   await job.run()
   assert.deepEqual(reached, ['0400'])
 })
+
+test('only an owner account is priced from Toss when the shared collection has no bar; others stay unpriced', async () => {
+  const target = userId => ({ userId, accountId: 'acc-' + userId, kind: 'paper', revision: 1, saved: [], cash: [{ date: '2026-12-11', amount: 1_000_000 }],
+    trades: [{ market: 'US', exchange: 'XNAS', symbol: 'NEWCO', side: 'buy', date: '2026-12-11', quantity: 2, price: 100, fee: 0, tax: 0, fxRate: 1400 }] })
+  const saves = []
+  const stub = admin => ({ isAdmin: id => id === admin,
+    valuation: async (operation, args) => {
+      if (operation === 'targets') return args.after_id ? [] : [target('owner'), target('member')]
+      saves.push(args)
+      return { saved: args.entries.length }
+    } })
+  const asked = []
+  const run = () => createValuationJob({ membership: stub('owner'), clock: () => Date.parse('2026-12-15T00:00:00Z'),
+    memberUs: { closesOn: async () => ({ status: 'ready', session: '2026-12-14', prices: new Map() }) },
+    rateHistory: async () => ({ source: { name: 'test' }, points: [{ observationDate: '2026-12-14', rate: 1400 }] }),
+    ownerClose: async (symbol, session) => { asked.push([symbol, session]); return symbol === 'NEWCO' ? 120 : null } }).run()
+  await run()
+  const rowOf = userId => saves.find(call => call.member_id === userId)?.entries.at(-1)
+  assert.deepEqual(asked, [['NEWCO', '2026-12-14']], 'Toss is asked once, for the owner, for the session day')
+  assert.equal(rowOf('member')?.status, 'partial')
+  assert.equal(rowOf('member')?.reason, 'PRICE_UNAVAILABLE')
+  assert.deepEqual([rowOf('owner')?.status, rowOf('owner')?.total, rowOf('owner')?.prices[0]?.source], ['complete', 1_000_000 - 200 * 1400 + 2 * 120 * 1400, 'Toss Securities Open API'])
+})

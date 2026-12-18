@@ -194,6 +194,15 @@ export function sampleResponse(path: string, method: string, body?: string): Res
       history: { currency: 'USD', timeZone: 'America/New_York', adjustment: index ? 'unadjusted' : 'total-return-adjusted', completeness: 'complete', bars } })
   }
 
+  if (route === '/api/v1/market/reference-quotes') {
+    const at = now()
+    return json({ asOf: at, groups: [
+      { id: 'metals', label: '귀금속 현물', source: 'SAMPLE', status: 'live', collectedAt: at, rows: [
+        { symbol: 'XAU', name: '금', price: 3691.92, currency: 'USD', unit: 'troy-oz', observedAt: at }, { symbol: 'XAG', name: '은', price: 43.311, currency: 'USD', unit: 'troy-oz', observedAt: at }] },
+      { id: 'crypto', label: '가상자산', source: 'SAMPLE', status: 'live', collectedAt: at, rows: [
+        { symbol: 'KRW-BTC', name: '비트코인', price: 130_000_000, changePercent: 1.23, currency: 'KRW', unit: null, observedAt: at }] }] })
+  }
+
   if (route === '/api/v1/fx/latest') {
     const date = iso(lastSession())
     const base = { USD: 1, KRW: 1382.5, JPY: 150.2, EUR: 0.95, CNY: 7.26, GBP: 0.79, CHF: 0.88, AUD: 1.54, CAD: 1.41 } as Record<string, number>

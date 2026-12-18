@@ -32,13 +32,15 @@ function event(source, { market, category, title, major = false, localDate, at =
 const beaReleases = {
   'Gross Domestic Product': { category: 'growth', title: '미국 GDP' },
   'Personal Income and Outlays': { category: 'price', title: '미국 PCE·근원 PCE (개인소득·소비)' },
+  // Added later than the two above: an absent entry is skipped, so an older or trimmed file still reads.
+  'U.S. International Trade in Goods and Services': { category: 'growth', title: '미국 무역수지', optional: true },
 }
 export function parseBea(text) {
   const document = JSON.parse(text)
   const events = []
-  for (const [name, release] of Object.entries(beaReleases)) {
+  for (const [name, { optional, ...release }] of Object.entries(beaReleases)) {
     const dates = document?.[name]?.release_dates
-    if (!Array.isArray(dates)) throw invalid()
+    if (!Array.isArray(dates)) { if (optional) continue; throw invalid() }
     for (const value of new Set(dates)) {
       const at = new Date(value)
       if (typeof value !== 'string' || !Number.isFinite(+at)) throw invalid()
@@ -54,6 +56,9 @@ const censusReleases = [
   { match: /^Advance Monthly Sales for Retail and Food Services/, title: '미국 소매판매', major: true },
   { match: /^New Residential Construction/, title: '미국 주택착공·건축허가' },
   { match: /^Advance Report on Durable Goods/, title: '미국 내구재 주문 (속보)' },
+  { match: /^New Residential Sales/, title: '미국 신규주택판매' },
+  { match: /^Full Report - Manufacturers'/, title: '미국 공장주문 (확정)' },
+  { match: /^Construction Spending/, title: '미국 건설지출' },
 ]
 export function parseCensus(html) {
   const events = []
