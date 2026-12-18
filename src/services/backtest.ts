@@ -33,6 +33,7 @@ export type Assumptions = {
   currency: 'KRW' | 'USD'
   usFees: 'not-modelled'
 }
+type Ok = Extract<BacktestOutcome, { status: 'ok' }>
 export type BacktestOutcome =
   | { status: 'unavailable'; reason: string; detail?: unknown }
   | { status: 'ok'; result: BacktestOk; comparison: Comparison; split: SplitResult | null; name: string; basis: string; assumptions: Assumptions
@@ -121,7 +122,7 @@ export async function runStockBacktest(market: BacktestMarket, symbol: string, r
   const key = JSON.stringify([memberDataEpoch(), market === 'US' && usOwner(), market, symbol, request, last?.date, loaded.bars.length, fingerprint(loaded.bars, loaded.basis),
     backtestConfig.version, discoveryConfig.version])
   const hit = runs.get(key)
-  if (hit) { runs.delete(key); runs.set(key, hit); return hit }
+  if (hit) { runs.delete(key); runs.set(key, hit); return hit.status === 'ok' ? withWon(hit, market, request.inWon) : hit }
   const started = performance.now()
   const { costs } = request
   const { schedule, info } = taxFor(market, loaded.board, costs.tax)
@@ -141,24 +142,32 @@ export async function runStockBacktest(market: BacktestMarket, symbol: string, r
     const aligned = alignBenchmark(index.points, result)
     benchmark = aligned ? { label: index.label, basis: 'price', ...aligned } : { reason: 'period' }
   }
-  let won: WonView | null = null
-  if (market === 'US' && request.inWon) {
-    const rates = await loadRates()
-    const strategyWon = rates && curveInWon(result.curve, rates)
-    const holdWon = rates && curveInWon(result.hold, rates)
-    if (!rates) won = { status: 'unavailable', reason: 'failed' }
-    else if (!strategyWon || !holdWon) won = { status: 'unavailable', reason: 'not-covered' }
-    else {
-      const indexWon = 'reason' in benchmark ? null : curveInWon(benchmark.curve, rates)
-      won = { status: 'ok', summary: wonSummary(strategyWon), curve: strategyWon, hold: holdWon, source: 'USD/KRW 일별 참고환율(유럽중앙은행 기준 교차환율, 스프레드 없음)',
-        benchmark: indexWon ? { ...wonSummary(indexWon), curve: indexWon } : null }
-    }
-  }
-  const outcome: BacktestOutcome = { status: 'ok', result, comparison, split, name: loaded.name, basis: loaded.basis, benchmark, won, ms,
+  const outcome: Ok = { status: 'ok', result, comparison, split, name: loaded.name, basis: loaded.basis, benchmark, won: null, ms,
     assumptions: { basis: loaded.basis, tax: info, currency: market === 'KR' ? 'KRW' : 'USD', usFees: 'not-modelled',
       dividends: loaded.kind === 'us-total-return' ? 'included-in-prices' : 'not-applied',
       split: loaded.kind === 'kr' ? 'cut-at-break' : 'adjusted-by-provider' } }
   runs.set(key, outcome)
   if (runs.size > runLimit) runs.delete(runs.keys().next().value!)
-  return outcome
+  return withWon(outcome, market, request.inWon)
+}
+
+/**
+ * The won view of a cached run. It is worked out on every call and never stored: the rates have their own cache and lifetime, so a failed
+ * or outdated rate read is retried by the next run instead of being kept with the result.
+ */
+async function withWon(outcome: Ok, market: BacktestMarket, inWon: boolean): Promise<Ok> {
+  if (market !== 'US' || !inWon) return outcome
+  const { result, benchmark } = outcome
+  const rates = await loadRates()
+  const strategyWon = rates && curveInWon(result.curve, rates)
+  const holdWon = rates && curveInWon(result.hold, rates)
+  let won: WonView
+  if (!rates) won = { status: 'unavailable', reason: 'failed' }
+  else if (!strategyWon || !holdWon) won = { status: 'unavailable', reason: 'not-covered' }
+  else {
+    const indexWon = 'reason' in benchmark ? null : curveInWon(benchmark.curve, rates)
+    won = { status: 'ok', summary: wonSummary(strategyWon), curve: strategyWon, hold: holdWon, source: 'USD/KRW 일별 참고환율(유럽중앙은행 기준 교차환율, 스프레드 없음)',
+      benchmark: indexWon ? { ...wonSummary(indexWon), curve: indexWon } : null }
+  }
+  return { ...outcome, won }
 }

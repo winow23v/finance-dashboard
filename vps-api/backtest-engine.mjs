@@ -305,7 +305,9 @@ export function splitBacktest(bars, input, validationPercent, options) {
   const unadjusted = options?.unadjusted ?? input.market === 'KR'
   const usable = usableBars(bars, unadjusted)
   if (!usable) return { status: 'unavailable', reason: 'invalid-bars' }
-  const total = checked.params.sessions ?? backtestConfig.periods[checked.params.period]
+  // The part of the requested window the history really covers: a short history shrinks both parts, so the share stays what it says.
+  const requested = checked.params.sessions ?? backtestConfig.periods[checked.params.period]
+  const total = Math.min(requested, usable.bars.length - Math.max(discoveryConfig.minBars - 2, 1))
   const validation = Math.round(total * validationPercent / 100), analysis = total - validation
   if (analysis < backtestConfig.minSessions || validation < backtestConfig.minSessions) return { status: 'unavailable', reason: 'insufficient-history', sessions: usable.bars.length }
   const analysisRun = runBacktest(usable.bars.slice(0, usable.bars.length - validation), { ...input, sessions: analysis }, { unadjusted: false })

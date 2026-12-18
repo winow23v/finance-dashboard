@@ -103,7 +103,7 @@ function Comparison({ outcome, onPick }: { outcome: Ok; onPick: (id: string) => 
   if (comparison.status !== 'ok') return null
   const hold = comparison.rows.find(row => row.id === 'hold')!
   return <section className="panel bt-result" aria-label="전략별 비교">
-    <header className="panel-heading"><h2>전략별 비교</h2>
+    <header className="panel-heading"><h2>전략별 비교{outcome.won?.status === 'ok' ? ' (달러 기준)' : ''}</h2>
       <InfoTip label="전략별 비교 기준"><p>같은 종목·같은 기간·같은 비용으로 자동발굴 7개 전략과 단순 보유를 같은 체결 규칙(다음 거래일 시가)으로 계산했습니다. 초과수익률은 단순 보유 대비입니다.</p>
         <p>전략 신호가 적은 종목은 거래가 0건일 수 있고, 이 경우 수익률 0%는 “신호 없음”이지 성과가 아닙니다.</p></InfoTip></header>
     <div className="discovery-scroll"><table className="discovery-table bt-compare">
@@ -131,7 +131,7 @@ function Split({ outcome }: { outcome: Ok }) {
   if (split.status !== 'ok') return <p className="bt-note" role="status">검증 구간을 나누기에 일봉이 부족합니다. {split.reason === 'insufficient-history' ? '분석 기간을 늘리거나 검증 비율을 줄여 보세요.' : ''}</p>
   const parts = [['분석 구간', split.analysis], ['검증 구간', split.validation]] as const
   return <section className="panel bt-result" aria-label="분석·검증 구간">
-    <header className="panel-heading"><h2>분석 구간 · 검증 구간</h2>
+    <header className="panel-heading"><h2>분석 구간 · 검증 구간{outcome.won?.status === 'ok' ? ' (달러 기준)' : ''}</h2>
       <InfoTip label="구간 분리 기준"><p>전체 기간의 앞부분(분석)과 뒷부분(검증, 뒤 {split.validationPercent}%)을 각각 처음부터 새로 시작하는 독립된 백테스트로 계산했습니다. 검증 구간의 지표는 그 이전 일봉으로만 계산하고, 분석 구간은 검증 구간의 일봉을 보지 않습니다.</p>
         <p>전략의 조건은 고정이라 구간별로 조정하지 않습니다. 두 구간의 결과가 크게 다르면 한 기간에만 맞은 결과일 수 있다는 뜻입니다.</p></InfoTip></header>
     <div className="discovery-scroll"><table className="discovery-table bt-compare">
@@ -249,7 +249,8 @@ export function Backtest({ live, signedIn }: { live: boolean; signedIn: boolean 
   useEffect(() => { if (linked.current && live && signedIn) { linked.current = false; void run() } }, [])
   // A newer answer replaces an older one; leaving the screen drops the answer that is still on its way.
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
-  const pick = (strategy: string) => { const next = { ...form, strategy }; setForm(next); void run(next) }
+  // The row that was clicked belongs to the result on screen, so it reruns the settings of that result, not of the form being edited.
+  const pick = (strategy: string) => { const next = { ...(state.status === 'done' ? state.form : form), strategy }; setForm(next); void run(next) }
 
   if (!live) return <p className="panel state" role="status">백테스팅은 실제 시세가 연결된 환경에서 제공합니다.</p>
   if (!signedIn) return <p className="panel state" role="status">백테스팅은 승인된 회원에게 제공합니다. 로그인해 주세요.</p>

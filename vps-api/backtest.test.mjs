@@ -335,3 +335,14 @@ test('the shared buy and sell rules: a fresh signal or a met one buys, and exits
   assert.equal(exitDecision({ ...all, move: 0.01, metNow: true }), 'hold-days')
   assert.equal(exitDecision({ ...all, move: 0.01, metNow: true, maxHold: null, stop: null, take: null }), null)
 })
+
+test('a short history shrinks both parts of a split together, so the validation share stays what was asked', () => {
+  const bars = make(rise(150, 90))
+  const input = { market: 'US', strategy: 'uptrend', period: '1Y', capital: 1_000_000, ...free }
+  const split = splitBacktest(bars, input, 30)
+  assert.equal(split.status, 'ok')
+  const covered = bars.length - 119
+  assert.equal(split.analysis.window.sessions + split.validation.window.sessions, covered)
+  assert.equal(split.validation.window.sessions, Math.round(covered * 0.3))
+  assert.equal(split.analysis.window.shortened, false)
+})

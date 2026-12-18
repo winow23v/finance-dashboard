@@ -84,3 +84,17 @@ test('a dollar result is converted to won only when the rates cover the whole ru
   const off = await runStockBacktest('US', 'WON1', settings)
   assert.equal(off.won, null)
 })
+
+test('a failed rate read is not kept with the result: the next run asks again, and rates are never stored in the run cache', async () => {
+  const wonRequest = { ...settings, inWon: true }
+  const dates = bars().map(bar => bar.tradingDate)
+  const covering = dates.filter((_, i) => i % 7 === 0).map((date, i) => ({ observationDate: date, rate: 1300 + i }))
+  globalThis.__bt = { us: us(bars()), fx: undefined }
+  const failing = await runStockBacktest('US', 'FXFAIL', wonRequest)
+  assert.equal(failing.won.status, 'unavailable')
+  globalThis.__bt = { us: us(bars()), fx: { points: covering } }
+  assert.equal((await runStockBacktest('US', 'FXFAIL', wonRequest)).won.status, 'ok', 'recovered rates are used on the repeat')
+  globalThis.__bt = { us: us(bars()), fx: { points: covering.map(point => ({ ...point, rate: point.rate * 2 })) } }
+  const changed = await runStockBacktest('US', 'FXFAIL', wonRequest)
+  assert.equal(changed.won.summary.startRate, covering.filter(point => point.observationDate <= changed.result.curve[0].date).at(-1).rate * 2, 'refreshed rates are reflected')
+})
