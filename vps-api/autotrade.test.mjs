@@ -106,11 +106,11 @@ test('fill price and sale tax are the backtest rules', () => {
 })
 
 /** Feeds one stock to the runner one confirmed day at a time, as the collection would. */
-async function replay(account, bars, { from = 119, board = 'KOSPI', afterEach } = {}) {
+async function replay(account, bars, { from = 119, board = 'KOSPI', afterEach, execBars } = {}) {
   let upTo = bars.length
   const runner = trader({ membership, clock: () => 0,
     candidates: async () => ({ status: 'available', tradingDate: bars[upTo - 1].date, partial: false, rows: [] }),
-    load: async () => ({ name: 'AAA', exchange: 'XNAS', board, bars: bars.slice(0, upTo) }) })
+    load: async () => ({ name: 'AAA', exchange: 'XNAS', board, bars: bars.slice(0, upTo), ...(execBars !== undefined && { execBars }) }) })
   for (let i = from; i < bars.length; i++) {
     upTo = i + 1
     await runner.run()
@@ -515,6 +515,42 @@ test('the session after a buy signal decides the buy: a halted day that left no 
   const buy = done.orders.find(order => order.side === 'buy' && order.signal_date === bars[signal].date)
   assert.equal(buy.status, 'held')
   assert.equal(buy.hold_reason, 'HALTED')
+})
+
+test('strategy bars may be dividend-adjusted, but a fill is booked at the real prices of its session', async () => {
+  await cleanup()
+  const bars = make(wave())
+  const signal = strategyTimeline(bars).findIndex((met, i) => i > 119 && met?.includes('uptrend') && !strategyTimeline(bars)[i - 1].includes('uptrend'))
+  const real = bars.map(bar => ({ ...bar, open: bar.open * 1.05, high: bar.high * 1.05, low: bar.low * 1.05, close: bar.close * 1.05 }))
+  const account = await create()
+  await call('control', { member_id: alice, target: account.id, action: 'mode', new_mode: 'paper' })
+  await call('control', { member_id: alice, target: account.id, action: 'start' })
+  const done = await replay(account, bars, { from: signal, execBars: real })
+  const buy = done.orders.find(order => order.side === 'buy' && order.signal_date === bars[signal].date)
+  assert.equal(buy.status, 'filled')
+  const session = real.find(bar => bar.date === buy.fill_date)
+  const slip = { slipBuyPercent: done.slipBuyPercent ?? 0, slipSellPercent: done.slipSellPercent ?? 0 }
+  assert.ok(Math.abs(buy.fill_price - fillPrice('buy', session, slip)) < 1e-6, 'booked on the real session prices')
+  assert.ok(Math.abs(buy.fill_price - fillPrice('buy', bars.find(bar => bar.date === buy.fill_date), slip)) > 1, 'not on the adjusted ones')
+  // Without the unadjusted bar of that session nothing is booked.
+  await cleanup()
+  const again = await create()
+  await call('control', { member_id: alice, target: again.id, action: 'mode', new_mode: 'paper' })
+  await call('control', { member_id: alice, target: again.id, action: 'start' })
+  const none = await replay(again, bars, { from: signal, execBars: real.filter(bar => bar.date !== buy.fill_date) })
+  assert.equal(none.orders.find(order => order.side === 'buy').status, 'planned')
+})
+
+test('the discovery cap bounds only discovery picks: all 100 named symbols are examined', async () => {
+  await cleanup()
+  const symbols = Array.from({ length: 100 }, (_, i) => 'S' + String(i).padStart(3, '0'))
+  const account = await create(alice, { market: 'US', symbols, initialCash: 10_000, maxPerSymbol: 10_000 })
+  await call('control', { member_id: alice, target: account.id, action: 'start' })
+  const bars = make(wave())
+  const seen = new Set()
+  await trader({ membership, candidates: async () => ({ status: 'available', tradingDate: bars.at(-1).date, partial: false, rows: [] }),
+    load: async (market, symbol) => { seen.add(symbol); return { name: symbol, exchange: 'XNAS', board: null, bars } } }).run()
+  assert.equal(seen.size, 100)
 })
 
 test('an entry whose execution open has already passed is not placed (an account started mid-session, a server that was down)', async () => {

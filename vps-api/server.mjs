@@ -777,7 +777,9 @@ export async function buildApp({
         }
         const data = await memberUs?.stock(symbol)
         if (!data || data.status === 'unavailable' || data.reason || data.history?.completeness !== 'complete') return { reason: 'unavailable' }
-        return { name: symbol, exchange: 'XNAS', board: null, bars: toBars(data.history.bars) }
+        // Strategy bars are dividend-adjusted; a fill is booked at the real, unadjusted prices of its session.
+        const raw = await memberUs.executionBars?.(symbol)
+        return { name: symbol, exchange: 'XNAS', board: null, bars: toBars(data.history.bars), execBars: raw ?? null }
       } })
     registerAutoTrading(app, { membership, trader: autoTrader, enabled: autoTradeEnabled, everyMs: autoTradeEveryMs })
     const owner = request => Boolean(membership.isAdmin(request.memberUser?.id))

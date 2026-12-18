@@ -179,6 +179,8 @@ export function createAutoTrader({ membership, load, candidates, calendar = crea
       return cache.get(key)
     }
     const usable = data => data && !data.reason && sound(data.bars)
+    // The close a trade of that day would be compared with: the real one when the series is adjusted for dividends.
+    const realClose = (data, bar) => data.execBars?.find(item => item.date === bar.date)?.close ?? bar.close
 
     // 1. Fills: a planned order waits for the open of the first session after its signal day.
     for (const order of account.mode === 'paper' ? account.planned : []) {
@@ -205,7 +207,14 @@ export function createAutoTrader({ membership, load, candidates, calendar = crea
         await call('hold', { target: order.id, hold_code: 'PRICE_BASIS_CHANGED' }); run.held++; run.notes.push('PRICE_BASIS_CHANGED')
         continue
       }
-      const price = fillPrice(order.side, bar, account)
+      // The strategy reads adjusted bars; the booking uses the session's real prices. A series with no unadjusted twin of that
+      // session cannot be booked, so the order waits.
+      let fillBar = bar
+      if (data.execBars !== undefined) {
+        fillBar = data.execBars?.find(item => item.date === bar.date)
+        if (!fillBar || !(fillBar.volume > 0)) { run.notes.push('FILL_DATA_UNAVAILABLE'); continue }
+      }
+      const price = fillPrice(order.side, fillBar, account)
       const tax = order.side === 'sell' ? saleTaxPercent(account.market, data.board, bar.date) : 0
       if (tax === null) run.notes.push('TAX_UNKNOWN')
       const result = await call('fill', { target: order.id, fill: { date: bar.date, price: round8(price), taxPercent: tax ?? 0 } })
@@ -253,12 +262,13 @@ export function createAutoTrader({ membership, load, candidates, calendar = crea
       if (taken.has(position.symbol)) continue
       if (!sameBasis(data.bars, position, data.breakDate)) { run.notes.push('PRICE_BASIS_CHANGED'); continue }
       const decision = judge(account, data.bars, { avgPrice: position.avgPrice, entryDate: position.entryDate })
-      if (decision) plans.push({ exchange: position.exchange, symbol: position.symbol, name: position.name, side: 'sell', reason: decision.reason, signalDate: run.date, signalClose: data.bars.at(-1).close })
+      if (decision) plans.push({ exchange: position.exchange, symbol: position.symbol, name: position.name, side: 'sell', reason: decision.reason, signalDate: run.date, signalClose: realClose(data, data.bars.at(-1)) })
     }
     const holding = new Set(account.positions.map(position => position.symbol))
     const pool = (account.symbols
       ? account.symbols.map(symbol => ({ s: symbol, x: account.market === 'KR' ? 'XKRX' : 'XNAS', n: null }))
-      : found.rows.filter(row => row.strategies.some(item => item.st !== 'released' && account.strategies.includes(item.id)))).slice(0, maxCandidates)
+      // The cap bounds only what discovery selects; symbols the owner named are all examined (the account allows up to 100).
+      : found.rows.filter(row => row.strategies.some(item => item.st !== 'released' && account.strategies.includes(item.id))).slice(0, maxCandidates))
     let available = account.cash - account.planned.filter(order => order.side === 'buy').reduce((sum, order) => sum + (order.budget ?? 0), 0)
     let slots = account.maxPositions - account.positions.length - account.planned.filter(order => order.side === 'buy').length
     for (const row of pool) {
@@ -270,8 +280,8 @@ export function createAutoTrader({ membership, load, candidates, calendar = crea
       if (last.date !== run.date || last.volume === 0 || data.bars.length < autoConfig.minBars) continue
       if (judge(account, data.bars, null)?.side !== 'buy') continue
       const budget = Math.min(account.maxPerSymbol, available)
-      if (budget < last.close * (1 + account.feeBuyPercent / 100)) { run.declined.push({ symbol: row.s, side: 'buy', reason: 'INSUFFICIENT_CASH' }); continue }
-      plans.push({ exchange: row.x ?? data.exchange, symbol: row.s, name: data.name ?? row.n ?? row.s, side: 'buy', reason: 'signal', signalDate: run.date, signalClose: last.close, budget: round8(budget) })
+      if (budget < realClose(data, last) * (1 + account.feeBuyPercent / 100)) { run.declined.push({ symbol: row.s, side: 'buy', reason: 'INSUFFICIENT_CASH' }); continue }
+      plans.push({ exchange: row.x ?? data.exchange, symbol: row.s, name: data.name ?? row.n ?? row.s, side: 'buy', reason: 'signal', signalDate: run.date, signalClose: realClose(data, last), budget: round8(budget) })
       available -= budget
       slots--
     }
