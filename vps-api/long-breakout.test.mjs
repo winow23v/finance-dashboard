@@ -144,3 +144,16 @@ test('a saved result without the breakout is recalculated once and keeps the fir
   assert.equal((await discovery.view({ supported: { KR: true }, stale: {} })).markets.KR.rows[0].first, '2020-01-01')
   assert.equal(await createDiscovery({ file }).begin('KR', 'v'), null)
 })
+
+test('the response cap is per class, so a later class is never emptied', async () => {
+  const discovery = createDiscovery()
+  const pass = await discovery.begin('KR', 'v')
+  const add = (symbol, options) => {
+    const bars = series({ ago: 0, ...options })
+    pass.add({ x: 'KOSPI', s: symbol, n: symbol }, bars.slice(-260), bars.at(-1).date, [], undefined, { older: bars.slice(0, -260).map(bar => bar.close), marketCap: cap, shareClass: '보통주' })
+  }
+  add('000001', { volume: 3000 }); add('000002', { volume: 3000 }); add('000003', { after: 130 })
+  await pass.finish({ date: series().at(-1).date })
+  const { long } = (await discovery.view({ supported: { KR: true }, stale: {}, limit: 1 })).markets.KR
+  assert.deepEqual([long.total, long.rows.map(row => row.tech)], [3, ['near', 'overheated']])
+})

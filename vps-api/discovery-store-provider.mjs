@@ -146,9 +146,9 @@ export function createDiscovery({ file, clock = Date.now, log = () => {} } = {})
       if (!supported[market]) { out[market] = { status: 'unsupported' }; continue }
       if (!result) { out[market] = { status: failed[market] ? 'failed' : 'preparing' }; continue }
       const { rows, version: _version, config: _config, staleAt, long, ...meta } = result
-      const order = { met: 0, near: 1, overheated: 2 }
-      const longView = long && { ...long, total: long.rows.length,
-        rows: [...long.rows].sort((a, b) => order[a.tech] - order[b.tech] || b.money - a.money || a.s.localeCompare(b.s)).slice(0, limit) }
+      // Each class keeps its own share of the cap, so a long list of one cannot make another look empty.
+      const longView = long && { ...long, total: long.rows.length, rows: ['met', 'near', 'overheated'].flatMap(tech => long.rows
+        .filter(row => row.tech === tech).sort((a, b) => b.money - a.money || a.s.localeCompare(b.s)).slice(0, limit)) }
       const behind = failed[market] || pending[market] || (staleAt !== undefined ? staleAt <= clock() : await stale[market]?.().catch(() => true))
       const rank = { new: 0, kept: 1, released: 2 }
       const live = row => row.strategies.filter(item => item.st !== 'released').length
