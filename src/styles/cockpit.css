@@ -1018,6 +1018,8 @@ input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), se
 .challenge-record-total strong { margin-left: auto; font-size: 1.25rem; white-space: nowrap; }
 .challenge-record-pnl { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 2px 12px; white-space: nowrap; }
 .challenge-record-detail { display: grid; gap: 10px; padding-bottom: 16px; }
+/* The trade list sits inside the history panel: a rule line, not a second card. */
+.challenge .challenge-record-detail > .panel { padding: 10px 0 0; border: 0; border-top: 1px solid var(--border-subtle); border-radius: 0; background: none; box-shadow: none; }
 .challenge [data-status="abandoned"] { color: var(--muted); }
 .challenge [data-status="finalizing"] { color: var(--accent); }
 .rule-list { display: grid; gap: 6px; margin: 0; padding-left: 18px; font-size: .875rem; font-weight: 400; color: var(--muted); }
