@@ -1,0 +1,129 @@
+# Manual publication to Cloudflare Pages (Direct Upload). Pull requests are still verified by pages.yml; nothing here runs on push.
+name: Cloudflare Pages
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Full commit SHA of main to publish
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify publication commit
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ $EXPECTED_SHA != "$GITHUB_SHA" ]]; then
+            echo 'The selected branch is not at the release commit.' >&2
+            exit 1
+          fi
+          printf 'Cloudflare Pages candidate commit `%s`\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            vps-api/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix vps-api
+      - run: npm test
+      - run: npm run typecheck
+      - name: Check public Google sign-in configuration
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          node --input-type=module -e '
+            const url = new URL(process.env.VITE_SUPABASE_URL);
+            if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash ||
+                !process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.startsWith("sb_publishable_")) {
+              throw new Error("Configure the Supabase project URL and its publishable key in repository variables");
+            }
+          '
+      - run: npm run build
+        env:
+          PAGES_TARGET: cloudflare
+          PAGES_BASE_PATH: /
+          VITE_DATA_MODE: api
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_API_BASE_URL: https://fin-api.winowlab.com
+          VITE_GA_ENABLED: ${{ vars.VITE_GA_ENABLED }}
+          VITE_GA_MEASUREMENT_ID: ${{ vars.VITE_GA_MEASUREMENT_ID }}
+      - name: Audit static build
+        run: python3 .github/scripts/pages-audit.py --dist dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloudflare-dist
+          path: dist
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: cloudflare-production
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+      # The deploy tool is locked apart from the application and runs no install scripts.
+      - run: npm ci --ignore-scripts --prefix ops/cloudflare-pages
+      - uses: actions/download-artifact@v5
+        with:
+          name: cloudflare-dist
+          path: dist
+      - name: Upload to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" && test -n "$PROJECT"
+          ops/cloudflare-pages/node_modules/.bin/wrangler pages deploy dist \
+            --project-name="$PROJECT" --branch=main --commit-hash="$GITHUB_SHA" --commit-dirty=false
+
+  audit-deployment:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: cloudflare-dist
+          path: dist
+      - name: Verify the deployed build and its response headers
+        env:
+          PAGES_URL: ${{ vars.CLOUDFLARE_PAGES_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$PAGES_URL"
+          for attempt in 1 2 3 4 5; do
+            if python3 .github/scripts/pages-audit.py --dist dist --url "${PAGES_URL%/}/"; then
+              exit 0
+            fi
+            if [[ $attempt -lt 5 ]]; then sleep 15; fi
+          done
+          exit 1

@@ -106,6 +106,12 @@ def security_warning(message):
             handle.write(f'- :warning: SECURITY WARNING: {message}\n')
 
 
+def header_rules(path):
+    """The headers of the `/*` rule, the only one this build writes."""
+    lines = path.read_text().splitlines()
+    return dict(tuple(part.strip() for part in line.split(':', 1)) for line in lines if line.startswith('  ') and ':' in line)
+
+
 def audit_deployment(root, files, url, hsts_unavailable_hosts=()):
     base = urlsplit(url)
     if base.scheme != 'https' or not base.hostname or not url.endswith('/'):
@@ -122,7 +128,11 @@ def audit_deployment(root, files, url, hsts_unavailable_hosts=()):
         findings += 1
     expected_mime = {'.html': {'text/html'}, '.css': {'text/css'},
                      '.js': {'text/javascript', 'application/javascript'}}
+    # A `_headers` file configures the host (Cloudflare Pages) and is not served itself; the headers it names must be.
+    required = header_rules(root / '_headers') if Path('_headers') in files else {}
     for path in files:
+        if path == Path('_headers'):
+            continue
         uri = url if path == Path('index.html') else url + quote(path.as_posix())
         try:
             response = urlopen(uri, timeout=20)
@@ -160,6 +170,10 @@ def audit_deployment(root, files, url, hsts_unavailable_hosts=()):
                                          if name in ('Content-Security-Policy', 'Referrer-Policy')
                                          else f'{base.hostname}: {name} response header absent')
                         warnings += 1
+                for name, value in required.items():
+                    if response.headers.get(name) != value:
+                        print(f'index.html: {name} response header differs from _headers')
+                        findings += 1
             mime = response.headers.get_content_type()
             if path.suffix in expected_mime and mime not in expected_mime[path.suffix]:
                 print(f'{path}: unexpected response MIME type')
