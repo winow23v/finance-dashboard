@@ -2,7 +2,6 @@
 import argparse
 import base64
 import json
-import os
 import re
 import subprocess
 import sys
@@ -99,17 +98,6 @@ def audit_build(root, files):
     return findings
 
 
-def security_warning(message):
-    """A known, accepted security gap: printed, annotated in Actions and listed in the job summary; never a pass."""
-    print(f'SECURITY WARNING: {message}')
-    if os.environ.get('GITHUB_ACTIONS') == 'true':
-        print(f'::warning title=Pages security header::{message}')
-    summary = os.environ.get('GITHUB_STEP_SUMMARY')
-    if summary:
-        with open(summary, 'a', encoding='utf-8') as handle:
-            handle.write(f'- :warning: SECURITY WARNING: {message}\n')
-
-
 def header_rules(path):
     """The headers of the `/*` rule, the only one this build writes."""
     lines = path.read_text().splitlines()
@@ -144,12 +132,11 @@ def audit_deep_link(root, url, required):
     return findings
 
 
-def audit_deployment(root, files, url, hsts_unavailable_hosts=()):
+def audit_deployment(root, files, url):
     base = urlsplit(url)
     if base.scheme != 'https' or not base.hostname or not url.endswith('/'):
         raise ValueError('Expected an HTTPS Pages URL ending in /')
     findings = 0
-    warnings = 0
     try:
         with fetch('http://' + url.removeprefix('https://')) as response:
             if response.url != url:
@@ -160,8 +147,11 @@ def audit_deployment(root, files, url, hsts_unavailable_hosts=()):
         findings += 1
     expected_mime = {'.html': {'text/html'}, '.css': {'text/css'},
                      '.js': {'text/javascript', 'application/javascript'}}
-    # A `_headers` file configures the host (Cloudflare Pages) and is not served itself; the headers it names must be.
+    # `_headers` configures the host and is not served itself; the headers it names must be.
     required = header_rules(root / '_headers') if Path('_headers') in files else {}
+    if not required:
+        print('_headers: missing or names no response header')
+        findings += 1
     for path in files:
         if path == Path('_headers'):
             continue
@@ -169,12 +159,9 @@ def audit_deployment(root, files, url, hsts_unavailable_hosts=()):
         try:
             response = fetch(uri)
         except HTTPError as error:
-            # Pages may serve its fallback page with status 404 even by name: the body is still compared below.
-            if not (path == Path('404.html') and error.code == 404):
-                print(f'{path}: deployed artifact returned HTTP {error.code}')
-                findings += 1
-                continue
-            response = error
+            print(f'{path}: deployed artifact returned HTTP {error.code}')
+            findings += 1
+            continue
         with response:
             if response.url != uri:
                 print(f'{path}: unexpected deployed artifact redirect')
@@ -184,24 +171,12 @@ def audit_deployment(root, files, url, hsts_unavailable_hosts=()):
                 headers = response.headers
                 if re.search(r'\bmax-age\s*=\s*[1-9]\d*', headers.get('Strict-Transport-Security', ''), re.I):
                     print('Strict-Transport-Security response header: present (positive max-age)')
-                elif base.hostname in hsts_unavailable_hosts:
-                    # GitHub Pages offers no way to set response headers on a custom domain. The gap stays visible:
-                    # HSTS is reported as NOT applied, and the HTTP->HTTPS redirect check above still has to pass.
-                    security_warning(f'{base.hostname}: HSTS NOT applied (no positive max-age); the host offers no '
-                                     'response-header setting. HTTPS relies on the HTTP->HTTPS redirect only.')
-                    warnings += 1
                 else:
                     print('index.html: missing positive HSTS max-age')
                     findings += 1
                 for name in ('Content-Security-Policy', 'Referrer-Policy', 'X-Content-Type-Options', 'X-Frame-Options'):
                     state = 'present' if headers.get(name) else 'absent'
                     print(f'{name} response header: {state}')
-                    if state == 'absent' and base.hostname in hsts_unavailable_hosts:
-                        security_warning(f'{base.hostname}: {name} response header absent '
-                                         '(CSP and referrer policy are set by <meta> in index.html, checked in the build audit)'
-                                         if name in ('Content-Security-Policy', 'Referrer-Policy')
-                                         else f'{base.hostname}: {name} response header absent')
-                        warnings += 1
             for name, value in required.items():
                 if response.headers.get(name) != value:
                     print(f'{path}: {name} response header differs from _headers')
@@ -214,9 +189,8 @@ def audit_deployment(root, files, url, hsts_unavailable_hosts=()):
             if response.read(len(expected) + 1) != expected:
                 print(f'{path}: deployed content differs from the audited build')
                 findings += 1
-    if required:
-        findings += audit_deep_link(root, url, required)
-    print(f'Deployment: {len(files)} files compared, {findings} regressions, {warnings} security warnings')
+    findings += audit_deep_link(root, url, required)
+    print(f'Deployment: {len(files)} files compared, {findings} regressions')
     return findings
 
 
@@ -226,14 +200,9 @@ def main():
     targets.add_argument('--dist', type=Path)
     targets.add_argument('--tracked', action='store_true')
     parser.add_argument('--url', help='Compare deployment against --dist')
-    parser.add_argument('--hsts-unavailable-host', action='append', default=[], metavar='HOST',
-                        help='Exact hostname whose hosting cannot send HSTS: a missing header becomes an explicit '
-                             'security warning for this host only (all other checks still apply)')
     args = parser.parse_args()
     if args.url and args.tracked:
         parser.error('--url requires --dist')
-    if args.hsts_unavailable_host and not args.url:
-        parser.error('--hsts-unavailable-host requires --url')
     try:
         if args.tracked:
             output = subprocess.check_output(['git', 'ls-files', '-z'])
@@ -245,7 +214,7 @@ def main():
             files = build_files(args.dist)
             findings = audit_build(args.dist, files)
             if args.url and not findings:
-                findings += audit_deployment(args.dist, files, args.url, set(args.hsts_unavailable_host))
+                findings += audit_deployment(args.dist, files, args.url)
         return int(bool(findings))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f'Audit execution error ({type(error).__name__})', file=sys.stderr)

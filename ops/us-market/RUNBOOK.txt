@@ -103,11 +103,11 @@ Release sequence
    service interruption is prohibited. The collector can be staged and verified
    independently. Once an approved cutover is possible, use Oracle deploy for
    the same validated SHA and confirm /health and approved-member endpoints.
-   Dispatch GitHub Pages for that same SHA after API validation. Verify the
+   Dispatch Cloudflare Pages for that same SHA after API validation. Verify the
    Pages run SHA before publishing if main has advanced.
 
      gh workflow run oracle-vps.yml --ref main -f mode=deploy -f expected_sha="$SHA"
-     gh workflow run pages.yml --ref main -f expected_sha="$SHA"
+     gh workflow run cloudflare-pages.yml --ref main -f expected_sha="$SHA"
 
 Verification
 - Use the browser with a real approved test account to check the three index

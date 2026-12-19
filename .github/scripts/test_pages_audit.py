@@ -86,11 +86,10 @@ class Deployment(unittest.TestCase):
             with self.subTest(fault):
                 self.assertGreater(self.run_audit(fault=fault)[0], 0)
 
-    def test_a_build_without_a_headers_file_is_compared_as_before(self):
-        # The GitHub Pages build: files are compared, and no deep link is asked for.
-        findings, requested = self.run_audit(headers_file=False)
-        self.assertEqual(findings, 0)
-        self.assertNotIn('overview', requested)
+    def test_a_build_without_a_headers_file_is_a_finding(self):
+        findings, _ = self.run_audit(headers_file=False)
+        self.assertEqual(findings, 1)
+        self.assertIn('_headers: missing', self.output)
 
 
 class Redirect(unittest.TestCase):
