@@ -116,10 +116,13 @@ export function marketStatus(view: AutoView, market: 'KR' | 'US'): MarketStatus 
   const state = !view.enabled ? '서버 비활성화' : account.status === 'running' ? '실행 중' : '일시정지'
   const line = (result: string): MarketStatus => ({ account: state, mode: account.mode, checkedAt: run?.at ?? null, analyzed: run?.date ?? null, result })
   const waiting = account.orders.filter(order => order.status === 'planned').length
-  if (waiting) return line(`주문 대기 ${waiting}건 · 다음 거래일 시가 체결`)
+  const pending = waiting ? `주문 대기 ${waiting}건` : ''
+  // A pass that failed or could not read its bars comes first: a blocked order must not look like one waiting normally.
+  const trouble = run?.status === 'failed' ? '실행 오류' : run?.status === 'data-delayed' ? '데이터 수집 대기'
+    : waiting && run?.notes.some(note => note === 'FILL_DATA_UNAVAILABLE' || note === 'CALENDAR_UNAVAILABLE') ? '체결 자료 확인 대기' : ''
+  if (trouble) return line(pending ? `${trouble} · ${pending}` : trouble)
+  if (waiting) return line(`${pending} · 다음 거래일 시가 체결`)
   if (!run) return line('점검 기록 없음')
-  if (run.status === 'failed') return line('실행 오류')
-  if (run.status === 'data-delayed') return line('데이터 수집 대기')
   if (run.filled) return line(`체결 완료 ${run.filled}건`)
   const signals = account.orders.filter(order => order.signalDate === run.date && order.status !== 'cancelled').length
   if (signals) return line(`신호 분석 완료 · ${account.mode === 'dry_run' ? '신호 기록' : '주문'} ${signals}건`)
