@@ -208,7 +208,7 @@ export function Scorecard({ userId, live, usdKrw }: { userId: string; live: bool
         <Row label="누적 거래 횟수" value={`${financialNumber(ledger.applied, 0)}회`} />
         <Row label="매도 완료 거래" value={`${financialNumber(krwStats.count + krwStats.excluded, 0)}건`} note={krwStats.excluded ? `원화 환산 불가 ${krwStats.excluded}건은 아래 통계에서 제외` : undefined} />
       </dl>
-      {finished && !settled && <p className="data-message" data-state="info" role="status">정산이 아직 확정되지 않아 최종 수익률과 손익은 표시하지 않습니다. 현재 시세로 대신 계산하지 않습니다.</p>}
+      {finished && !settled && <p className="data-message" data-state="info" role="status">정산이 아직 확정되지 않아 수익률과 손익은 표시하지 않습니다. 현재 시세로 대신 계산하지 않습니다.</p>}
       {!finished && result.gaps.map(gap => <p key={gap} className="data-message" data-state="info" role="status">{gap}</p>)}
 
       {live && <PeriodResults records={records} onRetry={() => setRecordRetry(value => value + 1)} />}

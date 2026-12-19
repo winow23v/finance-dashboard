@@ -1,10 +1,11 @@
-import { Command, useCommandState } from 'cmdk'
+import { Command } from 'cmdk'
 import { ArrowUpRight, Search, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { krxSearchScopes, type KrxSearchEntry, type KrxSearchScope } from '../services/krxSearch'
 import { searchUsListings, usListingDetail, usSearchNote, type UsSearchResult } from '../services/usOwnerData'
 import { href, navigate, pageOfPath } from '../services/routes'
 import { parseStockPage, stockHref } from '../services/marketListings'
+import { filterByScope, reportedKinds, usKind, type SecurityKind } from '../services/searchKind'
 import { queueTrade } from '../storage/usePortfolio'
 import { followViewport } from '../services/viewport'
 import { WatchStar } from './watch/WatchStar'
@@ -13,7 +14,7 @@ import type { MarketSymbol } from '../types/marketSymbol'
 import { track } from '../services/analytics'
 
 /** `id` separates entries that open the same address (indicator names that share one screen). */
-export type PaletteEntry = { id?: string; label: string; detail: string; href: string; keywords?: string; group: string }
+export type PaletteEntry = { id?: string; label: string; detail: string; href: string; keywords?: string; group: string; kind?: SecurityKind }
 const editableTarget = (target: EventTarget | null) => target instanceof Element &&
   (!!target.closest('input, textarea, select, [role="textbox"]') ||
    target instanceof HTMLElement && target.isContentEditable)
@@ -47,19 +48,6 @@ function rank(value: string, search: string, keywords?: string[]) {
 type RemoteSearch = (query: string, scope: KrxSearchScope, signal: AbortSignal) => Promise<{ entries: KrxSearchEntry[]; failed: boolean }>
 type RemoteState = { key: string; entries: KrxSearchEntry[]; failed: boolean } | undefined
 
-function SelectedStockActions({ entries, trade, canTrade }: { entries: PaletteEntry[]; canTrade: boolean; trade: (stock: MarketSymbol, name: string, side: 'buy' | 'sell') => void }) {
-  const value = useCommandState(state => state.value)
-  const selected = entries.find(entry => (entry.id ?? entry.href) === (value?.startsWith(tradePrefix) ? value.slice(tradePrefix.length) : value))
-  const stock = selected && parseStockPage(pageOfPath(selected.href) ?? '')
-  if (!selected || !stock) return null
-  return <div className="command-actions" aria-label={selected.label + ' 다른 작업'} role="group" onKeyDown={event => {
-    if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()
-  }}>
-    <WatchStar item={stock} name={selected.label} />
-    {canTrade && <button type="button" className="button button-sm" aria-label={selected.label + ' 모의 매도'} onClick={() => trade(stock, selected.label, 'sell')}>모의 매도</button>}
-  </div>
-}
-
 /**
  * / or ⌘K / Ctrl+K palette: menus, indices, FX and stocks. cmdk renders inside a native <dialog> (no runtime <style>).
  * With `searchListings`, a query of 2+ characters also searches every KRX listing (stocks, ETF, ETN) after a short pause;
@@ -87,7 +75,8 @@ export function CommandPalette({ entries, searchListings, canTrade }: { entries:
     return () => { clearTimeout(timer); controller.abort() }
   }, [remoteKey, scope, searchListings, term])
   // Owner-only US master search; it resolves to null for every other account, without a request.
-  const usKey = !composing && term && scope === 'ALL' ? term : ''
+  // One request per query for every scope: the results carry their type, and the scope filters them here.
+  const usKey = !composing ? term : ''
   const [us, setUs] = useState<{ key: string; result: UsSearchResult | null }>()
   useEffect(() => {
     if (!usKey) return
@@ -103,7 +92,7 @@ export function CommandPalette({ entries, searchListings, canTrade }: { entries:
   const listedSymbols = new Set(entries.map(entry => parseStockPage(pageOfPath(entry.href) ?? '')).filter(stock => stock?.market === 'US').map(stock => stock!.symbol))
   const usEntries: PaletteEntry[] = (usCurrent?.items ?? []).filter(item => !listedSymbols.has(item.symbol))
     .map(item => ({ label: item.name, detail: usListingDetail(item), href: stockHref({ market: 'US', exchange: 'US', symbol: item.symbol }),
-      keywords: [item.symbol, item.englishName, term].filter(Boolean).join(' '), group: '미국 종목' }))
+      keywords: [item.symbol, item.englishName, term].filter(Boolean).join(' '), group: '미국 종목', kind: usKind(item.type) }))
   const known = new Set(entries.map(entry => entry.href))
   const current = remote?.key === remoteKey ? remote : undefined
   // Server results already matched the query; the query is added to their keywords so the local ranking keeps them.
@@ -118,10 +107,15 @@ export function CommandPalette({ entries, searchListings, canTrade }: { entries:
     const stock = matched.size ? parseStockPage(pageOfPath(entry.href) ?? '') : null
     return stock?.market === 'US' && matched.has(stock.symbol) ? { ...entry, keywords: (entry.keywords ?? '') + ' ' + term } : entry
   })
-  const all = term
+  const found: PaletteEntry[] = term
     ? [...local, ...listings, ...usEntries, ...typed].map((entry): PaletteEntry => ({ ...entry, group: normalizedGroup(entry) }))
     : [...local.filter(entry => normalizedGroup(entry) === '메뉴·페이지').map(entry => ({ ...entry, group: '메뉴·페이지' })),
       ...recent.map(entry => ({ ...entry, group: '최근 본 종목' }))]
+  // Filtered before rendering, so the highlight and the arrow keys only ever see what is shown.
+  const all = filterByScope(found, scope, reportedKinds([
+    ...(current?.entries ?? []).flatMap(entry => { const stock = parseStockPage(pageOfPath(entry.href) ?? ''); return stock ? [{ ...stock, kind: entry.kind }] : [] }),
+    ...(usCurrent?.items ?? []).map(item => ({ market: 'US' as const, symbol: item.symbol, kind: usKind(item.type) })),
+  ]))
   const unfollow = useRef<() => void>(undefined)
   const groups = [...new Set(all.map(entry => entry.group))]
   const open = () => {
@@ -147,10 +141,11 @@ export function CommandPalette({ entries, searchListings, canTrade }: { entries:
     if (location.pathname === entry.href) window.scrollTo(0, 0)
     else navigate(entry.href)
   }
-  const trade = (stock: MarketSymbol, name: string, side: 'buy' | 'sell') => {
+  // Always opens the sheet on the buy side; selling is chosen there, against what the account actually holds.
+  const trade = (stock: MarketSymbol, name: string) => {
     dialog.current?.close()
     queueTrade({ market: stock.market, exchange: stock.exchange, symbol: stock.symbol, name,
-      currency: stock.market === 'KR' ? 'KRW' : 'USD', account: 'paper', side })
+      currency: stock.market === 'KR' ? 'KRW' : 'USD', account: 'paper', side: 'buy' })
     navigate(href('portfolio'))
   }
   useEffect(() => {
@@ -191,7 +186,7 @@ export function CommandPalette({ entries, searchListings, canTrade }: { entries:
             onCompositionEnd={() => setComposing(false)} placeholder="종목·지수·경제지표·메뉴 검색" aria-label="종목, 지수, 환율, 경제지표 또는 메뉴 검색" />
           <button type="button" className="icon-button" aria-label="검색 닫기" onClick={() => dialog.current?.close()}><X size={18} /></button>
         </div>
-        {searchListings && <div className="periods command-scopes" role="group" aria-label="KRX 종목 검색 범위">
+        {searchListings && <div className="periods command-scopes" role="group" aria-label="종목 검색 범위">
           {krxSearchScopes.map(([value, label]) => <button key={value} type="button" aria-pressed={scope === value} onClick={() => { setScope(value); input.current?.focus() }}>{label}</button>)}
         </div>}
         <Command.List className="command-list">
@@ -203,13 +198,17 @@ export function CommandPalette({ entries, searchListings, canTrade }: { entries:
             {all.filter(entry => entry.group === group).map(entry => {
               const stock = parseStockPage(pageOfPath(entry.href) ?? '')
               const keywords = [entry.label, entry.keywords ?? '', entry.detail]
-              return <div className="command-result" data-stock={stock && canTrade ? true : undefined} key={entry.id ?? entry.href} role="presentation">
+              return <div className="command-result" data-stock={stock ? true : undefined} key={entry.id ?? entry.href} role="presentation">
                 <Command.Item value={entry.id ?? entry.href} keywords={keywords} onSelect={() => choose(entry)}>
                   <span className="command-item-text"><span className="command-item-label">{entry.label}</span><small>{entry.detail}</small></span>
                   <ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" />
                 </Command.Item>
+                {/* A plain button beside the item: Enter and Space stay on it, or cmdk would also open the highlighted result. */}
+                {stock && <span className="command-star" onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() }}>
+                  <WatchStar item={stock} name={entry.label} />
+                </span>}
                 {stock && canTrade && <Command.Item asChild value={tradePrefix + (entry.id ?? entry.href)} keywords={keywords}
-                  onSelect={() => trade(stock, entry.label, 'buy')}>
+                  onSelect={() => trade(stock, entry.label)}>
                   <button type="button" tabIndex={-1} className="button button-sm command-trade"
                     aria-label={entry.label + ' 모의 거래 추가'}>+ 모의 거래 추가</button>
                 </Command.Item>}
@@ -219,12 +218,11 @@ export function CommandPalette({ entries, searchListings, canTrade }: { entries:
         </Command.List>
         <Command.Empty className="command-empty">
           {remoteKey && !current ? '검색 중…' : <>
-            <p>검색 결과가 없습니다. 종목명이나 티커를 다시 입력해 보세요.</p>
+            <p>{term ? '검색 결과가 없습니다. 종목명이나 티커를 다시 입력해 보세요.' : '종목명이나 티커를 입력해 주세요.'}</p>
             <a className="text-link" href={href('domestic')} onClick={() => dialog.current?.close()}
               onKeyDown={event => { if (event.key === 'Enter') event.stopPropagation() }}>시세 전체 보기 →</a>
           </>}
         </Command.Empty>
-        <SelectedStockActions entries={all} trade={trade} canTrade={canTrade} />
       </Command>
     </dialog>
   </>

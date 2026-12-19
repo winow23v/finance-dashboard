@@ -50,7 +50,7 @@ function RealAccount({ transactions, live, usdKrw }: Valuation & { transactions:
       : !open.length ? <p className="side-empty">보유 종목이 없습니다.</p>
         : unpriced === open.length ? <p className="side-empty" role="status">보유 {open.length}종목의 시세를 확인하지 못했습니다.</p>
           : !combined ? <p className="side-empty" role="status">환율을 확인하지 못해 합산할 수 없습니다.</p> : <>
-            <Figures totalLabel="주식 평가금액" total={combined.marketValue} pnl={combined.unrealizedPnl} percent={combined.returnPercent} pnlLabel="주식 평가손익" percentLabel="주식 평가수익률" />
+            <Figures totalLabel="평가금액" total={combined.marketValue} pnl={combined.unrealizedPnl} percent={combined.returnPercent} pnlLabel="평가손익" percentLabel="평가수익률" />
             <small className="num">
               {today.length > 0 && <>전일 대비 {today.map(item => <b key={item.currency} className={tone(item.amount)}> {formatMoney(item.amount, item.currency, true)}</b>)} · </>}
               {open.some(row => row.currency === 'USD') ? '원화 환산' : '원화 자산'}{unpriced > 0 && ` · 시세 미확인 ${unpriced}종목 제외`}
@@ -67,7 +67,7 @@ function PaperAccount({ account, live, usdKrw }: Valuation & { account: AccountS
     <h3>모의 계좌</h3>
     {!account.cash.length && !account.transactions.length ? <p className="side-empty">충전 전입니다. <a href={href('portfolio')}>시작하기</a></p>
       : practice.total === null ? <p className="side-empty" role="status">{practice.unpriced ? `시세 미확인 ${practice.unpriced}종목이 있어 계산할 수 없습니다.` : '환율을 확인하지 못해 계산할 수 없습니다.'}</p> : <>
-        <Figures totalLabel="총자산" total={practice.total} pnl={practice.pnl ?? 0} percent={practice.returnPercent} pnlLabel="총손익" percentLabel="계좌 전체 수익률" />
+        <Figures totalLabel="총자산" total={practice.total} pnl={practice.pnl ?? 0} percent={practice.returnPercent} pnlLabel="총손익" percentLabel="총수익률" />
         <small className="num">주식 <span>{formatMoney(practice.holdingsValue ?? 0, 'KRW')}</span> · 주문 가능 현금 <span>{formatMoney(practice.cash ?? 0, 'KRW')}</span> · 실전 자산에 합산하지 않음</small>
       </>}
   </div>

@@ -166,3 +166,21 @@ test('tradeGate: one rule for the button and the submit', () => {
   assert.equal(gate({ trading: { quotes: false, reason: 'not-permitted' } }).label, '거래 권한 없음')
   assert.equal(gate({ trading: { quotes: false } }).label, '시세 연결 안 됨')
 })
+
+test('past challenges: newest end first, for none, one and many; a given-up one ends when given up', () => {
+  const item = (id, startedAt, endsAt, abandonedAt) => ({ id, startedAt, endsAt, abandonedAt })
+  assert.deepEqual(challenge.pastChallenges([]), [])
+  assert.deepEqual(challenge.pastChallenges([item('a', '2026-11-30T00:00:00Z', '2026-12-11T06:30:00Z')]).map(row => row.id), ['a'])
+  const rows = [item('old', '2026-11-02T00:00:00Z', '2026-11-13T06:30:00Z'), item('given-up', '2026-12-01T00:00:00Z', '2026-12-28T06:30:00Z', '2026-12-03T01:00:00Z'),
+    item('new', '2026-12-15T00:00:00Z', '2026-12-18T21:00:00Z')]
+  assert.deepEqual(challenge.pastChallenges(rows).map(row => row.id), ['new', 'given-up', 'old'])
+  assert.equal(rows[0].id, 'old') // the stored order is not changed
+})
+
+test('past challenge period and end labels', () => {
+  assert.equal(challenge.periodText({ startedAt: '2026-12-15T00:00:00Z', endsAt: '2026-12-18T21:00:00Z' }), '2026.12.15 ~ 12.19')
+  assert.equal(challenge.periodText({ startedAt: '2026-12-21T00:00:00Z', endsAt: '2027-01-15T06:30:00Z' }), '2026.12.21 ~ 2027.01.15')
+  assert.equal(challenge.periodText({ startedAt: '2026-12-01T00:00:00Z', endsAt: '2026-12-28T00:00:00Z', abandonedAt: '2026-12-03T01:00:00Z' }), '2026.12.01 ~ 12.03')
+  assert.equal(challenge.statusLabels.completed, '종료')
+  assert.equal(challenge.statusLabels.abandoned, '중도 종료')
+})

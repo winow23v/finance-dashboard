@@ -1,6 +1,7 @@
 import { getKrxStocks } from './apiFinanceService'
 import { stockHref } from './marketListings'
 import { rememberNames } from './symbolNames'
+import { krxKind, type SecurityKind } from './searchKind'
 import type { KrxListingMarket } from '../types/finance'
 
 // KRX listing search for the header palette (⌘K): common stocks and ETF/ETN are separate KRX datasets, queried side by side.
@@ -11,7 +12,7 @@ export const krxResultLimit = 30
 // KRX short codes: six characters, a digit first, letters allowed after it (005930, 0184E0, 00104K).
 const codePattern = /^[0-9][0-9A-Z]{5}$/
 
-export type KrxSearchEntry = { label: string; detail: string; href: string; keywords: string; group: string }
+export type KrxSearchEntry = { label: string; detail: string; href: string; keywords: string; group: string; kind?: SecurityKind }
 
 /** Searches names (or an exact short code) across the scope's KRX datasets; failed datasets are skipped. */
 export async function searchKrxListings(query: string, scope: KrxSearchScope, signal: AbortSignal): Promise<{ entries: KrxSearchEntry[]; failed: boolean }> {
@@ -28,6 +29,7 @@ export async function searchKrxListings(query: string, scope: KrxSearchScope, si
     // Kept short so the name stays readable at 390 px; the price is on the stock page.
     detail: item.symbol + ' · ' + item.market,
     keywords: item.symbol,
+    kind: krxKind(item.market),
     group: 'KRX 종목',
   }))
   return { entries, failed: outcomes.some(outcome => outcome.status === 'rejected') }

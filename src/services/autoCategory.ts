@@ -18,7 +18,7 @@ export type CategoryEvidence = {
 export type Classification = { primary: Category; basis: 'fund' | 'official' | 'label' | 'none'; themes: string[] }
 
 // US funds the service itself lists or collects: they have no SIC code.
-const usFunds = new Set(['VOO', 'SCHD', 'XLK', 'XLC', 'XLY', 'XLP', 'XLE', 'XLF', 'XLV', 'XLI', 'XLB', 'XLU', 'XLRE'].map(symbol => 'US:' + symbol))
+export const usFunds = new Set(['VOO', 'SCHD', 'XLK', 'XLC', 'XLY', 'XLP', 'XLE', 'XLF', 'XLV', 'XLI', 'XLB', 'XLU', 'XLRE'].map(symbol => 'US:' + symbol))
 // Themes every member may see. Written from general knowledge of the company's business, not checked against a filing.
 const publicThemes: Record<string, readonly string[]> = { 'US:DELL': ['AI 서버', '데이터센터'] }
 
