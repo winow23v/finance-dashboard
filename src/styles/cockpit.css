@@ -1525,6 +1525,13 @@ button.trade-calendar-day:hover { border-color: var(--line); }
 .autotrade-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .autotrade-head p, .autotrade-limits, .autotrade-run { margin: 2px 0 0; color: var(--muted); font-size: var(--text-caption); }
 .autotrade .bt-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.autotrade-markets { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; list-style: none; margin: 0; padding: 0; }
+.autotrade-markets li { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.autotrade-markets h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; }
+.autotrade-markets dl { display: grid; gap: 3px; margin: 0; font-size: var(--text-caption); }
+.autotrade-markets dl div { display: flex; justify-content: space-between; gap: 10px; }
+.autotrade-markets dt { color: var(--muted); }
+.autotrade-markets dd { margin: 0; text-align: right; }
 .autotrade-form { display: grid; gap: 12px; }
 .autotrade-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
 .autotrade-strategies { display: flex; flex-wrap: wrap; gap: 6px 14px; border: 0; padding: 0; margin: 0; }

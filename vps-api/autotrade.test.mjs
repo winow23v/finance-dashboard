@@ -307,6 +307,23 @@ test('delayed or partial data stops new orders and says why', async () => {
   assert.ok(now.lastRun.ms >= 0 && now.lastRun.rssMb > 0, 'duration and memory are recorded')
 })
 
+test('a pass that could judge none of its candidates is not reported as fine', async () => {
+  await cleanup()
+  const bars = make(wave())
+  const account = await create()
+  await call('control', { member_id: alice, target: account.id, action: 'start' })
+  const state = { loaded: false }
+  const runner = trader({ membership, candidates: async () => ({ status: 'available', partial: false, tradingDate: bars.at(-1).date, rows: [] }),
+    load: async () => state.loaded ? { name: 'AAA', exchange: 'XNAS', board: null, bars } : { reason: 'unavailable' } })
+  await runner.run()
+  let { lastRun } = await accountOf(account.id)
+  assert.deepEqual([lastRun.status, lastRun.examined, lastRun.judged, lastRun.notes], ['data-delayed', 1, 0, ['CANDIDATE_DATA_UNAVAILABLE']])
+  state.loaded = true
+  await runner.run()
+  lastRun = (await accountOf(account.id)).lastRun
+  assert.deepEqual([lastRun.status, lastRun.examined, lastRun.judged, lastRun.notes], ['ok', 1, 1, []])
+})
+
 // ---------------------------------------------------------------- settings and routes
 
 test('account settings are validated, nothing is guessed', () => {
