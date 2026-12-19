@@ -13,7 +13,7 @@ import { availableCash } from '../services/tradeEntry'
 import { ConfirmForm, TopupForm } from './portfolio/AccountDialogs'
 import { LoadingSkeleton } from './LoadingSkeleton'
 import { toast } from 'sonner'
-import { charges, allocation, assetShares, averageAfterBuy, displayShares, displayWeights, combinedKrw, paperSummary, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
+import { valuationCoverage, charges, allocation, assetShares, averageAfterBuy, displayShares, displayWeights, combinedKrw, paperSummary, targetPrice, type Side, type Transaction, type Valued } from '../services/portfolio'
 import { liveLabel } from '../services/liveQuotes'
 import { stockHref } from '../services/marketListings'
 import { financialNumber, financialRate, financialPercent } from '../services/financialNumbers'
@@ -235,13 +235,14 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
         </header>
         {split ? <dl className="currency-totals">{totals.map(total => <div key={total.currency}>
           <dt>{total.currency === 'KRW' ? '원화' : '달러'}</dt>
-          <dd><strong className="num">{formatMoney(total.marketValue, total.currency)}</strong>
+          <dd><strong className="num">{valuationCoverage(total.open, total.open - total.priced) === 'none' ? '—' : formatMoney(total.marketValue, total.currency)}</strong>
             <small className="num">매수 <span>{formatMoney(total.openCost, total.currency)}</span></small>
             <small className={'num ' + tone(total.unrealizedPnl)}>평가손익 <span>{formatMoney(total.unrealizedPnl, total.currency, true)}</span>{total.returnPercent !== null && <> <span>({financialPercent(total.returnPercent, true)})</span></>}</small>
             <small className="num">실현손익 <span>{formatMoney(total.realizedPnl, total.currency, true)}</span>{total.priced < total.open && ` · 시세 미확인 ${total.open - total.priced}종목 제외`}</small></dd>
         </div>)}</dl>
-          : (paper ? practice.total !== null : combined && open.length) ? <>
+          : (paper ? practice.total !== null : combined && open.length && valuationCoverage(open.length, unpriced) !== 'none') ? <>
             <strong className="hero-price num">{money((paper ? practice.total : combined?.marketValue) ?? 0)}</strong>
+            {!paper && valuationCoverage(open.length, unpriced) === 'partial' && <small className="num">부분 합계 · 시세 미확인 {unpriced}종목 제외</small>}
             {paper && <p className="account-return">총수익률{' '}
               <span className={'num ' + tone(practice.pnl)}>{practice.returnPercent === null ? '—' : financialPercent(practice.returnPercent, true)}</span>
               {' · '}총손익 <span className={'num ' + tone(practice.pnl)}>{money(practice.pnl ?? 0, true)}</span>
@@ -258,7 +259,7 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
               </ul>
             </div>}
           </> : <p className="side-empty">{live && open.some(row => !(row.key in prices)) ? '시세를 조회하는 중입니다.' : paper ? practice.missingRates ? (history ? `거래일 환율을 확인할 수 없는 달러 거래가 ${practice.missingRates}건 있어 총자산을 계산할 수 없습니다.` : '거래일 환율 조회 중') : practice.unpriced ? `시세 미확인 ${practice.unpriced}종목이 있어 총자산을 계산할 수 없습니다.` : '환율을 확인하지 못해 총자산을 계산할 수 없습니다.'
-            : open.length ? '환율을 확인하지 못해 원화 환산을 표시할 수 없습니다. 통화별 보기를 이용하세요.' : '보유 종목이 없습니다.'}</p>}
+            : open.length && unpriced >= open.length ? `시세 미확인 ${unpriced}종목 · 평가금액을 계산할 수 없습니다.` : open.length ? '환율을 확인하지 못해 원화 환산을 표시할 수 없습니다. 통화별 보기를 이용하세요.' : '보유 종목이 없습니다.'}</p>}
         {(!split || paper) && <div className="asset-areas">
           {!split && <section aria-labelledby={account + '-stock'}>
             <h3 id={account + '-stock'}>주식</h3>

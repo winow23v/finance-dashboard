@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { allocation, assetShares, buildHoldings, combinedKrw, displayShares, displayWeights, krwPositions, paperSummary, rateOn, totalsByCurrency, valueHoldings } from './portfolio.ts'
+import { allocation, assetShares, buildHoldings, combinedKrw, displayShares, displayWeights, krwPositions, paperSummary, rateOn, totalsByCurrency, valuationCoverage, valueHoldings } from './portfolio.ts'
 
 const tx = (id, side, date, quantity, price, fee = 0, symbol = '005930') =>
   ({ id, market: 'KR', exchange: 'XKRX', symbol, side, date, quantity, price, fee, currency: 'KRW' })
@@ -259,4 +259,8 @@ test('the buy amount counts every held position, priced or not; profit stays on 
   assert.equal(combinedKrw(totals, 1400).openCost, 29_500)
   // Without a rate the dollar cost cannot be said in won: unknown, never silently left out.
   assert.equal(combinedKrw(totals, null).openCost, null)
+})
+
+test('a valuation that covers only some holdings says so, and one that covers none is not zero', () => {
+  assert.deepEqual([[0, 0], [3, 0], [3, 1], [3, 3]].map(([open, unpriced]) => valuationCoverage(open, unpriced)), ['full', 'full', 'partial', 'none'])
 })

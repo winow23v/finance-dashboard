@@ -136,6 +136,9 @@ export function targetPrice(averageCost: number, targetReturnPercent: number): n
   return round(averageCost * (1 + targetReturnPercent / 100))
 }
 
+/** How much of what is held a valuation covers. 'none' must not be printed as a value of zero, 'partial' must say so. */
+export const valuationCoverage = (open: number, unpriced: number) => !unpriced ? 'full' as const : unpriced >= open ? 'none' as const : 'partial' as const
+
 /**
  * Combined KRW view of per-currency totals at one USD/KRW reference rate. This is a display conversion only:
  * the ledger keeps currencies separate, and without a rate the USD part is reported as unconverted.
