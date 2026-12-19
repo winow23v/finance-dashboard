@@ -1,4 +1,4 @@
-import { Command, useCommandState } from 'cmdk'
+import { Command } from 'cmdk'
 import { ArrowUpRight, Search, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { krxSearchScopes, type KrxSearchEntry, type KrxSearchScope } from '../services/krxSearch'
@@ -46,19 +46,6 @@ function rank(value: string, search: string, keywords?: string[]) {
 
 type RemoteSearch = (query: string, scope: KrxSearchScope, signal: AbortSignal) => Promise<{ entries: KrxSearchEntry[]; failed: boolean }>
 type RemoteState = { key: string; entries: KrxSearchEntry[]; failed: boolean } | undefined
-
-function SelectedStockActions({ entries, trade, canTrade }: { entries: PaletteEntry[]; canTrade: boolean; trade: (stock: MarketSymbol, name: string, side: 'buy' | 'sell') => void }) {
-  const value = useCommandState(state => state.value)
-  const selected = entries.find(entry => (entry.id ?? entry.href) === (value?.startsWith(tradePrefix) ? value.slice(tradePrefix.length) : value))
-  const stock = selected && parseStockPage(pageOfPath(selected.href) ?? '')
-  if (!selected || !stock) return null
-  return <div className="command-actions" aria-label={selected.label + ' 다른 작업'} role="group" onKeyDown={event => {
-    if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()
-  }}>
-    <WatchStar item={stock} name={selected.label} />
-    {canTrade && <button type="button" className="button button-sm" aria-label={selected.label + ' 모의 매도'} onClick={() => trade(stock, selected.label, 'sell')}>모의 매도</button>}
-  </div>
-}
 
 /**
  * / or ⌘K / Ctrl+K palette: menus, indices, FX and stocks. cmdk renders inside a native <dialog> (no runtime <style>).
@@ -147,10 +134,11 @@ export function CommandPalette({ entries, searchListings, canTrade }: { entries:
     if (location.pathname === entry.href) window.scrollTo(0, 0)
     else navigate(entry.href)
   }
-  const trade = (stock: MarketSymbol, name: string, side: 'buy' | 'sell') => {
+  // Always opens the sheet on the buy side; selling is chosen there, against what the account actually holds.
+  const trade = (stock: MarketSymbol, name: string) => {
     dialog.current?.close()
     queueTrade({ market: stock.market, exchange: stock.exchange, symbol: stock.symbol, name,
-      currency: stock.market === 'KR' ? 'KRW' : 'USD', account: 'paper', side })
+      currency: stock.market === 'KR' ? 'KRW' : 'USD', account: 'paper', side: 'buy' })
     navigate(href('portfolio'))
   }
   useEffect(() => {
@@ -203,13 +191,17 @@ export function CommandPalette({ entries, searchListings, canTrade }: { entries:
             {all.filter(entry => entry.group === group).map(entry => {
               const stock = parseStockPage(pageOfPath(entry.href) ?? '')
               const keywords = [entry.label, entry.keywords ?? '', entry.detail]
-              return <div className="command-result" data-stock={stock && canTrade ? true : undefined} key={entry.id ?? entry.href} role="presentation">
+              return <div className="command-result" data-stock={stock ? true : undefined} key={entry.id ?? entry.href} role="presentation">
                 <Command.Item value={entry.id ?? entry.href} keywords={keywords} onSelect={() => choose(entry)}>
                   <span className="command-item-text"><span className="command-item-label">{entry.label}</span><small>{entry.detail}</small></span>
                   <ArrowUpRight size={14} strokeWidth={1.75} aria-hidden="true" />
                 </Command.Item>
+                {/* A plain button beside the item: Enter and Space stay on it, or cmdk would also open the highlighted result. */}
+                {stock && <span className="command-star" onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() }}>
+                  <WatchStar item={stock} name={entry.label} />
+                </span>}
                 {stock && canTrade && <Command.Item asChild value={tradePrefix + (entry.id ?? entry.href)} keywords={keywords}
-                  onSelect={() => trade(stock, entry.label, 'buy')}>
+                  onSelect={() => trade(stock, entry.label)}>
                   <button type="button" tabIndex={-1} className="button button-sm command-trade"
                     aria-label={entry.label + ' 모의 거래 추가'}>+ 모의 거래 추가</button>
                 </Command.Item>}
@@ -224,7 +216,6 @@ export function CommandPalette({ entries, searchListings, canTrade }: { entries:
               onKeyDown={event => { if (event.key === 'Enter') event.stopPropagation() }}>시세 전체 보기 →</a>
           </>}
         </Command.Empty>
-        <SelectedStockActions entries={all} trade={trade} canTrade={canTrade} />
       </Command>
     </dialog>
   </>

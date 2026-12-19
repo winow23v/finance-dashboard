@@ -21,7 +21,7 @@ export type ChallengeView = { serverTime: string; sessions: ChallengeSessions | 
   trading: { quotes: boolean; reason?: 'not-permitted' | 'unavailable' | null }; remaining: { KR: number | null; US: number | null } | null; current: Challenge | null; history: Challenge[] }
 
 export const marketLabels: Record<ChallengeMarkets, string> = { KR: '국내', US: '미국', KR_US: '국내·미국' }
-export const statusLabels: Record<ChallengeStatus, string> = { active: '진행 중', finalizing: '종료 처리 중', completed: '정상 종료', abandoned: '중도 포기' }
+export const statusLabels: Record<ChallengeStatus, string> = { active: '진행 중', finalizing: '종료 처리 중', completed: '종료', abandoned: '중도 종료' }
 
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const kstDay = (iso: string) => new Date(Date.parse(iso) + 9 * 3_600_000).toISOString().slice(0, 10)
@@ -49,6 +49,16 @@ export function parseChallenge(value: unknown): Challenge {
     abandonedAt: text('abandonedAt'), settledAt: text('settledAt'), finalStockValue: num('finalStockValue'), finalTotal: num('finalTotal'), pnl: num('pnl'),
     returnPercent: num('returnPercent'), tradeCount: num('tradeCount') ?? trades.length, serverTime: text('serverTime') ?? '',
     result: item.result && typeof item.result === 'object' ? item.result as Challenge['result'] : undefined, trades }
+}
+
+/** Past challenges, the one that ended last first. A given-up challenge ended when it was given up. */
+export const pastChallenges = (history: readonly Challenge[]) =>
+  [...history].sort((a, b) => Date.parse(b.abandonedAt ?? b.endsAt) - Date.parse(a.abandonedAt ?? a.endsAt))
+
+/** `2026.12.15 ~ 12.19` (KST); the end carries its year only when it differs. */
+export function periodText(item: Pick<Challenge, 'startedAt' | 'endsAt' | 'abandonedAt'>): string {
+  const [start, end] = [item.startedAt, item.abandonedAt ?? item.endsAt].map(iso => kstDay(iso).replaceAll('-', '.'))
+  return `${start} ~ ${end.slice(0, 4) === start.slice(0, 4) ? end.slice(5) : end}`
 }
 
 /** Whole days and hours left, or why there is no time left. `now` is the server's clock plus the time since it was read. */

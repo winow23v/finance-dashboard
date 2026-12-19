@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ProgressiveList } from './ui/ProgressiveList'
-import { CircleCheck, Plus, Wallet } from 'lucide-react'
+import { ChevronDown, CircleCheck, Plus, Wallet } from 'lucide-react'
 import { toast } from 'sonner'
 import { abandonChallenge, challengeView, joinChallenge, loadChallenge, readChallengeDetail, subscribeChallenge, tradeChallenge } from '../services/challengeApi'
 import {
-  challengeFigures, challengeMessage, kstText, marketLabels, realizedByCurrency, remainingText, sessionParts, statusLabels,
+  challengeFigures, challengeMessage, kstText, marketLabels, pastChallenges, periodText, realizedByCurrency, remainingText, sessionParts, statusLabels,
   type Challenge as ChallengeData, type ChallengeMarkets, type ChallengeView, type Offer,
 } from '../services/challenge'
 import { assetShares, buildHoldings, charges, displayShares, type Side, type Valued } from '../services/portfolio'
@@ -245,13 +245,13 @@ function Running({ challenge, view, loading, userId, live, usdKrw, now }: { chal
         <div className="challenge-assets">
           <div className="challenge-core">
             <div className="challenge-core-figures">
-              <h3 id="challenge-total">챌린지 계좌 총자산</h3>
+              <h3 id="challenge-total">총자산</h3>
               {figures.total !== null ? <>
                 <strong className="hero-price num">{won(figures.total)}</strong>
-                <p className="account-return">계좌 전체 수익률{' '}
+                <p className="account-return">총수익률{' '}
                   <span className={'num ' + tone(figures.pnl)}>{financialPercent(figures.returnPercent, true)}</span>
                   {' · '}총손익 <span className={'num ' + tone(figures.pnl)}>{formatMoney(figures.pnl ?? 0, 'KRW', true)}</span>
-                  <InfoTip label="계좌 수익률 계산 기준"><p>총손익 ÷ 최초 확정 투자금입니다. 주식 평가금액은 현재 시세, 달러 종목은 현재 환율로 환산한 값이라 종료 시 확정되는 최종 평가금액과 다를 수 있습니다.</p></InfoTip></p>
+                  <InfoTip label="계좌 수익률 계산 기준"><p>총손익 ÷ 초기 투자금입니다. 평가금액은 현재 시세, 달러 종목은 현재 환율로 환산한 값이라 종료 시 확정되는 최종 자산과 다를 수 있습니다.</p></InfoTip></p>
               </> : <div className="challenge-valuation-gap" role="status">
                 <p className="side-empty">{loadingPrices ? '시세를 조회하는 중입니다.'
                   : unpriced ? `일부 종목 시세 미확인(${open.filter(row => row.marketValue === null).map(row => ownerName(row) ?? row.name ?? row.symbol).join(', ')}) · 총자산을 계산할 수 없습니다.` : '환율 조회 실패 · 총자산을 계산할 수 없습니다.'}</p>
@@ -273,16 +273,16 @@ function Running({ challenge, view, loading, userId, live, usdKrw, now }: { chal
           <div className="asset-areas">
             <section aria-labelledby="challenge-stock"><h3 id="challenge-stock">주식</h3>
               <dl className="asset-figures">
-                <div><dt>주식 평가금액</dt><dd className="num">{!open.length ? won(0) : figures.stock === null ? '—' : won(figures.stock)}</dd></div>
-                <div><dt>주식 매입금액</dt><dd className="num">{!open.length ? won(0) : unpriced < open.length && !rateMissing ? won(costBasis) : '—'}</dd></div>
-                <div><dt>주식 평가손익</dt><dd className={'num ' + tone(unrealized)}>{open.length > unpriced && !rateMissing ? formatMoney(unrealized, 'KRW', true) : '—'}</dd></div>
-                <div><dt>주식 평가수익률</dt><dd className={'num ' + tone(unrealized)}>{costBasis > 0 && open.length > unpriced && !rateMissing ? financialPercent(unrealized / costBasis * 100, true) : '—'}</dd></div>
+                <div><dt>평가금액</dt><dd className="num">{!open.length ? won(0) : figures.stock === null ? '—' : won(figures.stock)}</dd></div>
+                <div><dt>매수금액</dt><dd className="num">{!open.length ? won(0) : unpriced < open.length && !rateMissing ? won(costBasis) : '—'}</dd></div>
+                <div><dt>평가손익</dt><dd className={'num ' + tone(unrealized)}>{open.length > unpriced && !rateMissing ? formatMoney(unrealized, 'KRW', true) : '—'}</dd></div>
+                <div><dt>평가수익률</dt><dd className={'num ' + tone(unrealized)}>{costBasis > 0 && open.length > unpriced && !rateMissing ? financialPercent(unrealized / costBasis * 100, true) : '—'}</dd></div>
                 {hasRealized && <div><dt>실현손익</dt><dd className="num">{(['KRW', 'USD'] as const).filter(currency => challenge.trades.some(tx => tx.side === 'sell' && tx.currency === currency))
                   .map(currency => <span key={currency} className={tone(realized[currency])}>{formatMoney(realized[currency], currency, true)}</span>)}</dd></div>}
               </dl></section>
             <section aria-labelledby="challenge-cash"><h3 id="challenge-cash">현금</h3>
               <dl className="asset-figures">
-                <div><dt>최초 확정 투자금</dt><dd className="num">{won(challenge.principal)}</dd></div>
+                <div><dt>초기 투자금</dt><dd className="num">{won(challenge.principal)}</dd></div>
                 <div><dt>보유 현금</dt><dd className="num">{won(challenge.cash)}</dd></div>
                 {reservedKrw > 0 && <div><dt>주문 예약금</dt><dd className="num">{won(reservedKrw)}</dd></div>}
                 <div><dt>주문 가능 현금</dt><dd className="num">{won(Math.max(0, challenge.cash - reservedKrw))}</dd></div>
@@ -318,14 +318,14 @@ function Running({ challenge, view, loading, userId, live, usdKrw, now }: { chal
       <div className="panel-heading"><h2 id="challenge-holdings">보유 종목</h2></div>
       {open.length === 0 ? <p className="state" role="status">보유 종목이 없습니다.{trading ? ' ‘매수·매도’로 첫 거래를 해보세요.' : ''}</p>
         : <ProgressiveList key={challenge.id} rows={open}>{shownRows => <table className="data-table holdings-table">
-          <thead><tr><th scope="col">종목</th><th scope="col">수량</th><th scope="col">평균단가</th><th scope="col">현재가</th><th scope="col">매입금액</th><th scope="col">평가금액</th><th scope="col">평가손익</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
+          <thead><tr><th scope="col">종목</th><th scope="col">수량</th><th scope="col">평균단가</th><th scope="col">현재가</th><th scope="col">매수금액</th><th scope="col">평가금액</th><th scope="col">평가손익</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
           <tbody>{shownRows.map(row => <tr key={row.key}>
             <th scope="row"><a href={stockHref(row)}>{ownerName(row) ?? row.name ?? row.symbol}</a><small>{row.market === 'KR' ? '국내' : '미국'} · {row.symbol} · {row.currency}</small></th>
             <td data-label="수량">{quantityText(row.quantity)}주</td>
             <td data-label="평균단가">{formatMoney(row.averageCost, row.currency)}</td>
             <td data-label="현재가">{row.price === null ? (live && !(row.key in prices) ? '조회 중' : '—') : formatMoney(row.price, row.currency)}
               {row.price !== null && quoted[row.key]?.date && <small><time dateTime={quoted[row.key].date!}>{quoted[row.key].date}</time> 기준</small>}</td>
-            <td data-label="매입금액">{formatMoney(row.costBasis, row.currency)}</td>
+            <td data-label="매수금액">{formatMoney(row.costBasis, row.currency)}</td>
             <td data-label="평가금액">{row.marketValue === null ? '—' : formatMoney(row.marketValue, row.currency)}</td>
             <td data-label="평가손익" className={tone(row.unrealizedPnl)}>{row.unrealizedPnl === null ? '—' : <>{formatMoney(row.unrealizedPnl, row.currency, true)}
               {row.returnPercent !== null && <small>{financialPercent(row.returnPercent, true)}</small>}</>}</td>
@@ -359,7 +359,7 @@ function Running({ challenge, view, loading, userId, live, usdKrw, now }: { chal
     {giveUp && <Dialog title="챌린지 중도 포기" onClose={() => setGiveUp(false)}>
       <ConfirmForm action="중도 포기" acknowledge="포기 후에는 이 챌린지에서 더 이상 거래할 수 없고 되돌릴 수 없음을 확인했습니다." messageOf={challengeMessage} onCancel={() => setGiveUp(false)}
         onConfirm={async () => { await abandonChallenge(userId, challenge); setGiveUp(false); toast.success('챌린지를 중도 포기 처리했습니다.') }}>
-        <p>지금 챌린지를 종료합니다. 미체결 주문은 취소됩니다. 거래 기록은 지난 기록에 ‘중도 포기’로 보존되고, 남은 보유 종목은 포기한 날(장중이면 그날 장 마감, 장외면 직전 거래일)의 종가로 평가되며, 마감 후 결과가 확정됩니다. 다른 계좌에는 영향이 없습니다.</p>
+        <p>지금 챌린지를 종료합니다. 미체결 주문은 취소됩니다. 거래 기록은 지난 기록에 ‘중도 종료’로 보존되고, 남은 보유 종목은 포기한 날(장중이면 그날 장 마감, 장외면 직전 거래일)의 종가로 평가되며, 마감 후 결과가 확정됩니다. 다른 계좌에는 영향이 없습니다.</p>
         <ul className="price-note">
           <li>평가는 포기한 순간의 체결가가 아니라 종가 기준입니다. 포기 이후 마감까지의 가격 변동이 결과에 반영될 수 있습니다.</li>
           <li>프리마켓·애프터마켓에서 매수한 종목이 있으면, 그 매수 이후 처음 마감되는 정규장 종가(다음 정규장 종가일 수 있음)로 평가됩니다.</li>
@@ -394,33 +394,45 @@ function TradeList({ trades }: { trades: ChallengeData['trades'] }) {
 // ---- History ----
 function History({ view, userId }: { view: ChallengeView; userId: string }) {
   const [open, setOpen] = useState<string>()
-  const [detail, setDetail] = useState<ChallengeData>()
-  const [failed, setFailed] = useState(false)
+  // Held with its id, so an answer that arrives after another record was opened is never shown under it.
+  const [detail, setDetail] = useState<{ id: string; data?: ChallengeData }>()
+  const latest = useRef<string>(undefined)
   const show = (id: string) => {
-    if (open === id) { setOpen(undefined); setDetail(undefined); return }
-    setOpen(id); setDetail(undefined); setFailed(false)
-    readChallengeDetail(userId, id).then(setDetail, () => setFailed(true))
+    const next = open === id ? undefined : id
+    latest.current = next
+    setOpen(next); setDetail(undefined)
+    if (next) readChallengeDetail(userId, next).then(
+      data => { if (latest.current === next) setDetail({ id: next, data }) },
+      () => { if (latest.current === next) setDetail({ id: next }) })
   }
   if (!view.history.length) return <section className="panel portfolio-empty"><h2>지난 기록이 없습니다</h2><p>끝난 챌린지와 중도 포기한 챌린지가 여기에 보존됩니다.</p></section>
   return <section className="panel" aria-labelledby="challenge-past">
     <div className="panel-heading"><h2 id="challenge-past">지난 기록</h2><p>{view.history.length}건</p></div>
-    <ul className="challenge-records">{view.history.map(item => <li key={item.id}>
-      <div className="challenge-record-head"><strong>{item.weeks}주 · {marketLabels[item.markets]}</strong>
-        <b data-status={item.status}>{statusLabels[item.status]}</b></div>
-      <dl className="asset-figures">
-        <div><dt>투자 기간</dt><dd className="num">{kstText(item.startedAt).slice(0, 10)} ~ {kstText(item.abandonedAt ?? item.endsAt).slice(0, 10)}</dd></div>
-        <div><dt>최초 투자금</dt><dd className="num">{won(item.principal)}</dd></div>
-        <div><dt>최종 총자산</dt><dd className="num">{item.finalTotal === undefined ? '확정 중' : won(item.finalTotal)}</dd></div>
-        <div><dt>총손익</dt><dd className={'num ' + tone(item.pnl)}>{item.pnl === undefined ? '—' : formatMoney(item.pnl, 'KRW', true)}</dd></div>
-        <div><dt>최종 수익률</dt><dd className={'num ' + tone(item.pnl)}>{item.returnPercent === undefined ? '—' : financialPercent(item.returnPercent, true)}</dd></div>
-        <div><dt>매매 횟수</dt><dd className="num">{item.tradeCount}회</dd></div>
-      </dl>
-      <button type="button" className="button button-sm" aria-expanded={open === item.id} onClick={() => show(item.id)}>{open === item.id ? '거래 내역 닫기' : '거래 내역 보기'}</button>
-      {open === item.id && (detail ? <>
-        {detail.result?.positions.length ? <p className="heatmap-meta">최종 평가 기준: {detail.result.positions.map(position => `${position.symbol} ${position.tradingDate} ${position.basis === 'quote' ? '체결 시세' : position.basis === 'last-bar' ? '마지막 체결(1분봉)' : '종가'}`).join(', ')}
-          {detail.result.fx && ` · USD/KRW ${financialRate(detail.result.fx.rate, 'KRW')} (${detail.result.fx.date})`}. 보유 종목을 매도한 것으로 처리하지 않고 평가만 했습니다.</p> : null}
-        {detail.trades.length ? <TradeList trades={detail.trades} /> : <p className="state" role="status">거래 기록이 없습니다.</p>}
-      </> : failed ? <p className="data-message" data-state="error" role="alert">거래 내역을 불러오지 못했습니다.</p> : <LoadingSkeleton message="거래 내역을 불러오는 중입니다." shape="rows" />)}
+    <ul className="challenge-records">{pastChallenges(view.history).map(item => <li key={item.id}>
+      <button type="button" className="challenge-record" aria-expanded={open === item.id} onClick={() => show(item.id)}>
+        <span className="challenge-record-head"><strong>{item.weeks}주 · {marketLabels[item.markets]}</strong>
+          <b data-status={item.status}>{statusLabels[item.status]}</b>
+          <ChevronDown size={16} aria-hidden="true" /></span>
+        <small className="num">{periodText(item)}</small>
+        <span className="challenge-record-total"><small>최종 자산</small>
+          <strong className="num">{item.finalTotal === undefined ? '확정 중' : won(item.finalTotal)}</strong></span>
+        <span className={'challenge-record-pnl num ' + tone(item.pnl)}>
+          <span><span className="sr-only">수익률 </span><b>{item.returnPercent === undefined ? '—' : financialPercent(item.returnPercent, true)}</b></span>
+          <span><span className="sr-only">총손익 </span>{item.pnl === undefined ? '—' : formatMoney(item.pnl, 'KRW', true)}</span>
+        </span>
+      </button>
+      {open === item.id && <div className="challenge-record-detail">
+        <dl className="asset-figures">
+          <div><dt>초기 투자금</dt><dd className="num">{won(item.principal)}</dd></div>
+          <div><dt>거래 횟수</dt><dd className="num">{item.tradeCount}회</dd></div>
+        </dl>
+        {detail?.id !== item.id ? <LoadingSkeleton message="거래 내역을 불러오는 중입니다." shape="rows" />
+          : !detail.data ? <p className="data-message" data-state="error" role="alert">거래 내역을 불러오지 못했습니다.</p> : <>
+            {detail.data.result?.positions.length ? <p className="heatmap-meta">최종 평가 기준: {detail.data.result.positions.map(position => `${position.symbol} ${position.tradingDate} ${position.basis === 'quote' ? '체결 시세' : position.basis === 'last-bar' ? '마지막 체결(1분봉)' : '종가'}`).join(', ')}
+              {detail.data.result.fx && ` · USD/KRW ${financialRate(detail.data.result.fx.rate, 'KRW')} (${detail.data.result.fx.date})`}. 보유 종목을 매도한 것으로 처리하지 않고 평가만 했습니다.</p> : null}
+            {detail.data.trades.length ? <TradeList trades={detail.data.trades} /> : <p className="state" role="status">거래 기록이 없습니다.</p>}
+          </>}
+      </div>}
     </li>)}</ul>
   </section>
 }

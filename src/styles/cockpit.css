@@ -274,7 +274,7 @@ main { gap: 16px; padding-block: 20px 40px; }
   .holdings-table td[data-label="수량"] { grid-column: 2; grid-row: 1; align-self: start; }
   /* Average and current price side by side, then principal and market value, then profit and loss. */
   .holdings-table td[data-label]:not([data-label="수량"])::before { content: attr(data-label); display: block; color: var(--muted); font-size: .72rem; }
-  .holdings-table td[data-label="평균단가"], .holdings-table td[data-label="매입금액"] { grid-column: 1; text-align: left; }
+  .holdings-table td[data-label="평균단가"], .holdings-table td[data-label="매수금액"] { grid-column: 1; text-align: left; }
   .holdings-table td[data-label="현재가"], .holdings-table td[data-label="평가금액"] { grid-column: 2; text-align: right; }
   .holdings-table td[data-label="평가금액"] { font-weight: 650; }
   .holdings-table td[data-label="평가손익"] { grid-column: 1 / -1; text-align: right; }
@@ -951,10 +951,6 @@ main > .panel:not(.state, .member-panel), main .portfolio > .panel, .portfolio-h
 .economy-rates dd { margin: 0; font-weight: 700; white-space: nowrap; }
 .home-flow .panel.economy-summary { min-width: 0; padding: 16px 0 0; border: 0; border-top: 1px solid var(--border-strong); border-radius: 0; background: none; box-shadow: none; }
 
-/* Stock results carry their own star and practice-trade buttons on a second line. */
-.command-list [cmdk-item][data-stock] { padding-block: 4px; }
-.command-actions { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; }
-.command-actions .button-sm { min-height: 36px; }
 @media (max-width: 767.98px) {
   .command-dialog { max-height: min(78dvh, calc(var(--sheet-viewport, 100dvh) - 16px)); }
   .command-list { max-height: calc(var(--sheet-viewport, 100dvh) - 150px); }
@@ -1009,11 +1005,19 @@ input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), se
 .challenge-join-actions { display: grid; gap: 8px; margin-top: 12px; }
 .challenge-join-actions .button { width: 100%; min-height: 48px; justify-content: center; text-align: center; white-space: normal; }
 .challenge-join-actions .button:disabled { border: 1px solid var(--border-strong); background: var(--control); color: var(--muted); opacity: 1; }
-.challenge-period dd, .challenge-records dd { white-space: nowrap; }
+.challenge-period dd { white-space: nowrap; }
 
-.challenge-records { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
-.challenge-records > li { display: grid; gap: 10px; justify-items: start; padding-bottom: 16px; border-bottom: 1px solid var(--border-subtle); }
-.challenge-record-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.challenge-records { display: grid; margin: 0; padding: 0; list-style: none; }
+.challenge-records > li { border-bottom: 1px solid var(--border-subtle); }
+.challenge-record { display: grid; gap: 4px; width: 100%; padding: 12px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.challenge-record > small, .challenge-record-total small { color: var(--muted); font-size: .8125rem; }
+.challenge-record-head { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.challenge-record-head svg { margin-left: auto; color: var(--muted); }
+.challenge-record[aria-expanded="true"] .challenge-record-head svg { transform: rotate(180deg); }
+.challenge-record-total { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; }
+.challenge-record-total strong { margin-left: auto; font-size: 1.25rem; white-space: nowrap; }
+.challenge-record-pnl { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 2px 12px; white-space: nowrap; }
+.challenge-record-detail { display: grid; gap: 10px; padding-bottom: 16px; }
 .challenge [data-status="abandoned"] { color: var(--muted); }
 .challenge [data-status="finalizing"] { color: var(--accent); }
 .rule-list { display: grid; gap: 6px; margin: 0; padding-left: 18px; font-size: .875rem; font-weight: 400; color: var(--muted); }

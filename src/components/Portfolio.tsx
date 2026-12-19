@@ -236,18 +236,18 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
         {split ? <dl className="currency-totals">{totals.map(total => <div key={total.currency}>
           <dt>{total.currency === 'KRW' ? '원화' : '달러'}</dt>
           <dd><strong className="num">{formatMoney(total.marketValue, total.currency)}</strong>
-            <small className="num">매입 <span>{formatMoney(total.costBasis, total.currency)}</span></small>
+            <small className="num">매수 <span>{formatMoney(total.costBasis, total.currency)}</span></small>
             <small className={'num ' + tone(total.unrealizedPnl)}>평가손익 <span>{formatMoney(total.unrealizedPnl, total.currency, true)}</span>{total.returnPercent !== null && <> <span>({financialPercent(total.returnPercent, true)})</span></>}</small>
             <small className="num">실현손익 <span>{formatMoney(total.realizedPnl, total.currency, true)}</span>{total.priced < total.open && ` · 시세 미확인 ${total.open - total.priced}종목 제외`}</small></dd>
         </div>)}</dl>
           : (paper ? practice.total !== null : combined && open.length) ? <>
             <strong className="hero-price num">{money((paper ? practice.total : combined?.marketValue) ?? 0)}</strong>
-            {paper && <p className="account-return">계좌 전체 수익률{' '}
+            {paper && <p className="account-return">총수익률{' '}
               <span className={'num ' + tone(practice.pnl)}>{practice.returnPercent === null ? '—' : financialPercent(practice.returnPercent, true)}</span>
               {' · '}총손익 <span className={'num ' + tone(practice.pnl)}>{money(practice.pnl ?? 0, true)}</span>
               <InfoTip label="계좌 수익률 계산 기준"><p>총손익 ÷ 누적 충전 금액의 단순 누적 수익률입니다. 추가로 충전하면 누적 충전 금액이 늘어 수익률이 달라집니다.</p>
                 {usdLedger && <p>달러 거래는 거래에 기록된 거래일 ECB 기준환율로 현금에 반영하며, 환율 변동 손익이 총손익에 포함됩니다.</p>}</InfoTip></p>}
-            {!paper && combined && open.length > unpriced && <p className="account-return">주식 평가수익률{' '}
+            {!paper && combined && open.length > unpriced && <p className="account-return">평가수익률{' '}
               <span className={'num ' + tone(combined.unrealizedPnl)}>{combined.returnPercent === null ? '—' : financialPercent(combined.returnPercent, true)}</span>
               {' · '}평가손익 <span className={'num ' + tone(combined.unrealizedPnl)}>{money(combined.unrealizedPnl, true)}</span></p>}
             {paper && shares && <div className="asset-shares">
@@ -263,10 +263,10 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
           {!split && <section aria-labelledby={account + '-stock'}>
             <h3 id={account + '-stock'}>주식</h3>
             <dl className="asset-figures">
-              {paper && <div><dt>주식 평가금액</dt><dd className="num">{!open.length ? money(0) : combined && !unpriced ? money(combined.marketValue) : '—'}</dd></div>}
-              <div><dt>주식 매입금액</dt><dd className="num">{!open.length ? money(0) : combined && unpriced < open.length ? money(combined.costBasis) : '—'}</dd></div>
-              {paper && <div><dt>주식 평가손익</dt><dd className={'num ' + tone(combined?.unrealizedPnl)}>{combined && open.length > unpriced ? money(combined.unrealizedPnl, true) : '—'}</dd></div>}
-              {paper && <div><dt>주식 평가수익률</dt><dd className={'num ' + tone(combined?.returnPercent)}>{combined && combined.returnPercent !== null ? financialPercent(combined.returnPercent, true) : '—'}</dd></div>}
+              {paper && <div><dt>평가금액</dt><dd className="num">{!open.length ? money(0) : combined && !unpriced ? money(combined.marketValue) : '—'}</dd></div>}
+              <div><dt>매수금액</dt><dd className="num">{!open.length ? money(0) : combined && unpriced < open.length ? money(combined.costBasis) : '—'}</dd></div>
+              {paper && <div><dt>평가손익</dt><dd className={'num ' + tone(combined?.unrealizedPnl)}>{combined && open.length > unpriced ? money(combined.unrealizedPnl, true) : '—'}</dd></div>}
+              {paper && <div><dt>평가수익률</dt><dd className={'num ' + tone(combined?.returnPercent)}>{combined && combined.returnPercent !== null ? financialPercent(combined.returnPercent, true) : '—'}</dd></div>}
               {realized.length > 0 && <div><dt>실현손익</dt><dd className="num">{realized.map(total => <span key={total.currency} className={tone(total.realizedPnl)}>{formatMoney(total.realizedPnl, total.currency, true)}</span>)}</dd></div>}
             </dl>
           </section>}
@@ -286,7 +286,7 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
         {(usdHeld || dollar) && combined?.rate && <small className="num fx-applied">USD/KRW {financialRate(combined.rate, 'KRW')}{fxBasis?.delayed && <b className="fx-delayed"> · 갱신 지연(이전 정상값)</b>}
           <InfoTip label="원화 환산 기준">
             {fxBasis?.observationDate && <p><strong>환율</strong> ECB 기준환율 (Frankfurter) · <FxBasis basis={fxBasis} /></p>}
-            <p><strong>현재 평가</strong> 달러 종목의 평가금액·매입금액·평가손익은 이 현재 환율로 환산합니다. 따라서 평가손익과 주식 평가수익률에는 환율 변동 손익이 들어가지 않습니다.</p>
+            <p><strong>현재 평가</strong> 달러 종목의 평가금액·매수금액·평가손익은 이 현재 환율로 환산합니다. 따라서 평가손익과 평가수익률에는 환율 변동 손익이 들어가지 않습니다.</p>
             {paper && <p><strong>거래일 환율</strong> 모의 계좌 현금에는 각 거래에 기록된 거래일 ECB 기준환율을 반영하므로 현재 평가 환율과 다를 수 있습니다.</p>}
           </InfoTip></small>}
         {live && open.length > 0 && <p className="heatmap-meta" role="status">
@@ -327,7 +327,7 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
         </div>}
       </div>
         : <ProgressiveList key={account} rows={open}>{shownRows => <table className="data-table holdings-table">
-          <thead><tr><th scope="col">종목</th><th scope="col">수량</th><th scope="col">평균단가</th><th scope="col">현재가</th><th scope="col">매입금액</th><th scope="col">평가금액</th><th scope="col">평가손익</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
+          <thead><tr><th scope="col">종목</th><th scope="col">수량</th><th scope="col">평균단가</th><th scope="col">현재가</th><th scope="col">매수금액</th><th scope="col">평가금액</th><th scope="col">평가손익</th><th scope="col"><span className="sr-only">작업</span></th></tr></thead>
           <tbody>{shownRows.map(row => <tr key={row.key}>
             <th scope="row"><a href={stockHref(row)}>{ownerName(row) ?? row.name ?? row.symbol}</a><small>{row.market === 'KR' ? '국내' : '미국'} · {row.symbol} · {row.currency}</small></th>
             <td data-label="수량">{quantityText(row.quantity)}주</td>
@@ -335,7 +335,7 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
             <td data-label="현재가" data-source={priceSource(quoted[row.key], row.price)}>{row.price === null ? (live && !(row.key in prices) ? '조회 중' : '—') : formatMoney(row.price, row.currency)}
               {row.price !== null && quoted[row.key]?.date && (quoted[row.key].live ? <small><time dateTime={quoted[row.key].live}>{liveLabel(quoted[row.key].live!)}</time></small>
                 : <small><time dateTime={quoted[row.key].date!}>{quoted[row.key].date}</time> 확정 종가{closeSource(quoted[row.key].source)}{quoted[row.key].delayed && ' · 공급 지연'}</small>)}</td>
-            <td data-label="매입금액">{formatMoney(row.costBasis, row.currency)}</td>
+            <td data-label="매수금액">{formatMoney(row.costBasis, row.currency)}</td>
             <td data-label="평가금액">{row.marketValue === null ? '—' : formatMoney(row.marketValue, row.currency)}</td>
             <td data-label="평가손익" className={tone(row.unrealizedPnl)}>{row.unrealizedPnl === null ? '—' : <>{formatMoney(row.unrealizedPnl, row.currency, true)}
               {row.returnPercent !== null && <small>{financialPercent(row.returnPercent, true)}</small>}</>}</td>
