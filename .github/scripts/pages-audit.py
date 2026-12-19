@@ -10,7 +10,11 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import quote, urlsplit
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
+
+
+# The host's bot filter refuses the default Python-urllib signature with 403, so the audit names itself.
+USER_AGENT = 'FinanceDashboard-PagesAudit/1.0'
 
 
 SECRET_PATTERNS = {
@@ -112,10 +116,15 @@ def header_rules(path):
     return dict(tuple(part.strip() for part in line.split(':', 1)) for line in lines if line.startswith('  ') and ':' in line)
 
 
+def fetch(url):
+    """Every request of the deployment audit; urllib keeps the header when it follows a redirect."""
+    return urlopen(Request(url, headers={'User-Agent': USER_AGENT}), timeout=20)
+
+
 def audit_deep_link(root, url, required):
     """An address with no file of its own must answer the same app, under the same headers."""
     try:
-        response = urlopen(url + 'overview', timeout=20)
+        response = fetch(url + 'overview')
     except HTTPError as error:
         print(f'deep link: returned HTTP {error.code}')
         return 1
@@ -142,7 +151,7 @@ def audit_deployment(root, files, url, hsts_unavailable_hosts=()):
     findings = 0
     warnings = 0
     try:
-        with urlopen('http://' + url.removeprefix('https://'), timeout=20) as response:
+        with fetch('http://' + url.removeprefix('https://')) as response:
             if response.url != url:
                 print('index.html: HTTP did not redirect to the expected HTTPS page')
                 findings += 1
@@ -158,7 +167,7 @@ def audit_deployment(root, files, url, hsts_unavailable_hosts=()):
             continue
         uri = url if path == Path('index.html') else url + quote(path.as_posix())
         try:
-            response = urlopen(uri, timeout=20)
+            response = fetch(uri)
         except HTTPError as error:
             # Pages may serve its fallback page with status 404 even by name: the body is still compared below.
             if not (path == Path('404.html') and error.code == 404):
