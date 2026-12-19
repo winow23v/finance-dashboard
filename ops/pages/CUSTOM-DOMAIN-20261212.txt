@@ -1,3 +1,5 @@
+HISTORY: GitHub Pages publication ended; the site is released by cloudflare-pages.yml (see ops/cloudflare-pages/RUNBOOK.txt).
+
 Custom domain move: https://fin.winowlab.com (Pages) + https://fin-api.winowlab.com (API). 2026-12-12.
 
 BUILD SETTINGS (.github/workflows/pages.yml)

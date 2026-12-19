@@ -4,7 +4,7 @@
     { "description": "Block non-API paths on the API host", "action": "block",
       "expression": "(http.host eq \"api.example.com\" and not starts_with(http.request.uri.path, \"/api/\") and http.request.uri.path ne \"/health\")" },
     { "description": "Only the app origin may make credentialed browser calls (CORS pre-filter)", "action": "managed_challenge",
-      "expression": "(http.host eq \"api.example.com\" and http.request.method eq \"POST\" and not http.request.headers[\"origin\"][0] in {\"https://winow23v.github.io\"})" }
+      "expression": "(http.host eq \"api.example.com\" and http.request.method eq \"POST\" and not http.request.headers[\"origin\"][0] in {\"https://fin.winowlab.com\"})" }
   ],
   "rate_limits": [
     { "description": "Auth-bearing API reads per client IP", "characteristics": ["ip.src"], "period": 60, "requests_per_period": 120,

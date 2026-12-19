@@ -12,9 +12,10 @@ Order
 2. Check the pages.dev address: deep link and reload, headers, no source maps. Sign-in and API data do not work there on purpose:
    the API allows exact origins only and the address is not a sign-in redirect URL. Do not add it to either.
 3. Attach the custom domain (DNS change), then check certificate, sign-in, sign-out, API calls, and set CLOUDFLARE_PAGES_URL to it.
-4. Remove the GitHub Pages custom domain and the deploy and audit-deployment jobs of pages.yml. Keep its build job: it is the required check.
+   First turn off any Cloudflare feature that rewrites HTML on that domain (for example injected analytics): the audit compares bytes and fails otherwise.
+4. GitHub Settings: remove the Pages custom domain, unpublish GitHub Pages and delete the github-pages environment (pages.yml is CI only).
 5. Only then change repository visibility.
 
 Restore
 - Bad release on Cloudflare: Pages > Deployments > "Rollback to this deployment".
-- Back to GitHub Pages (only while the repository is public): run pages.yml on main, restore its custom domain, then point DNS back.
+- GitHub Pages is no longer published by any workflow: going back means reverting the commit that removed its jobs first.
