@@ -1,6 +1,6 @@
 // Mock-only tests: no Toss credentials or network. Live Toss behaviour for US symbols is NOT verified here.
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -202,4 +202,23 @@ test('share classes are asked for in the provider spelling and answered in the a
   assert.equal((await toss.quotes(['BRK-B']))[0].symbol, 'BRK-B')
   await toss.candles('BRK-B', { count: 2 })
   assert.deepEqual(seen, ['BRK.B', 'BRK.B'])
+})
+
+test('master: the type filter runs before the cap, so a type is not crowded out by the others', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'us-types-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const file = join(dir, 'master.json')
+  const item = (symbol, type) => ({ symbol, raw: symbol, name: 'ACME ' + symbol, englishName: null, exchange: 'NYSE', type })
+  const items = [...Array.from({ length: 25 }, (_, i) => item('AC' + String.fromCharCode(65 + i), 'STOCK')), item('ZZFUND', 'ETF'), item('ZZNOTE', 'ETN'), item('ZZOTHR', 'OTHER'), item('ZZADRS', 'ADR')]
+  await writeFile(file, JSON.stringify({ version: 1, refreshedAt: new Date().toISOString(), namesComplete: true, items }))
+  const master = createUsMaster({ toss: { enabled: false, configured: false }, file })
+  const symbols = async type => (await master.search('acme', { type })).items.map(found => found.symbol)
+  assert.equal((await symbols()).length, 20)
+  assert.ok(!(await symbols()).includes('ZZFUND'))
+  assert.deepEqual(await symbols('ETP'), ['ZZFUND', 'ZZNOTE'])
+  assert.deepEqual(await symbols('ETF'), ['ZZFUND'])
+  assert.deepEqual(await symbols('ETN'), ['ZZNOTE'])
+  const stocks = await symbols('STOCK')
+  assert.equal(stocks.length, 20)
+  assert.ok(!stocks.includes('ZZOTHR'))
 })

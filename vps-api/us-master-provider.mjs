@@ -25,6 +25,9 @@ export function securityKind(type) {
   return 'OTHER'
 }
 
+// What a search can be narrowed to. A type the provider did not report ('OTHER') belongs to none of them.
+export const searchTypes = Object.freeze({ STOCK: ['STOCK', 'ADR', 'REIT'], ETP: ['ETF', 'ETN'], ETF: ['ETF'], ETN: ['ETN'] })
+
 const dayMs = 86_400_000
 export function createUsMaster({ toss, file, clock = Date.now, ttlMs = dayMs, retryMs = 10 * 60_000, log = () => {} }) {
   let data = null // { refreshedAt, namesComplete, items: [{ symbol, raw, name, englishName, exchange, type }] }
@@ -92,12 +95,14 @@ export function createUsMaster({ toss, file, clock = Date.now, ttlMs = dayMs, re
   }
 
   return {
-    async search(query, limit = 20) {
+    async search(query, { type, limit = 20 } = {}) {
+      const wanted = searchTypes[type]
       await load()
       refreshIfDue()
       const q = normalize(query)
       const ranked = []
       if (q) for (const entry of index) {
+        if (wanted && !wanted.includes(entry.item.type)) continue
         let rank
         if (entry.ticker === q) rank = 0
         else if (entry.name === q || entry.english === q) rank = 1

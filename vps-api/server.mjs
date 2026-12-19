@@ -46,7 +46,7 @@ import { createAnalysisProvider } from './analysis-provider.mjs'
 import { configureSec } from './edgar-provider.mjs'
 import { aggregateMinutes, configureToss } from './toss-provider.mjs'
 import { configureTossStream } from './toss-stream-provider.mjs'
-import { createTossUsHistory, createUsMaster } from './us-master-provider.mjs'
+import { createTossUsHistory, createUsMaster, searchTypes } from './us-master-provider.mjs'
 import { createTossUsDiscovery } from './us-toss-discovery-provider.mjs'
 import { createUsOverview } from './us-overview-provider.mjs'
 import { configureUsIntraday } from './us-intraday-provider.mjs'
@@ -841,7 +841,7 @@ export async function buildApp({
       }
     }
     app.get('/api/v1/toss/us/search', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false, required: ['q'],
-      properties: { q: { type: 'string', maxLength: 64 } } } } }, request => usMaster.search(request.query.q))
+      properties: { q: { type: 'string', maxLength: 64 }, type: { enum: Object.keys(searchTypes) } } } } }, request => usMaster.search(request.query.q, { type: request.query.type }))
     app.get('/api/v1/toss/us/names', { config: owner, schema: { querystring: { type: 'object', additionalProperties: false, required: ['symbols'],
       properties: { symbols: { type: 'string', maxLength: 2000, pattern: '^[A-Z][A-Z0-9-]{0,15}(,[A-Z][A-Z0-9-]{0,15}){0,99}$' } } } } },
     async request => ({ names: await usMaster.names(request.query.symbols.split(',')) }))

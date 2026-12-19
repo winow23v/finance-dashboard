@@ -236,7 +236,7 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
         {split ? <dl className="currency-totals">{totals.map(total => <div key={total.currency}>
           <dt>{total.currency === 'KRW' ? '원화' : '달러'}</dt>
           <dd><strong className="num">{formatMoney(total.marketValue, total.currency)}</strong>
-            <small className="num">매수 <span>{formatMoney(total.costBasis, total.currency)}</span></small>
+            <small className="num">매수 <span>{formatMoney(total.openCost, total.currency)}</span></small>
             <small className={'num ' + tone(total.unrealizedPnl)}>평가손익 <span>{formatMoney(total.unrealizedPnl, total.currency, true)}</span>{total.returnPercent !== null && <> <span>({financialPercent(total.returnPercent, true)})</span></>}</small>
             <small className="num">실현손익 <span>{formatMoney(total.realizedPnl, total.currency, true)}</span>{total.priced < total.open && ` · 시세 미확인 ${total.open - total.priced}종목 제외`}</small></dd>
         </div>)}</dl>
@@ -264,7 +264,7 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
             <h3 id={account + '-stock'}>주식</h3>
             <dl className="asset-figures">
               {paper && <div><dt>평가금액</dt><dd className="num">{!open.length ? money(0) : combined && !unpriced ? money(combined.marketValue) : '—'}</dd></div>}
-              <div><dt>매수금액</dt><dd className="num">{!open.length ? money(0) : combined && unpriced < open.length ? money(combined.costBasis) : '—'}</dd></div>
+              <div><dt>매수금액</dt><dd className="num">{!open.length ? money(0) : combined && combined.openCost !== null ? money(combined.openCost) : '—'}</dd></div>
               {paper && <div><dt>평가손익</dt><dd className={'num ' + tone(combined?.unrealizedPnl)}>{combined && open.length > unpriced ? money(combined.unrealizedPnl, true) : '—'}</dd></div>}
               {paper && <div><dt>평가수익률</dt><dd className={'num ' + tone(combined?.returnPercent)}>{combined && combined.returnPercent !== null ? financialPercent(combined.returnPercent, true) : '—'}</dd></div>}
               {realized.length > 0 && <div><dt>실현손익</dt><dd className="num">{realized.map(total => <span key={total.currency} className={tone(total.realizedPnl)}>{formatMoney(total.realizedPnl, total.currency, true)}</span>)}</dd></div>}
@@ -291,7 +291,7 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
           </InfoTip></small>}
         {live && open.length > 0 && <p className="heatmap-meta" role="status">
           {liveTimes.length ? `${liveLabel(liveTimes.at(-1)!)} 기준 ${liveTimes.length}종목${priceDates.length ? ' · ' : ''}` : ''}{priceDates.length ? `시세 기준 ${priceDates[0]}${priceDates.length > 1 ? ` ~ ${priceDates.at(-1)}` : ''} 종가` : liveTimes.length ? '' : '시세 확인 전'}
-          {unpriced > 0 && ` · 평가 불완전: ${unpriced}종목 시세 미확인(합계에서 제외)`}</p>}
+          {unpriced > 0 && ` · 평가 불완전: ${unpriced}종목 시세 미확인(평가금액·평가손익에서 제외, 매수금액에는 포함)`}</p>}
       </section>
       <section className="panel hero-card" aria-labelledby={account + '-weights'}>
         <header className="side-card-head"><h2 id={account + '-weights'}>보유 주식 내 비중</h2>

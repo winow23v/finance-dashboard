@@ -67,10 +67,10 @@ test('averaging-down and target price calculators', async () => {
 test('combined KRW view converts USD at the given rate and refuses to guess without one', async () => {
   const { combinedKrw, dayChangeByCurrency } = await import('./portfolio.ts')
   const totals = [
-    { currency: 'KRW', costBasis: 1000, marketValue: 1100, unrealizedPnl: 100, realizedPnl: 0, returnPercent: 10, priced: 1, open: 1 },
-    { currency: 'USD', costBasis: 10, marketValue: 12, unrealizedPnl: 2, realizedPnl: 0, returnPercent: 20, priced: 1, open: 1 },
+    { currency: 'KRW', openCost: 1000, costBasis: 1000, marketValue: 1100, unrealizedPnl: 100, realizedPnl: 0, returnPercent: 10, priced: 1, open: 1 },
+    { currency: 'USD', openCost: 10, costBasis: 10, marketValue: 12, unrealizedPnl: 2, realizedPnl: 0, returnPercent: 20, priced: 1, open: 1 },
   ]
-  assert.deepEqual(combinedKrw(totals, 1400), { marketValue: 17900, costBasis: 15000, unrealizedPnl: 2900, returnPercent: 19.33333333, rate: 1400 })
+  assert.deepEqual(combinedKrw(totals, 1400), { openCost: 15000, marketValue: 17900, costBasis: 15000, unrealizedPnl: 2900, returnPercent: 19.33333333, rate: 1400 })
   assert.equal(combinedKrw(totals, null), null)
   assert.equal(combinedKrw([totals[0]], null).marketValue, 1100)
   const valued = [{ key: 'a', currency: 'KRW', quantity: 3 }, { key: 'b', currency: 'KRW', quantity: 2 }, { key: 'c', currency: 'USD', quantity: 0 }]
@@ -249,4 +249,14 @@ test('the summary and the rows of one valuation always agree: totals are the sum
     assert.equal(total.unrealizedPnl, priced.reduce((sum, row) => sum + row.unrealizedPnl, 0))
     assert.equal(total.priced, priced.length)
   }
+})
+
+test('the buy amount counts every held position, priced or not; profit stays on the priced ones', () => {
+  const holding = (key, currency, costBasis) => ({ key, symbol: key, currency, quantity: 10, costBasis, realizedPnl: 0 })
+  const totals = totalsByCurrency(valueHoldings([holding('A', 'KRW', 1000), holding('B', 'KRW', 500), holding('C', 'USD', 20)], { A: 110 }))
+  assert.deepEqual(totals.map(total => [total.currency, total.openCost, total.costBasis, total.marketValue, total.unrealizedPnl]),
+    [['KRW', 1500, 1000, 1100, 100], ['USD', 20, 0, 0, 0]])
+  assert.equal(combinedKrw(totals, 1400).openCost, 29_500)
+  // Without a rate the dollar cost cannot be said in won: unknown, never silently left out.
+  assert.equal(combinedKrw(totals, null).openCost, null)
 })

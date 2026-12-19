@@ -75,19 +75,19 @@ export function CommandPalette({ entries, searchListings, canTrade }: { entries:
     return () => { clearTimeout(timer); controller.abort() }
   }, [remoteKey, scope, searchListings, term])
   // Owner-only US master search; it resolves to null for every other account, without a request.
-  // One request per query for every scope: the results carry their type, and the scope filters them here.
-  const usKey = !composing ? term : ''
+  // The server narrows by type before it caps the results, so each scope asks for its own.
+  const usKey = !composing && term ? scope + ':' + term : ''
   const [us, setUs] = useState<{ key: string; result: UsSearchResult | null }>()
   useEffect(() => {
     if (!usKey) return
     const controller = new AbortController()
     const timer = setTimeout(() => {
-      searchUsListings(usKey, controller.signal).then(
+      searchUsListings(term, controller.signal, scope === 'ALL' ? undefined : scope).then(
         result => { if (!controller.signal.aborted) setUs({ key: usKey, result }) },
         () => { if (!controller.signal.aborted) setUs({ key: usKey, result: { status: 'unavailable', total: 0, items: [] } }) })
     }, 350)
     return () => { clearTimeout(timer); controller.abort() }
-  }, [usKey])
+  }, [usKey, scope, term])
   const usCurrent = usKey && us?.key === usKey ? us.result : null
   const listedSymbols = new Set(entries.map(entry => parseStockPage(pageOfPath(entry.href) ?? '')).filter(stock => stock?.market === 'US').map(stock => stock!.symbol))
   const usEntries: PaletteEntry[] = (usCurrent?.items ?? []).filter(item => !listedSymbols.has(item.symbol))
