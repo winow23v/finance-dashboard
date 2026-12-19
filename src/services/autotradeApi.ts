@@ -11,7 +11,7 @@ export type AutoOrder = {
 }
 export type AutoPosition = { symbol: string; name?: string; quantity: number; avgPrice: number; cost: number; entryDate: string }
 export type AutoValuation = { day: string; cash: number; positionsValue: number; equity: number }
-export type AutoRun = { at: string; date: string | null; status: string; filled: number; held: number; notes: string[]; ms?: number }
+export type AutoRun = { at: string; date: string | null; status: string; filled: number; held: number; notes: string[]; ms?: number; examined?: number; judged?: number; declined?: number }
 export type AutoAccount = {
   id: string; name: string; market: 'KR' | 'US'; currency: 'KRW' | 'USD'; mode: AutoMode; status: AutoStatus; strategies: string[]; symbols: string[] | null
   initialCash: number; cash: number; maxPerSymbol: number; maxPositions: number; stopLossPercent: number | null; takeProfitPercent: number | null
@@ -67,7 +67,8 @@ export function parseAccount(value: unknown): AutoAccount {
     takeProfitPercent: num(row.takeProfitPercent) ?? null, maxHoldDays: num(row.maxHoldDays) ?? null, exitOnRelease: row.exitOnRelease !== false,
     entryMode: row.entryMode === 'met' ? 'met' : 'new', stopReason: text(row.stopReason) ?? null,
     lastRun: run && typeof run.at === 'string' ? { at: run.at, date: text(run.date) ?? null, status: String(run.status), filled: Number(run.filled ?? 0), held: Number(run.held ?? 0),
-      notes: Array.isArray(run.notes) ? run.notes.map(String) : [], ms: num(run.ms) } : null,
+      notes: Array.isArray(run.notes) ? run.notes.map(String) : [], ms: num(run.ms), examined: num(run.examined), judged: num(run.judged),
+      declined: Array.isArray(run.declined) ? run.declined.length : undefined } : null,
     positions: row.positions.map(item => { const p = rec(item); return { symbol: String(p.symbol), name: text(p.name), quantity: Number(p.quantity), avgPrice: Number(p.avgPrice), cost: Number(p.cost), entryDate: String(p.entryDate) } }),
     orders: row.orders.map(parseOrder),
     valuations: row.valuations.map(item => { const v = rec(item); return { day: String(v.day), cash: Number(v.cash), positionsValue: Number(v.positionsValue), equity: Number(v.equity) } }) }
@@ -101,9 +102,32 @@ export const orderStatusLabels: Record<AutoOrderStatus, string> = { simulated: '
 export const reasonLabels: Record<string, string> = { signal: '매수 신호', stop: '손절', take: '익절', release: '신호 해제', 'hold-days': '최대 보유 기간' }
 export const holdLabels: Record<string, string> = { HALTED: '거래정지', PRICE_BASIS_CHANGED: '분할 등으로 가격 기준이 바뀌어 보류', INSUFFICIENT_CASH: '현금 부족', POSITION_LIMIT: '보유 종목 한도', ALREADY_HELD: '이미 보유', OVERSELL: '보유 수량 없음',
   PAUSED: '일시정지로 취소', EMERGENCY_STOP: '긴급 중지로 취소', ACCOUNT_STOPPED: '종료로 취소' }
-export const noteLabels: Record<string, string> = { DATA_DELAYED: '일봉 수집이 최신이 아니어서 신규 주문을 보류했습니다.', DATA_PARTIAL: '일봉 수집이 아직 일부만 끝나 신규 주문을 보류했습니다.',
+export const noteLabels: Record<string, string> = { CANDIDATE_DATA_UNAVAILABLE: '후보 종목의 일봉을 판단에 쓸 수 없어 신규 신호를 확인하지 못했습니다.', DATA_DELAYED: '일봉 수집이 최신이 아니어서 신규 주문을 보류했습니다.', DATA_PARTIAL: '일봉 수집이 아직 일부만 끝나 신규 주문을 보류했습니다.',
   VALUATION_PENDING: '일부 보유 종목의 최신 종가가 없어 평가를 미뤘습니다.', HOLDING_DATA_DELAYED: '일부 보유 종목의 일봉이 최신이 아니어서 매도 판단을 미뤘습니다.',
   FILL_DATA_UNAVAILABLE: '체결에 필요한 일봉을 읽지 못해 체결을 미뤘습니다.', PRICE_BASIS_CHANGED: '분할 등으로 가격 기준이 바뀐 보유 종목이 있어 해당 종목의 매도 판단을 멈췄습니다. 확인이 필요합니다.', OPEN_ALREADY_PASSED: '체결 기준인 다음 거래일 시가가 이미 지나 해당 신호는 주문하지 않았습니다.', CALENDAR_UNAVAILABLE: '거래일 정보를 확인할 수 없어 매수 체결을 미뤘습니다.', TAX_UNKNOWN: '공식 세율을 확인할 수 없는 매도가 있어 세금 없이 계산했습니다.' }
+
+export type MarketStatus = { account: '미등록' | '서버 비활성화' | '실행 중' | '일시정지'; mode: AutoMode | null; checkedAt: string | null; analyzed: string | null; result: string }
+
+/** One market's line on the screen, from what the server stored. Whatever the record cannot show is said to be unknown, never normal. */
+export function marketStatus(view: AutoView, market: 'KR' | 'US'): MarketStatus {
+  const account = view.accounts.find(item => item.market === market && item.status !== 'stopped')
+  if (!account) return { account: '미등록', mode: null, checkedAt: null, analyzed: null, result: '자동매매 계좌 없음' }
+  const run = account.lastRun
+  const state = !view.enabled ? '서버 비활성화' : account.status === 'running' ? '실행 중' : '일시정지'
+  const line = (result: string): MarketStatus => ({ account: state, mode: account.mode, checkedAt: run?.at ?? null, analyzed: run?.date ?? null, result })
+  const waiting = account.orders.filter(order => order.status === 'planned').length
+  if (waiting) return line(`주문 대기 ${waiting}건 · 다음 거래일 시가 체결`)
+  if (!run) return line('점검 기록 없음')
+  if (run.status === 'failed') return line('실행 오류')
+  if (run.status === 'data-delayed') return line('데이터 수집 대기')
+  if (run.filled) return line(`체결 완료 ${run.filled}건`)
+  const signals = account.orders.filter(order => order.signalDate === run.date && order.status !== 'cancelled').length
+  if (signals) return line(`신호 분석 완료 · ${account.mode === 'dry_run' ? '신호 기록' : '주문'} ${signals}건`)
+  if (run.notes.includes('OPEN_ALREADY_PASSED')) return line('신호 있음 · 시가가 지나 주문 안 함')
+  if (run.declined) return line('신호 있음 · 한도·현금 부족으로 주문 안 함')
+  if (run.judged) return line('매매 신호 없음')
+  return line(run.examined === 0 ? '신규 판단 대상 없음' : '판단 내역 확인 불가')
+}
 
 /** The account's latest value: the last stored valuation, else the cash plus the cost of what is held (said so, never a guess of today's price). */
 export function summaryOf(account: AutoAccount) {

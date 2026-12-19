@@ -163,7 +163,7 @@ export function createAutoTrader({ membership, load, candidates, calendar = crea
 
   async function passFor(account, cache) {
     const started = clock()
-    const run = { at: new Date(started).toISOString(), date: null, status: 'ok', filled: 0, held: 0, planned: { buy: 0, sell: 0 }, declined: [], notes: [], symbols: 0 }
+    const run = { at: new Date(started).toISOString(), date: null, status: 'ok', filled: 0, held: 0, planned: { buy: 0, sell: 0 }, declined: [], notes: [], symbols: 0, examined: 0, judged: 0 }
     const get = async symbol => {
       const key = account.market + ':' + symbol
       if (!cache.has(key)) {
@@ -274,10 +274,12 @@ export function createAutoTrader({ membership, load, candidates, calendar = crea
     for (const row of pool) {
       if (slots <= 0 || holding.has(row.s) || taken.has(row.s)) continue
       const data = await get(row.s)
+      run.examined++
       if (!usable(data)) continue
       const last = data.bars.at(-1)
       // Only a series that reached the judged day, long enough, with trading on that day.
       if (last.date !== run.date || last.volume === 0 || data.bars.length < autoConfig.minBars) continue
+      run.judged++
       if (judge(account, data.bars, null)?.side !== 'buy') continue
       const budget = Math.min(account.maxPerSymbol, available)
       if (budget < realClose(data, last) * (1 + account.feeBuyPercent / 100)) { run.declined.push({ symbol: row.s, side: 'buy', reason: 'INSUFFICIENT_CASH' }); continue }
@@ -286,6 +288,8 @@ export function createAutoTrader({ membership, load, candidates, calendar = crea
       slots--
     }
     run.symbols = cache.size
+    // Candidates were looked at and not one could be judged: that is not "no signal", and the pass must not read as fine.
+    if (run.examined > 0 && run.judged === 0) { run.status = 'data-delayed'; run.notes.push('CANDIDATE_DATA_UNAVAILABLE') }
     // An order is for the open of the session after its signal day. When that open has already passed (an account started during
     // the session, a server that was down), filling it would book a trade before the order existed: it is not placed.
     for (let k = plans.length - 1; k >= 0; k--) {
