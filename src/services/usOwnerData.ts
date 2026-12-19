@@ -75,10 +75,10 @@ export function parseUsSearch(value: unknown): UsSearchResult {
 }
 
 /** Searches the owner's US master by ticker, Korean or English name. Resolves to null for every other account. */
-export async function searchUsListings(query: string, signal: AbortSignal): Promise<UsSearchResult | null> {
+export async function searchUsListings(query: string, signal: AbortSignal, type?: 'STOCK' | 'ETP'): Promise<UsSearchResult | null> {
   const text = query.trim().slice(0, 64)
   if (!owner || !text || import.meta.env?.VITE_DATA_MODE === 'sample') return null
-  const result = parseUsSearch(await getJson('/api/v1/toss/us/search?q=' + encodeURIComponent(text), false, signal, 10_000))
+  const result = parseUsSearch(await getJson('/api/v1/toss/us/search?q=' + encodeURIComponent(text) + (type ? '&type=' + type : ''), false, signal, 10_000))
   // The account may have changed while the request was out.
   if (!owner) return null
   rememberOwnerNames(result.items.map(item => [{ market: 'US', symbol: item.symbol }, item.name] as const))

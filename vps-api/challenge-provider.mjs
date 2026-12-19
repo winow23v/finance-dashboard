@@ -137,7 +137,9 @@ export function registerChallenge(app, { membership, rateHistory, toss, calendar
       // Trading days left in each market until the end; null where no published calendar covers the span.
       remaining: result?.current ? Object.fromEntries(['KR', 'US'].map(market =>
         [market, remainingTradingDays(market, now, Date.parse(result.current.endsAt), calendar).days])) : null,
-      history: Array.isArray(result?.history) ? result.history.map(item => ({ ...challengeState(item) })) : (() => { throw unavailable() })(),
+      // Given up with nothing executed is a cancelled entry: kept in the database, not listed as a past challenge.
+      history: Array.isArray(result?.history) ? result.history.map(item => ({ ...challengeState(item) })).filter(item => !(item.status === 'abandoned' && item.tradeCount === 0))
+        : (() => { throw unavailable() })(),
     }
   })
 

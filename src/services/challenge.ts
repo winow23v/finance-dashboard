@@ -52,6 +52,9 @@ export function parseChallenge(value: unknown): Challenge {
 }
 
 /** Past challenges, the one that ended last first. A given-up challenge ended when it was given up. */
+/** Given up before anything was executed: a cancelled entry. The server keeps it, the past records do not list it. */
+export const isCancelledEntry = (item: { status: string; tradeCount: number }) => item.status === 'abandoned' && item.tradeCount === 0
+
 export const pastChallenges = (history: readonly Challenge[]) =>
   [...history].sort((a, b) => Date.parse(b.abandonedAt ?? b.endsAt) - Date.parse(a.abandonedAt ?? a.endsAt))
 

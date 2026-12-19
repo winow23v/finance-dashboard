@@ -41,3 +41,25 @@ test('refusals read as plain Korean sentences, an unknown one as a generic retry
   assert.match(autoMessage(new AutoTradeError('SOMETHING_NEW')), /다시 시도/)
   assert.match(autoMessage(new Error('x')), /다시 시도/)
 })
+
+test('each market says its own state, and an unknown result is never shown as normal', () => {
+  const run = extra => ({ at: '2026-12-19T01:00:00Z', date: '2026-12-18', status: 'ok', filled: 0, held: 0, notes: [], declined: [], ...extra })
+  const view = (lastRun, extra = {}, enabled = true) => ({ enabled, accounts: [parseAccount(account({ market: 'KR', status: 'running', lastRun, ...extra }))] })
+  const result = (...args) => api.marketStatus(view(...args), 'KR').result
+  assert.equal(api.marketStatus(view(run()), 'US').account, '미등록')
+  assert.equal(api.marketStatus(view(run(), {}, false), 'KR').account, '서버 비활성화')
+  assert.equal(result(null), '점검 기록 없음')
+  assert.equal(result(run()), '판단 내역 확인 불가')
+  assert.equal(result(run({ examined: 0, judged: 0 })), '신규 판단 대상 없음')
+  assert.equal(result(run({ examined: 60, judged: 60 })), '매매 신호 없음')
+  assert.equal(result(run({ status: 'data-delayed' })), '데이터 수집 대기')
+  assert.equal(result(run({ status: 'failed' })), '실행 오류')
+  assert.equal(result(run({ filled: 2 })), '체결 완료 2건')
+  const planned = { orders: [{ id: 'p', side: 'buy', status: 'planned', signal_date: '2026-12-17', signal_close: 1 }] }
+  assert.equal(result(run(), planned), '주문 대기 1건 · 다음 거래일 시가 체결')
+  assert.equal(result(run({ status: 'failed' }), planned), '실행 오류 · 주문 대기 1건')
+  assert.equal(result(run({ status: 'data-delayed' }), planned), '데이터 수집 대기 · 주문 대기 1건')
+  assert.equal(result(run({ notes: ['FILL_DATA_UNAVAILABLE'] }), planned), '체결 자료 확인 대기 · 주문 대기 1건')
+  assert.equal(result(run({ judged: 5, notes: ['OPEN_ALREADY_PASSED'] })), '신호 있음 · 시가가 지나 주문 안 함')
+  assert.equal(result(run({ judged: 5 }), { orders: [{ id: 'o', side: 'buy', status: 'simulated', signal_date: '2026-12-18', signal_close: 1 }] }), '신호 분석 완료 · 신호 기록 1건')
+})

@@ -81,7 +81,7 @@ export function valueHoldings(holdings: readonly Holding[], prices: Record<strin
   })
 }
 
-export type Totals = { currency: 'KRW' | 'USD'; costBasis: number; marketValue: number; unrealizedPnl: number; realizedPnl: number; returnPercent: number | null; priced: number; open: number }
+export type Totals = { currency: 'KRW' | 'USD'; /** Cost of every open position, priced or not. */ openCost: number; costBasis: number; marketValue: number; unrealizedPnl: number; realizedPnl: number; returnPercent: number | null; priced: number; open: number }
 export function totalsByCurrency(valued: readonly Valued[]): Totals[] {
   return (['KRW', 'USD'] as const).flatMap(currency => {
     const rows = valued.filter(row => row.currency === currency)
@@ -92,7 +92,8 @@ export function totalsByCurrency(valued: readonly Valued[]): Totals[] {
     const cost = round(priced.reduce((sum, row) => sum + row.costBasis, 0))
     const value = round(priced.reduce((sum, row) => sum + (row.marketValue ?? 0), 0))
     const unrealized = round(value - cost)
-    return [{ currency, costBasis: cost, marketValue: value, unrealizedPnl: unrealized, realizedPnl: round(rows.reduce((sum, row) => sum + row.realizedPnl, 0)),
+    const openCost = round(open.reduce((sum, row) => sum + row.costBasis, 0))
+    return [{ currency, openCost, costBasis: cost, marketValue: value, unrealizedPnl: unrealized, realizedPnl: round(rows.reduce((sum, row) => sum + row.realizedPnl, 0)),
       returnPercent: cost > 0 ? round(unrealized / cost * 100) : null, priced: priced.length, open: open.length }]
   })
 }
@@ -135,6 +136,9 @@ export function targetPrice(averageCost: number, targetReturnPercent: number): n
   return round(averageCost * (1 + targetReturnPercent / 100))
 }
 
+/** How much of what is held a valuation covers. 'none' must not be printed as a value of zero, 'partial' must say so. */
+export const valuationCoverage = (open: number, unpriced: number) => !unpriced ? 'full' as const : unpriced >= open ? 'none' as const : 'partial' as const
+
 /**
  * Combined KRW view of per-currency totals at one USD/KRW reference rate. This is a display conversion only:
  * the ledger keeps currencies separate, and without a rate the USD part is reported as unconverted.
@@ -147,7 +151,9 @@ export function combinedKrw(totals: readonly Totals[], usdKrw: number | null | u
   const convert = (pick: (total: Totals) => number) => round((krw ? pick(krw) : 0) + (usd && rate ? pick(usd) * rate : 0))
   const costBasis = convert(total => total.costBasis)
   const unrealizedPnl = convert(total => total.unrealizedPnl)
-  return { marketValue: convert(total => total.marketValue), costBasis, unrealizedPnl,
+  // What was paid for everything held. Unlike the valuation figures it needs no price, only the rate for a dollar position.
+  const openCost = usd && usd.open > 0 && rate === null ? null : convert(total => total.openCost)
+  return { openCost, marketValue: convert(total => total.marketValue), costBasis, unrealizedPnl,
     returnPercent: costBasis > 0 ? round(unrealizedPnl / costBasis * 100) : null, rate }
 }
 
