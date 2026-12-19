@@ -125,6 +125,9 @@ def audit_deep_link(root, url, required):
         if response.url != url + 'overview' or response.read(len(expected) + 1) != expected:
             print('deep link: did not answer the audited index.html')
             findings += 1
+        if response.headers.get_content_type() != 'text/html':
+            print('deep link: unexpected response MIME type')
+            findings += 1
         for name, value in required.items():
             if response.headers.get(name) != value:
                 print(f'deep link: {name} response header differs from _headers')

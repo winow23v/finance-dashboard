@@ -68,7 +68,11 @@ jobs:
           VITE_GA_ENABLED: ${{ vars.VITE_GA_ENABLED }}
           VITE_GA_MEASUREMENT_ID: ${{ vars.VITE_GA_MEASUREMENT_ID }}
       - name: Audit static build
-        run: python3 .github/scripts/pages-audit.py --dist dist
+        run: |
+          set -euo pipefail
+          # Without this file the host sends no security headers and the deployment audit has nothing to require.
+          test -s dist/_headers
+          python3 .github/scripts/pages-audit.py --dist dist
       - uses: actions/upload-artifact@v4
         with:
           name: cloudflare-dist
