@@ -3,7 +3,7 @@ import { ProgressiveList } from '../ui/ProgressiveList'
 import { toast } from 'sonner'
 import { strategies } from '../../services/discovery'
 import {
-  autoMessage, controlAutoAccount, createAutoAccount, holdLabels, loadAutoTrading, modeLabels, noteLabels, orderStatusLabels, reasonLabels, setAutoMode, statusLabels, summaryOf,
+  autoMessage, controlAutoAccount, createAutoAccount, holdLabels, loadAutoTrading, modeLabels, noteLabels, marketStatus, orderStatusLabels, reasonLabels, setAutoMode, statusLabels, summaryOf,
   type AutoAccount, type AutoDraft, type AutoOrder, type AutoView,
 } from '../../services/autotradeApi'
 import { financialNumber, financialPercent } from '../../services/financialNumbers'
@@ -12,6 +12,7 @@ import { ConfirmForm } from '../portfolio/AccountDialogs'
 import { Dialog } from '../Dialog'
 import { InfoTip } from '../InfoTip'
 import { LoadingSkeleton } from '../LoadingSkeleton'
+import { useMarketClock } from '../../services/useMarketClock'
 
 const tone = (value: number | null | undefined) => !value ? 'flat' : value > 0 ? 'up' : 'down'
 
@@ -22,6 +23,8 @@ export function AutoTrading({ userId }: { userId: string }) {
   const [message, setMessage] = useState('')
   const [confirm, setConfirm] = useState<{ kind: 'stop' | 'paper'; id: string } | null>(null)
   const busy = useRef(false)
+  const clock = useMarketClock()
+  const closed = { KR: clock.kr.id === 'holiday', US: clock.us.label === '휴장' }
   const load = useCallback(() => loadAutoTrading(userId).then(next => { setView(next); setFailed(false) }, () => setFailed(true)), [userId])
   useEffect(() => {
     void load()
@@ -52,6 +55,18 @@ export function AutoTrading({ userId }: { userId: string }) {
     {!view ? (failed ? null : <LoadingSkeleton message="자동매매 계좌를 불러오는 중입니다." shape="rows" />)
       : <>
         {!view.enabled && <p className="data-message" role="status">서버에서 자동매매가 꺼져 있습니다. 계좌는 만들 수 있지만 시작할 수 없습니다.</p>}
+        <ul className="autotrade-markets" aria-label="시장별 자동매매 상태">{(['KR', 'US'] as const).map(market => {
+          const status = marketStatus(view, market)
+          return <li key={market}>
+            <h3>{market === 'KR' ? '국내장' : '미국장'}{closed[market] && <span className="badge">휴장</span>}</h3>
+            <dl>
+              <div><dt>계좌 상태</dt><dd>{status.account}{status.mode === 'dry_run' && ' · 검증 모드'}{status.mode === 'paper' && ' · 모의 체결'}</dd></div>
+              <div><dt>마지막 점검</dt><dd className="num">{status.checkedAt ? new Date(status.checkedAt).toLocaleString('ko-KR') : '없음'}</dd></div>
+              <div><dt>최근 분석 거래일</dt><dd className="num">{status.analyzed ?? '없음'}</dd></div>
+              <div><dt>최근 결과</dt><dd>{status.result}</dd></div>
+            </dl>
+          </li>
+        })}</ul>
         {lives.map(live => <Account key={live.id} account={live} enabled={view.enabled}
           onStart={() => act(() => controlAutoAccount(userId, live.id, 'start'), '자동매매를 시작했습니다.')}
           onPause={() => act(() => controlAutoAccount(userId, live.id, 'pause'), '일시정지했습니다.')}
@@ -109,7 +124,7 @@ function Account({ account, enabled, onStart, onPause, onHalt, onMode, onStop }:
     <p className="autotrade-limits">종목당 최대 {money(account.maxPerSymbol)} · 최대 {account.maxPositions}종목
       {account.stopLossPercent !== null && ` · 손절 ${account.stopLossPercent}%`}{account.takeProfitPercent !== null && ` · 익절 ${account.takeProfitPercent}%`}
       {account.maxHoldDays !== null && ` · 최대 ${account.maxHoldDays}거래일`}{account.exitOnRelease && ' · 신호 해제 시 매도'}</p>
-    {run && <p className="autotrade-run">마지막 실행 {new Date(run.at).toLocaleString('ko-KR')} · 기준일 {run.date ?? '확인 불가'} · 체결 {run.filled} · 보류 {run.held}{run.ms !== undefined && ` · ${run.ms}ms`}
+    {run && <p className="autotrade-run">마지막 실행 {new Date(run.at).toLocaleString('ko-KR')} · 기준일 {run.date ?? '확인 불가'}{run.judged !== undefined && ` · 판단 ${run.judged}종목`} · 체결 {run.filled} · 보류 {run.held}{run.ms !== undefined && ` · ${run.ms}ms`}
       {run.notes.length > 0 && <span className="data-message" data-state="warning"> {[...new Set(run.notes)].map(note => noteLabels[note] ?? note).join(' ')}</span>}</p>}
     {!run && account.status === 'running' && <p className="autotrade-run">서버의 첫 실행을 기다리는 중입니다.</p>}
     <h3>보유 종목</h3>

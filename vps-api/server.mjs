@@ -94,6 +94,8 @@ function handleClientError(error, socket) {
   }
 }
 
+const krxClockReasons = new Set([null, 'weekend', 'before-collection', 'not-published'])
+
 export async function buildApp({
   provider,
   usIntraday,
@@ -164,6 +166,8 @@ export async function buildApp({
         ? [[method, (...args) => providerHealth.observe('yfinance', () => provider[method](...args), args[0])]] : []))
     // Cache-only batch reads for the screener: no provider health observation, nothing is collected.
     for (const method of ['screenerSeries', 'screenerVersion', 'screenerSymbols']) if (typeof provider[method] === 'function') memberUs[method] = () => provider[method]()
+    // Cache-only as well: the real prices a paper auto-trade is booked at.
+    if (typeof provider.executionBars === 'function') memberUs.executionBars = symbol => provider.executionBars(symbol)
   }
   if (memberFred) {
     const load = memberFred
@@ -773,7 +777,9 @@ export async function buildApp({
       load: async (market, symbol) => {
         if (market === 'KR') {
           const data = await memberKrx?.stockHistory(symbol)
-          if (!data || data.reason || data.history?.completeness !== 'complete') return { reason: 'unavailable' }
+          // These reasons describe the collection clock, not the bars: KRX publishes a session the next morning at the earliest, so
+          // one of them is set almost all the time. The runner compares the last bar's date with the day it judges itself.
+          if (!data || !krxClockReasons.has(data.reason ?? null) || data.history?.completeness !== 'complete') return { reason: 'unavailable' }
           // A series that stops at a missing or halted session hides what happened across the gap (a split, for one): the runner treats
           // the first bar after it as a price-basis break for any position entered earlier.
           const halted = data.stoppedReason === 'missing-observation' || data.coverage?.shortfallReason === 'no-trade'
