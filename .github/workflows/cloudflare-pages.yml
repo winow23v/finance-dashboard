@@ -79,6 +79,9 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     environment: cloudflare-production
+    # The audit job declares no environment (it needs no token), so the address is handed over from here.
+    outputs:
+      page_url: ${{ steps.target.outputs.page_url }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -92,6 +95,13 @@ jobs:
         with:
           name: cloudflare-dist
           path: dist
+      - id: target
+        env:
+          PAGES_URL: ${{ vars.CLOUDFLARE_PAGES_URL }}
+        run: |
+          set -euo pipefail
+          [[ $PAGES_URL =~ ^https://[A-Za-z0-9.-]+/?$ ]]
+          printf 'page_url=%s\n' "$PAGES_URL" >> "$GITHUB_OUTPUT"
       - name: Upload to Cloudflare Pages
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -116,7 +126,7 @@ jobs:
           path: dist
       - name: Verify the deployed build and its response headers
         env:
-          PAGES_URL: ${{ vars.CLOUDFLARE_PAGES_URL }}
+          PAGES_URL: ${{ needs.deploy.outputs.page_url }}
         run: |
           set -euo pipefail
           test -n "$PAGES_URL"

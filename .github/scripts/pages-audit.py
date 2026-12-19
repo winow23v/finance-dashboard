@@ -112,6 +112,26 @@ def header_rules(path):
     return dict(tuple(part.strip() for part in line.split(':', 1)) for line in lines if line.startswith('  ') and ':' in line)
 
 
+def audit_deep_link(root, url, required):
+    """An address with no file of its own must answer the same app, under the same headers."""
+    try:
+        response = urlopen(url + 'overview', timeout=20)
+    except HTTPError as error:
+        print(f'deep link: returned HTTP {error.code}')
+        return 1
+    findings = 0
+    with response:
+        expected = (root / 'index.html').read_bytes()
+        if response.url != url + 'overview' or response.read(len(expected) + 1) != expected:
+            print('deep link: did not answer the audited index.html')
+            findings += 1
+        for name, value in required.items():
+            if response.headers.get(name) != value:
+                print(f'deep link: {name} response header differs from _headers')
+                findings += 1
+    return findings
+
+
 def audit_deployment(root, files, url, hsts_unavailable_hosts=()):
     base = urlsplit(url)
     if base.scheme != 'https' or not base.hostname or not url.endswith('/'):
@@ -170,10 +190,10 @@ def audit_deployment(root, files, url, hsts_unavailable_hosts=()):
                                          if name in ('Content-Security-Policy', 'Referrer-Policy')
                                          else f'{base.hostname}: {name} response header absent')
                         warnings += 1
-                for name, value in required.items():
-                    if response.headers.get(name) != value:
-                        print(f'index.html: {name} response header differs from _headers')
-                        findings += 1
+            for name, value in required.items():
+                if response.headers.get(name) != value:
+                    print(f'{path}: {name} response header differs from _headers')
+                    findings += 1
             mime = response.headers.get_content_type()
             if path.suffix in expected_mime and mime not in expected_mime[path.suffix]:
                 print(f'{path}: unexpected response MIME type')
@@ -182,6 +202,8 @@ def audit_deployment(root, files, url, hsts_unavailable_hosts=()):
             if response.read(len(expected) + 1) != expected:
                 print(f'{path}: deployed content differs from the audited build')
                 findings += 1
+    if required:
+        findings += audit_deep_link(root, url, required)
     print(f'Deployment: {len(files)} files compared, {findings} regressions, {warnings} security warnings')
     return findings
 
