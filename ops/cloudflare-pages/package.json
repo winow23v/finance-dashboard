@@ -1,0 +1,8 @@
+{
+  "name": "finance-dashboard-pages-deploy",
+  "private": true,
+  "description": "Deploy tool only: never part of the application build",
+  "devDependencies": {
+    "wrangler": "4.171.0"
+  }
+}

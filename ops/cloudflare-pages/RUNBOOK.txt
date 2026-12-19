@@ -1,0 +1,20 @@
+Cloudflare Pages (Direct Upload) — .github/workflows/cloudflare-pages.yml, manual dispatch on main only.
+
+Before the first run (account owner)
+1. Create a Pages project of the Direct Upload kind, production branch "main". It cannot be changed to Git integration later.
+2. API token: one account, permission "Cloudflare Pages: Edit" only. Not the Global API Key.
+3. GitHub environment "cloudflare-production", deployment branch "main":
+   secret CLOUDFLARE_API_TOKEN; variables CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_PAGES_PROJECT, CLOUDFLARE_PAGES_URL (https://<project>.pages.dev/).
+   On a private repository, environment secrets need a paid GitHub plan.
+
+Order
+1. Run the workflow with the full SHA of main. The audit compares every served file and the response headers.
+2. Check the pages.dev address: deep link and reload, headers, no source maps. Sign-in and API data do not work there on purpose:
+   the API allows exact origins only and the address is not a sign-in redirect URL. Do not add it to either.
+3. Attach the custom domain (DNS change), then check certificate, sign-in, sign-out, API calls, and set CLOUDFLARE_PAGES_URL to it.
+4. Remove the GitHub Pages custom domain and the deploy and audit-deployment jobs of pages.yml. Keep its build job: it is the required check.
+5. Only then change repository visibility.
+
+Restore
+- Bad release on Cloudflare: Pages > Deployments > "Rollback to this deployment".
+- Back to GitHub Pages (only while the repository is public): run pages.yml on main, restore its custom domain, then point DNS back.
