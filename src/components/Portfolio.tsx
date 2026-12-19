@@ -226,7 +226,7 @@ function Ledger({ state, loading, live, userId, usdKrw, fxBasis, preview, kospi,
     <div className="portfolio-hero">
       <section className="panel hero-card" aria-labelledby={account + '-total'}>
         <header className="side-card-head">
-          <h2 id={account + '-total'}><Wallet size={16} strokeWidth={1.75} aria-hidden="true" />{preview ? '샘플 평가금액' : paper ? '모의 계좌 총자산' : '총 평가금액'}</h2>
+          <h2 id={account + '-total'}><Wallet size={16} strokeWidth={1.75} aria-hidden="true" />{preview ? '샘플 평가금액' : paper ? split ? '통화별 평가금액' : '총자산' : '평가금액'}</h2>
           {(usdKrw || usdHeld) && <div className="segmented segmented-sm" role="group" aria-label="통화 보기">
             <button type="button" aria-pressed={!split && !dollar} onClick={() => { setPrimary('KRW'); setByCurrency(false) }}>원화</button>
             {usdKrw && <button type="button" aria-pressed={dollar} onClick={() => { setPrimary('USD'); setByCurrency(false) }}>달러</button>}

@@ -396,14 +396,15 @@ function History({ view, userId }: { view: ChallengeView; userId: string }) {
   const [open, setOpen] = useState<string>()
   // Held with its id, so an answer that arrives after another record was opened is never shown under it.
   const [detail, setDetail] = useState<{ id: string; data?: ChallengeData }>()
-  const latest = useRef<string>(undefined)
+  // Every press starts a new turn: only the answer to the latest one is shown, also when the same record is reopened.
+  const turn = useRef(0)
   const show = (id: string) => {
     const next = open === id ? undefined : id
-    latest.current = next
+    const mine = ++turn.current
     setOpen(next); setDetail(undefined)
     if (next) readChallengeDetail(userId, next).then(
-      data => { if (latest.current === next) setDetail({ id: next, data }) },
-      () => { if (latest.current === next) setDetail({ id: next }) })
+      data => { if (turn.current === mine) setDetail({ id: next, data }) },
+      () => { if (turn.current === mine) setDetail({ id: next }) })
   }
   if (!view.history.length) return <section className="panel portfolio-empty"><h2>지난 기록이 없습니다</h2><p>끝난 챌린지와 중도 포기한 챌린지가 여기에 보존됩니다.</p></section>
   return <section className="panel" aria-labelledby="challenge-past">
