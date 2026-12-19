@@ -2,7 +2,7 @@
 // shown only after the server confirmed it, and a failed read is never presented as "no challenge".
 import { fetchForMember, memberDataEpoch } from './memberTransport.ts'
 import { onMemberDataReset } from './requestCache.ts'
-import { ChallengeError, parseChallenge, type Challenge, type ChallengeMarkets, type ChallengeSessions, type ChallengeView, type MarketWindow, type Offer } from './challenge.ts'
+import { ChallengeError, isCancelledEntry, parseChallenge, type Challenge, type ChallengeMarkets, type ChallengeSessions, type ChallengeView, type MarketWindow, type Offer } from './challenge.ts'
 
 export type ChallengeState = { userId?: string; data?: ChallengeView; loading: boolean; failed: boolean; readAt: number }
 
@@ -86,7 +86,7 @@ async function write(userId: string, path: string, body: unknown): Promise<Chall
       if (!(current && current.id === next.id && next.revision < current.revision)) {
         publish({ ...view, data: { ...view.data,
           current: finished ? null : next,
-          history: finished ? [{ ...next, trades: [] }, ...view.data.history.filter(item => item.id !== next.id)] : view.data.history } })
+          history: finished && !isCancelledEntry(next) ? [{ ...next, trades: [] }, ...view.data.history.filter(item => item.id !== next.id)] : view.data.history } })
       }
     }
     // The remaining trading days come with the read, not with the write's answer.

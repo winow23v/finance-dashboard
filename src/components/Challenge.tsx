@@ -210,6 +210,8 @@ function Running({ challenge, view, loading, userId, live, usdKrw, now }: { chal
   const costBasis = stockTotals.reduce((sum, total) => sum + (total.currency === 'USD' ? total.costBasis * (usdKrw ?? 0) : total.costBasis), 0)
   const unrealized = stockTotals.reduce((sum, total) => sum + (total.currency === 'USD' ? total.unrealizedPnl * (usdKrw ?? 0) : total.unrealizedPnl), 0)
   const rateMissing = open.some(row => row.currency === 'USD') && !usdKrw
+  // What was paid for everything held, priced or not; `costBasis` above is the priced part the profit is measured against.
+  const openCost = stockTotals.reduce((sum, total) => sum + (total.currency === 'USD' ? total.openCost * (usdKrw ?? 0) : total.openCost), 0)
   const realized = realizedByCurrency(challenge.trades)
   const hasRealized = challenge.trades.some(tx => tx.side === 'sell')
   const shares = figures.total === null ? null : assetShares(figures.stock ?? 0, challenge.cash)
@@ -231,6 +233,7 @@ function Running({ challenge, view, loading, userId, live, usdKrw, now }: { chal
           <li>가상 자금만 쓰며 실제 주문·결제는 없습니다.</li>
           <li>시장가와 지정가(당일) 모의 주문. 가격은 서버가 관측한 시세로 정합니다.</li>
           <li>종료·중도 포기 시 미체결 주문은 함께 종료되고 예약이 해제됩니다.</li>
+          <li>체결 내역이 없으면 참가를 취소할 수 있고, 취소한 참가는 지난 기록에 남지 않습니다.</li>
           <li>체결된 거래는 수정·삭제할 수 없습니다.</li>
           <li>추가 충전·계좌 간 이전은 없습니다.</li>
           <li>수수료·세금은 0원으로 계산하고, 주식 분할·병합은 반영하지 않습니다.</li>
@@ -274,7 +277,7 @@ function Running({ challenge, view, loading, userId, live, usdKrw, now }: { chal
             <section aria-labelledby="challenge-stock"><h3 id="challenge-stock">주식</h3>
               <dl className="asset-figures">
                 <div><dt>평가금액</dt><dd className="num">{!open.length ? won(0) : figures.stock === null ? '—' : won(figures.stock)}</dd></div>
-                <div><dt>매수금액</dt><dd className="num">{!open.length ? won(0) : unpriced < open.length && !rateMissing ? won(costBasis) : '—'}</dd></div>
+                <div><dt>매수금액</dt><dd className="num">{!open.length ? won(0) : !rateMissing ? won(openCost) : '—'}</dd></div>
                 <div><dt>평가손익</dt><dd className={'num ' + tone(unrealized)}>{open.length > unpriced && !rateMissing ? formatMoney(unrealized, 'KRW', true) : '—'}</dd></div>
                 <div><dt>평가수익률</dt><dd className={'num ' + tone(unrealized)}>{costBasis > 0 && open.length > unpriced && !rateMissing ? financialPercent(unrealized / costBasis * 100, true) : '—'}</dd></div>
                 {hasRealized && <div><dt>실현손익</dt><dd className="num">{(['KRW', 'USD'] as const).filter(currency => challenge.trades.some(tx => tx.side === 'sell' && tx.currency === currency))
@@ -345,7 +348,7 @@ function Running({ challenge, view, loading, userId, live, usdKrw, now }: { chal
 
     {challenge.status === 'active' && <section className="panel account-manage" aria-labelledby="challenge-manage">
       <div className="panel-heading"><h2 id="challenge-manage">챌린지 관리</h2></div>
-      <button type="button" className="button" onClick={() => setGiveUp(true)}>중도 포기</button>
+      <button type="button" className="button" onClick={() => setGiveUp(true)}>{challenge.tradeCount === 0 ? '참가 취소' : '중도 포기'}</button>
     </section>}
 
     {sheet && <Dialog title="챌린지 매매" onClose={() => setSheet(null)}>
@@ -356,7 +359,13 @@ function Running({ challenge, view, loading, userId, live, usdKrw, now }: { chal
         : <LimitOrderForm userId={userId} kind="challenge" account={challenge.id} orders={orders} initial={sheet} live={live} usdKrw={usdKrw}
           holdings={holdings} cash={challenge.cash} markets={challenge.markets} endsAt={challenge.endsAt} onDone={() => setSheet(null)} onCancel={() => setSheet(null)} />}
     </Dialog>}
-    {giveUp && <Dialog title="챌린지 중도 포기" onClose={() => setGiveUp(false)}>
+    {giveUp && challenge.tradeCount === 0 && <Dialog title="챌린지 참가 취소" onClose={() => setGiveUp(false)}>
+      <ConfirmForm action="참가 취소" acknowledge="체결 전 참가를 취소합니다. 미체결 주문은 취소되고 예약금은 해제됩니다." messageOf={challengeMessage} onCancel={() => setGiveUp(false)}
+        onConfirm={async () => { await abandonChallenge(userId, challenge); setGiveUp(false); toast.success('챌린지 참가를 취소했습니다.') }}>
+        <p>지난 기록에 남지 않으며, 바로 새 챌린지에 참가할 수 있습니다. 그사이 주문이 체결되면 취소되지 않고 다시 확인을 요청합니다.</p>
+      </ConfirmForm>
+    </Dialog>}
+    {giveUp && challenge.tradeCount > 0 && <Dialog title="챌린지 중도 포기" onClose={() => setGiveUp(false)}>
       <ConfirmForm action="중도 포기" acknowledge="포기 후에는 이 챌린지에서 더 이상 거래할 수 없고 되돌릴 수 없음을 확인했습니다." messageOf={challengeMessage} onCancel={() => setGiveUp(false)}
         onConfirm={async () => { await abandonChallenge(userId, challenge); setGiveUp(false); toast.success('챌린지를 중도 포기 처리했습니다.') }}>
         <p>지금 챌린지를 종료합니다. 미체결 주문은 취소됩니다. 거래 기록은 지난 기록에 ‘중도 종료’로 보존되고, 남은 보유 종목은 포기한 날(장중이면 그날 장 마감, 장외면 직전 거래일)의 종가로 평가되며, 마감 후 결과가 확정됩니다. 다른 계좌에는 영향이 없습니다.</p>

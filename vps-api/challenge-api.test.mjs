@@ -96,6 +96,13 @@ test('a challenge whose calendar is not published is not started', async () => {
   assert.ok(offers[1].remainingDays.US > 0 && offers[1].remainingDays.KR > 0)
 })
 
+test('a challenge given up with nothing executed is not listed as a past one', async () => {
+  reset()
+  const record = (id, status, tradeCount) => state({ id, status, tradeCount })
+  answers.read = { current: null, history: [record('cancelled', 'abandoned', 0), record('given-up', 'abandoned', 2), record('finished', 'completed', 0)] }
+  assert.deepEqual((await send('GET', '/api/v1/challenge')).json().history.map(item => item.id), ['given-up', 'finished'])
+})
+
 test('join rejects amounts, periods and markets outside the choices', async () => {
   reset()
   for (const bad of [{ amount: 1_234_567 }, { amount: '1000000' }, { weeks: 3 }, { weeks: '2' }, { markets: 'JP' }, { extra: 1 }]) {
